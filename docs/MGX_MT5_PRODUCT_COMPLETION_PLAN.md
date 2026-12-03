@@ -23,15 +23,25 @@ The deliverable is not a hosted platform. The primary user-facing artifact is th
 | Black Box Ledger | Decision, signal, request, fill, modification, close and error records | Append-only local records and replay tests |
 | Chart Console | Status, permissions, risk state, pause, close controls | Usability and fail-safe interaction tests |
 | Build & Release | Source ZIP in Actions; local EX5 compile instructions | Reproducible source artifact and signed build evidence if applicable |
+| Broker Intelligence | Legal-entity/regulatory due diligence, client protection, cost/execution/withdrawal research, evidence scoring and MT5 handoff contract | Primary-source evidence, freshness, hard-stop tests, independent review and demo execution matrix |
 
 ## Current verified scope
 
 - Standalone source exists at `mt5/Experts/MGX_Risk_Manager.mq5`.
+- Broker due-diligence foundation exists at `mgx/brokers.py`: evidence-weighted scoring, criterion-specific evidence source requirements, 365-day freshness handling, hard-stop status and a permanently disabled MT5 handoff contract. It has not yet assessed real broker dossiers or connected to the EA.
 - New-entry inputs default to false and runtime controls are present.
 - The EA contains an EMA/RSI baseline, ATR-based protective levels, risk/fixed-lot sizing, spread/session/margin filters, same-terminal account+Magic shared daily loss/drawdown and aggregate open SL-risk guards, cross-chart entry mutex, per-bar persistent request intent, initial-risk persistence by position identifier, local CSV deal/event audit, broker stop/freeze/tick-size checks, break-even/trailing, chart status and scoped close controls.
 - GitHub Actions source-contract tests and source ZIP packaging are configured.
 - The EA source-validation workflow passed on commit `a91ae2235727aaf3a057e6e2a83d59740db383e7`, including the Strategy Arena unit tests. Project-wide Python checks are being verified separately.
 - A source identifier defect in reward/risk validation was corrected and a regression test added.
+
+## Broker Intelligence limitations
+
+- No real broker has been researched, scored or endorsed by this implementation.
+- No regulator/provider data is fetched automatically; the current engine evaluates evidence supplied to it.
+- Country-specific client entity, product permissions, compensation eligibility and legal restrictions still require primary-source and qualified human review.
+- Execution quality and withdrawals require properly designed independent tests; marketing claims and user anecdotes do not prove them.
+- The EA does not yet consume broker handoff profiles. Future integration must compare profile assumptions with live MT5 terminal symbol/account metadata and fail closed on mismatch.
 
 ## Known limitations / open engineering risks
 
