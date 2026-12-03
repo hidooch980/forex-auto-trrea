@@ -141,7 +141,16 @@ void StoreInitialRiskForLatestPosition(double stopDistance)
         }
      }
    if(latestIdentifier>0)
-      GlobalVariableSet(PositionRiskKey(latestIdentifier),stopDistance);
+     {
+      string key=PositionRiskKey(latestIdentifier);
+      if(!GlobalVariableCheck(key) && PositionSelectByTicket((ulong)PositionGetInteger(POSITION_TICKET)))
+        {
+         double actualOpen=PositionGetDouble(POSITION_PRICE_OPEN);
+         double actualSL=PositionGetDouble(POSITION_SL);
+         double actualRisk=(actualSL>0.0) ? MathAbs(actualOpen-actualSL) : stopDistance;
+         GlobalVariableSet(key,actualRisk);
+        }
+     }
   }
 //+------------------------------------------------------------------+
 int DayKey(datetime value)
@@ -434,8 +443,11 @@ bool PlaceEntry(bool isBuy,double atr)
       ok=trade.Sell(lots,_Symbol,0.0,sl,tp,"MGX EMA-RSI-ATR");
 
    if(!ok || (trade.ResultRetcode()!=TRADE_RETCODE_DONE &&
+              trade.ResultRetcode()!=TRADE_RETCODE_DONE_PARTIAL &&
               trade.ResultRetcode()!=TRADE_RETCODE_PLACED))
      {
+      AuditEvent("ORDER_REJECTED",StringFormat("retcode=%u %s",
+                 trade.ResultRetcode(),trade.ResultRetcodeDescription()));
       PrintFormat("MGX: order rejected. retcode=%u %s",
                   trade.ResultRetcode(),trade.ResultRetcodeDescription());
       return(false);
@@ -561,7 +573,9 @@ void UpdatePanel()
            "Trades today: ",CountTodayEntries()," | Spread: ",DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)," points\n",
            "Daily lock: ",dailyLock ? "YES" : "NO"," | Magic: ",(string)InpMagicNumber,
            "\nReminder: test on demo; no profitability guarantee.");
-   ObjectSetString(0,buttonToggle,OBJPROP_TEXT,runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES");
+   ObjectSetString(0,buttonToggle,OBJPROP_TEXT,
+                   (!sharedPaused && runtimeEnabled && InpStartEnabled && InpAllowNewEntries) ?
+                   "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES");
   }
 //+------------------------------------------------------------------+
 int OnInit()
