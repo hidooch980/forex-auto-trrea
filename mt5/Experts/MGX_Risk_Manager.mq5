@@ -35,6 +35,7 @@ input double             InpMinFreeMarginPercent=30.0;
 input group "03 - Capital protection"
 input double             InpMaxDailyLossPercent=1.0;
 input double             InpMaxEquityDrawdownPercent=5.0;
+input double             InpMaxAggregateOpenRiskPercent=1.5; // Sum of open SL risk, account currency
 input int                InpMaxPositionsPerSymbol=1;
 input int                InpMaxTotalPositions=3;          // Account-wide, same Magic Number
 input int                InpMaxTradesPerDay=3;            // Account-wide, same Magic Number
@@ -125,6 +126,7 @@ void StoreInitialRiskForLatestPosition(double stopDistance)
   {
    long latestTime=0;
    ulong latestIdentifier=0;
+   ulong latestTicket=0;
    for(int i=PositionsTotal()-1;i>=0;i--)
      {
       ulong ticket=PositionGetTicket(i);
@@ -138,12 +140,13 @@ void StoreInitialRiskForLatestPosition(double stopDistance)
         {
          latestTime=opened;
          latestIdentifier=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
+          latestTicket=ticket;
         }
      }
    if(latestIdentifier>0)
      {
       string key=PositionRiskKey(latestIdentifier);
-      if(!GlobalVariableCheck(key) && PositionSelectByTicket((ulong)PositionGetInteger(POSITION_TICKET)))
+      if(!GlobalVariableCheck(key) && PositionSelectByTicket(latestTicket))
         {
          double actualOpen=PositionGetDouble(POSITION_PRICE_OPEN);
          double actualSL=PositionGetDouble(POSITION_SL);
@@ -378,6 +381,36 @@ int CountTodayEntries()
    return(count);
   }
 //+------------------------------------------------------------------+
+bool AggregateOpenRiskAllowed()
+  {
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   if(equity<=0.0 || InpMaxAggregateOpenRiskPercent<=0.0)
+      return(false);
+   double totalRiskCash=0.0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+     {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket==0 || !PositionSelectByTicket(ticket))
+         continue;
+      if((ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
+         continue;
+      string symbol=PositionGetString(POSITION_SYMBOL);
+      double volume=PositionGetDouble(POSITION_VOLUME);
+      double openPrice=PositionGetDouble(POSITION_PRICE_OPEN);
+      double stopPrice=PositionGetDouble(POSITION_SL);
+      if(stopPrice<=0.0)
+         return(false); // Unknown/unprotected position risk blocks new entries
+      ENUM_POSITION_TYPE positionType=(ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+      ENUM_ORDER_TYPE orderType=positionType==POSITION_TYPE_BUY ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+      double estimatedProfit=0.0;
+      if(!OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit))
+         return(false);
+      totalRiskCash+=MathMax(0.0,-estimatedProfit);
+     }
+   double riskPercent=totalRiskCash/equity*100.0;
+   return(riskPercent<InpMaxAggregateOpenRiskPercent);
+  }
+//+------------------------------------------------------------------+
 bool FreeMarginAllowed(ENUM_ORDER_TYPE orderType,double lots,double price)
   {
    double required=0.0;
@@ -584,7 +617,7 @@ int OnInit()
       InpATRPeriod<2 || InpRiskPercent<0.0 || InpMaxLots<=0.0 ||
       (InpLotMode==MGX_LOT_FIXED && InpFixedLots<=0.0) ||
       (InpLotMode==MGX_LOT_RISK_PERCENT && InpRiskPercent<=0.0) ||
-      InpMaxDailyLossPercent<=0.0 || InpMaxEquityDrawdownPercent<=0.0 ||
+      InpMaxDailyLossPercent<=0.0 || InpMaxEquityDrawdownPercent<=0.0 || InpMaxAggregateOpenRiskPercent<=0.0 ||
       InpMaxSpreadPoints<=0 || InpMinFreeMarginPercent<0.0 ||
       InpMinFreeMarginPercent>100.0 || InpRewardRiskRatio<=0.0 ||
       InpATRStopMultiplier<=0.0 || InpMaxPositionsPerSymbol<1 ||
@@ -650,6 +683,11 @@ void OnTick()
       return;
    if(!IsNewBar() || !SessionAllowed() || !SpreadAllowed())
       return;
+   if(!AggregateOpenRiskAllowed())
+      {
+       AuditEvent("AGGREGATE_RISK_BLOCK","Existing open risk exceeds limit or cannot be calculated");
+       return;
+      }
    if(CountOwnPositions()>=InpMaxPositionsPerSymbol ||
       CountAccountPositions()>=InpMaxTotalPositions ||
       CountTodayEntries()>=InpMaxTradesPerDay)
