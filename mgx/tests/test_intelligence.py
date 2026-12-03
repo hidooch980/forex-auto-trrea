@@ -1,36 +1,116 @@
-"""Tests for research-only governance and Intelligence League contracts."""
+"""Tests for fail-closed governance and Intelligence League contracts."""
 import unittest
 
-from mgx.governance import Action, AuthorizationContext, authorize_action
+from mgx.governance import (
+    Action, ApprovalEvidence, AuthorizationContext, authorize_action,
+)
 from mgx.intelligence import CRISIS_SCENARIOS, brier_score, validate_forecast_record
+
+
+NOW = "2026-12-03T12:00:00Z"
+
+
+def approval(action=Action.PAID_SUBSCRIPTION, **overrides):
+    data = dict(
+        approval_id="approval-test-001",
+        action=action,
+        approver_id="owner-test",
+        issued_at_utc="2026-12-03T11:00:00Z",
+        expires_at_utc="2026-12-03T13:00:00Z",
+    )
+    data.update(overrides)
+    return ApprovalEvidence(**data)
+
+
+def trusted_verifier(evidence):
+    return evidence.approval_id == "approval-test-001" and evidence.approver_id == "owner-test"
 
 
 class GovernanceTests(unittest.TestCase):
     def test_research_allowed_without_approval(self):
         self.assertTrue(authorize_action(Action.RESEARCH, AuthorizationContext()).allowed)
 
-    def test_paid_subscription_requires_approval(self):
-        result = authorize_action(Action.PAID_SUBSCRIPTION, AuthorizationContext())
+    def test_sensitive_action_denied_without_approval(self):
+        result = authorize_action(Action.PAID_SUBSCRIPTION, AuthorizationContext(), now_utc=NOW)
         self.assertFalse(result.allowed)
 
-    def test_live_order_blocked_even_if_approved(self):
+    def test_sensitive_action_requires_trusted_verifier(self):
         result = authorize_action(
-            Action.LIVE_ORDER,
-            AuthorizationContext(human_approved=True, live_execution_enabled=False),
+            Action.PAID_SUBSCRIPTION,
+            AuthorizationContext(approval=approval()),
+            now_utc=NOW,
+        )
+        self.assertFalse(result.allowed)
+        self.assertIn("verifier", result.reason)
+
+    def test_matching_verified_approval_allows_exact_action(self):
+        result = authorize_action(
+            Action.PAID_SUBSCRIPTION,
+            AuthorizationContext(approval=approval()),
+            now_utc=NOW,
+            approval_verifier=trusted_verifier,
+        )
+        self.assertTrue(result.allowed)
+
+    def test_approval_cannot_be_reused_for_another_action(self):
+        result = authorize_action(
+            Action.CHANGE_RISK_LIMIT,
+            AuthorizationContext(approval=approval(Action.PAID_SUBSCRIPTION)),
+            now_utc=NOW,
+            approval_verifier=trusted_verifier,
+        )
+        self.assertFalse(result.allowed)
+        self.assertIn("scope", result.reason)
+
+    def test_expired_approval_denied(self):
+        result = authorize_action(
+            Action.PAID_SUBSCRIPTION,
+            AuthorizationContext(approval=approval(expires_at_utc="2026-12-03T11:59:59Z")),
+            now_utc=NOW,
+            approval_verifier=trusted_verifier,
         )
         self.assertFalse(result.allowed)
 
-    def test_live_order_not_implemented_even_if_flagged(self):
+    def test_future_approval_denied(self):
         result = authorize_action(
-            Action.LIVE_ORDER,
-            AuthorizationContext(human_approved=True, live_execution_enabled=True),
+            Action.PAID_SUBSCRIPTION,
+            AuthorizationContext(approval=approval(issued_at_utc="2026-12-03T12:01:00Z")),
+            now_utc=NOW,
+            approval_verifier=trusted_verifier,
         )
         self.assertFalse(result.allowed)
-        self.assertIn("not implemented", result.reason)
+
+    def test_naive_approval_timestamp_denied(self):
+        result = authorize_action(
+            Action.PAID_SUBSCRIPTION,
+            AuthorizationContext(approval=approval(issued_at_utc="2026-12-03T11:00:00")),
+            now_utc=NOW,
+            approval_verifier=trusted_verifier,
+        )
+        self.assertFalse(result.allowed)
+
+    def test_verifier_exception_fails_closed(self):
+        def broken_verifier(_):
+            raise RuntimeError("verification service unavailable")
+        result = authorize_action(
+            Action.PAID_SUBSCRIPTION,
+            AuthorizationContext(approval=approval()),
+            now_utc=NOW,
+            approval_verifier=broken_verifier,
+        )
+        self.assertFalse(result.allowed)
+
+    def test_live_order_blocked_even_with_valid_approval(self):
+        result = authorize_action(
+            Action.LIVE_ORDER,
+            AuthorizationContext(approval=approval(Action.LIVE_ORDER)),
+            now_utc=NOW,
+            approval_verifier=trusted_verifier,
+        )
+        self.assertFalse(result.allowed)
 
     def test_unknown_action_fails_closed(self):
-        result = authorize_action("wire_funds", AuthorizationContext())
-        self.assertFalse(result.allowed)
+        self.assertFalse(authorize_action("wire_funds", AuthorizationContext()).allowed)
 
 
 class IntelligenceTests(unittest.TestCase):
