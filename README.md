@@ -40,3 +40,8 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 - No claim of production readiness until compiler, Strategy Tester, demo-account, restart and independent risk/security tests pass.
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
+
+## Completion and audit documents
+
+- [MGX MT5 Product Completion Plan](docs/MGX_MT5_PRODUCT_COMPLETION_PLAN.md): module scope, recommended P0/P1/P2 work, release gates and acceptance criteria.
+- [MGX MT5 Technical Audit](docs/MGX_MT5_TECHNICAL_AUDIT.md): source-level findings and blockers; not a compile or runtime certification.
