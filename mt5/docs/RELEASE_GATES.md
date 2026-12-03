@@ -2,14 +2,14 @@
 
 ## Release classification
 Current target: GitHub-only source package + local MetaTrader 5 Expert Advisor.
-Current evidence level: source implemented; GitHub source-contract workflow passed on an earlier commit. The latest account-wide risk additions require a fresh CI result. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
+Current evidence level: source implemented; latest code and expanded source tests are committed to the EA branch. A fresh CI run on the final head is pending. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
 
 ## Gate matrix
 
 | Gate | Required evidence | Current status |
 |---|---|---|
 | G0 Repository integrity | Branch, reviewed diff, no secrets | In progress |
-| G1 Source contracts | Python tests for defaults, scope, risk gates, no remote runtime | Previous run passed; rerun after latest changes |
+| G1 Source contracts | Python tests for defaults, scope, risk gates, no remote runtime | Pending latest branch-head workflow |
 | G2 MQL5 compilation | MetaEditor build log, zero errors, warnings reviewed | Blocked: compiler not available in GitHub runner |
 | G3 Strategy Tester | Reproducible report, spread/commission/swap assumptions | Not run |
 | G4 Demo forward test | Broker demo evidence, restart and disconnect tests | Not run |
@@ -23,7 +23,7 @@ Current evidence level: source implemented; GitHub source-contract workflow pass
 - No VPS, domain, web host, remote DB, external API or cloud execution loop is required.
 - The baseline signal is EMA crossover + RSI confirmation on completed candles.
 - ATR is used for initial SL distance; RR multiplier determines TP.
-- Account-wide risk state is local to one MT5 terminal and keyed by account login + Magic Number.
+- Shared daily risk state, aggregate open SL risk (including projected new order risk), cross-chart entry mutex, processed-bar intent and initial-risk keys are local to one MT5 terminal and keyed by account login + Magic Number.
 - It is not globally shared between devices, separate MT5 installations, accounts or different Magic Numbers.
 - Existing positions are not force-liquidated when a daily/drawdown lock is reached; new entries are blocked.
 - Break-even/trailing requires a running terminal.
@@ -34,8 +34,8 @@ Current evidence level: source implemented; GitHub source-contract workflow pass
 2. MQL5 source static tests cannot detect all compiler errors or broker-specific runtime defects.
 3. Tick value and contract sizing can vary by symbol and account currency; confirm risk in Strategy Tester and demo.
 4. A terminal-local Global Variable is not a broker-side circuit breaker and can be removed or differ across terminals.
-5. Account-wide counts are scoped to this EA's Magic Number; other EAs/manual trades are not included in its total-position or trade-count caps.
-6. A position already open can lose more than planned due to gaps, slippage, rejected stop modifications or broker outages.
+5. Account-wide counts and aggregate open-risk are scoped to this EA Magic Number in one terminal; other EAs/manual trades and other MT5 installations are not included.
+6. Per-bar intent + mutex reduce duplicates but do not replace broker-side reconciliation after ambiguous responses. A position can lose more than planned due to gaps, slippage, rejected stop modifications or broker outages.
 7. News filters, external AI, social sentiment, order-flow feeds and broker auto-discovery are not connected.
 8. No strategy optimizer should write live parameters automatically. Candidate settings require frozen out-of-sample and walk-forward validation.
 
