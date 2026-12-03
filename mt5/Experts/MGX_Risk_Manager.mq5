@@ -35,7 +35,9 @@ input group "03 - Capital protection"
 input double             InpMaxDailyLossPercent=1.0;
 input double             InpMaxEquityDrawdownPercent=5.0;
 input int                InpMaxPositionsPerSymbol=1;
-input int                InpMaxTradesPerDay=3;
+input int                InpMaxTotalPositions=3;          // Account-wide, same Magic Number
+input int                InpMaxTradesPerDay=3;            // Account-wide, same Magic Number
+
 input bool               InpStopAfterDailyLoss=true;
 
 input group "04 - Market filters"
@@ -80,6 +82,7 @@ double initialRiskDistance=0.0;
 string buttonToggle="MGX_EA_TOGGLE";
 string buttonClose="MGX_EA_CLOSE";
 string gvPrefix="MGX_EA_";
+string pauseKey="";
 int currentDayKey=0;
 double dayStartEquity=0.0;
 double equityPeak=0.0;
@@ -94,7 +97,7 @@ int DayKey(datetime value)
 //+------------------------------------------------------------------+
 string StateKey(string suffix)
   {
-   return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+_Symbol+"_"+suffix);
+   return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);
   }
 //+------------------------------------------------------------------+
 void SaveRiskState()
@@ -107,6 +110,9 @@ void SaveRiskState()
 void LoadRiskState()
   {
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   pauseKey=StateKey("PAUSED");
+   if(!GlobalVariableCheck(pauseKey))
+      GlobalVariableSet(pauseKey,1.0); // fail-safe: all charts start paused
    int today=DayKey(TimeCurrent());
    string dayKey=StateKey("DAY");
    string dayEqKey=StateKey("DAY_EQ");
@@ -260,6 +266,21 @@ int CountOwnPositions()
    return(count);
   }
 //+------------------------------------------------------------------+
+int CountAccountPositions()
+  {
+   int count=0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+     {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket==0 || !PositionSelectByTicket(ticket))
+         continue;
+      if((ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
+         continue;
+      count++;
+     }
+   return(count);
+  }
+//+------------------------------------------------------------------+
 int CountTodayEntries()
   {
    MqlDateTime dt;
@@ -273,8 +294,6 @@ int CountTodayEntries()
      {
       ulong deal=HistoryDealGetTicket(i);
       if(deal==0)
-         continue;
-      if(HistoryDealGetString(deal,DEAL_SYMBOL)!=_Symbol)
          continue;
       if((ulong)HistoryDealGetInteger(deal,DEAL_MAGIC)!=InpMagicNumber)
          continue;
@@ -474,7 +493,7 @@ int OnInit()
       InpMaxSpreadPoints<=0 || InpMinFreeMarginPercent<0.0 ||
       InpMinFreeMarginPercent>100.0 || InpRewardRiskRatio<=0.0 ||
       InpATRStopMultiplier<=0.0 || InpMaxPositionsPerSymbol<1 ||
-      InpMaxTradesPerDay<1 || InpRSIBuyMin<0.0 || InpRSIBuyMax>100.0 ||
+      InpMaxTradesPerDay<1 || InpMaxTotalPositions<1 || InpRSIBuyMin<0.0 || InpRSIBuyMax>100.0 ||
       InpRSISellMin<0.0 || InpRSISellMax>100.0 ||
       InpRSIBuyMin>InpRSIBuyMax || InpRSISellMin>InpRSISellMax ||
       (InpUseBreakEven && InpBreakEvenAtR<=0.0) ||
@@ -526,7 +545,8 @@ void OnTick()
    ManagePositions();
    UpdatePanel();
 
-   if(!runtimeEnabled || !InpAllowNewEntries || dailyLock)
+   if(!runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
+      !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5 || dailyLock)
       return;
    if(!TerminalInfoInteger(TERMINAL_CONNECTED) ||
       !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
@@ -536,6 +556,7 @@ void OnTick()
    if(!IsNewBar() || !SessionAllowed() || !SpreadAllowed())
       return;
    if(CountOwnPositions()>=InpMaxPositionsPerSymbol ||
+      CountAccountPositions()>=InpMaxTotalPositions ||
       CountTodayEntries()>=InpMaxTradesPerDay)
       return;
 
@@ -556,6 +577,9 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
    if(sparam==buttonToggle)
      {
       runtimeEnabled=!runtimeEnabled;
+      if(!InpStartEnabled || !InpAllowNewEntries)
+         runtimeEnabled=false;
+      GlobalVariableSet(pauseKey,runtimeEnabled ? 0.0 : 1.0);
       ObjectSetInteger(0,buttonToggle,OBJPROP_STATE,false);
       UpdatePanel();
       Print("MGX: new-entry runtime switch=",runtimeEnabled ? "ON" : "OFF");
