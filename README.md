@@ -9,9 +9,11 @@ This repository is for source control, documentation, deterministic tests and do
 - Source: `mt5/Experts/MGX_Risk_Manager.mq5`
 - Guide: `mt5/README.md`
 - Source safety tests: `mt5/tests/test_ea_source.py`
+- Offline Strategy Arena: `mt5/strategy_arena.py` and `mt5/docs/STRATEGY_ARENA.md`
+- Local MetaEditor build helper: `mt5/scripts/compile_local.ps1`
 - GitHub Actions: `.github/workflows/mgx-mt5-ea.yml`
 
-The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-based sizing, spread/session/margin filters, daily loss and drawdown locks, break-even/trailing management, chart controls and a local trade-management scope. New entries are disabled by default.
+The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-based sizing, same-terminal account+Magic risk aggregation, per-bar duplicate guard, cross-chart mutex, local CSV audit, break-even/trailing management and timed close confirmation. New entries are disabled by default. An offline Strategy Arena compares normalized closed-trade CSVs for research only; it cannot promote or execute strategies.
 
 **Important:** GitHub stores and packages the code; it does not run MetaTrader trades. The EA runs locally inside the user's MT5 terminal. MetaEditor is required to compile the `.mq5` source into an `.ex5` binary. CI source tests are not a MetaEditor compile and are not proof of trading performance.
 
