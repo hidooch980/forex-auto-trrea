@@ -18,6 +18,9 @@
 - Initial risk is stored by position identifier for stable R-multiple calculations; if its record is missing, fallback uses the current stop distance and records that original R history may be unavailable.
 - Local CSV audit events are written under the terminal's MQL5/Files directory; they are not uploaded.
 
+- Initial risk is stored by position identifier for stable R-multiple calculations; if its record is missing, fallback uses current stop distance and records that original R history may be unavailable.
+- Local CSV audit events are written under the terminal's MQL5/Files directory; they are not uploaded.
+
 ## Not included / not claimed
 
 - No remote AI, Python signal bridge, live news feed, economic-calendar filter or cloud service.
@@ -56,7 +59,7 @@ GitHub Actions runs deterministic Python source-contract tests and packages the 
 - New entries disabled by default.
 - Position management is limited to the current chart symbol; with default settings it is limited to this EA's Magic Number.
 - The daily equity baseline, peak, pause switch and aggregate-risk limits are local to one MT5 terminal and keyed by account + Magic Number. They are not synchronized across separate terminals, machines or Magic Numbers.
-- The max trades/day counter is account-wide for the configured Magic Number, across symbols. Persistent per-bar request intents and a cross-chart mutex reduce duplicate sends but do not replace broker reconciliation after uncertain responses.
+- The max trades/day counter is account-wide for the configured Magic Number, across symbols. Persistent per-bar request intents and an atomic cross-chart mutex reduce duplicate sends but do not replace broker reconciliation after uncertain responses. Persistent per-bar request intents and a cross-chart mutex reduce duplicate sends but do not replace broker reconciliation after uncertain responses.
 - Daily loss and drawdown locks prevent new entries; they do not automatically liquidate existing positions.
 - Close button closes positions matching the configured scope on the current chart symbol.
 - A restart preserves risk baseline only while terminal Global Variables remain intact.
