@@ -106,8 +106,8 @@ void AuditEvent(string eventName,string details)
   {
    if(!InpEnableAuditLog)
       return;
-   string fileName="MGX_Audit_"+(string)InpMagicNumber+".csv";
-   int handle=FileOpen(fileName,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_SHARE_READ,',');
+   string fileName="MGX_Audit_"+(string)InpMagicNumber+"_"+_Symbol+"_"+EnumToString(InpSignalTimeframe)+".csv";
+   int handle=FileOpen(fileName,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_SHARE_READ|FILE_SHARE_WRITE,',');
    if(handle==INVALID_HANDLE)
      {
       PrintFormat("MGX: audit log open failed, error=%d",GetLastError());
@@ -387,7 +387,7 @@ int CountTodayEntries()
    return(count);
   }
 //+------------------------------------------------------------------+
-bool AggregateOpenRiskAllowed()
+bool AggregateOpenRiskAllowed(double additionalRiskCash)
   {
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    if(equity<=0.0 || InpMaxAggregateOpenRiskPercent<=0.0)
@@ -413,7 +413,7 @@ bool AggregateOpenRiskAllowed()
          return(false);
       totalRiskCash+=MathMax(0.0,-estimatedProfit);
      }
-   double riskPercent=totalRiskCash/equity*100.0;
+   double riskPercent=(totalRiskCash+MathMax(0.0,additionalRiskCash))/equity*100.0;
    return(riskPercent<InpMaxAggregateOpenRiskPercent);
   }
 //+------------------------------------------------------------------+
@@ -461,14 +461,22 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
       return(false);
    int stopsLevel=(int)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL);
    int freezeLevel=(int)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_FREEZE_LEVEL);
+   double spreadDistance=tick.ask-tick.bid;
    double minStop=MathMax((double)InpMinStopPoints*_Point,
-                          (double)MathMax(stopsLevel,freezeLevel)*_Point);
+                          (double)MathMax(stopsLevel,freezeLevel)*_Point+spreadDistance);
    double stopDistance=MathMax(atr*InpATRStopMultiplier,minStop);
    double entry=isBuy ? tick.ask : tick.bid;
    double sl=isBuy ? entry-stopDistance : entry+stopDistance;
    double tp=isBuy ? entry+stopDistance*InpRewardRiskRatio : entry-stopDistance*InpRewardRiskRatio;
    sl=NormalizePrice(sl);
    tp=NormalizePrice(tp);
+   double brokerMinDistance=(double)MathMax(stopsLevel,freezeLevel)*_Point;
+   if((isBuy && ((tick.bid-sl)<brokerMinDistance || (tp-tick.bid)<brokerMinDistance)) ||
+      (!isBuy && ((sl-tick.ask)<brokerMinDistance || (tick.ask-tp)<brokerMinDistance)))
+     {
+      AuditEvent("STOP_DISTANCE_BLOCK","Normalized SL/TP violates broker stops or freeze distance");
+      return(false);
+     }
 
    double lots=CalculateLots(stopDistance);
    if(lots<=0.0)
@@ -477,6 +485,13 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
       return(false);
      }
    ENUM_ORDER_TYPE orderType=isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+   double projectedProfit=0.0;
+   if(!OrderCalcProfit(orderType,_Symbol,lots,entry,sl,projectedProfit) ||
+      !AggregateOpenRiskAllowed(MathMax(0.0,-projectedProfit)))
+     {
+      AuditEvent("PROJECTED_RISK_BLOCK","New order would exceed aggregate open stop-risk or risk calculation failed");
+      return(false);
+     }
    if(!FreeMarginAllowed(orderType,lots,entry))
      {
       Print("MGX: free-margin safety gate rejected entry.");
@@ -536,7 +551,7 @@ bool PlaceEntry(bool isBuy,double atr)
    // Re-check shared account limits while holding the cross-chart mutex.
    bool allowed=GlobalVariableCheck(pauseKey) && GlobalVariableGet(pauseKey)<0.5 &&
                 runtimeEnabled && InpStartEnabled && InpAllowNewEntries && !dailyLock &&
-                AggregateOpenRiskAllowed() &&
+                AggregateOpenRiskAllowed(0.0) &&
                 CountOwnPositions()<InpMaxPositionsPerSymbol &&
                 CountAccountPositions()<InpMaxTotalPositions &&
                 CountTodayEntries()<InpMaxTradesPerDay;
@@ -748,7 +763,7 @@ void OnTick()
       return;
    if(!IsNewBar() || !SessionAllowed() || !SpreadAllowed())
       return;
-   if(!AggregateOpenRiskAllowed())
+   if(!AggregateOpenRiskAllowed(0.0))
       {
        AuditEvent("AGGREGATE_RISK_BLOCK","Existing open risk exceeds limit or cannot be calculated");
        return;
