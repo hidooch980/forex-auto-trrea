@@ -30,7 +30,7 @@ The deliverable is not a hosted platform. The primary user-facing artifact is th
 - New-entry inputs default to false and runtime controls are present.
 - The EA contains an EMA/RSI baseline, ATR-based protective levels, risk/fixed-lot sizing, spread/session/margin filters, same-terminal account+Magic shared daily loss/drawdown and aggregate open SL-risk guards, cross-chart entry mutex, per-bar persistent request intent, initial-risk persistence by position identifier, local CSV deal/event audit, broker stop/freeze/tick-size checks, break-even/trailing, chart status and scoped close controls.
 - GitHub Actions source-contract tests and source ZIP packaging are configured.
-- The EA source-validation workflow completed successfully on the latest checked run.
+- The EA source-validation workflow previously passed on a checked commit; the latest Strategy Arena and documentation additions require a final branch-head CI confirmation.
 - A source identifier defect in reward/risk validation was corrected and a regression test added.
 
 ## Known limitations / open engineering risks
@@ -79,7 +79,7 @@ These are release blockers for any claim of account-wide risk control or product
 - Strategy registry with immutable strategy IDs and parameter versions.
 - Walk-forward and frozen holdout evaluation; include spread, commission, swap, slippage and latency assumptions.
 - Guard against look-ahead, survivorship bias, data leakage, overfitting and multiple-testing selection.
-- Strategy Arena compares candidates on net expectancy, drawdown, tail loss, turnover, stability and sample size; no automatic live promotion.
+- Offline Strategy Arena now compares normalized closed-trade CSV candidates on net expectancy, R multiples, profit factor, realized drawdown, fifth-percentile R and sample size. It has deterministic synthetic tests, no network/broker access and no automatic live promotion.
 
 ### P2 — Optional intelligence
 - Optional news/calendar adapter only when a permitted and verified data source is selected.
