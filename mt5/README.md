@@ -69,7 +69,7 @@ See [Strategy Arena specification](docs/STRATEGY_ARENA.md). Results below the sa
 
 ## Verification status
 
-GitHub Actions runs deterministic Python source-contract tests and packages a source ZIP. This does **not** compile MQL5 or validate broker execution. The source-validation workflow passed on commit `f6879a3e16b517f36c21b17a9e425e9743023cc6`; subsequent source/documentation changes require their own final-head checks.
+GitHub Actions runs deterministic Python source-contract tests and packages a source ZIP. This does **not** compile MQL5 or validate broker execution. The EA source-validation workflow passed on commit `a91ae2235727aaf3a057e6e2a83d59740db383e7`, including Strategy Arena unit tests. Project-wide Python checks are tracked separately.
 
 Still required:
 - MetaEditor compile with zero errors and reviewed warnings.
