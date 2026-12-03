@@ -12,7 +12,7 @@ Reviewed the current branch source for `mt5/Experts/MGX_Risk_Manager.mq5`, its P
 - A short-lived atomic Global Variable mutex serializes entry checks between chart instances sharing the same account + Magic Number.
 - Processed-bar timestamp and per-bar request intent persist in terminal Global Variables to suppress duplicate sends for the same symbol/timeframe bar after restart.
 - Initial risk is stored by position identifier so R-multiple calculations do not use the moving SL after break-even/trailing. Missing state is logged and falls back to current SL distance.
-- Aggregate open SL risk is estimated in account currency with `OrderCalcProfit`; a matching-Magic position without an SL or an uncalculable risk blocks new entries.
+- Aggregate open SL risk is estimated in account currency with `OrderCalcProfit`, including projected risk for the proposed new order; a matching-Magic position without an SL or an uncalculable risk blocks new entries.
 - Local CSV audit records order intents/results, deal events, risk locks, pause changes and SL changes. Files remain in the local terminal's `MQL5/Files`.
 - Price normalization uses symbol tick size; entry and SL-modification distance checks consider broker stops and freeze levels.
 - Partial-fill retcodes are recognized; order/deal events are logged through `OnTradeTransaction`.
@@ -30,7 +30,7 @@ Initial risk is persisted by position identifier and recovered on trade-deal eve
 
 ### F-03 — Uncertain broker response reconciliation is incomplete
 **Severity:** High  
-A persistent request intent per symbol/timeframe bar, last-bar persistence and an atomic same-terminal mutex reduce routine duplicate submissions. They do not prove whether a broker accepted an order after a timeout or ambiguous server response. The operator must reconcile orders, positions, deals and history before any manual retry. A complete request-state machine is still required.
+A persistent request intent per symbol/timeframe bar, last-bar persistence and an atomic same-terminal mutex reduce routine duplicate submissions. Shared pause and risk limits are rechecked while holding the mutex. They do not prove whether a broker accepted an order after a timeout or ambiguous server response. The operator must reconcile orders, positions, deals and history before any manual retry. A complete request-state machine is still required.
 
 ### F-04 — Broker constraints are source-implemented but not broker-verified
 **Severity:** High  
