@@ -67,7 +67,7 @@ These are release blockers for any claim of account-wide risk control or product
 - Add request lifecycle state and duplicate-order prevention for uncertain retcodes/restarts.
 - Clarify and implement account-wide vs per-symbol risk scopes as explicit configuration, defaulting to account-wide limits.
 - Add account-wide open-risk and exposure limits; fail closed if symbol tick-value or conversion data is unavailable.
-- Make emergency pause block all new requests; make close control show exact scope and confirmation state.
+- Shared emergency pause blocks new requests; the close control shows current-symbol/Magic scope and requires a timed second-click confirmation.
 
 ### P1 — Portfolio and observability
 - Multi-symbol supervisor with total open risk, per-currency exposure, correlated exposure and concentration caps.
