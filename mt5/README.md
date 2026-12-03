@@ -60,3 +60,7 @@ GitHub Actions runs deterministic Python source-contract tests and packages the 
 - Broker fills, commissions, swaps, gaps, slippage and execution policies can differ from backtest assumptions.
 
 Use a demo account first. No EA guarantees returns. This software is a technical tool, not financial advice.
+
+## Completion plan and source audit
+
+See [`../docs/MGX_MT5_PRODUCT_COMPLETION_PLAN.md`](../docs/MGX_MT5_PRODUCT_COMPLETION_PLAN.md) for the full module plan, new feature proposals, release gates and acceptance criteria. See [`../docs/MGX_MT5_TECHNICAL_AUDIT.md`](../docs/MGX_MT5_TECHNICAL_AUDIT.md) for known source-level risks and remediation order. These documents deliberately distinguish design/source/CI status from MetaEditor compile, Strategy Tester, demo and production evidence.
