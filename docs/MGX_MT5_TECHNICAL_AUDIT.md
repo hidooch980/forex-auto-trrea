@@ -1,76 +1,67 @@
-# MGX MT5 Technical Audit — Baseline 1.00
+# MGX MT5 Technical Audit — Post-remediation source review
 
-## Scope
+## Scope and evidence boundary
 
-Reviewed source: `mt5/Experts/MGX_Risk_Manager.mq5` and `mt5/tests/test_ea_source.py` on branch `mgx/metatrader-ea-offline-v1`.
+Reviewed the current branch source for `mt5/Experts/MGX_Risk_Manager.mq5`, its Python source-contract tests and its local-only documentation. This is a source review only. It is not a MetaEditor compile, Strategy Tester run, broker-demo test, device test or financial-performance assessment.
 
-This is a source review only. It is not a MetaEditor compile, Strategy Tester run, broker-demo test, or financial-performance assessment.
+## Implemented source controls
 
-## Positive controls observed
+- Two independent entry inputs default to false; chart runtime switch and MT5 terminal/account permissions are additional gates.
+- Same-terminal shared pause state is keyed by account login + Magic Number and fails closed if absent.
+- Daily equity baseline, peak drawdown state, total-position cap, daily entry count and aggregate open SL risk are shared across symbols for the same account + Magic Number.
+- A short-lived atomic Global Variable mutex serializes entry checks between chart instances sharing the same account + Magic Number.
+- Processed-bar timestamp and per-bar request intent persist in terminal Global Variables to suppress duplicate sends for the same symbol/timeframe bar after restart.
+- Initial risk is stored by position identifier so R-multiple calculations do not use the moving SL after break-even/trailing. Missing state is logged and falls back to current SL distance.
+- Aggregate open SL risk is estimated in account currency with `OrderCalcProfit`; a matching-Magic position without an SL or an uncalculable risk blocks new entries.
+- Local CSV audit records order intents/results, deal events, risk locks, pause changes and SL changes. Files remain in the local terminal's `MQL5/Files`.
+- Price normalization uses symbol tick size; entry and SL-modification distance checks consider broker stops and freeze levels.
+- Partial-fill retcodes are recognized; order/deal events are logged through `OnTradeTransaction`.
+- No HTTP, WebRequest, sockets, hosted API, VPS dependency, martingale or grid recovery logic is present.
 
-- Two independent new-entry inputs default to false.
-- Runtime entry toggle, terminal/account trade permission checks and daily lock exist.
-- No HTTP/WebRequest/socket client appears in the EA source.
-- No martingale/grid/recovery multiplier logic appears.
-- Position management is scoped to the chart symbol and, by default, this EA's Magic Number.
-- Volume normalization uses broker min/max/step and tick-value/tick-size inputs.
-- Entry attempts inspect trade result retcodes.
-- Daily baseline and equity peak are persisted in terminal Global Variables.
+## Remaining findings
 
-## Findings
-
-### F-01 — Risk aggregation is not account-wide
+### F-01 — Risk aggregation boundary
 **Severity:** High  
-**Evidence:** Global-variable key includes account login, Magic Number and `_Symbol`; position and deal counters filter the current chart symbol and Magic Number.  
-**Impact:** Several charts/symbols or multiple EA instances can each consume their own configured daily loss, drawdown and trade-count budget.  
-**Required remediation:** Introduce a shared account-level risk coordinator and explicit per-account/per-strategy/per-symbol budgets. Reserve risk atomically before sending a request. Fail closed if shared state is unavailable.
+Risk is shared only inside one MT5 terminal for one account login and one Magic Number. Manual positions, other Magic Numbers, other terminals/devices and other MT5 installations are not included. No cross-terminal portfolio coordinator exists.
 
-### F-02 — R multiple is not stable after SL modification
-**Severity:** High  
-**Evidence:** `ManagePositions` calculates risk as `MathAbs(open-sl)`; after break-even/trailing changes SL, the denominator shrinks.  
-**Impact:** Later break-even/trailing thresholds no longer refer to original initial risk.  
-**Required remediation:** Persist immutable initial risk distance/cash per position identifier at entry; recover it after restart; never derive initial R from the moving stop.
-
-### F-03 — No durable duplicate-request protection
-**Severity:** High  
-**Evidence:** No durable request intent/idempotency record is written before `trade.Buy/Sell`.  
-**Impact:** A timeout or uncertain response can leave the terminal unable to distinguish an accepted order from a failed request; retries may duplicate exposure.  
-**Required remediation:** Persist request intent and a deterministic request key before send; reconcile active orders/deals/history after uncertain retcodes and restart; do not retry until reconciled.
-
-### F-04 — Broker stop/freeze constraints need stronger validation
-**Severity:** High  
-**Evidence:** Entry SL/TP is based on ask/bid entry price and stops level; no explicit freeze-level handling is present.  
-**Impact:** Broker-specific stop distance, spread, tick-size and freeze constraints may reject orders or modifications.  
-**Required remediation:** Validate current quote side, stops level, freeze level, tick-size rounding, trade mode and filling policy before request; test per broker/symbol.
-
-### F-05 — Daily loss lock does not close positions
+### F-02 — Initial-risk recovery is best-effort if local state is missing
 **Severity:** Medium  
-**Evidence:** `RefreshRiskState` sets `dailyLock`; `OnTick` returns before new entries but continues position management.  
-**Impact:** Existing positions remain exposed after threshold breach. This may be intentional, but must not be described as a hard liquidation stop.  
-**Required remediation:** Keep default behavior as block-new-entries; expose a separately configured emergency liquidation policy with explicit confirmation and demo validation. Do not silently auto-liquidate.
+Initial risk is persisted by position identifier and recovered on trade-deal events. If terminal Global Variables are manually deleted or unavailable after an abnormal sequence, fallback uses the current stop distance; the original R baseline may not be reconstructable.
 
-### F-06 — No portfolio exposure or correlated-risk cap
+### F-03 — Uncertain broker response reconciliation is incomplete
 **Severity:** High  
-**Evidence:** Current position count and risk calculations are chart-symbol scoped.  
-**Impact:** Correlated symbols and repeated currency exposures can accumulate.  
-**Required remediation:** Add account-level total open risk, currency exposure, concentration and correlation limits.
+A persistent request intent per symbol/timeframe bar, last-bar persistence and an atomic same-terminal mutex reduce routine duplicate submissions. They do not prove whether a broker accepted an order after a timeout or ambiguous server response. The operator must reconcile orders, positions, deals and history before any manual retry. A complete request-state machine is still required.
 
-### F-07 — Local state key and persistence boundary
+### F-04 — Broker constraints are source-implemented but not broker-verified
+**Severity:** High  
+Tick-size normalization and stops/freeze-level checks are present. Trade mode and filling policy are inspected/configured. Broker-specific execution modes, dynamic stop levels, requotes, gaps, partial fills and freeze behavior still require MetaEditor and demo testing.
+
+### F-05 — Daily loss / drawdown lock does not liquidate open positions
 **Severity:** Medium  
-**Evidence:** Terminal Global Variables are local to the terminal installation and keyed by account/Magic/symbol.  
-**Impact:** State is not synchronized across devices or terminals; manual deletion or terminal migration can reset baselines.  
-**Required remediation:** Detect missing/inconsistent state; initialize safely; expose state health; document migration/backup and avoid assuming cross-device synchronization.
+By design the lock blocks new entries and continues protective position management. It does not automatically close open positions. This must not be described as a hard liquidation guarantee.
 
-### F-08 — Static test regex needs correct word-boundary expression
-**Severity:** Low  
-**Evidence:** Existing test uses a double-escaped raw regex pattern for the stale identifier check.  
-**Impact:** It does not express the intended Python regex word boundary.  
-**Required remediation:** Use `r"\bInpRewardRisk\b"` and keep a regression assertion for the declared identifier.
+### F-06 — Portfolio exposure model remains incomplete
+**Severity:** High  
+Aggregate open stop-risk is estimated for positions with this Magic Number using broker profit conversion. Currency exposure, correlation, concentration, manual trades and other Magic Numbers are not included.
+
+### F-07 — Local persistence is not cross-device or tamper-proof
+**Severity:** Medium  
+Global Variables and CSV audit files are local to the MT5 terminal installation. They are not cryptographically immutable, remotely backed up or synchronized. A terminal migration needs an explicit backup/restore procedure.
+
+### F-08 — Strategy performance has not been validated
+**Severity:** High  
+EMA/RSI/ATR is a transparent baseline only. No Strategy Tester, out-of-sample, walk-forward, costs, demo forward or independent profitability evidence is attached.
 
 ## Release decision
 
-**Decision: NOT READY for live trading.**
+**NOT READY for live trading.** Source safeguards have improved, but compilation and broker execution remain unverified. Keep both new-entry inputs false and keep live trading disabled until all release gates pass.
 
-The EA is a source-level baseline with useful safeguards, but account-wide risk, initial-risk persistence, duplicate-request reconciliation, broker constraint handling and portfolio exposure are still unresolved. Compile and runtime evidence are also missing.
+## Remaining implementation / verification order
 
-Recommended next implementation sequence: F-08 test correction, F-02 initial-risk persistence, F-04 broker validation, F-03 request reconciliation, then F-01/F-06 shared account risk coordinator. Keep new entries disabled by default throughout.
+1. Run latest GitHub Actions source tests and inspect the source ZIP artifact.
+2. Compile exact branch commit in MetaEditor; fix every compiler error and review warnings.
+3. Run Strategy Tester across symbols/timeframes with spread, commission, swap and slippage assumptions.
+4. Demo-test netting/hedging, partial fills, ambiguous responses, restarts, disconnections, daily rollover, stop/freeze constraints and cross-chart concurrency.
+5. Complete broker order-state reconciliation and account/currency/correlation exposure controls.
+6. Independent security and risk review.
+7. Only then consider a separately approved release; never auto-enable live trading.
