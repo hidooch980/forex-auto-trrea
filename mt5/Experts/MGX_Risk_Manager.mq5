@@ -1,0 +1,573 @@
+//+------------------------------------------------------------------+
+//| MGX MetaTrader 5 Risk Manager EA                                 |
+//| Research-first, local-terminal execution only.                   |
+//| No VPS, hosted API, domain, remote database or external feed.    |
+//+------------------------------------------------------------------+
+#property strict
+#property version   "1.00"
+#property description "MGX MT5 EA: EMA/RSI signal, ATR protection, risk sizing and local safeguards."
+
+#include <Trade/Trade.mqh>
+
+enum ENUM_MGX_LOT_MODE
+  {
+   MGX_LOT_RISK_PERCENT=0,
+   MGX_LOT_FIXED=1
+  };
+
+input group "01 - Trading permissions"
+input bool               InpStartEnabled=false;       // Must be explicitly enabled on chart
+input bool               InpAllowNewEntries=false;     // Independent second gate
+input bool               InpAllowLong=true;
+input bool               InpAllowShort=true;
+input ulong              InpMagicNumber=63012026;
+input int                InpDeviationPoints=20;
+input bool               InpManageOnlyThisMagic=true;  // Never manage manual/other-EA positions
+
+input group "02 - Position sizing"
+input ENUM_MGX_LOT_MODE  InpLotMode=MGX_LOT_RISK_PERCENT;
+input double             InpRiskPercent=0.25;
+input double             InpFixedLots=0.01;
+input double             InpMaxLots=1.00;
+input double             InpMinFreeMarginPercent=30.0;
+
+input group "03 - Capital protection"
+input double             InpMaxDailyLossPercent=1.0;
+input double             InpMaxEquityDrawdownPercent=5.0;
+input int                InpMaxPositionsPerSymbol=1;
+input int                InpMaxTradesPerDay=3;
+input bool               InpStopAfterDailyLoss=true;
+
+input group "04 - Market filters"
+input int                InpMaxSpreadPoints=30;
+input bool               InpUseTradingSession=false;
+input int                InpSessionStartHour=7;        // Broker server time
+input int                InpSessionEndHour=20;         // Broker server time
+
+input group "05 - Signal (baseline strategy, not a profit guarantee)"
+input ENUM_TIMEFRAMES    InpSignalTimeframe=PERIOD_M15;
+input int                InpFastEMA=20;
+input int                InpSlowEMA=50;
+input int                InpRSIPeriod=14;
+input double             InpRSIBuyMin=52.0;
+input double             InpRSIBuyMax=70.0;
+input double             InpRSISellMin=30.0;
+input double             InpRSISellMax=48.0;
+
+input group "06 - Stop loss and take profit"
+input int                InpATRPeriod=14;
+input double             InpATRStopMultiplier=2.0;
+input double             InpRewardRiskRatio=2.0;
+input int                InpMinStopPoints=50;
+
+input group "07 - Position management"
+input bool               InpUseBreakEven=true;
+input double             InpBreakEvenAtR=1.0;
+input int                InpBreakEvenOffsetPoints=2;
+input bool               InpUseTrailingStop=true;
+input double             InpTrailingStartR=1.5;
+input double             InpTrailingATRMultiplier=1.5;
+
+CTrade trade;
+int fastHandle=INVALID_HANDLE;
+int slowHandle=INVALID_HANDLE;
+int rsiHandle=INVALID_HANDLE;
+int atrHandle=INVALID_HANDLE;
+bool runtimeEnabled=false;
+bool dailyLock=false;
+datetime lastBarTime=0;
+double initialRiskDistance=0.0;
+string buttonToggle="MGX_EA_TOGGLE";
+string buttonClose="MGX_EA_CLOSE";
+string gvPrefix="MGX_EA_";
+int currentDayKey=0;
+double dayStartEquity=0.0;
+double equityPeak=0.0;
+
+//+------------------------------------------------------------------+
+int DayKey(datetime value)
+  {
+   MqlDateTime dt;
+   TimeToStruct(value,dt);
+   return(dt.year*10000+dt.mon*100+dt.day);
+  }
+//+------------------------------------------------------------------+
+string StateKey(string suffix)
+  {
+   return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+_Symbol+"_"+suffix);
+  }
+//+------------------------------------------------------------------+
+void SaveRiskState()
+  {
+   GlobalVariableSet(StateKey("DAY"),(double)currentDayKey);
+   GlobalVariableSet(StateKey("DAY_EQ"),dayStartEquity);
+   GlobalVariableSet(StateKey("PEAK_EQ"),equityPeak);
+  }
+//+------------------------------------------------------------------+
+void LoadRiskState()
+  {
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   int today=DayKey(TimeCurrent());
+   string dayKey=StateKey("DAY");
+   string dayEqKey=StateKey("DAY_EQ");
+   string peakKey=StateKey("PEAK_EQ");
+
+   if(GlobalVariableCheck(dayKey) && (int)GlobalVariableGet(dayKey)==today &&
+      GlobalVariableCheck(dayEqKey))
+     {
+      currentDayKey=today;
+      dayStartEquity=GlobalVariableGet(dayEqKey);
+     }
+   else
+     {
+      currentDayKey=today;
+      dayStartEquity=equity;
+     }
+
+   equityPeak=GlobalVariableCheck(peakKey) ? MathMax(GlobalVariableGet(peakKey),equity) : equity;
+   SaveRiskState();
+  }
+//+------------------------------------------------------------------+
+void RefreshRiskState()
+  {
+   int today=DayKey(TimeCurrent());
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   if(today!=currentDayKey)
+     {
+      currentDayKey=today;
+      dayStartEquity=equity;
+      dailyLock=false;
+     }
+   if(equity>equityPeak)
+      equityPeak=equity;
+   SaveRiskState();
+
+   if(InpMaxDailyLossPercent>0.0 && dayStartEquity>0.0)
+     {
+      double lossPct=(dayStartEquity-equity)/dayStartEquity*100.0;
+      if(lossPct>=InpMaxDailyLossPercent)
+         dailyLock=true;
+     }
+   if(InpMaxEquityDrawdownPercent>0.0 && equityPeak>0.0)
+     {
+      double ddPct=(equityPeak-equity)/equityPeak*100.0;
+      if(ddPct>=InpMaxEquityDrawdownPercent)
+         dailyLock=true;
+     }
+  }
+//+------------------------------------------------------------------+
+bool IsNewBar()
+  {
+   datetime t=iTime(_Symbol,InpSignalTimeframe,0);
+   if(t<=0 || t==lastBarTime)
+      return(false);
+   lastBarTime=t;
+   return(true);
+  }
+//+------------------------------------------------------------------+
+bool ReadValue(int handle,int buffer,int shift,double &value)
+  {
+   double data[];
+   ArraySetAsSeries(data,true);
+   if(CopyBuffer(handle,buffer,shift,1,data)!=1)
+      return(false);
+   value=data[0];
+   return(MathIsValidNumber(value));
+  }
+//+------------------------------------------------------------------+
+double NormalizePrice(double price)
+  {
+   int digits=(int)SymbolInfoInteger(_Symbol,SYMBOL_DIGITS);
+   return(NormalizeDouble(price,digits));
+  }
+//+------------------------------------------------------------------+
+double NormalizeVolume(double volume)
+  {
+   double minVol=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN);
+   double maxVol=MathMin(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX),InpMaxLots);
+   double step=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP);
+   if(step<=0.0 || maxVol<minVol)
+      return(0.0);
+   volume=MathMin(volume,maxVol);
+   volume=MathFloor(volume/step+1e-8)*step;
+   int precision=2;
+   if(step<0.01) precision=3;
+   if(step<0.001) precision=4;
+   volume=NormalizeDouble(volume,precision);
+   if(volume<minVol)
+      return(0.0);
+   return(volume);
+  }
+//+------------------------------------------------------------------+
+double CalculateLots(double stopDistance)
+  {
+   if(InpLotMode==MGX_LOT_FIXED)
+      return(NormalizeVolume(InpFixedLots));
+   if(InpRiskPercent<=0.0 || stopDistance<=0.0)
+      return(0.0);
+
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   double riskCash=equity*InpRiskPercent/100.0;
+   double tickSize=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_SIZE);
+   double tickValue=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_VALUE_LOSS);
+   if(tickValue<=0.0)
+      tickValue=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_VALUE);
+   if(tickSize<=0.0 || tickValue<=0.0)
+      return(0.0);
+
+   double lossPerLot=(stopDistance/tickSize)*tickValue;
+   if(lossPerLot<=0.0)
+      return(0.0);
+   return(NormalizeVolume(riskCash/lossPerLot));
+  }
+//+------------------------------------------------------------------+
+bool SessionAllowed()
+  {
+   if(!InpUseTradingSession)
+      return(true);
+   MqlDateTime dt;
+   TimeToStruct(TimeCurrent(),dt);
+   if(InpSessionStartHour==InpSessionEndHour)
+      return(true);
+   if(InpSessionStartHour<InpSessionEndHour)
+      return(dt.hour>=InpSessionStartHour && dt.hour<InpSessionEndHour);
+   return(dt.hour>=InpSessionStartHour || dt.hour<InpSessionEndHour);
+  }
+//+------------------------------------------------------------------+
+bool SpreadAllowed()
+  {
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol,tick) || tick.ask<=0.0 || tick.bid<=0.0)
+      return(false);
+   double spread=(tick.ask-tick.bid)/_Point;
+   return(spread<=InpMaxSpreadPoints);
+  }
+//+------------------------------------------------------------------+
+int CountOwnPositions()
+  {
+   int count=0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+     {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket==0 || !PositionSelectByTicket(ticket))
+         continue;
+      if(PositionGetString(POSITION_SYMBOL)!=_Symbol)
+         continue;
+      if(InpManageOnlyThisMagic && (ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
+         continue;
+      count++;
+     }
+   return(count);
+  }
+//+------------------------------------------------------------------+
+int CountTodayEntries()
+  {
+   MqlDateTime dt;
+   TimeToStruct(TimeCurrent(),dt);
+   dt.hour=0; dt.min=0; dt.sec=0;
+   datetime from=StructToTime(dt);
+   if(!HistorySelect(from,TimeCurrent()))
+      return(0);
+   int count=0;
+   for(int i=0;i<HistoryDealsTotal();i++)
+     {
+      ulong deal=HistoryDealGetTicket(i);
+      if(deal==0)
+         continue;
+      if(HistoryDealGetString(deal,DEAL_SYMBOL)!=_Symbol)
+         continue;
+      if((ulong)HistoryDealGetInteger(deal,DEAL_MAGIC)!=InpMagicNumber)
+         continue;
+      ENUM_DEAL_ENTRY entry=(ENUM_DEAL_ENTRY)HistoryDealGetInteger(deal,DEAL_ENTRY);
+      if(entry==DEAL_ENTRY_IN || entry==DEAL_ENTRY_INOUT)
+         count++;
+     }
+   return(count);
+  }
+//+------------------------------------------------------------------+
+bool FreeMarginAllowed(ENUM_ORDER_TYPE orderType,double lots,double price)
+  {
+   double required=0.0;
+   if(!OrderCalcMargin(orderType,_Symbol,lots,price,required))
+      return(false);
+   double freeMargin=AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   if(equity<=0.0)
+      return(false);
+   if(freeMargin-required < equity*InpMinFreeMarginPercent/100.0)
+      return(false);
+   return(true);
+  }
+//+------------------------------------------------------------------+
+bool GetSignal(bool &buySignal,bool &sellSignal,double &atrValue)
+  {
+   buySignal=false;
+   sellSignal=false;
+   double fast1,fast2,slow1,slow2,rsi;
+   if(!ReadValue(fastHandle,0,1,fast1) || !ReadValue(fastHandle,0,2,fast2) ||
+      !ReadValue(slowHandle,0,1,slow1) || !ReadValue(slowHandle,0,2,slow2) ||
+      !ReadValue(rsiHandle,0,1,rsi) || !ReadValue(atrHandle,0,1,atrValue))
+      return(false);
+   if(atrValue<=0.0)
+      return(false);
+
+   buySignal=(fast2<=slow2 && fast1>slow1 && rsi>=InpRSIBuyMin && rsi<=InpRSIBuyMax);
+   sellSignal=(fast2>=slow2 && fast1<slow1 && rsi>=InpRSISellMin && rsi<=InpRSISellMax);
+   return(true);
+  }
+//+------------------------------------------------------------------+
+bool PlaceEntry(bool isBuy,double atr)
+  {
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol,tick))
+      return(false);
+   double minStop=MathMax((double)InpMinStopPoints*_Point,
+                          (double)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL)*_Point);
+   double stopDistance=MathMax(atr*InpATRStopMultiplier,minStop);
+   double entry=isBuy ? tick.ask : tick.bid;
+   double sl=isBuy ? entry-stopDistance : entry+stopDistance;
+   double tp=isBuy ? entry+stopDistance*InpRewardRiskRatio : entry-stopDistance*InpRewardRiskRatio;
+   sl=NormalizePrice(sl);
+   tp=NormalizePrice(tp);
+
+   double lots=CalculateLots(stopDistance);
+   if(lots<=0.0)
+     {
+      Print("MGX: volume calculation returned zero; entry rejected.");
+      return(false);
+     }
+   ENUM_ORDER_TYPE orderType=isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+   if(!FreeMarginAllowed(orderType,lots,entry))
+     {
+      Print("MGX: free-margin safety gate rejected entry.");
+      return(false);
+     }
+
+   bool ok=false;
+   if(isBuy)
+      ok=trade.Buy(lots,_Symbol,0.0,sl,tp,"MGX EMA-RSI-ATR");
+   else
+      ok=trade.Sell(lots,_Symbol,0.0,sl,tp,"MGX EMA-RSI-ATR");
+
+   if(!ok || (trade.ResultRetcode()!=TRADE_RETCODE_DONE &&
+              trade.ResultRetcode()!=TRADE_RETCODE_PLACED))
+     {
+      PrintFormat("MGX: order rejected. retcode=%u %s",
+                  trade.ResultRetcode(),trade.ResultRetcodeDescription());
+      return(false);
+     }
+   initialRiskDistance=stopDistance;
+   PrintFormat("MGX: order accepted by terminal. side=%s lots=%.3f SL=%.*f TP=%.*f",
+               isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp);
+   return(true);
+  }
+//+------------------------------------------------------------------+
+void ManagePositions()
+  {
+   double atr;
+   if(!ReadValue(atrHandle,0,1,atr) || atr<=0.0)
+      return;
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol,tick))
+      return;
+
+   for(int i=PositionsTotal()-1;i>=0;i--)
+     {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket==0 || !PositionSelectByTicket(ticket))
+         continue;
+      if(PositionGetString(POSITION_SYMBOL)!=_Symbol)
+         continue;
+      if(InpManageOnlyThisMagic && (ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
+         continue;
+
+      ENUM_POSITION_TYPE type=(ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+      double open=PositionGetDouble(POSITION_PRICE_OPEN);
+      double sl=PositionGetDouble(POSITION_SL);
+      double tp=PositionGetDouble(POSITION_TP);
+      double current=type==POSITION_TYPE_BUY ? tick.bid : tick.ask;
+      double risk=MathAbs(open-sl);
+      if(risk<=0.0)
+         continue;
+      double profitDistance=type==POSITION_TYPE_BUY ? current-open : open-current;
+      double rMultiple=profitDistance/risk;
+      double newSL=sl;
+
+      if(InpUseBreakEven && rMultiple>=InpBreakEvenAtR)
+        {
+         double be=type==POSITION_TYPE_BUY ?
+                   open+InpBreakEvenOffsetPoints*_Point :
+                   open-InpBreakEvenOffsetPoints*_Point;
+         if(type==POSITION_TYPE_BUY && (sl==0.0 || be>newSL))
+            newSL=be;
+         if(type==POSITION_TYPE_SELL && (sl==0.0 || be<newSL))
+            newSL=be;
+        }
+
+      if(InpUseTrailingStop && rMultiple>=InpTrailingStartR)
+        {
+         double trail=type==POSITION_TYPE_BUY ?
+                      current-atr*InpTrailingATRMultiplier :
+                      current+atr*InpTrailingATRMultiplier;
+         if(type==POSITION_TYPE_BUY && trail>newSL)
+            newSL=trail;
+         if(type==POSITION_TYPE_SELL && (newSL==0.0 || trail<newSL))
+            newSL=trail;
+        }
+
+      newSL=NormalizePrice(newSL);
+      bool improves=(type==POSITION_TYPE_BUY && newSL>sl+_Point) ||
+                    (type==POSITION_TYPE_SELL && (sl==0.0 || newSL<sl-_Point));
+      if(improves)
+        {
+         int stops=(int)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL);
+         if(type==POSITION_TYPE_BUY && (tick.bid-newSL)<stops*_Point)
+            continue;
+         if(type==POSITION_TYPE_SELL && (newSL-tick.ask)<stops*_Point)
+            continue;
+         if(!trade.PositionModify(ticket,newSL,tp))
+            PrintFormat("MGX: position modify failed ticket=%I64u ret=%u",
+                        ticket,trade.ResultRetcode());
+        }
+     }
+  }
+//+------------------------------------------------------------------+
+void CreateButton(string name,string label,int y,color background)
+  {
+   if(ObjectFind(0,name)>=0)
+      ObjectDelete(0,name);
+   ObjectCreate(0,name,OBJ_BUTTON,0,0,0);
+   ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
+   ObjectSetInteger(0,name,OBJPROP_XDISTANCE,12);
+   ObjectSetInteger(0,name,OBJPROP_YDISTANCE,y);
+   ObjectSetInteger(0,name,OBJPROP_XSIZE,180);
+   ObjectSetInteger(0,name,OBJPROP_YSIZE,26);
+   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,background);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,clrWhite);
+   ObjectSetInteger(0,name,OBJPROP_BORDER_COLOR,clrDimGray);
+   ObjectSetString(0,name,OBJPROP_TEXT,label);
+  }
+//+------------------------------------------------------------------+
+void UpdatePanel()
+  {
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   double dailyLoss=dayStartEquity>0.0 ? (dayStartEquity-equity)/dayStartEquity*100.0 : 0.0;
+   double drawdown=equityPeak>0.0 ? (equityPeak-equity)/equityPeak*100.0 : 0.0;
+   string mode=runtimeEnabled && InpAllowNewEntries && !dailyLock ? "ARMED" : "SAFE / PAUSED";
+   Comment("MGX MT5 RISK MANAGER\n",
+           "Mode: ",mode," | Symbol: ",_Symbol," | TF: ",EnumToString(InpSignalTimeframe),"\n",
+           "Equity: ",DoubleToString(equity,2)," | Daily loss: ",DoubleToString(dailyLoss,2),"%\n",
+           "Peak drawdown: ",DoubleToString(drawdown,2),"% | Positions: ",CountOwnPositions(),"\n",
+           "Trades today: ",CountTodayEntries()," | Spread: ",DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)," points\n",
+           "Daily lock: ",dailyLock ? "YES" : "NO"," | Magic: ",(string)InpMagicNumber,
+           "\nReminder: test on demo; no profitability guarantee.");
+   ObjectSetString(0,buttonToggle,OBJPROP_TEXT,runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES");
+  }
+//+------------------------------------------------------------------+
+int OnInit()
+  {
+   if(InpFastEMA<2 || InpSlowEMA<=InpFastEMA || InpRSIPeriod<2 ||
+      InpATRPeriod<2 || InpRiskPercent<0.0 || InpMaxLots<=0.0 ||
+      InpRewardRiskRatio<=0.0 || InpATRStopMultiplier<=0.0 ||
+      InpMaxPositionsPerSymbol<1 || InpMaxTradesPerDay<1 ||
+      InpSessionStartHour<0 || InpSessionStartHour>23 ||
+      InpSessionEndHour<0 || InpSessionEndHour>23)
+     {
+      Print("MGX: invalid input configuration.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+
+   fastHandle=iMA(_Symbol,InpSignalTimeframe,InpFastEMA,0,MODE_EMA,PRICE_CLOSE);
+   slowHandle=iMA(_Symbol,InpSignalTimeframe,InpSlowEMA,0,MODE_EMA,PRICE_CLOSE);
+   rsiHandle=iRSI(_Symbol,InpSignalTimeframe,InpRSIPeriod,PRICE_CLOSE);
+   atrHandle=iATR(_Symbol,InpSignalTimeframe,InpATRPeriod);
+   if(fastHandle==INVALID_HANDLE || slowHandle==INVALID_HANDLE ||
+      rsiHandle==INVALID_HANDLE || atrHandle==INVALID_HANDLE)
+     {
+      Print("MGX: indicator initialization failed.");
+      return(INIT_FAILED);
+     }
+
+   trade.SetExpertMagicNumber(InpMagicNumber);
+   trade.SetDeviationInPoints(InpDeviationPoints);
+   trade.SetTypeFillingBySymbol(_Symbol);
+   runtimeEnabled=InpStartEnabled && InpAllowNewEntries;
+   LoadRiskState();
+   CreateButton(buttonToggle,runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES",14,clrDarkSlateGray);
+   CreateButton(buttonClose,"CLOSE MGX POSITIONS",46,clrFireBrick);
+   UpdatePanel();
+   Print("MGX EA initialized. New entries default to disabled unless explicitly enabled.");
+   return(INIT_SUCCEEDED);
+  }
+//+------------------------------------------------------------------+
+void OnDeinit(const int reason)
+  {
+   if(fastHandle!=INVALID_HANDLE) IndicatorRelease(fastHandle);
+   if(slowHandle!=INVALID_HANDLE) IndicatorRelease(slowHandle);
+   if(rsiHandle!=INVALID_HANDLE) IndicatorRelease(rsiHandle);
+   if(atrHandle!=INVALID_HANDLE) IndicatorRelease(atrHandle);
+   ObjectDelete(0,buttonToggle);
+   ObjectDelete(0,buttonClose);
+   Comment("");
+  }
+//+------------------------------------------------------------------+
+void OnTick()
+  {
+   RefreshRiskState();
+   ManagePositions();
+   UpdatePanel();
+
+   if(!runtimeEnabled || !InpAllowNewEntries || dailyLock)
+      return;
+   if(!TerminalInfoInteger(TERMINAL_CONNECTED) ||
+      !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
+      !MQLInfoInteger(MQL_TRADE_ALLOWED) ||
+      !AccountInfoInteger(ACCOUNT_TRADE_ALLOWED))
+      return;
+   if(!IsNewBar() || !SessionAllowed() || !SpreadAllowed())
+      return;
+   if(CountOwnPositions()>=InpMaxPositionsPerSymbol ||
+      CountTodayEntries()>=InpMaxTradesPerDay)
+      return;
+
+   bool buySignal=false,sellSignal=false;
+   double atr=0.0;
+   if(!GetSignal(buySignal,sellSignal,atr))
+      return;
+   if(buySignal && InpAllowLong)
+      PlaceEntry(true,atr);
+   else if(sellSignal && InpAllowShort)
+      PlaceEntry(false,atr);
+  }
+//+------------------------------------------------------------------+
+void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
+  {
+   if(id!=CHARTEVENT_OBJECT_CLICK)
+      return;
+   if(sparam==buttonToggle)
+     {
+      runtimeEnabled=!runtimeEnabled;
+      ObjectSetInteger(0,buttonToggle,OBJPROP_STATE,false);
+      UpdatePanel();
+      Print("MGX: new-entry runtime switch=",runtimeEnabled ? "ON" : "OFF");
+     }
+   else if(sparam==buttonClose)
+     {
+      ObjectSetInteger(0,buttonClose,OBJPROP_STATE,false);
+      for(int i=PositionsTotal()-1;i>=0;i--)
+        {
+         ulong ticket=PositionGetTicket(i);
+         if(ticket==0 || !PositionSelectByTicket(ticket))
+            continue;
+         if(PositionGetString(POSITION_SYMBOL)!=_Symbol)
+            continue;
+         if(InpManageOnlyThisMagic && (ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
+            continue;
+         if(!trade.PositionClose(ticket))
+            PrintFormat("MGX: close failed ticket=%I64u ret=%u",
+                        ticket,trade.ResultRetcode());
+        }
+      UpdatePanel();
+     }
+  }
+//+------------------------------------------------------------------+
