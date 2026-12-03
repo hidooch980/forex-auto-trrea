@@ -1,12 +1,13 @@
 # MGX implementation foundation
 
-This package provides provider-neutral asset metadata validation, fail-closed research governance contracts, forecast scoring utilities and a crisis-scenario catalogue. It is not a market-data adapter, price feed, autonomous trading service, or broker integration.
+This package provides provider-neutral asset metadata validation, fail-closed research governance contracts, forecast scoring utilities, a crisis-scenario catalogue and an evidence-based broker due-diligence engine. Broker assessment consumes supplied evidence only; it is not a broker data feed, account connector or trading service.
 
 ## Modules
 
 - `registry.py`: canonical Forex/Crypto instrument metadata validation and eligible top-N snapshot checks.
 - `governance.py`: action-scoped approval evidence, expiry checks, trusted-verifier requirement and unconditional live-order denial.
 - `intelligence.py`: binary Brier score, forecast-record validation and a crisis scenario catalogue.
+- `brokers.py`: evidence-backed broker/legal-entity due diligence, weighted research scoring, stale-evidence handling, hard-stop classification and disabled MT5 handoff.
 - `tests/`: deterministic synthetic fixtures; no real market data.
 
 ## Governance integration contract
@@ -27,6 +28,17 @@ Live order actions are always denied by this foundation, even if a caller suppli
 - Quarantined and inactive records remain visible for audit but do not count toward an eligible top-N snapshot.
 - A top-N crypto snapshot is complete only when exactly N active crypto records have unique ranks 1 through N.
 - Synthetic fixtures are test-only and never substitute for provider data.
+
+## Broker Intelligence boundaries
+
+- Unknown is not pass; verified findings require evidence IDs and criterion-appropriate source types.
+- Regulator identity, withdrawal and enforcement failures can trigger hard stops.
+- Evidence older than 365 days becomes unknown in the scoring run.
+- A research score is not an endorsement or legal/safety certification.
+- MT5 handoff always has enabled=false, all account/order permissions false, no credentials and no instrument specs until independently verified from the user's actual terminal.
+- No real broker is scored by the synthetic test fixtures.
+
+See docs/MGX_BROKER_INTELLIGENCE.md.
 
 ## Run tests
 
