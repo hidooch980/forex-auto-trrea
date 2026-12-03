@@ -21,6 +21,17 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("InpRewardRiskRatio<=0.0", EA)
         self.assertNotRegex(EA, r"\bInpRewardRisk\b")
 
+    def test_account_wide_risk_state_and_entry_caps(self):
+        self.assertIn('InpMaxTotalPositions=3', EA)
+        self.assertIn('CountAccountPositions()>=InpMaxTotalPositions', EA)
+        self.assertIn('return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);', EA)
+        self.assertIn('GlobalVariableSet(pauseKey,runtimeEnabled ? 0.0 : 1.0)', EA)
+        self.assertIn('GlobalVariableGet(pauseKey)>0.5', EA)
+
+    def test_daily_trade_counter_is_magic_scoped_not_chart_symbol_scoped(self):
+        self.assertIn('int CountTodayEntries()', EA)
+        self.assertNotIn('HistoryDealGetString(deal,DEAL_SYMBOL)!=_Symbol', EA)
+
     def test_no_martingale_or_grid_logic(self):
         self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
 
