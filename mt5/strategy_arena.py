@@ -78,6 +78,17 @@ def evaluate_strategy(
     strategy_ids = {row.strategy_id for row in rows}
     if len(strategy_ids) != 1:
         raise ValueError("evaluate_strategy accepts exactly one strategy_id")
+    seen_ids: set[str] = set()
+    for row in rows:
+        if not row.trade_id or not row.strategy_id:
+            raise ValueError("trade_id and strategy_id are required")
+        if row.trade_id in seen_ids:
+            raise ValueError(f"duplicate trade_id: {row.trade_id}")
+        seen_ids.add(row.trade_id)
+        if not math.isfinite(row.net_pnl) or not math.isfinite(row.initial_risk_cash) or row.initial_risk_cash <= 0:
+            raise ValueError("PnL must be finite and initial risk must be finite and positive")
+        if row.exit_time_utc.tzinfo is None or row.exit_time_utc.utcoffset() is None:
+            raise ValueError("exit_time_utc must be timezone-aware")
     if not math.isfinite(starting_equity) or starting_equity <= 0:
         raise ValueError("starting_equity must be finite and positive")
     if min_sample < 1:
