@@ -17,6 +17,9 @@ Current evidence level: source implemented; latest code and expanded source test
 | G6 Release packaging | Exact source revision, checksum, release notes; EX5 only if compiler evidence exists | Source ZIP only |
 | G7 Live enablement | Explicit owner approval after G0-G6 and broker-specific checks | Disabled |
 
+## Additional research module
+- Offline Strategy Arena accepts normalized closed-trade CSV, calculates net expectancy/R, profit factor, realized drawdown and tail R, and always remains research-only. Synthetic unit tests are included. It does not execute trades or auto-promote a strategy.
+
 ## Architecture boundaries
 - GitHub is source control and CI artifact storage only.
 - The EA runs locally inside the user's MT5 terminal.
