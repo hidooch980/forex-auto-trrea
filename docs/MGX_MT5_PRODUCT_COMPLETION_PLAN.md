@@ -32,7 +32,7 @@ The deliverable is not a hosted platform. The primary user-facing artifact is th
 - New-entry inputs default to false and runtime controls are present.
 - The EA contains an EMA/RSI baseline, ATR-based protective levels, risk/fixed-lot sizing, spread/session/margin filters, same-terminal account+Magic shared daily loss/drawdown and aggregate open SL-risk guards, cross-chart entry mutex, per-bar persistent request intent, initial-risk persistence by position identifier, local CSV deal/event audit, broker stop/freeze/tick-size checks, break-even/trailing, chart status and scoped close controls.
 - GitHub Actions source-contract tests and source ZIP packaging are configured.
-- The EA source-validation workflow passed on commit `a91ae2235727aaf3a057e6e2a83d59740db383e7`, including the Strategy Arena unit tests. Project-wide Python checks are being verified separately.
+- The EA source-validation workflow passed on commit `a91ae2235727aaf3a057e6e2a83d59740db383e7`, including the Strategy Arena unit tests. Project-wide Python checks passed on branch head 5e552ab5398c6f170b39244855c48c4077b019ef.
 - A source identifier defect in reward/risk validation was corrected and a regression test added.
 
 ## Broker Intelligence limitations
