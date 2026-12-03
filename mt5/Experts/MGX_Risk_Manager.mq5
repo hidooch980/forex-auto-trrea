@@ -261,6 +261,9 @@ bool ReadValue(int handle,int buffer,int shift,double &value)
 double NormalizePrice(double price)
   {
    int digits=(int)SymbolInfoInteger(_Symbol,SYMBOL_DIGITS);
+   double tickSize=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_SIZE);
+   if(tickSize>0.0)
+      price=MathRound(price/tickSize)*tickSize;
    return(NormalizeDouble(price,digits));
   }
 //+------------------------------------------------------------------+
@@ -447,8 +450,16 @@ bool PlaceEntry(bool isBuy,double atr)
    MqlTick tick;
    if(!SymbolInfoTick(_Symbol,tick))
       return(false);
+   long tradeMode=SymbolInfoInteger(_Symbol,SYMBOL_TRADE_MODE);
+   if(tradeMode==SYMBOL_TRADE_MODE_DISABLED || tradeMode==SYMBOL_TRADE_MODE_CLOSEONLY)
+      return(false);
+   if((isBuy && tradeMode==SYMBOL_TRADE_MODE_SHORTONLY) ||
+      (!isBuy && tradeMode==SYMBOL_TRADE_MODE_LONGONLY))
+      return(false);
+   int stopsLevel=(int)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL);
+   int freezeLevel=(int)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_FREEZE_LEVEL);
    double minStop=MathMax((double)InpMinStopPoints*_Point,
-                          (double)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL)*_Point);
+                          (double)MathMax(stopsLevel,freezeLevel)*_Point);
    double stopDistance=MathMax(atr*InpATRStopMultiplier,minStop);
    double entry=isBuy ? tick.ask : tick.bid;
    double sl=isBuy ? entry-stopDistance : entry+stopDistance;
@@ -468,6 +479,16 @@ bool PlaceEntry(bool isBuy,double atr)
       Print("MGX: free-margin safety gate rejected entry.");
       return(false);
      }
+
+   string intentKey=SymbolStateKey("REQ_"+(string)lastBarTime);
+   if(GlobalVariableCheck(intentKey))
+     {
+      AuditEvent("DUPLICATE_SUPPRESSED","A request intent already exists for this symbol/timeframe bar");
+      return(false);
+     }
+   GlobalVariableSet(intentKey,(double)TimeCurrent());
+   AuditEvent("ORDER_INTENT",StringFormat("side=%s lots=%.3f sl=%.*f tp=%.*f",
+              isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp));
 
    bool ok=false;
    if(isBuy)
@@ -564,13 +585,22 @@ void ManagePositions()
       if(improves)
         {
          int stops=(int)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL);
-         if(type==POSITION_TYPE_BUY && (tick.bid-newSL)<stops*_Point)
+         int freeze=(int)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_FREEZE_LEVEL);
+         double minModifyDistance=(double)MathMax(stops,freeze)*_Point;
+         if(type==POSITION_TYPE_BUY && (tick.bid-newSL)<minModifyDistance)
             continue;
-         if(type==POSITION_TYPE_SELL && (newSL-tick.ask)<stops*_Point)
+         if(type==POSITION_TYPE_SELL && (newSL-tick.ask)<minModifyDistance)
             continue;
          if(!trade.PositionModify(ticket,newSL,tp))
-            PrintFormat("MGX: position modify failed ticket=%I64u ret=%u",
-                        ticket,trade.ResultRetcode());
+            {
+             AuditEvent("SL_MODIFY_REJECTED",StringFormat("ticket=%I64u retcode=%u",
+                        ticket,trade.ResultRetcode()));
+             PrintFormat("MGX: position modify failed ticket=%I64u ret=%u",
+                         ticket,trade.ResultRetcode());
+            }
+         else
+            AuditEvent("SL_MODIFIED",StringFormat("ticket=%I64u new_sl=%.*f",
+                       ticket,_Digits,newSL));
         }
      }
   }
@@ -701,6 +731,43 @@ void OnTick()
       PlaceEntry(true,atr);
    else if(sellSignal && InpAllowShort)
       PlaceEntry(false,atr);
+  }
+//+------------------------------------------------------------------+
+void OnTradeTransaction(const MqlTradeTransaction &trans,
+                        const MqlTradeRequest &request,
+                        const MqlTradeResult &result)
+  {
+   if(trans.type!=TRADE_TRANSACTION_DEAL_ADD || trans.deal==0)
+      return;
+   if(!HistoryDealSelect(trans.deal))
+      return;
+   if((ulong)HistoryDealGetInteger(trans.deal,DEAL_MAGIC)!=InpMagicNumber)
+      return;
+   string dealSymbol=HistoryDealGetString(trans.deal,DEAL_SYMBOL);
+   if(dealSymbol!=_Symbol)
+      return;
+
+   long entryType=HistoryDealGetInteger(trans.deal,DEAL_ENTRY);
+   double volume=HistoryDealGetDouble(trans.deal,DEAL_VOLUME);
+   double price=HistoryDealGetDouble(trans.deal,DEAL_PRICE);
+   double commission=HistoryDealGetDouble(trans.deal,DEAL_COMMISSION);
+   double swap=HistoryDealGetDouble(trans.deal,DEAL_SWAP);
+   double profit=HistoryDealGetDouble(trans.deal,DEAL_PROFIT);
+   AuditEvent("DEAL_EVENT",StringFormat("deal=%I64u order=%I64u entry=%d volume=%.3f price=%.*f commission=%.2f swap=%.2f profit=%.2f",
+              trans.deal,trans.order,(int)entryType,volume,_Digits,price,commission,swap,profit));
+
+   if(trans.position>0 && PositionSelectByTicket(trans.position))
+     {
+      ulong identifier=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
+      string riskKey=PositionRiskKey(identifier);
+      if(!GlobalVariableCheck(riskKey))
+        {
+         double openPrice=PositionGetDouble(POSITION_PRICE_OPEN);
+         double stopPrice=PositionGetDouble(POSITION_SL);
+         if(stopPrice>0.0)
+            GlobalVariableSet(riskKey,MathAbs(openPrice-stopPrice));
+        }
+     }
   }
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
