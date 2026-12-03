@@ -1,0 +1,43 @@
+from pathlib import Path
+import re
+import unittest
+
+EA = Path("mt5/Experts/MGX_Risk_Manager.mq5").read_text(encoding="utf-8")
+
+
+class ExpertAdvisorSourceTests(unittest.TestCase):
+    def test_trading_disabled_by_default(self):
+        self.assertIn("input bool               InpStartEnabled=false", EA)
+        self.assertIn("input bool               InpAllowNewEntries=false", EA)
+
+    def test_hard_risk_gates_present(self):
+        for token in ("InpMaxDailyLossPercent", "InpMaxEquityDrawdownPercent",
+                      "InpMaxTradesPerDay", "InpMaxPositionsPerSymbol",
+                      "InpMaxSpreadPoints", "InpMinFreeMarginPercent"):
+            self.assertIn(token, EA)
+
+    def test_no_martingale_or_grid_logic(self):
+        self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
+
+    def test_position_scope_uses_symbol_and_magic(self):
+        self.assertIn("POSITION_SYMBOL", EA)
+        self.assertIn("POSITION_MAGIC", EA)
+        self.assertIn("InpManageOnlyThisMagic", EA)
+
+    def test_protective_management_present(self):
+        for token in ("InpUseBreakEven", "InpUseTrailingStop",
+                      "PositionModify", "PositionClose"):
+            self.assertIn(token, EA)
+
+    def test_no_remote_endpoint_or_web_server(self):
+        self.assertNotRegex(EA.lower(), r"https?://|webrequest\s*\(|socketcreate\s*\(")
+
+    def test_live_trade_requires_all_runtime_gates(self):
+        for token in ("TERMINAL_CONNECTED", "TERMINAL_TRADE_ALLOWED",
+                      "MQL_TRADE_ALLOWED", "ACCOUNT_TRADE_ALLOWED",
+                      "runtimeEnabled", "dailyLock"):
+            self.assertIn(token, EA)
+
+
+if __name__ == "__main__":
+    unittest.main()
