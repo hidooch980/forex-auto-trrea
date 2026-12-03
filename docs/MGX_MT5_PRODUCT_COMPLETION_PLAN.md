@@ -28,21 +28,21 @@ The deliverable is not a hosted platform. The primary user-facing artifact is th
 
 - Standalone source exists at `mt5/Experts/MGX_Risk_Manager.mq5`.
 - New-entry inputs default to false and runtime controls are present.
-- The EA contains an EMA/RSI baseline, ATR-based protective levels, risk/fixed-lot sizing, spread/session/margin filters, daily loss and peak drawdown guards, break-even/trailing, chart status and scoped close controls.
+- The EA contains an EMA/RSI baseline, ATR-based protective levels, risk/fixed-lot sizing, spread/session/margin filters, same-terminal account+Magic shared daily loss/drawdown and aggregate open SL-risk guards, cross-chart entry mutex, per-bar persistent request intent, initial-risk persistence by position identifier, local CSV deal/event audit, broker stop/freeze/tick-size checks, break-even/trailing, chart status and scoped close controls.
 - GitHub Actions source-contract tests and source ZIP packaging are configured.
 - The EA source-validation workflow completed successfully on the latest checked run.
 - A source identifier defect in reward/risk validation was corrected and a regression test added.
 
 ## Known limitations / open engineering risks
 
-1. **Risk state is currently keyed by account + Magic Number + symbol.** Daily equity baseline and peak drawdown are therefore not account-wide across symbols or EA instances. Do not describe this as portfolio/account-wide protection.
-2. **Daily trade count is scoped to the current symbol and Magic Number**, not all account activity.
+1. **Risk aggregation boundary:** daily equity state and open stop-risk are shared across symbols only within the same MT5 terminal, account login and Magic Number. Other Magic Numbers, manual positions, other terminals and other devices are excluded; no cross-terminal portfolio coordinator exists.
+2. **Daily trade count and total position caps cover this Magic Number only.** They do not include manual trades or other EAs.
 3. **Daily loss/drawdown locks block new entries but do not liquidate open positions.** Existing broker-side SL/TP remains the per-position protection.
-4. **No aggregate open-risk, currency exposure, correlated-position, or portfolio concentration cap exists yet.**
+4. **No currency exposure, correlated-position or portfolio concentration cap exists yet.** Aggregate open SL risk uses OrderCalcProfit for matching Magic Number positions and fails closed if a position has no SL or conversion cannot be calculated.
 5. **Stop-distance validation needs broker-specific testing.** Bid/ask spread, stops level, freeze level, tick size and execution mode can cause rejected modifications or entries.
-6. **No persistent per-position initial-risk ledger exists.** R-multiple management currently infers risk from current open-to-SL distance, which changes after stop modification; this can distort later R thresholds.
-7. **No guaranteed duplicate-request idempotency key exists** across terminal restarts or uncertain broker responses.
-8. **No complete trade-event ledger / audit export exists.**
+6. **Initial risk persistence has been added by position identifier.** If the record is missing after abnormal termination or manual Global Variable deletion, fallback recovery uses the current SL distance and logs that original R history may be unavailable.
+7. **Duplicate prevention is conservative, not full broker reconciliation.** A persistent request intent per symbol/timeframe bar, persisted last-bar marker and same-terminal cross-chart mutex prevent routine repeat sends; uncertain broker responses still require reconciliation against orders/deals/history before any manual retry.
+8. **Local CSV audit logging is implemented** for entry intents/results, deal events, risk locks, pause changes and SL changes. It is not cryptographically immutable and no signed append-only ledger is implemented.
 9. **No news/calendar data source or AI/cloud signal integration is connected.**
 10. **MQL5 compilation, Strategy Tester, broker demo, restart, netting/hedging and device tests are not evidenced by Python source tests.**
 
