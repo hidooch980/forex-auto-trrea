@@ -10,6 +10,7 @@
 - GitHub Actions source workflow: `.github/workflows/mgx-mt5-ea.yml`
 - Local MetaEditor build helper: `mt5/scripts/compile_local.ps1`
 - Offline Strategy Arena: `mt5/strategy_arena.py` with deterministic tests and CSV input contract.
+- Broker Intelligence foundation: `mgx/brokers.py`; due-diligence output is documented in docs/MGX_BROKER_INTELLIGENCE.md and is not yet consumed by the EA.
 
 ## Implemented source features
 
@@ -36,7 +37,7 @@
 - Persistent per-bar intent and mutex reduce duplicate submissions but do not replace broker reconciliation after an ambiguous response.
 - Local Global Variables and CSV logs are not cryptographically immutable or cross-device synchronized.
 - The close button acts only on this EA's Magic Number on the current chart symbol.
-- No remote AI, news/calendar provider, sentiment feed, external market-data API or cloud signal bridge is connected.
+- No remote AI, news/calendar provider, sentiment feed, external market-data API or cloud signal bridge is connected. Broker Intelligence is a separate research module; it does not connect an account or alter EA execution.
 - EMA/RSI/ATR is a transparent baseline, not evidence of a validated edge or profitability.
 - No compiled `.ex5` is claimed until MetaEditor actually compiles the exact source.
 
