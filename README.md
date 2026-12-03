@@ -10,10 +10,11 @@ This repository is for source control, documentation, deterministic tests and do
 - Guide: `mt5/README.md`
 - Source safety tests: `mt5/tests/test_ea_source.py`
 - Offline Strategy Arena: `mt5/strategy_arena.py` and `mt5/docs/STRATEGY_ARENA.md`
+- Broker Intelligence: `mgx/brokers.py` and `docs/MGX_BROKER_INTELLIGENCE.md`
 - Local MetaEditor build helper: `mt5/scripts/compile_local.ps1`
 - GitHub Actions: `.github/workflows/mgx-mt5-ea.yml`
 
-The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-based sizing, same-terminal account+Magic risk aggregation, per-bar duplicate guard, cross-chart mutex, local CSV audit, break-even/trailing management and timed close confirmation. New entries are disabled by default. An offline Strategy Arena compares normalized closed-trade CSVs for research only; it cannot promote or execute strategies.
+The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-based sizing, same-terminal account+Magic risk aggregation, per-bar duplicate guard, cross-chart mutex, local CSV audit, break-even/trailing management and timed close confirmation. New entries are disabled by default. An offline Strategy Arena compares normalized closed-trade CSVs for research only; it cannot promote or execute strategies. MGX Broker Intelligence evaluates supplied broker/legal-entity evidence, flags hard stops and defines a disabled future MT5 handoff; it has not assessed real brokers or connected accounts.
 
 **Important:** GitHub stores and packages the code; it does not run MetaTrader trades. The EA runs locally inside the user's MT5 terminal. MetaEditor is required to compile the `.mq5` source into an `.ex5` binary. CI source tests are not a MetaEditor compile and are not proof of trading performance.
 
@@ -47,3 +48,4 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 
 - [MGX MT5 Product Completion Plan](docs/MGX_MT5_PRODUCT_COMPLETION_PLAN.md): module scope, recommended P0/P1/P2 work, release gates and acceptance criteria.
 - [MGX MT5 Technical Audit](docs/MGX_MT5_TECHNICAL_AUDIT.md): source-level findings and blockers; not a compile or runtime certification.
+- [MGX Broker Intelligence](docs/MGX_BROKER_INTELLIGENCE.md): due-diligence rubric, evidence hierarchy, hard stops and future EA integration contract.
