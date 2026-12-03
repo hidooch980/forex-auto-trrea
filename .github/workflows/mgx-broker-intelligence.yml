@@ -1,0 +1,29 @@
+name: MGX Broker Intelligence Tests
+
+on:
+  push:
+    branches: ["mgx/metatrader-ea-offline-v1"]
+    paths:
+      - "mgx/**"
+      - "docs/MGX_BROKER_INTELLIGENCE.md"
+      - ".github/workflows/mgx-broker-intelligence.yml"
+  pull_request:
+    paths:
+      - "mgx/**"
+      - "docs/MGX_BROKER_INTELLIGENCE.md"
+      - ".github/workflows/mgx-broker-intelligence.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  broker-intelligence-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run broker due-diligence tests
+        run: python -m unittest discover -s mgx/tests -v
