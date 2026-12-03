@@ -1,0 +1,37 @@
+name: MGX MT5 EA Source Validation
+
+on:
+  push:
+    branches: ["mgx/metatrader-ea-offline-v1"]
+    paths:
+      - "mt5/**"
+      - ".github/workflows/mgx-mt5-ea.yml"
+  pull_request:
+    paths:
+      - "mt5/**"
+      - ".github/workflows/mgx-mt5-ea.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate EA safety contracts
+        run: python -m unittest discover -s mt5/tests -v
+      - name: Package source (not a compiled EX5)
+        run: |
+          mkdir -p dist
+          zip -r dist/MGX_MT5_EA_Source.zip mt5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MGX-MT5-EA-Source
+          path: dist/MGX_MT5_EA_Source.zip
+          if-no-files-found: error
+          retention-days: 30
