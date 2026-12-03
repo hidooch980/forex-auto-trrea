@@ -9,6 +9,7 @@
 - Source-contract tests: `mt5/tests/test_ea_source.py`
 - GitHub Actions source workflow: `.github/workflows/mgx-mt5-ea.yml`
 - Local MetaEditor build helper: `mt5/scripts/compile_local.ps1`
+- Offline Strategy Arena: `mt5/strategy_arena.py` with deterministic tests and CSV input contract.
 
 ## Implemented source features
 
@@ -24,6 +25,7 @@
 - Shared pause switch for chart instances using the same account + Magic Number in one terminal.
 - Two-click, 10-second confirmation before closing this EA's positions on the current chart symbol.
 - Local CSV audit events for order intent/result, deals, risk locks, pause changes and SL modifications.
+- Offline Strategy Arena to compare normalized closed-trade CSVs using net expectancy, R multiples, profit factor, drawdown and tail-loss metrics; it is research-only and cannot promote or execute strategies.
 
 ## Important boundaries
 
@@ -54,6 +56,16 @@ powershell -ExecutionPolicy Bypass -File mt5/scripts/compile_local.ps1 -MetaEdit
 7. Keep `InpStartEnabled=false` and `InpAllowNewEntries=false` during initial testing.
 
 The PowerShell helper has not been executed in this environment. It requires a local Windows desktop installation of MetaEditor. MT5 mobile cannot compile MQL5 source.
+
+## Offline Strategy Arena
+
+Use the standard-library Python module with a normalized closed-trade CSV (net PnL after commission/swap/fees, initial cash risk and timezone-aware exit timestamp):
+
+```bash
+python mt5/strategy_arena.py path/to/closed_trades.csv --starting-equity 10000 --min-sample 30
+```
+
+See [Strategy Arena specification](docs/STRATEGY_ARENA.md). Results below the sample threshold are marked insufficient; all results remain research-only.
 
 ## Verification status
 
