@@ -59,33 +59,30 @@ These are release blockers for any claim of account-wide risk control or product
 - **G6 — Release packaging:** source ZIP plus exact EX5 only after verified compile; version, commit SHA, checksums and install guide.
 - **G7 — Live enablement:** remains disabled until all prior gates pass and the user explicitly approves. No AI component can independently enable live trading.
 
-## Recommended implementation order
+## Remaining implementation and verification order
 
 ### P0 — Safety correctness
-- Persist initial risk per position ticket/identifier and preserve it across restart.
-- Validate broker stops/freeze levels against current Bid/Ask and tick-size normalization.
-- Add request lifecycle state and duplicate-order prevention for uncertain retcodes/restarts.
-- Clarify and implement account-wide vs per-symbol risk scopes as explicit configuration, defaulting to account-wide limits.
-- Add account-wide open-risk and exposure limits; fail closed if symbol tick-value or conversion data is unavailable.
-- Shared emergency pause blocks new requests; the close control shows current-symbol/Magic scope and requires a timed second-click confirmation.
+- **Source Implemented / CI Source Tested:** initial risk is stored by position identifier and used for stable R-multiple calculations. Recovery from deleted/missing state remains best-effort.
+- **Source Implemented / CI Source Tested:** tick-size normalization, trade-mode checks and stops/freeze-distance validation. Broker-specific runtime behavior still needs demo evidence.
+- **Partially Implemented:** persistent last-bar marker, per-bar request intent and atomic same-terminal cross-chart mutex reduce duplicate submissions. Full order-state reconciliation after ambiguous broker responses is still missing.
+- **Partially Implemented:** shared account controls cover one MT5 terminal + account login + Magic Number across symbols. They do not include manual positions, other Magic Numbers or other terminals.
+- **Partially Implemented:** aggregate open SL risk and projected new-order risk are estimated in account currency for matching Magic Number positions. Currency exposure, correlation, concentration and other EA/manual exposure remain unimplemented.
+- **Source Implemented / CI Source Tested:** shared fail-closed pause and two-click/10-second close confirmation for this Magic Number on the current chart symbol. Broker-side emergency liquidation is not provided.
 
 ### P1 — Portfolio and observability
-- Multi-symbol supervisor with total open risk, per-currency exposure, correlated exposure and concentration caps.
-- Append-only local trade-decision ledger: timestamp UTC/server-time offset, symbol, timeframe, strategy/version, input snapshot, signal, risk decision, request ID, broker retcode, deal/order IDs, fills, modifications and close reason.
-- Export CSV/JSON locally from the terminal; no remote upload by default.
-- Daily/weekly reports net of commission, swap and fees; distinguish realized/unrealized PnL.
+- **Partially Implemented:** local CSV audit captures order intents/results, deal events, risk locks, pause changes and SL modifications. It is not cryptographically immutable, does not upload, and does not yet provide a complete reconciled lifecycle ledger.
+- **Not Implemented:** cross-Magic / manual-trade portfolio supervisor with currency exposure, correlated exposure and concentration caps.
+- **Not Implemented:** local daily/weekly reports that reconcile realized/unrealized PnL, commission, swap and fees across all account positions.
 
 ### P1 — Strategy validation
-- Strategy registry with immutable strategy IDs and parameter versions.
-- Walk-forward and frozen holdout evaluation; include spread, commission, swap, slippage and latency assumptions.
-- Guard against look-ahead, survivorship bias, data leakage, overfitting and multiple-testing selection.
-- Offline Strategy Arena now compares normalized closed-trade CSV candidates on net expectancy, R multiples, profit factor, realized drawdown, fifth-percentile R and sample size. It has deterministic synthetic tests, no network/broker access and no automatic live promotion.
+- **Source Implemented / CI Source Tested:** offline Strategy Arena compares normalized closed-trade CSVs on net expectancy, R multiples, profit factor, realized drawdown, fifth-percentile R and sample size. It cannot auto-promote or execute strategies.
+- **Not Implemented:** automatic MT5 history export/reconciliation into the Arena input schema.
+- **Not Implemented:** complete walk-forward/frozen-holdout orchestration, multiple-testing correction and slippage/latency modeling. These remain mandatory before strategy selection.
 
 ### P2 — Optional intelligence
-- Optional news/calendar adapter only when a permitted and verified data source is selected.
-- Separate facts, interpretations, forecasts and rumors; stale or missing calendar data must fail closed for news-sensitive strategies.
-- Council outputs must include source IDs, timestamp, data quality, bull/base/bear cases, invalidation, confidence calibration and NO-TRADE.
-- No claim that AI predicts markets reliably; AI is advisory and cannot bypass the EA risk engine.
+- **Design Specified / Not Connected:** news/calendar adapter only after a permitted, verified source is selected.
+- **Design Specified / Not Connected:** fact/interpretation/forecast/rumor separation and council outputs with source IDs, timestamps, data quality, bull/base/bear cases, invalidation, confidence calibration and NO-TRADE.
+- AI remains advisory and cannot bypass the EA risk engine or independently enable live trading.
 
 ## Acceptance criteria
 
