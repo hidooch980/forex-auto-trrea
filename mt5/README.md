@@ -7,8 +7,8 @@
 - EMA crossover with RSI confirmation, using completed candles.
 - ATR-based stop-loss and reward/risk take-profit.
 - Risk-percent or fixed-lot sizing with symbol tick-value/tick-size and broker volume-step checks.
-- Daily equity loss lock and peak-equity drawdown lock.
-- Spread, session, free-margin, max-position and max-entry-per-day guards.
+- Account-wide (same account + Magic Number) daily equity loss lock and peak-equity drawdown lock shared across chart symbols.
+- Spread, session, free-margin, per-symbol position cap, account-wide total-position cap and account-wide max-entry-per-day guards.
 - Break-even and ATR trailing-stop management.
 - Symbol and Magic Number position isolation by default.
 - On-chart status, pause/resume new entries and close-current-symbol MGX positions.
@@ -52,8 +52,8 @@ GitHub Actions runs deterministic Python source-contract tests and packages the 
 - No martingale, grid, averaging-down or recovery multiplier.
 - New entries disabled by default.
 - Position management is limited to the current chart symbol; with default settings it is limited to this EA's Magic Number.
-- The daily equity baseline and peak are local terminal Global Variables keyed by account, magic and symbol. They are not shared across machines, accounts or symbols.
-- The max trades/day counter is scoped to the current chart symbol and Magic Number.
+- The daily equity baseline, peak and pause switch are local terminal Global Variables keyed by account and Magic Number; chart instances using the same account+Magic Number share these controls on that terminal. They are not shared across machines or accounts.
+- The max trades/day counter is account-wide for the configured Magic Number, across symbols.
 - Daily loss and drawdown locks prevent new entries; they do not automatically liquidate existing positions.
 - Close button closes positions matching the configured scope on the current chart symbol.
 - A restart preserves risk baseline only while terminal Global Variables remain intact.
