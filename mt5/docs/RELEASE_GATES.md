@@ -2,14 +2,14 @@
 
 ## Release classification
 Current target: GitHub-only source package + local MetaTrader 5 Expert Advisor.
-Current evidence level: source implemented; latest code and expanded source tests are committed. The source-validation workflow has passed on commit `f6879a3e16b517f36c21b17a9e425e9743023cc6`; the later local-compile helper commit still needs its triggered workflow check. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
+Current evidence level: source implemented; latest EA source and Strategy Arena tests are committed. The MGX MT5 EA Source Validation workflow passed on commit `a91ae2235727aaf3a057e6e2a83d59740db383e7`; project-wide Python checks are still being verified. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
 
 ## Gate matrix
 
 | Gate | Required evidence | Current status |
 |---|---|---|
-| G0 Repository integrity | Branch, reviewed diff, no secrets | In progress |
-| G1 Source contracts | Python tests for defaults, scope, risk gates, no remote runtime | Passed on `f6879a3e16b517f36c21b17a9e425e9743023cc6`; rerun after local compile helper commit |
+| G0 Repository integrity | Branch, reviewed diff, no secrets | PR remains draft; final human review pending |
+| G1 Source contracts | Python tests for defaults, scope, risk gates, no remote runtime | Passed on `a91ae2235727aaf3a057e6e2a83d59740db383e7` for the EA-specific workflow |
 | G2 MQL5 compilation | MetaEditor build log, zero errors, warnings reviewed | Not run: requires MetaEditor on a Windows desktop; local helper added but not executed |
 | G3 Strategy Tester | Reproducible report, spread/commission/swap assumptions | Not run |
 | G4 Demo forward test | Broker demo evidence, restart and disconnect tests | Not run |
