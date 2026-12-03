@@ -179,6 +179,9 @@ void LoadRiskState()
   {
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    pauseKey=StateKey("PAUSED");
+   string entryLockKey=StateKey("ENTRY_LOCK");
+   if(!GlobalVariableCheck(entryLockKey))
+      GlobalVariableSet(entryLockKey,0.0);
    if(!GlobalVariableCheck(pauseKey))
       GlobalVariableSet(pauseKey,1.0); // fail-safe: all charts start paused
    int today=DayKey(TimeCurrent());
@@ -445,7 +448,7 @@ bool GetSignal(bool &buySignal,bool &sellSignal,double &atrValue)
    return(true);
   }
 //+------------------------------------------------------------------+
-bool PlaceEntry(bool isBuy,double atr)
+bool PlaceEntryUnderLock(bool isBuy,double atr)
   {
    MqlTick tick;
    if(!SymbolInfoTick(_Symbol,tick))
@@ -513,6 +516,36 @@ bool PlaceEntry(bool isBuy,double atr)
    PrintFormat("MGX: order accepted by terminal. side=%s lots=%.3f SL=%.*f TP=%.*f",
                isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp);
    return(true);
+  }
+//+------------------------------------------------------------------+
+bool PlaceEntry(bool isBuy,double atr)
+  {
+   string lockKey=StateKey("ENTRY_LOCK");
+   if(!GlobalVariableCheck(lockKey))
+      GlobalVariableSet(lockKey,0.0);
+   double current=GlobalVariableGet(lockKey);
+   double now=(double)TimeLocal();
+   if(current>0.0 && now-current<15.0)
+     {
+      AuditEvent("ENTRY_LOCK_BUSY","Another chart instance is processing an entry");
+      return(false);
+     }
+   if(!GlobalVariableSetOnCondition(lockKey,now,current))
+      return(false);
+
+   // Re-check shared account limits while holding the cross-chart mutex.
+   bool allowed=AggregateOpenRiskAllowed() &&
+                CountOwnPositions()<InpMaxPositionsPerSymbol &&
+                CountAccountPositions()<InpMaxTotalPositions &&
+                CountTodayEntries()<InpMaxTradesPerDay;
+   bool result=false;
+   if(allowed)
+      result=PlaceEntryUnderLock(isBuy,atr);
+   else
+      AuditEvent("ENTRY_RECHECK_BLOCK","Shared account limits changed before order send");
+
+   GlobalVariableSet(lockKey,0.0);
+   return(result);
   }
 //+------------------------------------------------------------------+
 void ManagePositions()
