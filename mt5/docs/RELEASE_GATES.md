@@ -2,15 +2,15 @@
 
 ## Release classification
 Current target: GitHub-only source package + local MetaTrader 5 Expert Advisor.
-Current evidence level: source implemented; latest code and expanded source tests are committed to the EA branch. A fresh CI run on the final head is pending. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
+Current evidence level: source implemented; latest code and expanded source tests are committed. The source-validation workflow has passed on commit `f6879a3e16b517f36c21b17a9e425e9743023cc6`; the later local-compile helper commit still needs its triggered workflow check. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
 
 ## Gate matrix
 
 | Gate | Required evidence | Current status |
 |---|---|---|
 | G0 Repository integrity | Branch, reviewed diff, no secrets | In progress |
-| G1 Source contracts | Python tests for defaults, scope, risk gates, no remote runtime | Pending latest branch-head workflow |
-| G2 MQL5 compilation | MetaEditor build log, zero errors, warnings reviewed | Blocked: compiler not available in GitHub runner |
+| G1 Source contracts | Python tests for defaults, scope, risk gates, no remote runtime | Passed on `f6879a3e16b517f36c21b17a9e425e9743023cc6`; rerun after local compile helper commit |
+| G2 MQL5 compilation | MetaEditor build log, zero errors, warnings reviewed | Not run: requires MetaEditor on a Windows desktop; local helper added but not executed |
 | G3 Strategy Tester | Reproducible report, spread/commission/swap assumptions | Not run |
 | G4 Demo forward test | Broker demo evidence, restart and disconnect tests | Not run |
 | G5 Independent risk/security review | Review of sizing, account-wide caps, order states and recovery | Not run |
@@ -30,6 +30,7 @@ Current evidence level: source implemented; latest code and expanded source test
 - The chart close button only closes eligible positions for the current chart symbol.
 
 ## Known limitations and risk review items
+- A local MetaEditor PowerShell helper is provided to compile, validate the log, copy EX5 to `dist/` and write a SHA-256 manifest. It has not been executed in this environment.
 1. This is a baseline rules strategy, not an empirically validated trading edge.
 2. MQL5 source static tests cannot detect all compiler errors or broker-specific runtime defects.
 3. Tick value and contract sizing can vary by symbol and account currency; confirm risk in Strategy Tester and demo.
