@@ -2,7 +2,7 @@
 
 ## Release classification
 Current target: GitHub-only source package + local MetaTrader 5 Expert Advisor.
-Current evidence level: source implemented; latest EA source and Strategy Arena tests are committed. The MGX MT5 EA Source Validation workflow passed on commit `a91ae2235727aaf3a057e6e2a83d59740db383e7`; project-wide Python checks are still being verified. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
+Current evidence level: source implemented; latest EA source and Strategy Arena tests are committed. The MGX MT5 EA Source Validation workflow passed on commit `a91ae2235727aaf3a057e6e2a83d59740db383e7`; project-wide Python checks passed on current branch head 5e552ab5398c6f170b39244855c48c4077b019ef. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
 
 ## Gate matrix
 
