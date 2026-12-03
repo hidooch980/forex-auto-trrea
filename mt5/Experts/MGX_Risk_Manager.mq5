@@ -148,7 +148,7 @@ void RefreshRiskState()
       equityPeak=equity;
    SaveRiskState();
 
-   if(InpMaxDailyLossPercent>0.0 && dayStartEquity>0.0)
+   if(InpStopAfterDailyLoss && InpMaxDailyLossPercent>0.0 && dayStartEquity>0.0)
      {
       double lossPct=(dayStartEquity-equity)/dayStartEquity*100.0;
       if(lossPct>=InpMaxDailyLossPercent)
@@ -472,7 +472,9 @@ void UpdatePanel()
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    double dailyLoss=dayStartEquity>0.0 ? (dayStartEquity-equity)/dayStartEquity*100.0 : 0.0;
    double drawdown=equityPeak>0.0 ? (equityPeak-equity)/equityPeak*100.0 : 0.0;
-   string mode=runtimeEnabled && InpAllowNewEntries && !dailyLock ? "ARMED" : "SAFE / PAUSED";
+   bool sharedPaused=(!GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5);
+   string mode=runtimeEnabled && InpStartEnabled && InpAllowNewEntries &&
+               !sharedPaused && !dailyLock ? "ARMED" : "SAFE / PAUSED";
    Comment("MGX MT5 RISK MANAGER\n",
            "Mode: ",mode," | Symbol: ",_Symbol," | TF: ",EnumToString(InpSignalTimeframe),"\n",
            "Equity: ",DoubleToString(equity,2)," | Daily loss: ",DoubleToString(dailyLoss,2),"%\n",
