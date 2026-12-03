@@ -99,6 +99,18 @@ HARD_STOP_CRITERIA = {
 }
 MIN_EVIDENCE_COVERAGE = 70.0
 MAX_EVIDENCE_AGE_DAYS = 365
+REQUIRED_EVIDENCE_KINDS: dict[str, set[EvidenceKind]] = {
+    "license_entity_match": {EvidenceKind.REGULATOR_REGISTER, EvidenceKind.REGULATOR_WARNING},
+    "client_funds_protection": {EvidenceKind.REGULATOR_REGISTER, EvidenceKind.LEGAL_DOCUMENT, EvidenceKind.CLIENT_AGREEMENT, EvidenceKind.AUDITED_FINANCIALS},
+    "withdrawal_reliability": {EvidenceKind.LEGAL_DOCUMENT, EvidenceKind.CLIENT_AGREEMENT, EvidenceKind.INDEPENDENT_TEST, EvidenceKind.AUDITED_FINANCIALS},
+    "negative_balance_protection": {EvidenceKind.LEGAL_DOCUMENT, EvidenceKind.CLIENT_AGREEMENT, EvidenceKind.REGULATOR_REGISTER},
+    "execution_quality": {EvidenceKind.EXECUTION_REPORT, EvidenceKind.INDEPENDENT_TEST},
+    "total_cost_transparency": {EvidenceKind.FEE_SCHEDULE, EvidenceKind.CLIENT_AGREEMENT},
+    "instrument_contract_quality": {EvidenceKind.LEGAL_DOCUMENT, EvidenceKind.CLIENT_AGREEMENT, EvidenceKind.PLATFORM_DOCUMENTATION},
+    "mt5_platform_compatibility": {EvidenceKind.PLATFORM_DOCUMENTATION, EvidenceKind.INDEPENDENT_TEST},
+    "complaints_and_enforcement": {EvidenceKind.REGULATOR_WARNING, EvidenceKind.REGULATOR_REGISTER, EvidenceKind.INDEPENDENT_TEST},
+    "support_and_dispute_process": {EvidenceKind.LEGAL_DOCUMENT, EvidenceKind.CLIENT_AGREEMENT, EvidenceKind.INDEPENDENT_TEST},
+}
 
 
 def _utc(value: str) -> datetime:
@@ -161,8 +173,12 @@ def assess_broker(dossier: BrokerDossier, *, now_utc: str | None = None) -> Brok
         for evidence_id in item.evidence_ids:
             if evidence_id not in evidence_by_id:
                 raise ValueError(f"missing evidence reference: {evidence_id}")
-        if item.finding in (Finding.VERIFIED_PASS, Finding.VERIFIED_FAIL) and not item.evidence_ids:
-            raise ValueError(f"verified finding requires evidence: {item.criterion_id}")
+        if item.finding in (Finding.VERIFIED_PASS, Finding.VERIFIED_FAIL):
+            if not item.evidence_ids:
+                raise ValueError(f"verified finding requires evidence: {item.criterion_id}")
+            allowed_kinds = REQUIRED_EVIDENCE_KINDS[item.criterion_id]
+            if not any(evidence_by_id[e].kind in allowed_kinds for e in item.evidence_ids):
+                raise ValueError(f"evidence source type is not sufficient for {item.criterion_id}")
         criteria_by_id[item.criterion_id] = item
 
     passed = failed = covered = 0.0
