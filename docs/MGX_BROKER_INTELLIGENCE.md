@@ -13,6 +13,29 @@ Build an evidence-first broker research capability for Forex/CFD and, where rele
 7. **Independent challenge:** a separate reviewer challenges source quality, conflicts of interest, missing information and optimistic assumptions.
 8. **Decision:** classify as blocked, insufficient evidence, conditional review or research-only candidate. No automatic broker approval or live account connection.
 
+## Broker Think Tank council structure
+
+The broker research council is a proposed logical group of specialist responsibilities, not a claim that autonomous agents or human reviewers are already staffed or running. Each dossier gets a named accountable owner and an independent reviewer.
+
+1. **Council Chair / Dossier Owner:** owns scope, jurisdiction, evidence completeness and final research packet.
+2. **Regulatory & Licensing Analyst:** verifies legal entity, license, regulator register, permitted activities and restrictions.
+3. **Jurisdiction & Client-Protection Counsel:** maps the entity serving the client, client-money segregation, compensation eligibility and negative-balance rules.
+4. **Financial Strength Analyst:** reviews audited statements, capital, insolvency disclosures and parent/subsidiary structure.
+5. **Execution Quality Analyst:** evaluates execution model, slippage, rejects, requotes, partial fills, latency and outages using measured samples.
+6. **Pricing & Contract Analyst:** compares spreads, commission, swaps, financing, conversion, inactivity and withdrawal fees, plus contract specifications.
+7. **MT5 & Platform Engineer:** verifies exact server/platform availability, account modes, symbol naming, filling modes, terminal metadata and EA restrictions.
+8. **Funding & Withdrawal Analyst:** checks deposit/withdrawal methods, fees, limits, processing windows and documented dispute outcomes.
+9. **Complaints & Reputation Analyst:** monitors regulator notices, enforcement, complaints patterns and impersonation/clone warnings; social posts remain leads, not proof.
+10. **Adversarial Reviewer / Independent Judge:** challenges favorable claims, identifies missing evidence and conflicts, can veto the dossier's recommendation.
+
+### Required review protocol
+- Separate verified fact, broker claim, third-party claim, user report, inference and unknown.
+- Regulatory analyst and jurisdiction counsel must independently sign off the entity/jurisdiction match.
+- Execution and withdrawal claims require test method, sample size, period, account type and symbol coverage.
+- Adversarial reviewer must produce a counter-case and list unresolved objections.
+- The chair cannot overrule a hard-stop finding; only new primary evidence and a documented re-review can change it.
+- Output statuses are limited to BLOCKED_HARD_STOP, INSUFFICIENT_EVIDENCE, CONDITIONAL_REVIEW_REQUIRED and RESEARCH_ONLY_CANDIDATE. A human owner decides whether to proceed to demo testing; no council score authorizes live trading.
+
 ## Evidence contract
 Each claim must carry:
 - unique evidence ID, title, source type, HTTPS URL and checked-at UTC timestamp;
