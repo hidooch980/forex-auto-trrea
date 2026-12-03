@@ -79,6 +79,7 @@ int rsiHandle=INVALID_HANDLE;
 int atrHandle=INVALID_HANDLE;
 bool runtimeEnabled=false;
 bool dailyLock=false;
+bool stateHealthy=true;
 datetime lastBarTime=0;
 double initialRiskDistance=0.0;
 string buttonToggle="MGX_EA_TOGGLE";
@@ -151,7 +152,11 @@ void StoreInitialRiskForLatestPosition(double stopDistance)
          double actualOpen=PositionGetDouble(POSITION_PRICE_OPEN);
          double actualSL=PositionGetDouble(POSITION_SL);
          double actualRisk=(actualSL>0.0) ? MathAbs(actualOpen-actualSL) : stopDistance;
-         GlobalVariableSet(key,actualRisk);
+         if(GlobalVariableSet(key,actualRisk)==0)
+           {
+            stateHealthy=false;
+            AuditEvent("STATE_WRITE_FAILED","Could not persist initial position risk");
+           }
         }
      }
   }
@@ -168,11 +173,18 @@ string StateKey(string suffix)
    return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);
   }
 //+------------------------------------------------------------------+
-void SaveRiskState()
+bool SaveRiskState()
   {
-   GlobalVariableSet(StateKey("DAY"),(double)currentDayKey);
-   GlobalVariableSet(StateKey("DAY_EQ"),dayStartEquity);
-   GlobalVariableSet(StateKey("PEAK_EQ"),equityPeak);
+   bool ok=true;
+   if(GlobalVariableSet(StateKey("DAY"),(double)currentDayKey)==0) ok=false;
+   if(GlobalVariableSet(StateKey("DAY_EQ"),dayStartEquity)==0) ok=false;
+   if(GlobalVariableSet(StateKey("PEAK_EQ"),equityPeak)==0) ok=false;
+   if(!ok)
+     {
+      stateHealthy=false;
+      Print("MGX: persistent risk-state write failed; new entries disabled.");
+     }
+   return(ok);
   }
 //+------------------------------------------------------------------+
 void LoadRiskState()
@@ -180,10 +192,10 @@ void LoadRiskState()
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    pauseKey=StateKey("PAUSED");
    string entryLockKey=StateKey("ENTRY_LOCK");
-   if(!GlobalVariableCheck(entryLockKey))
-      GlobalVariableSet(entryLockKey,0.0);
-   if(!GlobalVariableCheck(pauseKey))
-      GlobalVariableSet(pauseKey,1.0); // fail-safe: all charts start paused
+   if(!GlobalVariableCheck(entryLockKey) && GlobalVariableSet(entryLockKey,0.0)==0)
+      stateHealthy=false;
+   if(!GlobalVariableCheck(pauseKey) && GlobalVariableSet(pauseKey,1.0)==0)
+      stateHealthy=false; // fail-safe: all charts start paused
    int today=DayKey(TimeCurrent());
    string dayKey=StateKey("DAY");
    string dayEqKey=StateKey("DAY_EQ");
@@ -247,7 +259,12 @@ bool IsNewBar()
    if(t<=lastBarTime)
       return(false);
    lastBarTime=t;
-   GlobalVariableSet(barKey,(double)lastBarTime);
+   if(GlobalVariableSet(barKey,(double)lastBarTime)==0)
+     {
+      stateHealthy=false;
+      AuditEvent("STATE_WRITE_FAILED","Could not persist processed bar timestamp");
+      return(false);
+     }
    return(true);
   }
 //+------------------------------------------------------------------+
@@ -371,7 +388,7 @@ int CountTodayEntries()
    dt.hour=0; dt.min=0; dt.sec=0;
    datetime from=StructToTime(dt);
    if(!HistorySelect(from,TimeCurrent()))
-      return(0);
+      return(-1); // Fail closed when account history is unavailable
    int count=0;
    for(int i=0;i<HistoryDealsTotal();i++)
      {
@@ -504,7 +521,12 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
       AuditEvent("DUPLICATE_SUPPRESSED","A request intent already exists for this symbol/timeframe bar");
       return(false);
      }
-   GlobalVariableSet(intentKey,(double)TimeCurrent());
+   if(GlobalVariableSet(intentKey,(double)TimeCurrent())==0)
+     {
+      stateHealthy=false;
+      AuditEvent("STATE_WRITE_FAILED","Could not persist order intent; order not sent");
+      return(false);
+     }
    AuditEvent("ORDER_INTENT",StringFormat("side=%s lots=%.3f sl=%.*f tp=%.*f",
               isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp));
 
@@ -549,12 +571,14 @@ bool PlaceEntry(bool isBuy,double atr)
       return(false);
 
    // Re-check shared account limits while holding the cross-chart mutex.
-   bool allowed=GlobalVariableCheck(pauseKey) && GlobalVariableGet(pauseKey)<0.5 &&
+   int tradesToday=CountTodayEntries();
+   bool allowed=stateHealthy && tradesToday>=0 &&
+                GlobalVariableCheck(pauseKey) && GlobalVariableGet(pauseKey)<0.5 &&
                 runtimeEnabled && InpStartEnabled && InpAllowNewEntries && !dailyLock &&
                 AggregateOpenRiskAllowed(0.0) &&
                 CountOwnPositions()<InpMaxPositionsPerSymbol &&
                 CountAccountPositions()<InpMaxTotalPositions &&
-                CountTodayEntries()<InpMaxTradesPerDay;
+                tradesToday<InpMaxTradesPerDay;
    bool result=false;
    if(allowed)
       result=PlaceEntryUnderLock(isBuy,atr);
@@ -753,7 +777,7 @@ void OnTick()
    ManagePositions();
    UpdatePanel();
 
-   if(!runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
+   if(!stateHealthy || !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
       !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5 || dailyLock)
       return;
    if(!TerminalInfoInteger(TERMINAL_CONNECTED) ||
@@ -768,9 +792,10 @@ void OnTick()
        AuditEvent("AGGREGATE_RISK_BLOCK","Existing open risk exceeds limit or cannot be calculated");
        return;
       }
-   if(CountOwnPositions()>=InpMaxPositionsPerSymbol ||
+   int tradesToday=CountTodayEntries();
+   if(tradesToday<0 || CountOwnPositions()>=InpMaxPositionsPerSymbol ||
       CountAccountPositions()>=InpMaxTotalPositions ||
-      CountTodayEntries()>=InpMaxTradesPerDay)
+      tradesToday>=InpMaxTradesPerDay)
       return;
 
    bool buySignal=false,sellSignal=false;
@@ -814,8 +839,11 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
         {
          double openPrice=PositionGetDouble(POSITION_PRICE_OPEN);
          double stopPrice=PositionGetDouble(POSITION_SL);
-         if(stopPrice>0.0)
-            GlobalVariableSet(riskKey,MathAbs(openPrice-stopPrice));
+         if(stopPrice>0.0 && GlobalVariableSet(riskKey,MathAbs(openPrice-stopPrice))==0)
+           {
+            stateHealthy=false;
+            AuditEvent("STATE_WRITE_FAILED","Could not persist initial risk from trade event");
+           }
         }
      }
   }
