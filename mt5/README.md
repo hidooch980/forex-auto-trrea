@@ -7,18 +7,21 @@
 - EMA crossover with RSI confirmation, using completed candles.
 - ATR-based stop-loss and reward/risk take-profit.
 - Risk-percent or fixed-lot sizing with symbol tick-value/tick-size and broker volume-step checks.
-- Account-wide (same account + Magic Number) daily equity loss lock and peak-equity drawdown lock shared across chart symbols.
-- Spread, session, free-margin, per-symbol position cap, account-wide total-position cap and account-wide max-entry-per-day guards.
+- Same-terminal account + Magic Number: daily equity loss, peak-equity drawdown, total position cap, daily entry cap and aggregate open SL risk across symbols.
+- Spread, session, free-margin, per-symbol position cap, cross-chart entry mutex, duplicate-per-bar intent guard, broker stop/freeze/tick-size checks and account-wide risk guards.
 - Break-even and ATR trailing-stop management.
 - Symbol and Magic Number position isolation by default.
-- On-chart status, pause/resume new entries and close-current-symbol MGX positions.
-- Local terminal Global Variables for day-start equity and peak-equity state.
+- On-chart status, shared pause/resume, close-current-symbol MGX positions and local CSV event audit (orders, deals, risk locks and SL changes).
+- Local terminal Global Variables for day-start equity, peak-equity state, shared pause, processed bars, request intents and initial risk per position identifier.
 - Two independent entry permissions default to false.
+
+- Initial risk is stored by position identifier for stable R-multiple calculations; if its record is missing, fallback uses the current stop distance and records that original R history may be unavailable.
+- Local CSV audit events are written under the terminal's MQL5/Files directory; they are not uploaded.
 
 ## Not included / not claimed
 
 - No remote AI, Python signal bridge, live news feed, economic-calendar filter or cloud service.
-- No multi-account copier or account-wide multi-symbol portfolio risk aggregation.
+- No multi-account copier, cross-terminal synchronization, cross-Magic Number aggregation, correlation or currency-exposure model.
 - No claim of profitability, institutional order-flow data, or validated strategy edge.
 - No guarantee that daily loss/drawdown lock closes existing positions; it blocks new entries. Broker-side SL/TP remains the primary per-position protection.
 - No compiled `.ex5` is included until the official MetaEditor compiler has actually run and produced it.
@@ -52,8 +55,8 @@ GitHub Actions runs deterministic Python source-contract tests and packages the 
 - No martingale, grid, averaging-down or recovery multiplier.
 - New entries disabled by default.
 - Position management is limited to the current chart symbol; with default settings it is limited to this EA's Magic Number.
-- The daily equity baseline, peak and pause switch are local terminal Global Variables keyed by account and Magic Number; chart instances using the same account+Magic Number share these controls on that terminal. They are not shared across machines or accounts.
-- The max trades/day counter is account-wide for the configured Magic Number, across symbols.
+- The daily equity baseline, peak, pause switch and aggregate-risk limits are local to one MT5 terminal and keyed by account + Magic Number. They are not synchronized across separate terminals, machines or Magic Numbers.
+- The max trades/day counter is account-wide for the configured Magic Number, across symbols. Persistent per-bar request intents and a cross-chart mutex reduce duplicate sends but do not replace broker reconciliation after uncertain responses.
 - Daily loss and drawdown locks prevent new entries; they do not automatically liquidate existing positions.
 - Close button closes positions matching the configured scope on the current chart symbol.
 - A restart preserves risk baseline only while terminal Global Variables remain intact.
