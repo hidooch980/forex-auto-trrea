@@ -80,6 +80,12 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         ):
             self.assertIn(token, EA)
 
+    def test_position_close_requires_timed_second_confirmation(self):
+        self.assertIn('CONFIRM CLOSE (10s)', EA)
+        self.assertIn('CLOSE_CONFIRM_REQUIRED', EA)
+        self.assertIn('TimeLocal()+10', EA)
+        self.assertIn('Confirmed close of this Magic Number positions', EA)
+
     def test_no_martingale_grid_or_remote_runtime(self):
         self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
         self.assertNotRegex(EA.lower(), r"https?://|webrequest\s*\(|socketcreate\s*\(")
