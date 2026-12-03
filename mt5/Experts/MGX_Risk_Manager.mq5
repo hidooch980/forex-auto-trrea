@@ -472,7 +472,7 @@ int OnInit()
       (InpLotMode==MGX_LOT_RISK_PERCENT && InpRiskPercent<=0.0) ||
       InpMaxDailyLossPercent<=0.0 || InpMaxEquityDrawdownPercent<=0.0 ||
       InpMaxSpreadPoints<=0 || InpMinFreeMarginPercent<0.0 ||
-      InpMinFreeMarginPercent>100.0 || InpRewardRisk<=0.0 ||
+      InpMinFreeMarginPercent>100.0 || InpRewardRiskRatio<=0.0 ||
       InpATRStopMultiplier<=0.0 || InpMaxPositionsPerSymbol<1 ||
       InpMaxTradesPerDay<1 || InpRSIBuyMin<0.0 || InpRSIBuyMax>100.0 ||
       InpRSISellMin<0.0 || InpRSISellMax>100.0 ||
