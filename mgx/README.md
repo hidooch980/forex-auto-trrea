@@ -1,13 +1,21 @@
 # MGX implementation foundation
 
-This package provides provider-neutral asset metadata validation, research governance contracts, forecast scoring utilities and a crisis-scenario catalogue. It is not a market-data adapter, price feed, autonomous trading service, or broker integration.
+This package provides provider-neutral asset metadata validation, fail-closed research governance contracts, forecast scoring utilities and a crisis-scenario catalogue. It is not a market-data adapter, price feed, autonomous trading service, or broker integration.
 
 ## Modules
 
-- `registry.py`: canonical Forex/Crypto instrument metadata validation and complete eligible top-N snapshot checks.
-- `governance.py`: fail-closed authorization contract for sensitive actions; live orders remain blocked.
+- `registry.py`: canonical Forex/Crypto instrument metadata validation and eligible top-N snapshot checks.
+- `governance.py`: action-scoped approval evidence, expiry checks, trusted-verifier requirement and unconditional live-order denial.
 - `intelligence.py`: binary Brier score, forecast-record validation and a crisis scenario catalogue.
 - `tests/`: deterministic synthetic fixtures; no real market data.
+
+## Governance integration contract
+
+Sensitive actions require an approval record scoped to the exact action, with an approver ID, issue/expiry timestamps and a trusted verifier supplied by the application boundary. Missing verifier, verifier exception, invalid timestamp, expired approval, or scope mismatch denies the action.
+
+The approval verifier must authenticate approval evidence using a trusted server-side identity/signature mechanism. A client-supplied boolean or client-created approval object is not proof of authorization. The current module is a reusable policy primitive; it is not yet integrated into every legacy route, worker, broker adapter or UI action. Do not treat it as complete system-wide enforcement.
+
+Live order actions are always denied by this foundation, even if a caller supplies approval evidence. The live order path is not implemented here.
 
 ## Asset registry contract
 
@@ -28,14 +36,13 @@ From repository root:
 python -m unittest discover -s mgx/tests -v
 ```
 
-## Boundaries and next integration gates
+## Next integration gates
 
-1. Select a permitted data provider only after reviewing terms, coverage, quotas and jurisdiction.
-2. Import the broker's actual symbol catalogue; do not manufacture a list of all currency pairs.
-3. Preserve original payload hashes, provider event time, ingestion time, venue and source version.
-4. Persist forecasts before outcomes; use append-only corrections and evaluate calibration with adequate samples.
-5. Integrate governance checks at every sensitive action boundary and add bypass tests.
-6. Add scenario runners using historical or clearly labeled synthetic fixtures.
-7. Keep all agents research-only and all order permissions disabled.
+1. Integrate the governance guard at every sensitive application boundary and add route/worker/broker bypass tests.
+2. Persist approvals and audit events in an authenticated, append-only store.
+3. Persist forecasts before outcomes; use append-only corrections and evaluate calibration with adequate samples.
+4. Add scenario runners using historical or clearly labeled synthetic fixtures.
+5. Select a permitted data provider only after reviewing terms, coverage, quotas and jurisdiction.
+6. Keep all agents research-only and all order permissions disabled.
 
 No credentials, network calls, paid subscriptions, external services or live orders are used by this package.
