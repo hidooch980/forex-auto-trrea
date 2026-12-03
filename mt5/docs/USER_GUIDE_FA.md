@@ -8,8 +8,14 @@
 2. در MT5 گزینه File → Open Data Folder را باز کنید.
 3. فایل `mt5/Experts/MGX_Risk_Manager.mq5` را در مسیر `MQL5/Experts/` کپی کنید.
 4. MetaEditor را باز کنید، فایل را باز کرده و F7 بزنید.
-5. فقط وقتی کامپایلر صفر خطا گزارش کرد، EA را در Navigator تازه‌سازی کنید.
-6. ابتدا روی حساب Demo و یک نماد آزمایشی نصب کنید.
+5. برای کامپایل دستی F7 را بزنید؛ یا از PowerShell در ریشه مخزن اجرا کنید:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File mt5/scripts/compile_local.ps1 -MetaEditorPath "C:\Path\To\metaeditor64.exe"
+```
+
+6. فقط وقتی گزارش MetaEditor صفر خطا نشان داد و فایل EX5 ساخته شد، EA را در Navigator تازه‌سازی کنید.
+7. ابتدا روی حساب Demo و یک نماد آزمایشی نصب کنید.
 
 ## تنظیم ایمن اولیه
 - `InpStartEnabled=false` باقی بماند.
@@ -47,6 +53,8 @@
 - مجموع ریسک SL پوزیشن‌های همان Magic Number با OrderCalcProfit و ارز حساب برآورد می‌شود؛ پوزیشن بدون SL یا خطای محاسبه، ورود جدید را متوقف می‌کند.
 - این هماهنگی فقط داخل همان نصب MT5، حساب و Magic Number است؛ سایر Magic Numberها، معاملات دستی و ترمینال‌های دیگر را پوشش نمی‌دهد.
 - این موارد هنوز نیازمند کامپایل و آزمون Demo واقعی هستند.
+
+اسکریپت PowerShell فایل EX5 را فقط روی دستگاهی می‌سازد که MetaEditor نصب‌شده داشته باشد. در این محیط اسکریپت اجرا نشده و هیچ EX5 تأییدشده‌ای وجود ندارد. نسخه موبایل MT5 امکان کامپایل MQL5 را ندارد؛ برای ساخت EX5 به MetaEditor دسکتاپ نیاز است.
 
 ## وضعیت اثبات‌شده
 GitHub Actions فقط قراردادهای ایستای سورس را با Python می‌آزماید و ZIP سورس می‌سازد. این کار معادل کامپایل MQL5 یا اثبات عملکرد استراتژی نیست. تا زمان ارائه گزارش MetaEditor، گزارش Strategy Tester و شواهد حساب Demo، وضعیت پروژه «Source Implemented / CI Source Validated» باقی می‌ماند.
