@@ -8,13 +8,15 @@ Research-only. Live execution remains disabled. Council-network and Intelligence
 
 - Provider-neutral canonical asset metadata validator with fail-closed checks.
 - Expanded registry tests for malformed types, duplicate IDs, timezone errors, contract identity, quarantined assets and incomplete top-N snapshots.
-- Research governance guard that blocks live orders and requires human approval for sensitive actions.
+- Action-scoped governance primitive requiring verified, unexpired human approval for sensitive actions.
+- Unconditional live-order denial in the MGX research foundation.
 - Binary Brier scoring utility, forecast metadata validation and six crisis-scenario specifications.
 - Dedicated GitHub Actions workflow for deterministic MGX tests.
 
 ## Important implementation limits
 
-- Governance helper is not yet integrated into every existing sensitive action or broker pathway.
+- Governance is not yet integrated into every legacy UI, API, worker, scheduler or broker pathway.
+- The trusted approval verifier must be implemented by a protected application boundary; a client assertion is not authorization.
 - Crisis scenarios are catalogued test specifications, not live monitoring or simulation engines.
 - Forecast scoring is a primitive; it is not a validated model leaderboard or evidence of predictive edge.
 - No live data, paid API, credentials, autonomous agent fleet or order execution was added.
@@ -35,6 +37,8 @@ Research-only. Live execution remains disabled. Council-network and Intelligence
 | MGX-010 | Recovery behavior unproven | Critical | Idempotency, restart and restore drills | Failure-injection evidence |
 | MGX-011 | Forecast league vulnerable to hindsight edits | High | Append-only forecast records | Mutation/versioning tests |
 | MGX-012 | Crisis lab scenarios mistaken for live detection | High | Explicit scenario runner status and provenance | Historical/synthetic separation tests |
+| MGX-013 | Human approval represented as a reusable boolean | Critical | Action-scoped, expiring evidence and trusted verifier contract | Scope, expiry, forged-record and verifier-failure tests |
+| MGX-014 | Legacy side-effect paths may bypass policy primitive | Critical | Inventory and integrate every API/UI/worker/broker boundary | Per-path negative integration tests |
 
 ## Release gates
 
