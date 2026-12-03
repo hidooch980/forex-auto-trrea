@@ -32,6 +32,13 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn('int CountTodayEntries()', EA)
         self.assertNotIn('HistoryDealGetString(deal,DEAL_SYMBOL)!=_Symbol', EA)
 
+    def test_shared_pause_fails_closed_and_daily_loss_switch_is_respected(self):
+        self.assertIn('GlobalVariableSet(pauseKey,1.0)', EA)
+        self.assertIn('GlobalVariableGet(pauseKey)>0.5', EA)
+        self.assertIn('if(InpStopAfterDailyLoss && InpMaxDailyLossPercent>0.0', EA)
+        self.assertIn('bool sharedPaused=', EA)
+        self.assertIn('!sharedPaused && !dailyLock', EA)
+
     def test_no_martingale_or_grid_logic(self):
         self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
 
