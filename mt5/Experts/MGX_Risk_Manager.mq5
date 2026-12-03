@@ -81,6 +81,7 @@ bool runtimeEnabled=false;
 bool dailyLock=false;
 bool stateHealthy=true;
 datetime lastBarTime=0;
+datetime closeConfirmUntil=0;
 double initialRiskDistance=0.0;
 string buttonToggle="MGX_EA_TOGGLE";
 string buttonClose="MGX_EA_CLOSE";
@@ -774,6 +775,11 @@ void OnDeinit(const int reason)
 void OnTick()
   {
    RefreshRiskState();
+   if(closeConfirmUntil>0 && TimeLocal()>closeConfirmUntil)
+     {
+      closeConfirmUntil=0;
+      ObjectSetString(0,buttonClose,OBJPROP_TEXT,"CLOSE MGX POSITIONS");
+     }
    ManagePositions();
    UpdatePanel();
 
@@ -866,7 +872,16 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
    else if(sparam==buttonClose)
      {
       ObjectSetInteger(0,buttonClose,OBJPROP_STATE,false);
-      AuditEvent("MANUAL_CLOSE_REQUEST","Close eligible positions on current chart symbol");
+      if(closeConfirmUntil==0 || TimeLocal()>closeConfirmUntil)
+        {
+         closeConfirmUntil=TimeLocal()+10;
+         ObjectSetString(0,buttonClose,OBJPROP_TEXT,"CONFIRM CLOSE (10s)");
+         AuditEvent("CLOSE_CONFIRM_REQUIRED","Second click required within 10 seconds; current chart symbol only");
+         return;
+        }
+      closeConfirmUntil=0;
+      ObjectSetString(0,buttonClose,OBJPROP_TEXT,"CLOSE MGX POSITIONS");
+      AuditEvent("MANUAL_CLOSE_REQUEST","Confirmed close of this Magic Number positions on current chart symbol");
       for(int i=PositionsTotal()-1;i>=0;i--)
         {
          ulong ticket=PositionGetTicket(i);
@@ -874,7 +889,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
             continue;
          if(PositionGetString(POSITION_SYMBOL)!=_Symbol)
             continue;
-         if(InpManageOnlyThisMagic && (ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
+         if((ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
             continue;
          if(!trade.PositionClose(ticket))
             PrintFormat("MGX: close failed ticket=%I64u ret=%u",
