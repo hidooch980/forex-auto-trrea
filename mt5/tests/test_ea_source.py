@@ -64,6 +64,33 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn('SYMBOL_TRADE_TICK_SIZE', EA)
         self.assertIn('TRADE_RETCODE_DONE_PARTIAL', EA)
 
+    def test_account_wide_open_risk_uses_broker_currency_calculation(self):
+        self.assertIn('InpMaxAggregateOpenRiskPercent=1.5', EA)
+        self.assertIn('bool AggregateOpenRiskAllowed(double additionalRiskCash)', EA)
+        self.assertIn('OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit)', EA)
+        self.assertIn('AggregateOpenRiskAllowed(MathMax(0.0,-projectedProfit))', EA)
+        self.assertIn('if(stopPrice<=0.0)', EA)
+
+    def test_initial_risk_is_persisted_by_position_identifier(self):
+        self.assertIn('POSITION_IDENTIFIER', EA)
+        self.assertIn('PositionRiskKey(identifier)', EA)
+        self.assertIn('GlobalVariableSet(riskKey', EA)
+        self.assertIn('double rMultiple=profitDistance/risk;', EA)
+
+    def test_duplicate_bar_intent_and_cross_chart_mutex(self):
+        self.assertIn('DUPLICATE_SUPPRESSED', EA)
+        self.assertIn('GlobalVariableSetOnCondition(lockKey,now,current)', EA)
+        self.assertIn('GlobalVariableSet(intentKey,(double)TimeCurrent())', EA)
+        self.assertIn('SymbolStateKey("LAST_BAR")', EA)
+        self.assertIn('GlobalVariableGet(pauseKey)<0.5', EA)
+
+    def test_local_audit_and_broker_constraints(self):
+        self.assertIn('MGX_Audit_', EA)
+        self.assertIn('TRADE_TRANSACTION_DEAL_ADD', EA)
+        self.assertIn('SYMBOL_TRADE_FREEZE_LEVEL', EA)
+        self.assertIn('SYMBOL_TRADE_TICK_SIZE', EA)
+        self.assertIn('TRADE_RETCODE_DONE_PARTIAL', EA)
+
     def test_no_martingale_or_grid_logic(self):
         self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
 
