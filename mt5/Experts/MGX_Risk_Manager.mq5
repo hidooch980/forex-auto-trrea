@@ -468,8 +468,17 @@ int OnInit()
   {
    if(InpFastEMA<2 || InpSlowEMA<=InpFastEMA || InpRSIPeriod<2 ||
       InpATRPeriod<2 || InpRiskPercent<0.0 || InpMaxLots<=0.0 ||
-      InpRewardRiskRatio<=0.0 || InpATRStopMultiplier<=0.0 ||
-      InpMaxPositionsPerSymbol<1 || InpMaxTradesPerDay<1 ||
+      (InpLotMode==MGX_LOT_FIXED && InpFixedLots<=0.0) ||
+      (InpLotMode==MGX_LOT_RISK_PERCENT && InpRiskPercent<=0.0) ||
+      InpMaxDailyLossPercent<=0.0 || InpMaxEquityDrawdownPercent<=0.0 ||
+      InpMaxSpreadPoints<=0 || InpMinFreeMarginPercent<0.0 ||
+      InpMinFreeMarginPercent>100.0 || InpRewardRisk<=0.0 ||
+      InpATRStopMultiplier<=0.0 || InpMaxPositionsPerSymbol<1 ||
+      InpMaxTradesPerDay<1 || InpRSIBuyMin<0.0 || InpRSIBuyMax>100.0 ||
+      InpRSISellMin<0.0 || InpRSISellMax>100.0 ||
+      InpRSIBuyMin>InpRSIBuyMax || InpRSISellMin>InpRSISellMax ||
+      (InpUseBreakEven && InpBreakEvenAtR<=0.0) ||
+      (InpUseTrailingStop && (InpTrailingStartR<=0.0 || InpTrailingATRMultiplier<=0.0)) ||
       InpSessionStartHour<0 || InpSessionStartHour>23 ||
       InpSessionEndHour<0 || InpSessionEndHour>23)
      {
