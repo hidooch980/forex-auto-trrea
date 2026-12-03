@@ -16,6 +16,11 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
                       "InpMaxSpreadPoints", "InpMinFreeMarginPercent"):
             self.assertIn(token, EA)
 
+    def test_reward_risk_input_validation_uses_declared_identifier(self):
+        self.assertIn("input double             InpRewardRiskRatio=2.0;", EA)
+        self.assertIn("InpRewardRiskRatio<=0.0", EA)
+        self.assertNotRegex(EA, r"\\bInpRewardRisk\\b")
+
     def test_no_martingale_or_grid_logic(self):
         self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
 
