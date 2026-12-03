@@ -17,7 +17,18 @@ def dossier(*, fail_license=False, include_all=True, stale=False):
     evidence = tuple(
         Evidence(
             evidence_id=f"ev-{key}",
-            kind=EvidenceKind.REGULATOR_REGISTER if key == "license_entity_match" else EvidenceKind.INDEPENDENT_TEST,
+            kind={
+                "license_entity_match": EvidenceKind.REGULATOR_REGISTER,
+                "client_funds_protection": EvidenceKind.LEGAL_DOCUMENT,
+                "withdrawal_reliability": EvidenceKind.INDEPENDENT_TEST,
+                "negative_balance_protection": EvidenceKind.CLIENT_AGREEMENT,
+                "execution_quality": EvidenceKind.EXECUTION_REPORT,
+                "total_cost_transparency": EvidenceKind.FEE_SCHEDULE,
+                "instrument_contract_quality": EvidenceKind.PLATFORM_DOCUMENTATION,
+                "mt5_platform_compatibility": EvidenceKind.PLATFORM_DOCUMENTATION,
+                "complaints_and_enforcement": EvidenceKind.REGULATOR_WARNING,
+                "support_and_dispute_process": EvidenceKind.CLIENT_AGREEMENT,
+            }[key],
             title=f"Evidence for {key}",
             url=f"https://evidence.example/{key}",
             checked_at_utc=(datetime(2024, 1, 1, tzinfo=timezone.utc) if stale else datetime(2026, 12, 1, tzinfo=timezone.utc)).isoformat(),
