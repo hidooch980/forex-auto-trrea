@@ -17,6 +17,11 @@ Current evidence level: source implemented; latest EA source and Strategy Arena 
 | G6 Release packaging | Exact source revision, checksum, release notes; EX5 only if compiler evidence exists | Source ZIP only |
 | G7 Live enablement | Explicit owner approval after G0-G6 and broker-specific checks | Disabled |
 
+## Broker Intelligence module
+- Provider-neutral due-diligence engine and synthetic unit tests added in mgx/brokers.py.
+- Current scope: supplied evidence validation, criterion-specific source types, weighted score + coverage, stale-evidence handling, hard-stop states and a disabled MT5 handoff contract.
+- No live broker dossiers, account connections, real broker ranking or EA integration are claimed.
+
 ## Additional research module
 - Offline Strategy Arena accepts normalized closed-trade CSV, calculates net expectancy/R, profit factor, realized drawdown and tail R, and always remains research-only. Synthetic unit tests are included. It does not execute trades or auto-promote a strategy.
 
