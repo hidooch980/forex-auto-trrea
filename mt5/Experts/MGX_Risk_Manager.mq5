@@ -17,6 +17,7 @@ enum ENUM_MGX_LOT_MODE
 
 input group "01 - Trading permissions"
 input bool               InpStartEnabled=false;       // Must be explicitly enabled on chart
+input bool               InpEnableAuditLog=true;       // Local CSV event log in MQL5/Files
 input bool               InpAllowNewEntries=false;     // Independent second gate
 input bool               InpAllowLong=true;
 input bool               InpAllowShort=true;
@@ -88,6 +89,61 @@ double dayStartEquity=0.0;
 double equityPeak=0.0;
 
 //+------------------------------------------------------------------+
+string SymbolStateKey(string suffix)
+  {
+   return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+
+          "_"+_Symbol+"_"+EnumToString(InpSignalTimeframe)+"_"+suffix);
+  }
+//+------------------------------------------------------------------+
+string PositionRiskKey(ulong identifier)
+  {
+   return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+
+          "_R_"+(string)identifier);
+  }
+//+------------------------------------------------------------------+
+void AuditEvent(string eventName,string details)
+  {
+   if(!InpEnableAuditLog)
+      return;
+   string fileName="MGX_Audit_"+(string)InpMagicNumber+".csv";
+   int handle=FileOpen(fileName,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_SHARE_READ,',');
+   if(handle==INVALID_HANDLE)
+     {
+      PrintFormat("MGX: audit log open failed, error=%d",GetLastError());
+      return;
+     }
+   if(FileSize(handle)==0)
+      FileWrite(handle,"time_server","symbol","magic","event","details");
+   FileSeek(handle,0,SEEK_END);
+   FileWrite(handle,TimeToString(TimeCurrent(),TIME_DATE|TIME_SECONDS),
+             _Symbol,(string)InpMagicNumber,eventName,details);
+   FileFlush(handle);
+   FileClose(handle);
+  }
+//+------------------------------------------------------------------+
+void StoreInitialRiskForLatestPosition(double stopDistance)
+  {
+   long latestTime=0;
+   ulong latestIdentifier=0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+     {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket==0 || !PositionSelectByTicket(ticket))
+         continue;
+      if(PositionGetString(POSITION_SYMBOL)!=_Symbol ||
+         (ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
+         continue;
+      long opened=(long)PositionGetInteger(POSITION_TIME_MSC);
+      if(opened>=latestTime)
+        {
+         latestTime=opened;
+         latestIdentifier=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
+        }
+     }
+   if(latestIdentifier>0)
+      GlobalVariableSet(PositionRiskKey(latestIdentifier),stopDistance);
+  }
+//+------------------------------------------------------------------+
 int DayKey(datetime value)
   {
    MqlDateTime dt;
@@ -136,6 +192,7 @@ void LoadRiskState()
 //+------------------------------------------------------------------+
 void RefreshRiskState()
   {
+   bool wasLocked=dailyLock;
    int today=DayKey(TimeCurrent());
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    if(today!=currentDayKey)
@@ -160,14 +217,22 @@ void RefreshRiskState()
       if(ddPct>=InpMaxEquityDrawdownPercent)
          dailyLock=true;
      }
+   if(!wasLocked && dailyLock)
+      AuditEvent("RISK_LOCK","Daily loss or peak drawdown threshold reached; new entries blocked");
   }
 //+------------------------------------------------------------------+
 bool IsNewBar()
   {
    datetime t=iTime(_Symbol,InpSignalTimeframe,0);
-   if(t<=0 || t==lastBarTime)
+   if(t<=0)
+      return(false);
+   string barKey=SymbolStateKey("LAST_BAR");
+   if(lastBarTime==0 && GlobalVariableCheck(barKey))
+      lastBarTime=(datetime)GlobalVariableGet(barKey);
+   if(t<=lastBarTime)
       return(false);
    lastBarTime=t;
+   GlobalVariableSet(barKey,(double)lastBarTime);
    return(true);
   }
 //+------------------------------------------------------------------+
@@ -376,6 +441,9 @@ bool PlaceEntry(bool isBuy,double atr)
       return(false);
      }
    initialRiskDistance=stopDistance;
+   StoreInitialRiskForLatestPosition(stopDistance);
+   AuditEvent("ORDER_ACCEPTED",StringFormat("side=%s lots=%.3f sl=%.*f tp=%.*f",
+              isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp));
    PrintFormat("MGX: order accepted by terminal. side=%s lots=%.3f SL=%.*f TP=%.*f",
                isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp);
    return(true);
@@ -405,7 +473,18 @@ void ManagePositions()
       double sl=PositionGetDouble(POSITION_SL);
       double tp=PositionGetDouble(POSITION_TP);
       double current=type==POSITION_TYPE_BUY ? tick.bid : tick.ask;
-      double risk=MathAbs(open-sl);
+      ulong identifier=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
+      string riskKey=PositionRiskKey(identifier);
+      double risk=0.0;
+      if(GlobalVariableCheck(riskKey))
+         risk=GlobalVariableGet(riskKey);
+      else if(sl>0.0)
+        {
+         risk=MathAbs(open-sl);
+         GlobalVariableSet(riskKey,risk);
+         AuditEvent("RISK_BASELINE_RECOVERED",
+                    "Initial risk baseline missing; initialized from current stop (conservative history unavailable)");
+        }
       if(risk<=0.0)
          continue;
       double profitDistance=type==POSITION_TYPE_BUY ? current-open : open-current;
@@ -582,6 +661,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
       if(!InpStartEnabled || !InpAllowNewEntries)
          runtimeEnabled=false;
       GlobalVariableSet(pauseKey,runtimeEnabled ? 0.0 : 1.0);
+      AuditEvent("ENTRY_SWITCH",runtimeEnabled ? "Entries enabled by chart control" : "Entries paused by chart control");
       ObjectSetInteger(0,buttonToggle,OBJPROP_STATE,false);
       UpdatePanel();
       Print("MGX: new-entry runtime switch=",runtimeEnabled ? "ON" : "OFF");
@@ -589,6 +669,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
    else if(sparam==buttonClose)
      {
       ObjectSetInteger(0,buttonClose,OBJPROP_STATE,false);
+      AuditEvent("MANUAL_CLOSE_REQUEST","Close eligible positions on current chart symbol");
       for(int i=PositionsTotal()-1;i>=0;i--)
         {
          ulong ticket=PositionGetTicket(i);
