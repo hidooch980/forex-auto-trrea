@@ -534,7 +534,9 @@ bool PlaceEntry(bool isBuy,double atr)
       return(false);
 
    // Re-check shared account limits while holding the cross-chart mutex.
-   bool allowed=AggregateOpenRiskAllowed() &&
+   bool allowed=GlobalVariableCheck(pauseKey) && GlobalVariableGet(pauseKey)<0.5 &&
+                runtimeEnabled && InpStartEnabled && InpAllowNewEntries && !dailyLock &&
+                AggregateOpenRiskAllowed() &&
                 CountOwnPositions()<InpMaxPositionsPerSymbol &&
                 CountAccountPositions()<InpMaxTotalPositions &&
                 CountTodayEntries()<InpMaxTradesPerDay;
