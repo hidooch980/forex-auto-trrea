@@ -27,7 +27,7 @@
 - No multi-account copier, cross-terminal synchronization, cross-Magic Number aggregation, correlation or currency-exposure model.
 - No claim of profitability, institutional order-flow data, or validated strategy edge.
 - No guarantee that daily loss/drawdown lock closes existing positions; it blocks new entries. Broker-side SL/TP remains the primary per-position protection.
-- No compiled `.ex5` is included until the official MetaEditor compiler has actually run and produced it.
+- No compiled `.ex5` is included until the official MetaEditor compiler has actually run and produced it. The local PowerShell helper is source-only automation; it is not evidence that compilation has already succeeded.
 
 The older `ForexAIHybridScalper.mq5` is a separate local signed-file bridge experiment and is **not required** by the self-contained MGX EA. Do not run both EAs on the same account/symbol unless their magic numbers, risk budgets and behavior have been independently reviewed.
 
@@ -36,7 +36,7 @@ The older `ForexAIHybridScalper.mq5` is a separate local signed-file bridge expe
 1. Install MetaTrader 5 from your broker or MetaQuotes.
 2. In MT5 select **File → Open Data Folder**.
 3. Copy `mt5/Experts/MGX_Risk_Manager.mq5` into `MQL5/Experts/`.
-4. Open MetaEditor, open the file and press **F7**.
+4. Open MetaEditor, open the file and press **F7**. Alternatively, run `powershell -ExecutionPolicy Bypass -File mt5/scripts/compile_local.ps1 -MetaEditorPath "C:\\Path\\To\\metaeditor64.exe"` from the repository root.
 5. Confirm the compiler reports zero errors. Review any warnings.
 6. In MT5 Navigator, refresh Expert Advisors and attach to a demo chart.
 7. Keep both `InpStartEnabled=false` and `InpAllowNewEntries=false` during initial testing.
