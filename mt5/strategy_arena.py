@@ -58,7 +58,7 @@ def load_trades_csv(path: str | Path) -> list[ClosedTrade]:
                 pnl = float(row["net_pnl"])
                 risk = float(row["initial_risk_cash"])
                 exit_time = _parse_utc(row["exit_time_utc"])
-            except (TypeError, ValueError) as exc:
+            except (AttributeError, TypeError, ValueError) as exc:
                 raise ValueError(f"line {line_number}: invalid trade value: {exc}") from exc
             if not math.isfinite(pnl) or not math.isfinite(risk) or risk <= 0:
                 raise ValueError(f"line {line_number}: PnL must be finite and initial risk must be positive")
