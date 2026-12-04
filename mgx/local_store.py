@@ -6,7 +6,9 @@ transaction or remote replication system.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,8 +19,15 @@ import tempfile
 from mgx.phase3_backup import (
     BackupReport, create_verified_backup, verify_backup as verify_phase3_backup,
 )
-from mgx.phase3_runtime import Phase3Journal
+from mgx.phase3_runtime import Phase3Journal, StoredEvent
 from mgx.source_health import PersistentSourceRegistry
+
+
+@dataclass(frozen=True)
+class ProviderIngestResult:
+    validation: object
+    persisted: bool
+    event: StoredEvent | None
 
 
 @dataclass(frozen=True)
@@ -184,6 +193,92 @@ class MGXLocalStore:
         return validate_provider_batch(
             batch, request=request, source=source,
             expected_source_revision=revision,
+        )
+
+    @staticmethod
+    def _parse_utc(value: str, field: str) -> datetime:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field}_required")
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"{field}_invalid") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
+            raise ValueError(f"{field}_must_be_utc")
+        return parsed.astimezone(timezone.utc)
+
+    def ingest_provider_batch(
+        self, batch, *, request, actor_ref: str, recorded_at_utc: str,
+    ) -> ProviderIngestResult:
+        """Validate and append a complete provider batch to the Phase 3 journal.
+
+        This does not mark the source healthy or update the source registry.
+        The source catalogue and research journal are separate databases, so
+        the caller must treat their operations as independently committed.
+        """
+        from mgx.provider_adapter import validate_provider_batch
+
+        validation = self.validate_provider_batch(batch, request=request)
+        if not validation.promotion_eligible:
+            return ProviderIngestResult(validation, False, None)
+        recorded = self._parse_utc(recorded_at_utc, "recorded_at_utc")
+        received = self._parse_utc(batch.received_at_utc, "batch_received_at_utc")
+        if recorded < received:
+            raise ValueError("journal_record_time_before_provider_batch_receive")
+
+        records = []
+        for record in batch.records:
+            item = asdict(record)
+            item["quality_status"] = record.quality_status.value
+            records.append(item)
+        payload = {
+            "schema_version": "MGX_PROVIDER_BATCH_V1",
+            "request": asdict(request),
+            "source_id": batch.source_id,
+            "source_revision": batch.source_revision,
+            "adapter_id": batch.adapter_id,
+            "adapter_version": batch.adapter_version,
+            "source_version": batch.source_version,
+            "rights_basis": batch.rights_basis,
+            "received_at_utc": batch.received_at_utc,
+            "complete": batch.complete,
+            "records": records,
+            "validation": {
+                "disposition": validation.disposition,
+                "accepted_record_ids": list(validation.accepted_record_ids),
+                "promotion_eligible": validation.promotion_eligible,
+            },
+        }
+        request_identity = {
+            "payload": payload, "actor_ref": actor_ref,
+            "recorded_at_utc": recorded.isoformat().replace("+00:00", "Z"),
+        }
+        digest = hashlib.sha256(
+            json.dumps(request_identity, sort_keys=True, separators=(",", ":"),
+                       ensure_ascii=False, allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        event = self.journal.append(
+            event_id=f"provider-batch:{digest[:48]}",
+            event_type="market_data_batch",
+            subject_id=request.request_id,
+            actor_ref=actor_ref,
+            recorded_at_utc=recorded.isoformat().replace("+00:00", "Z"),
+            idempotency_key=f"provider-batch:{digest}",
+            payload=payload,
+        )
+        return ProviderIngestResult(validation, True, event)
+
+    def list_provider_batches(
+        self, *, after_sequence: int = 0, limit: int = 100,
+    ) -> tuple[StoredEvent, ...]:
+        """Return persisted provider batches from the verified Phase 3 journal."""
+        if not self.journal.verify():
+            raise ValueError("phase3_journal_integrity_failed")
+        return tuple(
+            event for event in self.journal.list_events(
+                after_sequence=after_sequence, limit=limit,
+            )
+            if event.event_type == "market_data_batch"
         )
 
     def fuse_gfimac_evidence(self, records, *, policies, as_of_utc: str, **kwargs):
