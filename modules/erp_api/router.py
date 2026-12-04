@@ -20,7 +20,7 @@ from modules.risk_state_store import (
 from modules.data_pipeline import PersistentPipeline, PipelineError
 from modules.agent_contracts import validate_agent_output
 from modules.market_data_quality import validate_bars
-from modules.master_brain.engine import AgentSignal, MarketContext, BrainConfig, evaluate_market
+from mgx.think_tank import EvidencePacket, Stance, synthesize_dossier
 from modules.performance_memory import PerformanceMemory
 from modules.cognitive_cells import CellularLearning, analyze_market_affect
 from modules.risk_behavior_guard import AccountRisk, BehaviorMetrics, TradeProposal, RiskLimits, evaluate_trade
@@ -31,9 +31,12 @@ class AgentEvidencePayload(BaseModel):
     scope: str = Field(min_length=1, max_length=120)
     as_of: str
     source_ids: list[str] = Field(min_length=1, max_length=30)
-    data_quality: str
+    evidence_ids: list[str] = Field(min_length=1, max_length=30)
+    dataset_id: str = Field(min_length=1, max_length=120)
+    department_id: str = Field(pattern="^D(0[1-9]|1[0-2])$")
+    data_quality: str = Field(pattern="^PASS$")
     confidence: float = Field(ge=0, le=1)
-    stance: str
+    stance: str = Field(pattern="^(bullish|bearish|neutral|unavailable)$")
     rationale: str = Field(min_length=1, max_length=1000)
     invalidations: list[str] = Field(default_factory=list, max_length=20)
     limitations: list[str] = Field(default_factory=list)
@@ -156,25 +159,36 @@ def build_erp_router(require_role: Callable, ledger: PersistentRiskLedger) -> AP
             )
             if not quality.valid:
                 raise PipelineError("invalid_evidence", "Market data rejected: " + ",".join(quality.errors))
-            signals = []
+            packets = []
             for item in raw["agents"]:
                 validated = validate_agent_output(item, now=now, max_age_seconds=900)
                 if validated.scope.upper() != raw["symbol"].upper():
                     raise PipelineError("schema_violation", "Agent scope does not match requested symbol")
-                score = {"bullish": 1.0, "bearish": -1.0, "neutral": 0.0, "unavailable": 0.0}[validated.stance]
-                signals.append(AgentSignal(
-                    name=validated.agent_id, score=score,
-                    confidence=validated.confidence, rationale=validated.rationale,
-                    age_seconds=max(0.0, (now - validated.as_of).total_seconds()),
-                    available=validated.stance != "unavailable",
+                stance = {
+                    "bullish": Stance.BULLISH,
+                    "bearish": Stance.BEARISH,
+                    "neutral": Stance.NEUTRAL,
+                    "unavailable": Stance.NO_VIEW,
+                }[validated.stance]
+                packets.append(EvidencePacket(
+                    packet_id=f"{run_id}:{validated.agent_id}",
+                    department_id=item["department_id"],
+                    specialist_role_id=validated.agent_id,
+                    stance=stance,
+                    evidence_ids=tuple(item["evidence_ids"]),
+                    source_ids=tuple(item["source_ids"]),
+                    dataset_id=item["dataset_id"],
+                    as_of_utc=validated.as_of.astimezone(timezone.utc).isoformat(),
+                    quality_status=item["data_quality"],
+                    limitations=tuple(item.get("limitations", ())),
                 ))
-            pipeline.stage(run_id, "FUSE", "evidence_validated", f"{len(signals)} agent outputs and {quality.rows} bars validated")
+            pipeline.stage(run_id, "FUSE", "evidence_validated", f"{len(packets)} evidence packets and {quality.rows} bars validated")
             average_range_pct = sum(
                 (float(bar["high"]) - float(bar["low"])) / max(float(bar["close"]), 1e-12) * 100
                 for bar in raw["bars"]
             ) / len(raw["bars"])
-            raw_scores = [signal.score for signal in signals if signal.available]
-            disagreement = min(1.0, max(0.0, 1.0 - abs(sum(raw_scores) / len(raw_scores)))) if raw_scores else 1.0
+            stances = [packet.stance.value for packet in packets if packet.stance != Stance.NO_VIEW]
+            disagreement = 1.0 if ("BULLISH" in stances and "BEARISH" in stances) else 0.0
             affect = analyze_market_affect(
                 volatility_pct=average_range_pct,
                 spread_ratio=raw["spread_pips"] / 2.5,
@@ -183,45 +197,42 @@ def build_erp_router(require_role: Callable, ledger: PersistentRiskLedger) -> AP
                 agent_disagreement=disagreement,
                 data_quality_score=1.0 if quality.valid else 0.0,
             )
-            shadow_cells = cells.snapshot()["cells"]
-            reliability = {
-                name: cell["shadow_reliability_multiplier"]
-                for name, cell in shadow_cells.items()
-                if cell["eligible_for_shadow_weighting"]
-            }
-            context = MarketContext(
-                symbol=raw["symbol"], market_data_valid=quality.valid,
-                calendar_valid=raw["calendar_valid"],
-                high_impact_blackout=raw["high_impact_blackout"],
-                emergency_stop=raw["emergency_stop"] or affect.state == "extreme",
-                daily_loss_pct=raw["daily_loss_pct"],
-                drawdown_pct=raw["drawdown_pct"], spread_pips=raw["spread_pips"],
-                requested_risk_pct=0.025, reliability=reliability,
+            hall_id = _hall_for_symbol(raw["symbol"])
+            dossier = synthesize_dossier(
+                dossier_id=run_id,
+                instrument_id=raw["symbol"].upper(),
+                hall_id=hall_id,
+                as_of_utc=market_as_of.astimezone(timezone.utc).isoformat(),
+                packets=packets,
+                minimum_evidence_packets=2,
             )
-            decision = evaluate_market(context, signals, BrainConfig())
-            pipeline.stage(run_id, "RISK_GATE", "brain_decision_created", "Deterministic committee decision evaluated")
+            pipeline.stage(run_id, "RISK_GATE", "research_dossier_created", "MGX evidence dossier synthesized; no approval or execution authority")
             output = {
-                "decision": decision.to_dict(),
+                "dossier": {
+                    "id": dossier.dossier_id,
+                    "instrument_id": dossier.instrument_id,
+                    "hall_id": dossier.hall_id,
+                    "as_of_utc": dossier.as_of_utc,
+                    "status": dossier.status.value,
+                    "disposition": dossier.disposition,
+                    "packet_count": dossier.packet_count,
+                    "departments_covered": list(dossier.departments_covered),
+                    "stances": list(dossier.stances),
+                    "evidence_ids": list(dossier.evidence_ids),
+                    "source_ids": list(dossier.source_ids),
+                    "limitations": list(dossier.unresolved_limitations),
+                    "governance_flags": list(dossier.governance_flags),
+                },
                 "market_quality": quality.to_dict(),
                 "market_affect": {
                     "state": affect.state, "stress_score": affect.stress_score,
                     "flags": list(affect.flags), "human_emotion_inference": False,
                 },
-                "cell_learning_mode": "shadow_only",
+                "decision_authority": "HUMAN_REVIEW_ONLY",
                 "execution_allowed": False,
                 "live_trading_enabled": False,
                 "risk_reservation": None,
             }
-            if decision.approved:
-                try:
-                    reserved = ledger.reserve(run_id, "master_brain", decision.risk_pct, status="PENDING")
-                    output["risk_reservation"] = _snapshot_dict(reserved)
-                except (RiskLimitError, RiskStateError) as exc:
-                    output["decision"]["approved"] = False
-                    output["decision"]["action"] = "HOLD"
-                    output["decision"]["risk_pct"] = 0.0
-                    output["decision"]["reasons"] = list(output["decision"]["reasons"]) + ["central_risk_ledger_blocked"]
-                    output["risk_block_reason"] = str(exc)
             pipeline.finish(run_id, output)
             return pipeline.get(run_id)
         except PipelineError as exc:
@@ -439,6 +450,17 @@ def build_erp_router(require_role: Callable, ledger: PersistentRiskLedger) -> AP
         return {"ok": True, "risk": _snapshot_dict(snap), "execution_allowed": False}
 
     return router
+
+
+
+def _hall_for_symbol(symbol: str) -> str:
+    """Conservative instrument-family routing for this offline API facade."""
+    value = symbol.upper().replace("/", "").replace("-", "")
+    if value.startswith(("XAU", "XAG", "WTI", "BRENT", "USOIL", "UKOIL")):
+        return "H05"
+    if value.startswith(("BTC", "ETH", "SOL", "ADA", "XRP", "DOGE")):
+        return "H02"
+    return "H01"
 
 
 def default_ledger_path() -> Path:
