@@ -113,7 +113,11 @@ def create_verified_backup(journal: Phase3Journal, destination: str | Path) -> B
     os.close(fd)
     temp = Path(temp_name)
     try:
-        source_conn = journal._connect()
+        # Use a fresh database connection so the snapshot includes every
+        # co-resident ledger, not merely tables observed by a long-lived
+        # journal connection.
+        source_conn = sqlite3.connect(source, timeout=journal.timeout_seconds)
+        source_conn.execute(f"PRAGMA busy_timeout={int(journal.timeout_seconds * 1000)}")
         backup_conn = sqlite3.connect(temp)
         try:
             source_conn.backup(backup_conn)
