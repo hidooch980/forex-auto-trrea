@@ -623,12 +623,18 @@ def final_decision(
 ) -> FinalDecision:
     if data_verdict is DataVerdict.REJECT:
         return FinalDecision.REJECT
-    if data_verdict is not DataVerdict.PASS or score.status == "INSUFFICIENT_DATA" or score.score is None:
+    if (data_verdict is not DataVerdict.PASS
+            or score.status != "UNVALIDATED_BASELINE"
+            or score.score is None
+            or isinstance(score.score, bool)
+            or not isinstance(score.score, (int, float))
+            or not math.isfinite(score.score)
+            or not 0 <= score.score <= 100):
         return FinalDecision.INSUFFICIENT_DATA
-    if prop_gate == "RULE_UNVERIFIED":
-        return FinalDecision.RULE_UNVERIFIED
     if risk_gate in {"BLOCKED", "VETO"} or prop_gate == "BLOCKED":
         return FinalDecision.REJECT
+    if prop_gate == "RULE_UNVERIFIED":
+        return FinalDecision.RULE_UNVERIFIED
     if setup_expired:
         return FinalDecision.NO_TRADE
     if material_conflict or not trigger_confirmed or risk_gate not in {"APPROVED", "APPROVED_WITH_LIMITS"} or prop_gate not in {"APPROVED", "NOT_APPLICABLE"}:
