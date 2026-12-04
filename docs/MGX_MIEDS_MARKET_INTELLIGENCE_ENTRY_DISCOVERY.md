@@ -70,6 +70,9 @@ The baseline score has ten dimensions with transparent fixed weights: regime 10,
 
 Hard gates override any numeric score: data reject, material conflict, no trigger, stale/unknown prop rules, risk veto, missing costs or strategy not validated. Scanner ranking must never downgrade these controls.
 
+### 10A. Opportunity scanner baseline
+`scan_opportunities` ranks only typed opportunity records whose snapshot is fresh and not future-dated, whose market data and entry map are valid, whose setup has not expired, whose risk/prop gates pass, whose trigger is explicitly confirmed and whose evidence has no declared material conflict. Vetoes and invalid data are rejected; stale snapshots, unverified prop rules, missing triggers and pending reviews remain in WAIT. Rankings are deterministic and labelled `CANDIDATE_FOR_HUMAN_REVIEW`; the scanner never authorizes execution. Since the current score is `UNVALIDATED_BASELINE`, ranks are research triage only, not probabilities or expected returns.
+
 ## 11. Supreme Entry Review Council
 The 15 role blueprints are defined in `SUPREME_ENTRY_SEATS`. Each reviewer must provide evidence IDs, source timestamps, timeframe, uncertainty and dissent. Risk and Prop seats are independent gates, not advisory votes. The contrarian reviewer preserves a minority report. These seats are role contracts only; they do not mean 15 deployed AI agents.
 
@@ -79,7 +82,7 @@ Lifecycle transitions are explicit and cannot skip data validation, analysis, tr
 MIEDS final decision helper is deliberately conservative: it can return INSUFFICIENT_DATA, REJECT, NO_TRADE or WAIT. It never returns BUY/SELL execution instructions. Direction remains a field in the research opportunity; only a separate human-approved execution workflow could act on it.
 
 ## 13. Testing and release gates
-Automated tests cover source provenance/freshness, cross-market comparability, cross-source divergence, currency strength, missing score dimensions, cost-adjusted entry mapping, directional levels, lifecycle transitions, risk/prop veto precedence and idempotent audit persistence.
+Automated tests cover source provenance/freshness, explicit local journal adapter mappings, cross-market comparability, duplicate sources, cross-source divergence, currency strength, MTF conflicts/future/incomplete/unknown timeframes, missing score dimensions, cost-adjusted entry mapping, directional levels, scanner ranking and hard stops, lifecycle transitions, risk/prop veto precedence and idempotent audit persistence.
 
 Still required before higher release status:
 - real source adapters and data-rights review for each of the 15 domains;
@@ -93,7 +96,7 @@ Still required before higher release status:
 - trusted identity, independent D12/prop veto integration and owner approval.
 
 ## 14. Current implementation status
-**Source implemented:** provider-neutral contracts, quote validation, same-contract multi-source comparison, relative currency-strength primitive, score completeness contract, entry-map validation, lifecycle transition graph, 15 council seat blueprints and Phase 3 audit adapter.
+**Source implemented:** provider-neutral contracts, quote validation, same-contract multi-source comparison, explicit local MT5-journal-to-MIEDS quote bridge, relative currency-strength primitive, point-in-time MTF assessment, score completeness contract, entry-map validation, deterministic fail-closed opportunity scanner, lifecycle transition graph, 15 council seat blueprints and Phase 3 audit adapter.
 
 **Reused, not duplicated:** market structure, chart geometry, data quality, MT5 local collector/importer, risk, broker, prop compliance, OMNIBRAIN and Phase 3 journal.
 
