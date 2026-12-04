@@ -260,7 +260,7 @@ class PermissionGatewayTests(unittest.TestCase):
     def test_zero_permitted_volume_is_blocked_not_approved_with_limits(self):
         decision = self.gateway.evaluate(self.proposal, profile=self.profile,
             snapshot=self.snapshot, guard=self.guard, maximum_volume=0,
-            rules_verified=True)
+            rules=self.rules)
         self.assertEqual(decision.status, PermissionStatus.BLOCKED)
         self.assertEqual(decision.reason, "no_permissible_position_size")
 
