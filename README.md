@@ -49,6 +49,7 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - [MIEDS technical architecture](docs/MGX_MIEDS_MARKET_INTELLIGENCE_ENTRY_DISCOVERY.md): 15 data-collection domains, multi-source contract-aware validation, currency strength, entry mapping, evidence, scoring, lifecycle and 15 council seat contracts.
 - Research primitives: `mgx/mieds.py`; tests: `mgx/tests/test_mieds.py`.
 - Reuses existing MT5 quote collector/importer, data-quality, market-structure, chart-geometry, risk, prop, broker, OMNIBRAIN and Phase 3 journal modules. No second feed, geometry, risk ledger or order engine is created.
+- `load_quotes_from_phase3_journal` bridges accepted local MT5 quote journal events into MIEDS using explicit broker-symbol/contract/rights mappings; it is not a live feed or daemon.
 - Provider adapters and full regime/news/order-flow scanners are not connected by this baseline. Every MIEDS result is research-only; it cannot authorize BUY/SELL execution.
 
 ## MGX Advanced Financial Intelligence Architecture
