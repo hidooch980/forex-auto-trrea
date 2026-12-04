@@ -419,6 +419,13 @@ class PersistentSourceRegistry:
             sum(1 for p in payloads if p["outcome"] == ObservationOutcome.FAILURE.value),
         )
 
+    def health_states(self, *, as_of_utc: str) -> dict[str, str]:
+        """Return one point-in-time state per registered source for MIEDS callers."""
+        return {
+            source.source_id: self.health(source.source_id, as_of_utc=as_of_utc).state
+            for _, source in self.snapshot()
+        }
+
     def verify(self) -> bool:
         previous = GENESIS_HASH
         expected = 1
