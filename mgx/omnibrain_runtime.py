@@ -15,7 +15,7 @@ from mgx.omnibrain import (
     COMMAND_DESKS, ReviewAssessment, ReviewDisposition, evaluate_review,
     forecast_review_metrics,
 )
-from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, StoredEvent
+from mgx.phase3_runtime import IdempotencyConflict, Phase3Journal, Phase3StoreError, StoredEvent
 
 
 class OmniBrainValidationError(ValueError):
@@ -290,6 +290,8 @@ class OmniBrainCoordinator:
         sources = tuple(_required_text(x, "source_id", 160) for x in source_ids)
         if not sources:
             raise OmniBrainValidationError("forecast_requires_source_ids")
+        if len(sources) != len(set(sources)):
+            raise OmniBrainValidationError("forecast_source_ids_must_be_unique")
         return self.journal.append(
             event_id=f"omnibrain-forecast:{_required_text(forecast_id, 'forecast_id')}",
             event_type="omnibrain_forecast", subject_id=_required_text(subject_id, "subject_id"),
@@ -320,13 +322,22 @@ class OmniBrainCoordinator:
         sources = tuple(_required_text(x, "resolution_source_id", 160) for x in resolution_source_ids)
         if not sources:
             raise OmniBrainValidationError("resolution_requires_source_ids")
+        if len(sources) != len(set(sources)):
+            raise OmniBrainValidationError("resolution_source_ids_must_be_unique")
         original = forecasts[0]
+        resolution_time = _utc(recorded_at_utc)
+        forecast_time = _utc(original.recorded_at_utc)
+        if resolution_time < forecast_time:
+            raise OmniBrainValidationError("resolution_cannot_precede_forecast")
+        forecast_sources = set(original.payload.get("source_ids", []))
+        if forecast_sources.intersection(sources):
+            raise OmniBrainValidationError("resolution_sources_must_be_independent_of_forecast_sources")
         try:
             return self.journal.append(
                 event_id=f"omnibrain-resolution:{forecast_id}",
                 event_type="omnibrain_forecast_resolution", subject_id=original.subject_id,
                 actor_ref=_required_text(actor_ref, "actor_ref"),
-                recorded_at_utc=_utc(recorded_at_utc),
+                recorded_at_utc=resolution_time,
                 idempotency_key=f"omnibrain-resolution:{forecast_id}",
                 payload={"forecast_id": forecast_id, "outcome": outcome,
                          "resolution_source_ids": list(sources),
@@ -335,8 +346,8 @@ class OmniBrainCoordinator:
                          "baseline_probability": original.payload["baseline_probability"],
                          "forecast_event_hash": original.event_hash},
             )
-        except sqlite3.IntegrityError as exc:
-            raise OmniBrainValidationError("forecast_already_resolved") from exc
+        except (sqlite3.IntegrityError, IdempotencyConflict) as exc:
+            raise OmniBrainValidationError("forecast_already_resolved_or_conflicting_retry") from exc
 
     def forecast_metrics(self) -> dict[str, Any]:
         # Use the paginated reader: a fixed first-page read silently undercounts
