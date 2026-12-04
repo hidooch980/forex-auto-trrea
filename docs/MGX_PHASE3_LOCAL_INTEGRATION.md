@@ -28,7 +28,8 @@ The control-center API exposes `GET /api/mgx/readiness`, `GET /api/mgx/events` a
 
 ## Storage and security
 
-- SQLite WAL and FULL synchronous mode are enabled for file-backed journals.
+- SQLite WAL is enabled, and `synchronous=FULL` is applied on every database connection (the setting is connection-local).
+- Readiness reports the journal as `degraded` when hash-chain verification fails; tampering and degraded readiness have dedicated tests.
 - Each append uses `BEGIN IMMEDIATE`, preventing concurrent writers from selecting the same sequence/head.
 - Unique constraints protect event IDs, idempotency keys and event hashes.
 - SQL triggers reject UPDATE and DELETE through ordinary SQL operations.
