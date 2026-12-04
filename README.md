@@ -64,4 +64,4 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 
 - [Phase 3 local integration](docs/MGX_PHASE3_LOCAL_INTEGRATION.md): offline SQLite journal, Phase 2 service-output recorder, idempotent append, hash-chain verification and explicit fail-closed readiness.
 - Runtime module: `mgx/phase3_runtime.py`; tests: `mgx/tests/test_phase3_runtime.py`.
-- This remains a local research persistence boundary. Authentication, signed owner approvals, connected providers, dashboard/API producer wiring and live trading are not enabled.
+- This remains a local research persistence boundary. Existing local session/role/CSRF checks gate the journal API; MFA, signed owner approvals, connected providers, direct Phase 2 producer wiring, a dedicated journal dashboard and live trading are not enabled.
