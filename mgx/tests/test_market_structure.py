@@ -73,6 +73,8 @@ class MarketStructureTests(unittest.TestCase):
     def test_tolerance_is_bounded(self):
         rows = make_rows([10,11,12,13,14],[8,9,10,11,12])
         with self.assertRaises(MarketStructureError): detect_trendlines(rows,tolerance_fraction=0.5)
+        with self.assertRaises(MarketStructureError): confirmed_pivots(rows,left=1.5,right=1)
+        with self.assertRaises(MarketStructureError): confirmed_pivots(rows,left=True,right=1)
 
     def test_order_block_requires_fresh_break_of_confirmed_swing(self):
         rows = make_rows(
