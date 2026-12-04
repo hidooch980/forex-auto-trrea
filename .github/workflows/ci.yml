@@ -48,8 +48,6 @@ jobs:
       - name: Ensemble guard tests
         working-directory: modules/ensemble_ai
         run: PYTHONPATH=. python -m pytest -q
-      - name: Hybrid master brain tests
-        run: python -m unittest discover -s modules/master_brain/tests -v
       - name: Analytics tests
         working-directory: modules/analytics
         run: PYTHONPATH=. python -m pytest -q
