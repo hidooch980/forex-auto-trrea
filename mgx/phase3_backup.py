@@ -30,7 +30,10 @@ class BackupReport:
 def _source_registry_metadata(path: str | Path) -> tuple[int, str] | None:
     """Verify the optional co-resident source registry without creating its schema."""
     resolved = Path(path).expanduser().resolve()
-    with sqlite3.connect(f"file:{resolved}?mode=ro", uri=True) as conn:
+    # A writable connection is used only for reading metadata so SQLite can
+    # resolve WAL sidecars consistently on platforms that restrict read-only
+    # WAL access without a pre-existing shared-memory file.
+    with sqlite3.connect(resolved) as conn:
         exists = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_events'"
         ).fetchone()
