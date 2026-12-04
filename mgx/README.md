@@ -18,8 +18,8 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `think_tank.py`: MGX Central Brain coordination contract, 16 specialist thought-role blueprints, evidence-packet schema, conflict handling and fail-closed dossier synthesis. Roles are not deployed AI agents; synthesis never authorizes trades.
 - `memory_graph.py`: typed research-memory nodes/edges, provenance validation, correction-link checks and cycle-safe ancestry tracing. Contract only; no graph database or automated memory service.
 - `councils.py`: asset-council lifecycle, seven-function composition and independent reviewer/veto identity separation. Contract only; no councils are staffed or activated.
-- `decision_registry.py`: typed evidence capture, decision records, counter-evidence, assumptions, invalidation conditions and independent review events over the existing hash-chained ledger. Replay indexes use unique event IDs; approval is an audit record, never execution permission.
-- `authority.py`: least-privilege role/action policy for research, review, veto, audit and operations. Owner-gated actions require trusted explicit approval; live orders are always denied.
+- `decision_registry.py`: typed evidence capture, decision records, counter-evidence, assumptions, invalidation conditions and review events over the existing hash-chained ledger. Reviewer role strings are unverified audit claims; APPROVED transitions are disabled until authenticated owner workflow integration.
+- `authority.py`: least-privilege role/action policy for research, review, veto, audit and operations. Owner-gated actions fail closed until an authenticated approval adapter is integrated; generic research approval and live orders are denied.
 - `trusted_assistants.py`: 16 specialist assistant blueprints with explicit read/write scopes, evidence requirements, prohibitions, independent veto separation and no approval/execution rights.
 - `financial_advisory.py`: 16-role financial advisory council blueprint covering financial planning, IPS, asset allocation, macro/FX, equities, rates, commodities, digital assets, portfolio risk, tax/regulatory context, suitability and governance. It is research-only and cannot approve or execute.
 - `tests/`: deterministic synthetic fixtures; no real market data.
@@ -93,3 +93,8 @@ No credentials, network calls, paid subscriptions, external services or live ord
 
 
 Financial advisory governance and legacy retirement plan: `docs/MGX_FINANCIAL_ADVISORY_AND_LEGACY_RATIONALIZATION.md`.
+
+
+## Critical approval boundary remediation
+
+See `docs/MGX_CRITICAL_APPROVAL_BOUNDARY_REMEDIATION_2026-12-04.md`. Caller-supplied approval booleans and self-asserted reviewer roles can no longer produce owner-gated authorization or an APPROVED registry state. Production identity/authentication and end-to-end boundary integration remain outstanding.
