@@ -46,6 +46,9 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 
 ## MGX TITAN — target architecture v1
 
+- [Scalable Intelligence Network & Live FX Data](docs/MGX_TITAN_SCALABLE_INTELLIGENCE_AND_FX_DATA.md): dynamic currency/instrument councils, 36 reusable role blueprints, 11-seat instrument councils, four-role debate, ten shared councils, and a read-only local MT5 FX quote collector with data-quality and provenance gates.
+- Read-only MT5 collector source: `mt5/Experts/MGX_TITAN_FX_Collector.mq5`; source-contract tests: `mt5/tests/test_titan_fx_collector_source.py`. Other Market Watch symbols are sampled latest quotes; only the attached chart symbol uses OnTick. No order functions or external provider are enabled.
+
 - [MGX TITAN Target Architecture v1](docs/MGX_TITAN_TARGET_ARCHITECTURE_V1.md): canonical end-to-end target operating model. MGX remains the system identity; TITAN is the master architecture; OMNIBRAIN is the central intelligence layer; D12 retains independent veto authority. Includes seven architecture layers, four divisions, 12 departments, six market halls, 24 specialist desks, eight intelligence engines, ten shared services, governance, data/quant/risk/security controls, migration rules and phased acceptance gates.
 - TITAN is a target specification, not a claim that every capability is deployed. Live execution remains disabled; identity/MFA, signed approvals, protected off-device backups, real data rights and MT5 runtime validation remain release gates.
 
