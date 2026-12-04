@@ -59,6 +59,8 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - [Target architecture](docs/MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md): seven institutions, twelve target market halls, twenty cross-cutting control capabilities and research/simulation-only lifecycle.
 
 ## MGX OMNIBRAIN — Global Think Tank
+- Operational coordinator: mgx/omnibrain_runtime.py — evidence-envelope validation, asset-class routing, mandatory risk/security desk inclusion, idempotent research-plan persistence, desk-output intake and forecast-resolution ledger.
+- Control-center APIs and read-only dashboard: /api/mgx/omnibrain/*; CI tests routing, evidence, forecast lifecycle and access controls.
 
 - [OMNIBRAIN operating charter](docs/MGX_OMNIBRAIN_THINK_TANK.md): 24 cross-disciplinary command desks, seven-seat asset councils, four-sided debate, 12-stage research workflow, fail-closed review gates and forecast-calibration controls.
 - Runtime contracts: `mgx/omnibrain.py`; tests: `mgx/tests/test_omnibrain.py`.
