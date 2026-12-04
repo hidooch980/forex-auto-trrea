@@ -65,11 +65,26 @@ def confirmed_pivots(candles: Iterable[Candle], *, left: int = 2, right: int = 2
     return tuple(sorted(found, key=lambda p: (p.confirmed_index, p.index, p.kind)))
 
 def detect_order_blocks(candles: Iterable[Candle], *, pivot_left: int = 2,
-                         pivot_right: int = 2, lookback: int = 12) -> tuple[dict, ...]:
-    """Detect OB candidates after close-through of a confirmed swing."""
-    rows = validate_candles(candles)
-    if lookback < 1:
-        raise MarketStructureError("lookback must be positive")
+                         pivot_right: int = 2, lookback: int = 12,
+                         as_of_index: int | None = None) -> tuple[dict, ...]:
+    """Detect OB candidates using data available no later than the selected cutoff.
+
+    as_of_index is inclusive. Defaults to the latest candle. Historical
+    backtests must pass the index available at each simulated decision time;
+    future candles are excluded from both candidate discovery and lifecycle
+    status calculation.
+    """
+    all_rows = validate_candles(candles)
+    if isinstance(as_of_index, bool) or (
+        as_of_index is not None and not isinstance(as_of_index, int)
+    ):
+        raise MarketStructureError("as_of_index must be an integer candle index")
+    cutoff = len(all_rows) - 1 if as_of_index is None else as_of_index
+    if cutoff < 4 or cutoff >= len(all_rows):
+        raise MarketStructureError("as_of_index must select at least five available candles")
+    rows = all_rows[:cutoff + 1]
+    if isinstance(lookback, bool) or not isinstance(lookback, int) or lookback < 1:
+        raise MarketStructureError("lookback must be a positive integer")
     pivots, candidates = confirmed_pivots(rows, left=pivot_left, right=pivot_right), []
     for i, candle in enumerate(rows):
         eligible = [p for p in pivots if p.confirmed_index < i]
@@ -105,6 +120,7 @@ def detect_order_blocks(candles: Iterable[Candle], *, pivot_left: int = 2,
             mitigated = any(x.low <= zone_high and x.high >= zone_low for x in later)
             candidates.append({
                 "kind": kind, "origin_index": origin, "displacement_index": i,
+                "as_of_index": cutoff, "as_of_timestamp_utc": rows[-1].timestamp_utc,
                 "swing_index": swing.index, "swing_confirmed_index": swing.confirmed_index,
                 "zone_low": zone_low, "zone_high": zone_high,
                 "status": "invalidated" if invalidated else ("mitigated" if mitigated else "unmitigated"),
