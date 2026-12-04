@@ -214,6 +214,22 @@ class PersistentSourceRegistry:
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
+            timestamp = _utc(recorded_at_utc, "recorded_at_utc").isoformat().replace("+00:00", "Z")
+            requested_payload = {"revision": expected_revision + 1, "source": payload_source}
+            requested_hash = _hash({
+                "event_id": event_id, "event_type": "SOURCE_REVISION",
+                "subject_id": source.source_id, "actor_ref": actor_ref,
+                "recorded_at_utc": timestamp, "payload": requested_payload,
+            })
+            prior_request = conn.execute(
+                "SELECT request_hash, payload_json FROM source_events WHERE idempotency_key=?",
+                (idempotency_key,),
+            ).fetchone()
+            if prior_request:
+                if prior_request["request_hash"] != requested_hash:
+                    raise SourceHealthError("idempotency_key_reused_with_different_request")
+                conn.commit()
+                return int(json.loads(prior_request["payload_json"])["revision"])
             rows = conn.execute(
                 "SELECT payload_json FROM source_events WHERE event_type='SOURCE_REVISION' AND subject_id=? ORDER BY sequence",
                 (source.source_id,),
