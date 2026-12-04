@@ -261,7 +261,8 @@ def validate_quote(quote: QuoteObservation, *, now_utc: str, max_age_seconds: in
     age = (now - received).total_seconds()
     if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or max_age_seconds < 0:
         raise MIEDSError("max_age_seconds_must_be_nonnegative_integer")
-    if age > max_age_seconds:
+    generation_age = (now - generated).total_seconds()
+    if age > max_age_seconds or generation_age > max_age_seconds:
         reasons.append("quote_stale")
     if quote.quality is not DataVerdict.PASS:
         reasons.append("upstream_quality_not_pass")
@@ -279,8 +280,13 @@ def compare_quotes(
         raise MIEDSError("at_least_two_sources_required")
     if not reference_source_id.strip():
         raise MIEDSError("reference_source_id_required")
-    if not math.isfinite(max_deviation_bps) or max_deviation_bps < 0:
+    if isinstance(max_deviation_bps, bool) or not isinstance(max_deviation_bps, (int, float)) or not math.isfinite(max_deviation_bps) or max_deviation_bps < 0:
         raise MIEDSError("max_deviation_bps_invalid")
+    source_ids = [q.source.source_id for q in rows]
+    if any(not isinstance(source_id, str) or not source_id.strip() for source_id in source_ids):
+        raise MIEDSError("quote_source_id_required")
+    if len(source_ids) != len(set(source_ids)):
+        raise MIEDSError("duplicate_quote_source_id")
     first = rows[0]
     identity = (first.instrument_id, first.market_kind, first.contract_spec_id)
     if any((q.instrument_id, q.market_kind, q.contract_spec_id) != identity for q in rows):
@@ -355,9 +361,14 @@ def assess_multi_timeframe(
     """Preserve MTF conflicts; reject future, unfinished or duplicate snapshots."""
     evaluation = _utc(evaluation_time_utc, "evaluation_time_utc")
     rows = tuple(observations)
-    required = tuple(dict.fromkeys(required_timeframes))
-    if not instrument_id.strip() or not required:
+    raw_required = tuple(required_timeframes)
+    if not instrument_id.strip() or not raw_required:
         raise MIEDSError("instrument_and_required_timeframes_required")
+    if any(timeframe not in TIMEFRAMES for timeframe in raw_required):
+        raise MIEDSError("required_timeframe_not_supported")
+    if len(raw_required) != len(set(raw_required)):
+        raise MIEDSError("required_timeframes_must_be_unique")
+    required = raw_required
     seen = set()
     biases = []
     missing = []
@@ -374,14 +385,20 @@ def assess_multi_timeframe(
             raise MIEDSError("incomplete_timeframe_candle")
         if row.bias not in {"BULLISH", "BEARISH", "NEUTRAL", "UNKNOWN"}:
             raise MIEDSError("invalid_timeframe_bias")
-        if not row.evidence_id.strip() or not row.source_ids:
+        if not isinstance(row.evidence_id, str) or not row.evidence_id.strip() or not row.source_ids:
             raise MIEDSError("timeframe_evidence_or_source_missing")
+        if any(not isinstance(source_id, str) or not source_id.strip() for source_id in row.source_ids):
+            raise MIEDSError("timeframe_source_id_invalid")
+        if len(row.source_ids) != len(set(row.source_ids)):
+            raise MIEDSError("timeframe_source_ids_must_be_unique")
         biases.append((row.timeframe, row.bias))
     for timeframe in required:
         if timeframe not in seen:
             missing.append(timeframe)
     if reference_bias is None:
-        reference_bias = next((bias for tf, bias in biases if tf in {"MN1", "W1", "D1", "H4"} and bias not in {"NEUTRAL", "UNKNOWN"}), None)
+        by_timeframe = dict(biases)
+        reference_bias = next((by_timeframe[tf] for tf in ("MN1", "W1", "D1", "H4")
+                               if tf in by_timeframe and by_timeframe[tf] not in {"NEUTRAL", "UNKNOWN"}), None)
     if reference_bias is not None and reference_bias not in {"BULLISH", "BEARISH"}:
         raise MIEDSError("reference_bias_must_be_directional")
     conflicts = tuple(sorted(tf for tf, bias in biases
@@ -399,19 +416,27 @@ def calculate_currency_strength(pairs: Iterable[PairReturn]) -> dict[str, float]
     rows = tuple(pairs)
     if not rows:
         raise MIEDSError("currency_strength_requires_pair_returns")
-    horizon = {_utc(row.as_of_utc, "as_of_utc") for row in rows}
+    valid_rows = tuple(row for row in rows if row.data_verdict is DataVerdict.PASS)
+    if not valid_rows:
+        raise MIEDSError("no_validated_pair_returns")
+    horizon = {_utc(row.as_of_utc, "as_of_utc") for row in valid_rows}
     if len(horizon) != 1:
-        raise MIEDSError("currency_returns_must_share_as_of_time")
+        raise MIEDSError("validated_currency_returns_must_share_as_of_time")
     contributions: dict[str, list[float]] = {}
-    for row in rows:
-        if row.data_verdict is not DataVerdict.PASS or not row.source_ids:
-            continue
-        if len(row.base_currency) != 3 or len(row.quote_currency) != 3 or row.base_currency == row.quote_currency:
-            raise MIEDSError("currency_codes_must_be_distinct_three_letter_codes")
+    for row in valid_rows:
+        if not row.source_ids or any(not isinstance(source_id, str) or not source_id.strip() for source_id in row.source_ids):
+            raise MIEDSError("validated_pair_source_ids_required")
+        base, quote = row.base_currency, row.quote_currency
+        if (not isinstance(base, str) or not isinstance(quote, str)
+                or len(base) != 3 or len(quote) != 3
+                or not base.isascii() or not quote.isascii()
+                or not base.isalpha() or not quote.isalpha()
+                or base != base.upper() or quote != quote.upper() or base == quote):
+            raise MIEDSError("currency_codes_must_be_distinct_uppercase_iso_style_codes")
         if isinstance(row.return_fraction, bool) or not isinstance(row.return_fraction, (int, float)) or not math.isfinite(row.return_fraction):
             raise MIEDSError("pair_return_must_be_finite_numeric")
-        contributions.setdefault(row.base_currency, []).append(row.return_fraction)
-        contributions.setdefault(row.quote_currency, []).append(-row.return_fraction)
+        contributions.setdefault(base, []).append(row.return_fraction)
+        contributions.setdefault(quote, []).append(-row.return_fraction)
     if not contributions:
         raise MIEDSError("no_validated_pair_returns")
     return {currency: round(sum(values) / len(values), 10)
@@ -429,6 +454,9 @@ def score_opportunity(components: Mapping[str, float | None]) -> OpportunityScor
         "mtf": 12, "fundamental": 8, "volume": 6, "statistics": 10,
         "execution": 8, "risk_reward": 10,
     }
+    unknown = set(components) - set(weights)
+    if unknown:
+        raise MIEDSError("unknown_score_components:" + ",".join(sorted(unknown)))
     missing = tuple(sorted(set(weights) - set(components)))
     invalid = []
     total = 0.0
@@ -504,9 +532,13 @@ def final_decision(
     trigger_confirmed: bool, risk_gate: str, prop_gate: str,
     material_conflict: bool, setup_expired: bool = False,
 ) -> FinalDecision:
-    if data_verdict is not DataVerdict.PASS or score.status == "INSUFFICIENT_DATA":
+    if data_verdict is DataVerdict.REJECT:
+        return FinalDecision.REJECT
+    if data_verdict is not DataVerdict.PASS or score.status == "INSUFFICIENT_DATA" or score.score is None:
         return FinalDecision.INSUFFICIENT_DATA
-    if risk_gate in {"BLOCKED", "VETO"} or prop_gate in {"BLOCKED", "RULE_UNVERIFIED"}:
+    if prop_gate == "RULE_UNVERIFIED":
+        return FinalDecision.RULE_UNVERIFIED
+    if risk_gate in {"BLOCKED", "VETO"} or prop_gate == "BLOCKED":
         return FinalDecision.REJECT
     if setup_expired:
         return FinalDecision.NO_TRADE
