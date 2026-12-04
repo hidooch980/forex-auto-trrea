@@ -24,7 +24,7 @@ No GFIMAC result grants execution permission. Any account/risk/prop veto remains
 | LIQUIDITY | Liquidity & Smart Money | MIEDS | Partial; candidate geometry only |
 | VOLUME | Volume & Order Flow | GFIMAC | Contract only; no exchange-wide spot FX volume |
 | CROSS_MARKET | Cross-Market | GFIMAC | Contract only |
-| SESSIONS | Trading Sessions | GFIMAC | Contract only |
+| SESSIONS | Trading Sessions | GFIMAC | Partial; deterministic IANA/DST calendar and optional MIEDS scan gate; no official holiday feed or broker clock |
 | BROKER | Broker Intelligence | Broker Intelligence | Partial; evidence rubric, no live broker measurement |
 | VOLATILITY | Volatility | Analysis Units | Partial |
 | CORRELATION | Correlation & Exposure | Portfolio Risk | Partial; account exposure buckets are not rolling correlation |
@@ -40,6 +40,12 @@ No GFIMAC result grants execution permission. Any account/risk/prop veto remains
 | SECURITY | Security & Operational | Governance | Partial; no production identity provider |
 
 A domain contract is not a connected collector, live data feed, staffed council seat or production-ready service.
+
+### Trading-session calendar integration
+
+`mgx/session_calendar.py` provides deterministic session evaluation using IANA time zones, UTC comparisons, versioned local schedules, optional explicit holiday dates and overnight windows. Ambiguous/nonexistent daylight-saving boundaries fail closed unless an ambiguous boundary has an explicitly selected fold. The SESSIONS domain is therefore PARTIAL, not live-connected: exchange holiday schedules, exceptional closures, broker server-clock mapping and continuously refreshed session feeds are not supplied.
+
+MIEDS `scan_opportunities` accepts an optional `session_open_by_opportunity` mapping. When supplied, missing session status or a closed session routes the candidate to WAIT; values must be actual booleans. This is a caller-provided snapshot, not an automatically refreshed feed. Callers should build it from a versioned `evaluate_sessions` snapshot at the same point-in-time as the opportunity scan. Existing callers that omit the optional mapping retain legacy behavior; production workflows must explicitly supply session context before relying on session filtering.
 
 ## Unified data contract
 
