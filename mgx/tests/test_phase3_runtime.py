@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import sqlite3
 from pathlib import Path
 
 from mgx.phase3_runtime import (
@@ -49,7 +50,7 @@ class Phase3JournalTests(unittest.TestCase):
 
     def test_duplicate_event_id_with_new_key_is_rejected(self):
         self.add()
-        with self.assertRaises(Exception):
+        with self.assertRaises(sqlite3.IntegrityError):
             self.add(idempotency_key="idem-2")
 
     def test_event_types_that_could_execute_are_rejected(self):
