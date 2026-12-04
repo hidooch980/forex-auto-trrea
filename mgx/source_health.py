@@ -395,7 +395,9 @@ class PersistentSourceRegistry:
                 (source_id,),
             ).fetchall()
         payloads = [json.loads(row["payload_json"]) for row in rows]
-        latest = max(payloads, key=lambda p: p["observed_at_utc"]) if payloads else None
+        # Event sequence is the authoritative report order. A delayed or
+        # backfilled observation must not resurrect an older success.
+        latest = payloads[-1] if payloads else None
         observed = _utc(latest["observed_at_utc"], "observed_at_utc") if latest else None
         age = (now - observed).total_seconds() if observed else None
         if age is not None and age < 0:
