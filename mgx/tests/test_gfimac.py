@@ -100,14 +100,20 @@ class GFIMACTests(unittest.TestCase):
             [record("a", value=1.1, market_scope="BROKER_A_SPOT"),
              record("b", source_id="src-b", value=1.2, market_scope="BROKER_B_CFD")],
             policies={"spot_quote": self.policy}, as_of_utc=self.now,
+            source_registry=SourceRegistry([source("src-a"), source("src-b")]),
         )
         self.assertEqual(result.status, "VALID")
         self.assertEqual(set(result.accepted_record_ids), {"a", "b"})
 
     def test_duplicate_record_ids_are_rejected(self):
         row = record()
-        result = fuse_evidence([row, row], policies={"spot_quote": self.policy}, as_of_utc=self.now)
+        result = fuse_evidence([row, row], policies={"spot_quote": self.policy}, as_of_utc=self.now, source_registry=SourceRegistry([source()]))
         self.assertEqual(result.accepted_record_ids, ())
+        self.assertEqual(result.rejected_record_ids, ("r1",))
+
+    def test_missing_source_registry_makes_evidence_unverified(self):
+        result = fuse_evidence([record()], policies={"spot_quote": self.policy}, as_of_utc=self.now)
+        self.assertEqual(result.status, "INSUFFICIENT_DATA")
         self.assertEqual(result.rejected_record_ids, ("r1",))
 
     def test_missing_policy_is_rejected(self):
@@ -117,14 +123,14 @@ class GFIMACTests(unittest.TestCase):
 
     def test_fusion_hash_is_deterministic_and_input_order_independent(self):
         rows = [record("a", value=1.1), record("b", source_id="src-b", value=1.1)]
-        kwargs = dict(policies={"spot_quote": self.policy}, as_of_utc=self.now)
+        kwargs = dict(policies={"spot_quote": self.policy}, as_of_utc=self.now, source_registry=SourceRegistry([source("src-a"), source("src-b")]))
         first = fuse_evidence(rows, **kwargs)
         second = fuse_evidence(list(reversed(rows)), **kwargs)
         self.assertEqual(first.evidence_hash, second.evidence_hash)
 
     def test_warning_is_visible_without_claiming_clean_data(self):
         warning = replace(record(), quality_status=DataStatus.VALID_WITH_WARNING)
-        result = fuse_evidence([warning], policies={"spot_quote": self.policy}, as_of_utc=self.now)
+        result = fuse_evidence([warning], policies={"spot_quote": self.policy}, as_of_utc=self.now, source_registry=SourceRegistry([source()]))
         self.assertEqual(result.status, "VALID_WITH_WARNINGS")
         self.assertEqual(result.warning_record_ids, ("r1",))
 
