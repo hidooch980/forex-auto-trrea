@@ -1,3 +1,4 @@
+import csv
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,7 @@ from mgx.mieds import (
     transition_setup, validate_quote, persist_lifecycle_event,
 )
 from mgx.phase3_runtime import Phase3Journal
+from mgx.market_data_ingest import ingest_mt5_csv
 
 
 def quote(source, bid, ask, *, market=MarketKind.SPOT_FX, contract="EURUSD.SPOT"):
@@ -20,6 +22,34 @@ def quote(source, bid, ask, *, market=MarketKind.SPOT_FX, contract="EURUSD.SPOT"
 
 
 class MIEDSDataTests(unittest.TestCase):
+    def test_end_to_end_local_mt5_csv_to_mieds_journal_bridge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            csv_path=root/"quotes.csv"
+            fields=["schema_version","source","broker_server","symbol","calc_mode",
+                "source_time_msc","received_utc","bid","ask","last","volume",
+                "volume_real","flags","digits","point","tick_size","quality","capture_mode"]
+            row={"schema_version":"1","source":"MT5_TERMINAL","broker_server":"Demo-Server",
+                "symbol":"EURUSD","calc_mode":"0","source_time_msc":"1796385600000",
+                "received_utc":"2026-12-04T12:00:01Z","bid":"1.10000","ask":"1.10010",
+                "last":"0","volume":"0","volume_real":"0","flags":"6","digits":"5",
+                "point":"0.00001","tick_size":"0.00001","quality":"VALID","capture_mode":"ON_TICK"}
+            with csv_path.open("w",newline="",encoding="utf-8") as stream:
+                writer=csv.DictWriter(stream,fieldnames=fields)
+                writer.writeheader()
+                writer.writerow(row)
+            journal=Phase3Journal(root/"mieds.sqlite")
+            ingest=ingest_mt5_csv(csv_path,journal)
+            self.assertEqual(ingest.quotes_accepted,1)
+            mapped=load_quotes_from_phase3_journal(journal,feed_contracts={
+                "Demo-Server:EURUSD":MarketFeedContract("FX:EURUSD",MarketKind.SPOT_FX,
+                    "DEMO-EURUSD-SPOT","mt5-csv-v1","owner-approved-local-terminal")})
+            self.assertEqual(len(mapped.quotes),1)
+            verdict,reasons=validate_quote(mapped.quotes[0],
+                now_utc="2026-12-04T12:00:02Z",max_age_seconds=5)
+            self.assertEqual(verdict,DataVerdict.PASS)
+            self.assertEqual(reasons,())
+
     def test_phase3_mt5_quote_adapter_requires_explicit_contract_mapping(self):
         with tempfile.TemporaryDirectory() as tmp:
             journal=Phase3Journal(Path(tmp)/"mieds.sqlite")
