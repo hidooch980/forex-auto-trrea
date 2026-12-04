@@ -114,7 +114,7 @@ class DecisionEvidenceRegistry:
             payload = event.payload
             kind = payload.get("record_kind")
             if kind == "evidence":
-                self._evidence[event.subject_id] = EvidenceRecord(
+                self._evidence[event.event_id] = EvidenceRecord(
                     evidence_id=event.event_id, subject_id=event.subject_id,
                     kind=EvidenceKind(payload["kind"]), title=payload["title"],
                     source_ids=tuple(payload["source_ids"]), dataset_id=payload["dataset_id"],
