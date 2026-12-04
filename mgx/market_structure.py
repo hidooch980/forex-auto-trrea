@@ -80,9 +80,16 @@ def detect_order_blocks(candles: Iterable[Candle], *, pivot_left: int = 2,
                 continue
             swing = (max(prior, key=lambda p: p.price) if kind == "bullish"
                      else min(prior, key=lambda p: p.price))
-            if kind == "bullish" and not (candle.close > swing.price and candle.close > candle.open):
+            previous_close = rows[i - 1].close if i > 0 else candle.open
+            if kind == "bullish" and not (
+                previous_close <= swing.price and candle.close > swing.price
+                and candle.close > candle.open
+            ):
                 continue
-            if kind == "bearish" and not (candle.close < swing.price and candle.close < candle.open):
+            if kind == "bearish" and not (
+                previous_close >= swing.price and candle.close < swing.price
+                and candle.close < candle.open
+            ):
                 continue
             start = max(0, i - lookback)
             opposing = [j for j in range(start, i) if
