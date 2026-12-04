@@ -18,7 +18,7 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `think_tank.py`: MGX Central Brain coordination contract, 16 specialist thought-role blueprints, evidence-packet schema, conflict handling and fail-closed dossier synthesis. Roles are not deployed AI agents; synthesis never authorizes trades.
 - `memory_graph.py`: typed research-memory nodes/edges, provenance validation, correction-link checks and cycle-safe ancestry tracing. Contract only; no graph database or automated memory service.
 - `councils.py`: asset-council lifecycle, seven-function composition and independent reviewer/veto identity separation. Contract only; no councils are staffed or activated.
-- `decision_registry.py`: typed evidence capture, decision records, counter-evidence, assumptions, invalidation conditions and independent review events over the existing hash-chained ledger. Approval is an audit record, never execution permission.
+- `decision_registry.py`: typed evidence capture, decision records, counter-evidence, assumptions, invalidation conditions and independent review events over the existing hash-chained ledger. Replay indexes use unique event IDs; approval is an audit record, never execution permission.
 - `tests/`: deterministic synthetic fixtures; no real market data.
 
 ## Governance integration contract
