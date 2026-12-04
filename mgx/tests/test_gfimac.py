@@ -221,6 +221,31 @@ class GFIMACTests(unittest.TestCase):
         self.assertEqual(result.status, "VALID_WITH_WARNINGS")
         self.assertEqual(result.warning_record_ids, ("r1",))
 
+    def test_required_source_health_gate_blocks_missing_stale_and_failed_observations(self):
+        registry = SourceRegistry([source()])
+        base = dict(
+            records=[record()], policies={"spot_quote": self.policy},
+            as_of_utc=self.now, source_registry=registry, require_source_health=True,
+        )
+        missing = fuse_evidence(**base)
+        self.assertEqual(missing.status, "INSUFFICIENT_DATA")
+        self.assertEqual(missing.rejected_record_ids, ("r1",))
+        healthy = fuse_evidence(**base, source_health_by_id={"src-a": "RECENT_SUCCESS_REPORTED"})
+        self.assertEqual(healthy.status, "VALID")
+        stale = fuse_evidence(**base, source_health_by_id={"src-a": "OBSERVATION_STALE"})
+        self.assertEqual(stale.status, "INSUFFICIENT_DATA")
+        failed = fuse_evidence(**base, source_health_by_id={"src-a": "FAILURE_REPORTED"})
+        self.assertEqual(failed.status, "INSUFFICIENT_DATA")
+        disabled = fuse_evidence(**base, source_health_by_id={"src-a": "DISABLED"})
+        self.assertEqual(disabled.status, "INSUFFICIENT_DATA")
+
+    def test_source_health_map_is_type_checked(self):
+        with self.assertRaisesRegex(GFIMACError, "source_health_by_id"):
+            fuse_evidence(
+                [record()], policies={"spot_quote": self.policy}, as_of_utc=self.now,
+                source_registry=SourceRegistry([source()]), source_health_by_id={"src-a": None},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
