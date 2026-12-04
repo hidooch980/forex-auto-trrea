@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from enum import Enum
 import hashlib
 import json
+import re
 from pathlib import Path
 import sqlite3
 from contextlib import closing
@@ -45,12 +46,27 @@ class SourceHealth:
     failure_count: int
 
 
+@dataclass(frozen=True)
+class SourceObservation:
+    event_id: str
+    actor_ref: str
+    recorded_at_utc: str
+    outcome: str
+    observed_at_utc: str
+    latency_ms: int | None
+    error_code: str | None
+
+
 def _hash(value: dict[str, Any]) -> str:
     return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 
 
 def _source_payload(source: SourceContract) -> dict[str, Any]:
     source.validate()
+    if source.auth_method.strip().lower() not in {
+        "none", "api_key", "oauth2", "mtls", "signed_request", "other", "unknown",
+    }:
+        raise SourceHealthError("auth_method_must_be_a_nonsecret_method_label")
     if source.status is SourceStatus.CONNECTED:
         raise SourceHealthError("connected_status_cannot_be_asserted_without_provider_adapter")
     return {
@@ -264,6 +280,17 @@ class PersistentSourceRegistry:
         payload = json.loads(row["payload_json"])
         return payload["revision"], _source_from_payload(payload["source"])
 
+    def history(self, source_id: str) -> tuple[tuple[int, SourceContract], ...]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT payload_json FROM source_events WHERE event_type='SOURCE_REVISION' AND subject_id=? ORDER BY sequence",
+                (source_id,),
+            ).fetchall()
+        return tuple(
+            (payload["revision"], _source_from_payload(payload["source"]))
+            for payload in (json.loads(row["payload_json"]) for row in rows)
+        )
+
     def snapshot(self) -> tuple[tuple[int, SourceContract], ...]:
         with closing(self._connect()) as conn:
             rows = conn.execute(
@@ -295,8 +322,11 @@ class PersistentSourceRegistry:
             raise SourceHealthError("latency_ms_must_be_nonnegative_integer")
         if outcome is ObservationOutcome.SUCCESS and latency_ms is None:
             raise SourceHealthError("successful_observation_requires_latency")
-        if error_code is not None and (not isinstance(error_code, str) or not error_code.strip() or len(error_code) > 80):
-            raise SourceHealthError("error_code_must_be_short_nonempty_code")
+        if error_code is not None and (
+            not isinstance(error_code, str)
+            or re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", error_code) is None
+        ):
+            raise SourceHealthError("error_code_must_be_short_machine_readable_code")
         if outcome is ObservationOutcome.SUCCESS and error_code is not None:
             raise SourceHealthError("successful_observation_cannot_have_error_code")
         conn = self._connect()
@@ -324,6 +354,22 @@ class PersistentSourceRegistry:
             raise
         finally:
             conn.close()
+
+    def observation_history(self, source_id: str) -> tuple[SourceObservation, ...]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT event_id, actor_ref, recorded_at_utc, payload_json FROM source_events WHERE event_type='HEALTH_OBSERVATION' AND subject_id=? ORDER BY sequence",
+                (source_id,),
+            ).fetchall()
+        return tuple(
+            SourceObservation(
+                event_id=row["event_id"], actor_ref=row["actor_ref"],
+                recorded_at_utc=row["recorded_at_utc"],
+                outcome=payload["outcome"], observed_at_utc=payload["observed_at_utc"],
+                latency_ms=payload["latency_ms"], error_code=payload["error_code"],
+            )
+            for row in rows for payload in (json.loads(row["payload_json"]),)
+        )
 
     def health(self, source_id: str, *, as_of_utc: str,
                stale_after_seconds: int | None = None) -> SourceHealth:
