@@ -3,9 +3,9 @@ import unittest
 from pathlib import Path
 
 from mgx.mieds import (
-    DataVerdict, FinalDecision, MarketKind, MarketFeedContract, OpportunityScore, PairReturn, TimeframeObservation,
+    DataVerdict, FinalDecision, MarketKind, MarketFeedContract, Opportunity, OpportunityScore, PairReturn, TimeframeObservation,
     QuoteObservation, SourceStamp, SetupState, MIEDSError, build_entry_map,
-    assess_multi_timeframe, calculate_currency_strength, compare_quotes, final_decision, load_quotes_from_phase3_journal, score_opportunity,
+    assess_multi_timeframe, calculate_currency_strength, compare_quotes, final_decision, load_quotes_from_phase3_journal, scan_opportunities, score_opportunity,
     transition_setup, validate_quote, persist_lifecycle_event,
 )
 from mgx.phase3_runtime import Phase3Journal
@@ -186,6 +186,34 @@ class MIEDSDataTests(unittest.TestCase):
 
 
 class MIEDSEntryTests(unittest.TestCase):
+    def make_opportunity(self, oid, *, risk="APPROVED", prop="APPROVED", score=85.0, as_of="2026-12-04T10:00:00Z"):
+        entry=build_entry_map(side="BUY",entry_low=1.1,entry_high=1.101,
+            ideal_entry=1.1005,trigger_price=1.101,stop_loss=1.099,
+            take_profits=(1.103,),transaction_cost_price=0.0001,
+            setup_expires_at_utc="2026-12-04T12:00:00Z")
+        return Opportunity(oid,"EURUSD",MarketKind.SPOT_FX,"BUY","strategy-v1","BREAKOUT",
+            as_of,DataVerdict.PASS,entry,OpportunityScore(score,"UNVALIDATED_BASELINE",()),
+            (),(),("close below 1.099",),"BULLISH","M5","LOW","GOOD",risk,prop)
+
+    def test_scanner_ranks_only_triggered_gate_passed_opportunities(self):
+        ready=self.make_opportunity("ready",score=88)
+        waiting=self.make_opportunity("waiting",score=95)
+        blocked=self.make_opportunity("blocked",risk="VETO",score=99)
+        report=scan_opportunities((ready,waiting,blocked),now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"ready":True,"blocked":True})
+        self.assertEqual([x.opportunity_id for x in report.best_opportunities],["ready"])
+        self.assertEqual(report.best_opportunities[0].disposition,"CANDIDATE_FOR_HUMAN_REVIEW")
+        self.assertEqual(report.waiting_for_confirmation[0].reason,"entry_trigger_not_confirmed")
+        self.assertEqual(report.rejected_opportunities[0].reason,"risk_or_prop_veto")
+
+    def test_scanner_rejects_stale_or_future_snapshots(self):
+        stale=self.make_opportunity("stale",as_of="2026-12-04T09:00:00Z")
+        future=self.make_opportunity("future",as_of="2026-12-04T11:00:00Z")
+        report=scan_opportunities((stale,future),now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"stale":True,"future":True},max_age_seconds=60)
+        self.assertEqual(report.waiting_for_confirmation[0].reason,"opportunity_snapshot_stale")
+        self.assertEqual(report.rejected_opportunities[0].reason,"future_opportunity_snapshot")
+
     def test_missing_score_dimension_has_no_score(self):
         result=score_opportunity({"regime":1.0,"structure":0.8})
         self.assertIsNone(result.score)
