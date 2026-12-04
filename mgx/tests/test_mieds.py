@@ -1,0 +1,144 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from mgx.mieds import (
+    DataVerdict, FinalDecision, MarketKind, OpportunityScore, PairReturn,
+    QuoteObservation, SourceStamp, SetupState, MIEDSError, build_entry_map,
+    calculate_currency_strength, compare_quotes, final_decision, score_opportunity,
+    transition_setup, validate_quote, persist_lifecycle_event,
+)
+from mgx.phase3_runtime import Phase3Journal
+
+
+def quote(source, bid, ask, *, market=MarketKind.SPOT_FX, contract="EURUSD.SPOT"):
+    stamp=SourceStamp(source, "v1", "2026-12-04T10:00:00Z",
+                      "2026-12-04T10:00:01Z", "licensed_or_user_supplied",
+                      market)
+    return QuoteObservation("EURUSD", market, contract, stamp, bid, ask,
+                            DataVerdict.PASS, True)
+
+
+class MIEDSDataTests(unittest.TestCase):
+    def test_quote_passes_with_provenance_and_freshness(self):
+        verdict,reasons=validate_quote(quote("feed-a",1.1,1.1002),
+                                       now_utc="2026-12-04T10:00:02Z",
+                                       max_age_seconds=5)
+        self.assertEqual(verdict,DataVerdict.PASS)
+        self.assertEqual(reasons,())
+
+    def test_stale_quote_rejected(self):
+        verdict,reasons=validate_quote(quote("feed-a",1.1,1.1002),
+                                       now_utc="2026-12-04T10:01:00Z",
+                                       max_age_seconds=5)
+        self.assertEqual(verdict,DataVerdict.REJECT)
+        self.assertIn("quote_stale",reasons)
+
+    def test_market_kind_or_contract_mismatch_not_compared(self):
+        result=compare_quotes(
+            (quote("a",1.1,1.1002),quote("b",1.1,1.1002,market=MarketKind.CFD,contract="EURUSD.CFD")),
+            reference_source_id="a",now_utc="2026-12-04T10:00:02Z",
+            max_age_seconds=5,max_deviation_bps=2)
+        self.assertFalse(result.comparable)
+        self.assertEqual(result.verdict,DataVerdict.REJECT)
+
+    def test_divergence_detected(self):
+        result=compare_quotes((quote("a",1.1,1.1002),quote("b",1.101,1.1012)),
+                              reference_source_id="a",now_utc="2026-12-04T10:00:02Z",
+                              max_age_seconds=5,max_deviation_bps=2)
+        self.assertEqual(result.verdict,DataVerdict.REJECT)
+        self.assertIn("cross_source_price_divergence",result.reasons)
+
+    def test_currency_strength_uses_only_validated_pairs(self):
+        rows=(
+            PairReturn("EURUSD","EUR","USD",0.01,("a",),"2026-12-04T10:00:00Z",DataVerdict.PASS),
+            PairReturn("GBPUSD","GBP","USD",0.02,("b",),"2026-12-04T10:00:00Z",DataVerdict.PASS),
+            PairReturn("USDJPY","USD","JPY",0.01,("c",),"2026-12-04T10:00:00Z",DataVerdict.REJECT),
+        )
+        scores=calculate_currency_strength(rows)
+        self.assertAlmostEqual(scores["EUR"],0.01)
+        self.assertAlmostEqual(scores["USD"],-0.015)
+        self.assertNotIn("JPY",scores)
+
+    def test_currency_strength_rejects_mixed_horizons(self):
+        rows=(
+            PairReturn("EURUSD","EUR","USD",0.01,("a",),"2026-12-04T10:00:00Z",DataVerdict.PASS),
+            PairReturn("GBPUSD","GBP","USD",0.02,("b",),"2026-12-04T11:00:00Z",DataVerdict.PASS),
+        )
+        with self.assertRaises(MIEDSError):
+            calculate_currency_strength(rows)
+
+
+class MIEDSEntryTests(unittest.TestCase):
+    def test_missing_score_dimension_has_no_score(self):
+        result=score_opportunity({"regime":1.0,"structure":0.8})
+        self.assertIsNone(result.score)
+        self.assertEqual(result.status,"INSUFFICIENT_DATA")
+
+    def test_complete_score_is_marked_unvalidated_baseline(self):
+        values={k:0.8 for k in ("regime","structure","liquidity","trigger","mtf",
+                                "fundamental","volume","statistics","execution","risk_reward")}
+        result=score_opportunity(values)
+        self.assertEqual(result.status,"UNVALIDATED_BASELINE")
+        self.assertAlmostEqual(result.score,80.0)
+
+    def test_buy_entry_map_calculates_cost_adjusted_rr(self):
+        entry=build_entry_map(side="BUY",entry_low=1.1,entry_high=1.101,
+                              ideal_entry=1.1005,trigger_price=1.101,
+                              stop_loss=1.099,take_profits=(1.103,1.105),
+                              transaction_cost_price=0.0001,
+                              setup_expires_at_utc="2026-12-04T12:00:00Z")
+        self.assertEqual(len(entry.risk_reward),2)
+        self.assertGreater(entry.risk_reward[0],0)
+
+    def test_sell_entry_map_requires_correct_direction(self):
+        with self.assertRaises(MIEDSError):
+            build_entry_map(side="SELL",entry_low=1.1,entry_high=1.101,
+                            ideal_entry=1.1005,trigger_price=1.1,
+                            stop_loss=1.099,take_profits=(1.098,),
+                            transaction_cost_price=0,
+                            setup_expires_at_utc="2026-12-04T12:00:00Z")
+
+    def test_lifecycle_rejects_skipped_safety_states(self):
+        with self.assertRaises(MIEDSError):
+            transition_setup(opportunity_id="O1",previous=SetupState.ENTRY_CONFIRMED,
+                             new=SetupState.EXECUTED,occurred_at_utc="2026-12-04T10:00:00Z",
+                             reason="skip risk review")
+
+    def test_data_validation_requires_evidence(self):
+        with self.assertRaises(MIEDSError):
+            transition_setup(opportunity_id="O1",previous=SetupState.DISCOVERED,
+                             new=SetupState.DATA_VALIDATED,occurred_at_utc="2026-12-04T10:00:00Z",
+                             reason="validate")
+
+    def test_final_decision_never_emits_trade_instruction(self):
+        score=OpportunityScore(99,"UNVALIDATED_BASELINE",())
+        result=final_decision(data_verdict=DataVerdict.PASS,score=score,
+                              trigger_confirmed=True,risk_gate="APPROVED",
+                              prop_gate="APPROVED",material_conflict=False)
+        self.assertEqual(result,FinalDecision.WAIT)
+        self.assertNotIn(result,{FinalDecision.BUY,FinalDecision.SELL})
+
+    def test_risk_or_prop_veto_blocks(self):
+        score=OpportunityScore(99,"UNVALIDATED_BASELINE",())
+        result=final_decision(data_verdict=DataVerdict.PASS,score=score,
+                              trigger_confirmed=True,risk_gate="VETO",
+                              prop_gate="APPROVED",material_conflict=False)
+        self.assertEqual(result,FinalDecision.REJECT)
+
+    def test_lifecycle_persists_to_existing_journal_idempotently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal=Phase3Journal(Path(tmp)/"mieds.sqlite")
+            event=transition_setup(opportunity_id="O1",previous=None,
+                                   new=SetupState.DISCOVERED,
+                                   occurred_at_utc="2026-12-04T10:00:00Z",
+                                   reason="candidate created")
+            first=persist_lifecycle_event(journal,event,actor_ref="test")
+            second=persist_lifecycle_event(journal,event,actor_ref="test")
+            self.assertEqual(first.event_hash,second.event_hash)
+            self.assertEqual(journal.count,1)
+            self.assertTrue(journal.verify())
+
+
+if __name__ == "__main__":
+    unittest.main()
