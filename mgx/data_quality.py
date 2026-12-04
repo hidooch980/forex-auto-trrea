@@ -1,6 +1,7 @@
 """Explicit OHLCV data-quality diagnostics; never silently repairs or drops rows."""
 from __future__ import annotations
 from datetime import datetime, timezone
+from math import isfinite
 from statistics import median
 from typing import Iterable
 from mgx.market_structure import Candle, MarketStructureError, validate_candles
@@ -30,11 +31,14 @@ def diagnose_candle_quality(
     otherwise expected market closures will correctly appear as unexplained gaps.
     """
     rows = validate_candles(candles)
-    if not isinstance(expected_interval_seconds, int) or expected_interval_seconds <= 0:
+    if isinstance(expected_interval_seconds, bool) or not isinstance(expected_interval_seconds, int) or expected_interval_seconds <= 0:
         raise MarketStructureError("expected_interval_seconds must be a positive integer")
-    if not isinstance(interval_tolerance_seconds, int) or interval_tolerance_seconds < 0:
+    if isinstance(interval_tolerance_seconds, bool) or not isinstance(interval_tolerance_seconds, int) or interval_tolerance_seconds < 0:
         raise MarketStructureError("interval_tolerance_seconds must be a nonnegative integer")
-    if not isinstance(outlier_range_multiple, (int, float)) or not 1.0 <= outlier_range_multiple <= 100.0:
+    if (isinstance(outlier_range_multiple, bool)
+            or not isinstance(outlier_range_multiple, (int, float))
+            or not isfinite(outlier_range_multiple)
+            or not 1.0 <= outlier_range_multiple <= 100.0):
         raise MarketStructureError("outlier_range_multiple must be between 1 and 100")
 
     times = [_timestamp(row.timestamp_utc) for row in rows]
