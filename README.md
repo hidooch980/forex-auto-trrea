@@ -100,3 +100,6 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - Runtime: `mgx/phase3_runtime.py`; verified backup/recovery: `mgx/phase3_backup.py`; typed bridge: `mgx/phase2_journal_bridge.py`; producer façade: `mgx/phase2_orchestrator.py`.
 - Tests: `mgx/tests/test_phase3_runtime.py`, `mgx/tests/test_phase2_journal_bridge.py` and `mgx/tests/test_phase2_orchestrator.py` and `mgx/tests/test_phase3_backup.py`.
 - This remains a local research persistence boundary. Existing local session/role/CSRF checks gate API writes; MFA, signed owner approvals, automatic application-wide producer rewiring, connected providers and live trading are not enabled.
+
+
+- **Real & Prop Account Survival Intelligence:** mgx/account_survival.py — account registry, version-pinned risk rules, account digital twin, daily/static/trailing drawdown, cost-aware position sizing, margin checks, payout eligibility, gross multi-account risk, emergency new-order lock, idempotent human-reviewed trade permission decisions and Phase 3 snapshot audit. Offline only; no broker connection or order execution.
