@@ -989,6 +989,7 @@ async function preview(){const s=document.getElementById('symbol').value,el=docu
 async function loadMgx(){
  const list=document.getElementById("mgx-event-list");
  const chain=document.getElementById("mgx-chain-status");
+ loadOmniBrain();
  try{
   const [rr,er]=await Promise.all([api("/api/mgx/readiness"),api("/api/mgx/events?limit=100")]);
   const readiness=await rr.json(),data=await er.json();
@@ -1046,7 +1047,6 @@ async function loadOmniBrain(){
   registryEl.replaceChildren();const err=document.createElement("div");err.className="notice";
   err.textContent="خطا در دریافت وضعیت OMNIBRAIN: "+e.message;registryEl.appendChild(err);
  }
- loadOmniBrain();
 }
 async function loadPerformance(){
  try{
