@@ -688,6 +688,7 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
   <button data-page="signals" onclick="goPage('signals',this)"><span class="ico">⌁</span>سیگنال‌ها</button>
   <button data-page="news" onclick="goPage(&quot;news&quot;,this)"><span class="ico">▤</span>خبرها</button>
   <button data-page="performance" onclick="goPage(&quot;performance&quot;,this)"><span class="ico">▥</span>عملکرد و نبض بازار</button>
+  <button data-page="mgx" onclick="goPage('mgx',this)"><span class="ico">◈</span>دفتر هوشمندی MGX</button>
   <button data-page="analysis" onclick="goPage('analysis',this)"><span class="ico">◫</span>تحلیل بازار</button>
   <button data-page="simulator" onclick="goPage('simulator',this)"><span class="ico">◉</span>شبیه‌ساز</button>
   <button data-page="modules" onclick="goPage('modules',this)"><span class="ico">◇</span>ماژول‌های AI</button>
@@ -757,6 +758,20 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
   </article>
  </section>
 
+ <section id="page-mgx" class="page">
+  <div class="card">
+   <div class="section-head"><h3>دفتر هوشمندی و ممیزی MGX</h3><span class="pill" id="mgx-chain-status">در حال بررسی زنجیره</span></div>
+   <p class="eyebrow">نمای فقط‌خواندنی از خروجی سرویس‌های پژوهشی و کنترل ریسک. این دفتر سفارش معاملاتی ثبت یا اجرا نمی‌کند.</p>
+   <div class="grid" style="margin-top:0">
+    <article class="card"><div class="metric-top"><span>دفتر محلی</span><span class="metric-icon">▤</span></div><div class="metric-value" id="mgx-storage-status">—</div><div class="metric-foot">SQLite محلی</div></article>
+    <article class="card"><div class="metric-top"><span>احراز هویت سازمانی</span><span class="metric-icon">♙</span></div><div class="metric-value" id="mgx-identity-status">—</div><div class="metric-foot">MFA / IdP مستقل</div></article>
+    <article class="card"><div class="metric-top"><span>تأیید امضاشده مالک</span><span class="metric-icon">⌑</span></div><div class="metric-value" id="mgx-approval-status">—</div><div class="metric-foot">مجوز حساس و امضاشده</div></article>
+    <article class="card"><div class="metric-top"><span>اجرای زنده</span><span class="metric-icon">⛨</span></div><div class="metric-value" id="mgx-live-status">—</div><div class="metric-foot">همیشه غیرفعال</div></article>
+   </div>
+   <div class="actions" style="margin-top:14px"><button class="ghost" onclick="loadMgx()">بازخوانی دفتر</button><span class="eyebrow" id="mgx-head-hash">هش سر دفتر: —</span></div>
+   <div id="mgx-event-list" style="margin-top:14px"><div class="notice">در انتظار دریافت رویدادهای پژوهشی…</div></div>
+  </div>
+ </section>
  <section id="page-analysis" class="page"><div class="card"><div class="section-head"><h3>تحلیل چندتایم‌فریمی</h3><span class="pill">در انتظار داده بازار</span></div><div class="modules"><div class="module"><b>ساختار قیمت</b><small>Market Structure</small></div><div class="module"><b>SMC / ICT</b><small>مفاهیم نقدینگی و نواحی</small></div><div class="module"><b>رژیم بازار</b><small>تشخیص روند و نوسان</small></div></div><div class="notice">تا زمان اتصال فید معتبر قیمت، هیچ تحلیل یا جهت بازار به‌عنوان نتیجه زنده ارائه نمی‌شود.</div></div></section>
  <section id="page-simulator" class="page"><div class="card"><div class="section-head"><h3>شبیه‌ساز تصمیم</h3><span class="pill">آزمایشی</span></div><p class="eyebrow">این ابزار صرفاً منطق محافظتی را در شرایط نمونه نشان می‌دهد.</p><div class="actions"><select class="field" id="symbol"><option>XAUUSD</option><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option></select><button class="primary" onclick="preview()">اجرای پیش‌نمایش</button></div><div id="preview" class="status">برای شروع، نماد را انتخاب کنید.</div></div></section>
  <section id="page-modules" class="page"><div class="card"><div class="section-head"><h3>ماژول‌های هوش مصنوعی</h3><span class="pill">نمای معماری</span></div><div class="modules"><div class="module"><b>Market Scanner</b><small>اسکن نمادها و شرایط بازار</small></div><div class="module"><b>News Guard</b><small>فیلتر رویدادهای خبری</small></div><div class="module"><b>Adaptive AI</b><small>انتخاب رژیم و استراتژی</small></div><div class="module"><b>Ensemble AI</b><small>ترکیب مدل‌های تحلیلی</small></div><div class="module"><b>Smart Exit</b><small>مدیریت خروج و اهداف</small></div><div class="module"><b>Risk Manager</b><small>کنترل سرمایه و محدودیت‌ها</small></div></div></div></section>
@@ -801,15 +816,15 @@ const originalTextNodes=new WeakMap();
 function applyLanguage(locale){activeLocale=["fa","en","ar","tr"].includes(locale)?locale:"fa";const rtl=["fa","ar"].includes(activeLocale);document.documentElement.lang=activeLocale;document.documentElement.dir=rtl?"rtl":"ltr";["language-select","login-language"].forEach(id=>{const select=document.getElementById(id);if(select)select.value=activeLocale;});const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){if(!node.parentElement||["SCRIPT","STYLE"].includes(node.parentElement.tagName))continue;if(!originalTextNodes.has(node))originalTextNodes.set(node,node.nodeValue);const original=originalTextNodes.get(node);const trimmed=original.trim();if(!trimmed)continue;const translated=t(trimmed);node.nodeValue=original.replace(trimmed,translated);}
  document.querySelectorAll("[placeholder],[title],[aria-label]").forEach(el=>{for(const attr of ["placeholder","title","aria-label"]){if(!el.hasAttribute(attr))continue;const key="i18n"+attr[0].toUpperCase()+attr.slice(1);if(!el.dataset[key])el.dataset[key]=el.getAttribute(attr);el.setAttribute(attr,t(el.dataset[key]));}});
  const title=document.getElementById("page-title");if(title&&currentPage)title.textContent=t(pageTitles[currentPage]);const crumb=document.getElementById("crumb");if(crumb&&currentPage)crumb.textContent=t(pageTitles[currentPage]);try{localStorage.setItem("forexai-locale",activeLocale);}catch(e){} }
-function setLanguage(locale){applyLanguage(locale);if(currentUser){document.getElementById("role-label").textContent=t("نقش: ")+t(currentUser.role);refreshStatus();if(currentPage==="news")loadNews();if(currentPage==="performance")loadPerformance();if(currentPage==="users")loadUsers();}}
+function setLanguage(locale){applyLanguage(locale);if(currentUser){document.getElementById("role-label").textContent=t("نقش: ")+t(currentUser.role);refreshStatus();if(currentPage==="news")loadNews();if(currentPage==="performance")loadPerformance();if(currentPage==="mgx")loadMgx();if(currentPage==="users")loadUsers();}}
 let currentPage="overview";
-const pageTitles={performance:"عملکرد و نبض بازار",news:"اخبار بازار",overview:"داشبورد معاملاتی",signals:"سیگنال‌های معاملاتی",analysis:"تحلیل بازار",simulator:"شبیه‌ساز تصمیم",modules:"ماژول‌های هوش مصنوعی",ftmo:"حساب‌های FTMO",users:"مدیریت کاربران"};
+const pageTitles={performance:"عملکرد و نبض بازار",mgx:"دفتر هوشمندی MGX",news:"اخبار بازار",overview:"داشبورد معاملاتی",signals:"سیگنال‌های معاملاتی",analysis:"تحلیل بازار",simulator:"شبیه‌ساز تصمیم",modules:"ماژول‌های هوش مصنوعی",ftmo:"حساب‌های FTMO",users:"مدیریت کاربران"};
 let csrfToken='',currentUser=null;
 async function api(path,options={}){const headers=Object.assign({"X-UI-Language":activeLocale},options.headers||{});if(options.method&&options.method!=='GET')headers['X-CSRF-Token']=csrfToken;return fetch(path,Object.assign({credentials:'same-origin'},options,{headers}));}
 async function login(){const msg=document.getElementById('login-message');try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-UI-Language':activeLocale},body:JSON.stringify({username:document.getElementById('login-user').value,password:document.getElementById('login-pass').value})});const d=await r.json();if(!r.ok)throw Error(t('ورود ناموفق بود')+(d.detail?' · '+d.detail:''));csrfToken=d.csrf_token;document.getElementById('login-pass').value='';showApp(d.user);}catch(e){msg.textContent=e.message;}}
 function showApp(user){currentUser=user;document.getElementById('login-screen').hidden=true;document.getElementById('app-shell').hidden=false;document.getElementById('account-label').textContent=user.username;document.getElementById('role-label').textContent=t('نقش: ')+t(user.role);document.getElementById('avatar').textContent=(user.username||'U').slice(0,1).toUpperCase();document.getElementById('users-nav').hidden=user.role!=='admin';refreshStatus();loadFtmoProducts();loadFtmoAccounts();if(user.role==='admin')loadUsers();}
 async function restoreSession(){try{const r=await fetch('/api/auth/me',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();csrfToken=d.csrf_token;showApp(d.user);}catch(e){}}
-function goPage(name,button){currentPage=name;if(name==='users'&&(!currentUser||currentUser.role!=='admin'))return;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(button)button.classList.add('active');if(name==='news')loadNews();if(name==='performance')loadPerformance();if(name==='ftmo'){loadFtmoProducts();loadFtmoAccounts();}document.getElementById('page-title').textContent=t(pageTitles[name]);document.getElementById('crumb').textContent=t(pageTitles[name]);}
+function goPage(name,button){currentPage=name;if(name==='users'&&(!currentUser||currentUser.role!=='admin'))return;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(button)button.classList.add('active');if(name==='news')loadNews();if(name==='performance')loadPerformance();if(name==='mgx')loadMgx();if(name==='ftmo'){loadFtmoProducts();loadFtmoAccounts();}document.getElementById('page-title').textContent=t(pageTitles[name]);document.getElementById('crumb').textContent=t(pageTitles[name]);}
 function toggleTheme(){document.documentElement.classList.toggle('light');}
 async function logout(){try{await api('/api/auth/logout',{method:'POST'});}finally{csrfToken='';location.reload();}}
 let brokerSearchTimer=null;
@@ -858,6 +873,40 @@ async function setUserActive(id,active){try{const r=await api('/api/users/'+id+'
 async function refreshStatus(){const el=document.getElementById('status');try{const r=await fetch('/api/status',{headers:{'X-UI-Language':activeLocale}});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();el.textContent=t('توقف اضطراری: ')+(d.emergency_stop?t('فعال'):t('غیرفعال'))+' · '+t('فیلتر خبر: ')+(d.news_filter_enabled?t('روشن'):t('خاموش'))+' · MT5: '+t('متصل نیست')+' · '+t('اجرای واقعی: غیرفعال');}catch(e){el.textContent=t('وضعیت سرویس دریافت نشد: ')+e.message;}}
 async function activateStop(){const b=document.getElementById('stop'),toastEl=document.getElementById('toast');b.disabled=true;try{const r=await api('/api/emergency-stop',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);toastEl.textContent=t('قفل توقف اضطراری فعال شد.');await refreshStatus();}catch(e){toastEl.textContent=t('خطا: ')+e.message;}finally{b.disabled=false;}}
 async function preview(){const s=document.getElementById('symbol').value,el=document.getElementById('preview');try{const r=await fetch('/api/decision-preview?symbol='+encodeURIComponent(s),{headers:{'X-UI-Language':activeLocale}});const d=await r.json();if(!r.ok)throw Error(d.detail||'خطا');el.textContent=s+' · '+t('رژیم: ')+d.regime+' · '+t('استراتژی: ')+d.strategy+' · '+t('مجوز اجرا: خیر')+' · '+d.guard_reason+' · '+t('پیش‌نمایش غیرزنده');}catch(e){el.textContent=t('پیش‌نمایش در دسترس نیست: ')+e.message;}}
+async function loadMgx(){
+ const list=document.getElementById("mgx-event-list");
+ const chain=document.getElementById("mgx-chain-status");
+ try{
+  const [rr,er]=await Promise.all([api("/api/mgx/readiness"),api("/api/mgx/events?limit=100")]);
+  const readiness=await rr.json(),data=await er.json();
+  if(!rr.ok)throw Error(readiness.detail||"Readiness unavailable");
+  if(!er.ok)throw Error(data.detail||"Event journal unavailable");
+  const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value??"—";};
+  set("mgx-storage-status",readiness.local_journal==="ready"?"آماده":"غیرفعال");
+  set("mgx-identity-status",readiness.authentication_provider==="not_integrated"?"تکمیل‌نشده":"متصل");
+  set("mgx-approval-status",readiness.signed_owner_approvals==="not_integrated"?"تکمیل‌نشده":"متصل");
+  set("mgx-live-status",readiness.live_trading===false?"غیرفعال":"نامشخص");
+  set("mgx-head-hash","هش سر دفتر: "+(data.head_hash||"—"));
+  chain.textContent=data.chain_valid?"زنجیره هش معتبر":"هشدار: اعتبار زنجیره تأیید نشد";
+  list.replaceChildren();
+  if(!Array.isArray(data.events)||!data.events.length){
+   const empty=document.createElement("div");empty.className="notice";empty.textContent="هنوز رویداد پژوهشی ثبت نشده است.";list.appendChild(empty);return;
+  }
+  data.events.slice().reverse().forEach(event=>{
+   const card=document.createElement("article");card.className="card";card.style.marginBottom="10px";
+   const head=document.createElement("div");head.className="section-head";
+   const title=document.createElement("b");title.textContent=event.event_type+" · "+event.subject_id;
+   const seq=document.createElement("span");seq.className="pill";seq.textContent="#"+event.sequence;head.append(title,seq);
+   const meta=document.createElement("div");meta.className="eyebrow";meta.textContent=[event.recorded_at_utc,event.actor_ref,event.event_id].filter(Boolean).join(" · ");
+   const payload=document.createElement("pre");payload.style.whiteSpace="pre-wrap";payload.style.overflowWrap="anywhere";payload.textContent=JSON.stringify(event.payload,null,2).slice(0,2400);
+   const hash=document.createElement("small");hash.className="eyebrow";hash.textContent="SHA-256: "+event.event_hash;
+   card.append(head,meta,payload,hash);list.appendChild(card);
+  });
+ }catch(e){
+  chain.textContent="دفتر در دسترس نیست";
+  list.replaceChildren();const err=document.createElement("div");err.className="notice";err.textContent="خطا در خواندن دفتر MGX: "+e.message;list.appendChild(err);
+ }
+}
 async function loadPerformance(){
  try{
   const r=await fetch("/api/analytics/overview",{headers:{"X-UI-Language":activeLocale}});
