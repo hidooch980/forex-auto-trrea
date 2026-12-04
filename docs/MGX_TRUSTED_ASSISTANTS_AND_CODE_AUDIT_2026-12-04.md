@@ -146,3 +146,12 @@ Remediation committed:
 - Legacy EA is explicitly marked as legacy and excluded from the canonical artifact.
 - Added `mt5/tests/test_release_artifact_scope.py` to prevent accidental re-inclusion.
 Status: source change committed; latest CI must pass before this remediation is considered verified.
+
+
+## Legacy retirement completed on branch
+The following redundant/unsafe source files were removed from the active branch after the retirement review:
+- Entire `modules/master_brain/` implementation, bridge, config and its tests. The MGX Think Tank/evidence dossier is the canonical research synthesis direction; the legacy model approval-to-bridge path is retired.
+- `mt5/Experts/ForexAIHybridScalper.mq5`, the legacy live-capable EA. The canonical source artifact remains allowlisted to `MGX_Risk_Manager.mq5`.
+- Root `app.py`, `config.py`, `engine.py`, and `guards.py`, which formed a duplicate static starter dashboard and had no canonical EA dependency.
+
+The CI workflow no longer runs the retired Master Brain tests. The removed source remains available in Git commit history for recovery; it is not part of the active branch tree. This is not deletion from the repository's entire Git history.
