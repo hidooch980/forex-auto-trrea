@@ -21,6 +21,7 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `decision_registry.py`: typed evidence capture, decision records, counter-evidence, assumptions, invalidation conditions and independent review events over the existing hash-chained ledger. Replay indexes use unique event IDs; approval is an audit record, never execution permission.
 - `authority.py`: least-privilege role/action policy for research, review, veto, audit and operations. Owner-gated actions require trusted explicit approval; live orders are always denied.
 - `trusted_assistants.py`: 16 specialist assistant blueprints with explicit read/write scopes, evidence requirements, prohibitions, independent veto separation and no approval/execution rights.
+- `financial_advisory.py`: 16-role financial advisory council blueprint covering financial planning, IPS, asset allocation, macro/FX, equities, rates, commodities, digital assets, portfolio risk, tax/regulatory context, suitability and governance. It is research-only and cannot approve or execute.
 - `tests/`: deterministic synthetic fixtures; no real market data.
 
 ## Governance integration contract
@@ -89,3 +90,6 @@ python -m unittest discover -s mgx/tests -v
 16. Validate `trusted_assistants.py` in CI; provision no agent runtime until each identity, tool scope, secret boundary and audit path is verified.
 
 No credentials, network calls, paid subscriptions, external services or live orders are used by this package.
+
+
+Financial advisory governance and legacy retirement plan: `docs/MGX_FINANCIAL_ADVISORY_AND_LEGACY_RATIONALIZATION.md`.
