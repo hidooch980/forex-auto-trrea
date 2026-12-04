@@ -44,6 +44,11 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
 
+## MGX TITAN — target architecture v1
+
+- [MGX TITAN Target Architecture v1](docs/MGX_TITAN_TARGET_ARCHITECTURE_V1.md): canonical end-to-end target operating model. MGX remains the system identity; TITAN is the master architecture; OMNIBRAIN is the central intelligence layer; D12 retains independent veto authority. Includes seven architecture layers, four divisions, 12 departments, six market halls, 24 specialist desks, eight intelligence engines, ten shared services, governance, data/quant/risk/security controls, migration rules and phased acceptance gates.
+- TITAN is a target specification, not a claim that every capability is deployed. Live execution remains disabled; identity/MFA, signed approvals, protected off-device backups, real data rights and MT5 runtime validation remain release gates.
+
 ## MGX organizational architecture
 
 - [MGX Master Organizational Architecture](docs/MGX_MASTER_ORGANIZATIONAL_ARCHITECTURE.md): canonical four-division command structure, 12-department ownership, independent risk/audit office, shared services, market halls, councils and structural acceptance gates.
