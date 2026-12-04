@@ -84,6 +84,22 @@ class DecisionEvidenceRegistryTests(unittest.TestCase):
         self.assertEqual(rebuilt.decisions[0].decision_id,"d1")
         self.assertEqual(len(rebuilt.evidence_records),2)
 
+
+    def test_multiple_evidence_items_for_same_subject_survive_rebuild(self):
+        rebuilt=DecisionEvidenceRegistry(self.registry.ledger)
+        self.assertEqual({e.evidence_id for e in rebuilt.evidence_records},{"ev1","ev2"})
+
+    def test_review_state_survives_ledger_replay(self):
+        self.decision()
+        self.registry.review_decision(review_id="r-replay",decision_id="d1",
+            reviewer_identity_id="owner-final",reviewer_role="OWNER_FINAL_REVIEW",
+            outcome=DecisionState.APPROVED,rationale="approved for research-only use",
+            reviewed_at_utc=NOW)
+        rebuilt=DecisionEvidenceRegistry(self.registry.ledger)
+        self.assertEqual(rebuilt.decisions[0].decision_id,"d1")
+        self.assertEqual(rebuilt.decisions[0].state,DecisionState.APPROVED)
+        self.assertEqual(rebuilt.decisions[0].latest_review_event_id,"r-replay")
+
     def test_terminal_decision_cannot_be_reviewed_again(self):
         self.decision()
         self.registry.review_decision(review_id="r1",decision_id="d1",
