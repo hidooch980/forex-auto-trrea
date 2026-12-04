@@ -1,6 +1,7 @@
 import unittest
 
 from mgx.departments import DEPARTMENTS
+from mgx.financial_advisory import ADVISERS
 from mgx.market_halls import HALLS
 from mgx.think_tank import THOUGHT_ROLES
 from mgx.trusted_assistants import ASSISTANTS
@@ -55,6 +56,7 @@ class OrganizationArchitectureTests(unittest.TestCase):
         self.assertEqual(len(THOUGHT_ROLES), THOUGHT_ROLE_COUNT)
         self.assertEqual(len(ASSISTANTS), TRUSTED_ASSISTANT_BLUEPRINT_COUNT)
         self.assertEqual(FINANCIAL_ADVISER_ROLE_COUNT, 16)
+        self.assertEqual(len(ADVISERS), FINANCIAL_ADVISER_ROLE_COUNT)
 
     def test_invalid_duplicate_department_ownership_fails(self):
         divisions = list(DIVISIONS)
