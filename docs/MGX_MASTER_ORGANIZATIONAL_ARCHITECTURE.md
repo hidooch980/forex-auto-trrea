@@ -187,3 +187,9 @@ python -m unittest discover -s mgx/tests -v
 ## Target architecture expansion
 
 The four-division organization in this document is the current research baseline. The proposed seven-institution target operating model, twelve target market halls and twenty additional cross-cutting financial controls are defined separately in [MGX Financial Market Ecosystem v2](MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md). Existing modules are preserved during transition; target taxonomy must not be confused with deployed capabilities.
+
+## 16. OMNIBRAIN cross-disciplinary think-tank overlay
+
+The OMNIBRAIN layer is defined in `docs/MGX_OMNIBRAIN_THINK_TANK.md` and implemented as deterministic registry/review contracts in `mgx/omnibrain.py`. It adds 24 cross-disciplinary command desks while preserving the four divisions, twelve departments, six halls, ten shared services and existing thought/adviser/assistant blueprints. Each desk maps to one existing primary department and optional supporting departments; no duplicate department ownership is created.
+
+OMNIBRAIN formalizes the seven-function asset council, four-sided bull/bear/critic/judge debate, twelve-stage research workflow, fail-closed review dispositions and forecast calibration. A passing review only becomes READY_FOR_HUMAN_REVIEW; it never becomes a trade instruction or execution authorization. Independent D12 veto remains unoverridable. The 24 desks are blueprints, not deployed staff or autonomous agents.
