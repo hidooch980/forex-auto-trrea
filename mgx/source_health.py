@@ -154,13 +154,16 @@ class PersistentSourceRegistry:
         self.path = str(path)
         if self.path == ":memory:":
             raise SourceHealthError("file_backed_database_required")
-        if (isinstance(timeout_seconds, bool)
-                or not isinstance(timeout_seconds, (int, float))
-                or not math.isfinite(float(timeout_seconds))
-                or timeout_seconds <= 0):
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)):
+            raise SourceHealthError("timeout_seconds_must_be_positive_finite_number")
+        try:
+            timeout = float(timeout_seconds)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise SourceHealthError("timeout_seconds_must_be_positive_finite_number") from exc
+        if not math.isfinite(timeout) or timeout <= 0:
             raise SourceHealthError("timeout_seconds_must_be_positive_finite_number")
         Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
-        self.timeout_seconds = float(timeout_seconds)
+        self.timeout_seconds = timeout
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
