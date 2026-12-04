@@ -373,6 +373,8 @@ def evaluate_account(
         raise AccountGuardError("account_snapshot_identity_mismatch")
     if profile.account_type is AccountType.PROP and not isinstance(rules, PropRuleSet):
         return _blocked_twin(profile, snapshot, "prop_rules_unverified")
+    if profile.account_type is AccountType.REAL and rules is None:
+        return _blocked_twin(profile, snapshot, "account_risk_policy_missing")
     if profile.account_type is AccountType.REAL and rules is not None and not isinstance(rules, AccountLimitPolicy):
         raise AccountGuardError("real_account_policy_type_invalid")
     if rules is not None:
@@ -516,12 +518,12 @@ class TradeProposal:
     transaction_cost_per_lot: float
     margin_per_lot: float
     correlation_group: str
+    trigger_confirmed: bool
+    source_data_valid: bool
     commission_per_lot: float = 0.0
     swap_per_lot: float = 0.0
     spread_cost_per_lot: float = 0.0
     slippage_cost_per_lot: float = 0.0
-    trigger_confirmed: bool
-    source_data_valid: bool
 
 
 @dataclass(frozen=True)
