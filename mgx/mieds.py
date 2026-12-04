@@ -315,6 +315,28 @@ def compare_quotes(
 
 
 @dataclass(frozen=True)
+class TimeframeObservation:
+    instrument_id: str
+    timeframe: str
+    bias: str
+    as_of_utc: str
+    evidence_id: str
+    source_ids: tuple[str, ...]
+    candle_final: bool
+
+
+@dataclass(frozen=True)
+class MultiTimeframeAssessment:
+    instrument_id: str
+    evaluation_time_utc: str
+    timeframe_biases: tuple[tuple[str, str], ...]
+    aligned_timeframes: tuple[str, ...]
+    conflicting_timeframes: tuple[str, ...]
+    missing_timeframes: tuple[str, ...]
+    status: str
+
+
+@dataclass(frozen=True)
 class PairReturn:
     instrument_id: str
     base_currency: str
@@ -323,6 +345,53 @@ class PairReturn:
     source_ids: tuple[str, ...]
     as_of_utc: str
     data_verdict: DataVerdict
+
+
+def assess_multi_timeframe(
+    observations: Iterable[TimeframeObservation], *, instrument_id: str,
+    evaluation_time_utc: str, required_timeframes: Iterable[str] = TIMEFRAMES,
+    reference_bias: str | None = None,
+) -> MultiTimeframeAssessment:
+    """Preserve MTF conflicts; reject future, unfinished or duplicate snapshots."""
+    evaluation = _utc(evaluation_time_utc, "evaluation_time_utc")
+    rows = tuple(observations)
+    required = tuple(dict.fromkeys(required_timeframes))
+    if not instrument_id.strip() or not required:
+        raise MIEDSError("instrument_and_required_timeframes_required")
+    seen = set()
+    biases = []
+    missing = []
+    for row in rows:
+        if row.instrument_id != instrument_id:
+            raise MIEDSError("multi_timeframe_instrument_mismatch")
+        if row.timeframe not in TIMEFRAMES or row.timeframe in seen:
+            raise MIEDSError("unsupported_or_duplicate_timeframe")
+        seen.add(row.timeframe)
+        observed = _utc(row.as_of_utc, "timeframe_as_of_utc")
+        if observed > evaluation:
+            raise MIEDSError("future_timeframe_observation")
+        if not row.candle_final:
+            raise MIEDSError("incomplete_timeframe_candle")
+        if row.bias not in {"BULLISH", "BEARISH", "NEUTRAL", "UNKNOWN"}:
+            raise MIEDSError("invalid_timeframe_bias")
+        if not row.evidence_id.strip() or not row.source_ids:
+            raise MIEDSError("timeframe_evidence_or_source_missing")
+        biases.append((row.timeframe, row.bias))
+    for timeframe in required:
+        if timeframe not in seen:
+            missing.append(timeframe)
+    if reference_bias is None:
+        reference_bias = next((bias for tf, bias in biases if tf in {"MN1", "W1", "D1", "H4"} and bias not in {"NEUTRAL", "UNKNOWN"}), None)
+    if reference_bias is not None and reference_bias not in {"BULLISH", "BEARISH"}:
+        raise MIEDSError("reference_bias_must_be_directional")
+    conflicts = tuple(sorted(tf for tf, bias in biases
+                             if reference_bias and bias in {"BULLISH", "BEARISH"} and bias != reference_bias))
+    aligned = tuple(sorted(tf for tf, bias in biases
+                           if reference_bias and bias == reference_bias))
+    status = "INSUFFICIENT_DATA" if missing or not biases else ("CONFLICTED" if conflicts else "ALIGNED_OR_NEUTRAL")
+    return MultiTimeframeAssessment(instrument_id, evaluation_time_utc,
+                                    tuple(sorted(biases)), aligned, conflicts,
+                                    tuple(sorted(missing)), status)
 
 
 def calculate_currency_strength(pairs: Iterable[PairReturn]) -> dict[str, float]:
@@ -339,8 +408,8 @@ def calculate_currency_strength(pairs: Iterable[PairReturn]) -> dict[str, float]
             continue
         if len(row.base_currency) != 3 or len(row.quote_currency) != 3 or row.base_currency == row.quote_currency:
             raise MIEDSError("currency_codes_must_be_distinct_three_letter_codes")
-        if not math.isfinite(row.return_fraction):
-            raise MIEDSError("pair_return_must_be_finite")
+        if isinstance(row.return_fraction, bool) or not isinstance(row.return_fraction, (int, float)) or not math.isfinite(row.return_fraction):
+            raise MIEDSError("pair_return_must_be_finite_numeric")
         contributions.setdefault(row.base_currency, []).append(row.return_fraction)
         contributions.setdefault(row.quote_currency, []).append(-row.return_fraction)
     if not contributions:
