@@ -106,6 +106,16 @@ class MGXOmniBrainPlanPayload(BaseModel):
     requested_desk_ids: list[str] = Field(default_factory=list, max_length=24)
 
 
+class MGXOmniBrainDeskOutputPayload(BaseModel):
+    run_id: str = Field(min_length=1, max_length=150)
+    desk_id: str = Field(pattern="^C(0[1-9]|1[0-9]|2[0-4])$")
+    output_id: str = Field(min_length=1, max_length=150)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    evidence_ids: list[str] = Field(min_length=1, max_length=100)
+    result: dict = Field(min_length=1)
+    limitations: list[str] = Field(min_length=1, max_length=50)
+
+
 class MGXOmniBrainForecastPayload(BaseModel):
     forecast_id: str = Field(min_length=1, max_length=150)
     subject_id: str = Field(min_length=1, max_length=200)
@@ -261,6 +271,22 @@ def mgx_omnibrain_plan(payload: MGXOmniBrainPlanPayload, request: Request):
         )
     except (OmniBrainValidationError, Phase3StoreError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/mgx/omnibrain/outputs")
+def mgx_omnibrain_record_desk_output(payload: MGXOmniBrainDeskOutputPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        event = OmniBrainCoordinator(MGX_JOURNAL).record_desk_output(
+            run_id=payload.run_id, desk_id=payload.desk_id,
+            actor_ref=f"local-user:{actor['id']}", recorded_at_utc=payload.recorded_at_utc,
+            output_id=payload.output_id, evidence_ids=payload.evidence_ids,
+            result=payload.result, limitations=payload.limitations,
+        )
+    except (OmniBrainValidationError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "sequence": event.sequence, "event_hash": event.event_hash,
+            "execution_allowed": False}
 
 
 @app.post("/api/mgx/omnibrain/forecasts")
