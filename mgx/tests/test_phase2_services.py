@@ -61,13 +61,18 @@ class PortfolioAndScenarioTests(unittest.TestCase):
             Exposure("b", "fx", "short", 9000, 90),
         ])
         self.assertEqual(result.gross_notional, 19000)
-        self.assertEqual(result.net_directional_notional, 1000)
         self.assertEqual(result.gross_stop_risk, 190)
 
-    def test_invalid_or_duplicate_exposure_rejected(self):
+    def test_repeated_asset_positions_aggregate_without_netting_risk(self):
+        result = aggregate_exposures([Exposure("a", "fx", "long", 100, 1),
+                                      Exposure("a", "fx", "long", 50, 2),
+                                      Exposure("b", "fx", "short", 75, 3)])
+        self.assertEqual(result.gross_notional, 225)
+        self.assertEqual(result.gross_long, 150)
+        self.assertEqual(result.gross_short, 75)
+        self.assertEqual(result.gross_stop_risk, 6)
         with self.assertRaises(ValueError):
-            aggregate_exposures([Exposure("a", "fx", "long", 100, 1),
-                                 Exposure("a", "crypto", "short", 50, 1)])
+            aggregate_exposures([Exposure("bad", "fx", "long", -1, 1)])
 
     def test_explicit_scenario_shocks_are_deterministic(self):
         exposures = [Exposure("gold", "metals", "long", 10000, 200),
@@ -92,7 +97,7 @@ class LiquidityAndModelTests(unittest.TestCase):
     def test_model_cannot_reach_live_and_requires_validation_gates(self):
         registry = ModelRiskRegistry(min_sample=50, max_calibration_error=0.1,
                                      max_drawdown_pct=20)
-        card = ModelCard("model-a", "1.0", "sha256:abc", ("dataset:1",),
+        card = ModelCard("model-a", "1.0", "a" * 64, ("dataset:1",),
                          60, True, True, True, True, 0.05, 10)
         registry.register(card)
         self.assertEqual(registry.promote_to_validation("model-a", "1.0").status,
@@ -103,7 +108,7 @@ class LiquidityAndModelTests(unittest.TestCase):
 
     def test_model_missing_independent_review_is_blocked(self):
         registry = ModelRiskRegistry(min_sample=2)
-        registry.register(ModelCard("m", "1", "hash", ("d",), 2, True, True,
+        registry.register(ModelCard("m", "1", "b" * 64, ("d",), 2, True, True,
                                      True, False, 0.01, 1))
         registry.promote_to_validation("m", "1")
         with self.assertRaises(ValueError):
