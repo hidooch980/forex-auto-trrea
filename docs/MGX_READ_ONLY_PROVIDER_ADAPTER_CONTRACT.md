@@ -24,3 +24,7 @@ Each batch carries request ID, reviewed source ID and exact registry revision, a
 - A successful validation proves internal contract consistency only; it does not prove that the source was contacted or that the source's claims are true.
 - Provider terms, costs, rights, and data provenance still require independent review.
 - The output is evidence for downstream evaluation, not a trading signal or order.
+
+## Application boundary
+
+`MGXLocalStore.validate_provider_batch(batch, request=...)` resolves the latest persistent source revision and contract itself before validation. This prevents a caller from supplying a different in-memory source contract or stale revision to the preferred validation path. The method validates only; it does not persist the batch, mark the source live, or create a health observation.
