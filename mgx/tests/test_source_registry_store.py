@@ -70,7 +70,7 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         retry = self.registry.revise(revised, expected_revision=1, actor_ref="operator",
                                      recorded_at_utc="2026-12-05T00:01:00Z")
         self.assertEqual(first, retry)
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(SourceRegistryStoreError, "idempotency_conflict"):
             self.registry.revise(replace(source(), update_cadence_seconds=20),
                                  expected_revision=1, actor_ref="operator",
                                  recorded_at_utc="2026-12-05T00:01:00Z")
@@ -104,6 +104,10 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(SourceRegistryStoreError, "outcome"):
             self.registry.observe(HealthObservation("bad", "feed-a", "2026-12-05T00:00:01Z",
                                                     "MAYBE"), actor_ref="observer")
+        with self.assertRaisesRegex(SourceRegistryStoreError, "safe_code"):
+            self.registry.observe(HealthObservation("secret", "feed-a", "2026-12-05T00:00:01Z",
+                                                    "FAILURE", error_code="BearerSecret123"),
+                                  actor_ref="observer")
         with self.assertRaisesRegex(SourceRegistryStoreError, "not_registered"):
             self.registry.observe(HealthObservation("bad2", "missing", "2026-12-05T00:00:01Z",
                                                     "SUCCESS"), actor_ref="observer")
