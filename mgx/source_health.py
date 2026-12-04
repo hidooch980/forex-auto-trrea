@@ -424,6 +424,10 @@ class PersistentSourceRegistry:
         source_revision = 0
         observations: list[dict[str, Any]] = []
         for row in rows:
+            # Historical health is bounded by when the system recorded evidence,
+            # not merely by the provider's claimed observation timestamp.
+            if _utc(row["recorded_at_utc"], "recorded_at_utc") > now:
+                continue
             payload = json.loads(row["payload_json"])
             if row["subject_id"] != source_id:
                 continue
@@ -459,6 +463,10 @@ class PersistentSourceRegistry:
         sources: dict[str, tuple[int, SourceContract]] = {}
         observations: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
+            # Exclude revisions and observations not yet recorded at the
+            # requested replay instant; this prevents historical look-ahead.
+            if _utc(row["recorded_at_utc"], "recorded_at_utc") > now:
+                continue
             payload = json.loads(row["payload_json"])
             if row["event_type"] == "SOURCE_REVISION":
                 sources[row["subject_id"]] = (
