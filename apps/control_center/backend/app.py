@@ -286,9 +286,10 @@ def mgx_omnibrain_resolve_forecast(forecast_id: str, payload: MGXOmniBrainResolu
     try:
         event = OmniBrainCoordinator(MGX_JOURNAL).resolve_forecast(
             forecast_id=forecast_id, outcome=payload.outcome,
-            actor_ref=f"local-user:{actor['id']}:{payload.actor_reason}",
+            actor_ref=f"local-user:{actor['id']}",
             recorded_at_utc=payload.recorded_at_utc,
             resolution_source_ids=payload.resolution_source_ids,
+            resolution_note=payload.actor_reason,
         )
     except (OmniBrainValidationError, Phase3StoreError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
