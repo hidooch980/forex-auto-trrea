@@ -388,6 +388,11 @@ def test_mgx_omnibrain_desk_output_api_requires_evidence_and_limits(tmp_path, mo
     monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
+    plan_payload = app_module.MGXOmniBrainPlanPayload(
+        run_id="run-output-api", recorded_at_utc="2026-12-04T10:01:00Z",
+        envelope=_omnibrain_fixture_envelope(), requested_desk_ids=["C03"],
+    )
+    app_module.mgx_omnibrain_plan(plan_payload, request)
     payload = app_module.MGXOmniBrainDeskOutputPayload(
         run_id="run-output-api", desk_id="C03", output_id="output-api-1",
         recorded_at_utc="2026-12-04T10:02:00Z",
