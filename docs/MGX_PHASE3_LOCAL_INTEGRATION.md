@@ -7,8 +7,10 @@ Phase 3 adds a local, offline persistence boundary for research and risk-service
 Implementation:
 - `mgx/phase3_runtime.py`: SQLite WAL journal, atomic append transactions, bounded pagination, canonical JSON, SHA-256 hash chaining, request idempotency, append-only SQL triggers and readiness reporting.
 - `mgx/phase2_journal_bridge.py`: typed adapter for actual immutable Phase 2 dataclass results. It normalizes enums/tuples into strict JSON and rejects arbitrary objects and non-finite values.
+- `mgx/phase2_orchestrator.py`: explicit façade that invokes all six existing Phase 2 producer families and journals each actual typed return value.
 - `mgx/tests/test_phase3_runtime.py`: persistence, restart, idempotency, validation, tamper-resistance and fail-closed tests.
 - `mgx/tests/test_phase2_journal_bridge.py`: all six Phase 2 result families, enum/tuple serialization, idempotency and rejection tests.
+- `mgx/tests/test_phase2_orchestrator.py`: end-to-end producer-to-journal coverage for all six Phase 2 families, idempotent retry of a pure producer and fail-closed invalid input.
 - `actor_ref` is audit attribution only. It is not authenticated identity and cannot approve an action.
 - The journal accepts research/audit event types only. It has no order, execution, account-credential or approval event type.
 
@@ -22,7 +24,7 @@ Call `record_phase2_result(...)` after a Phase 2 service has returned its immuta
 5. model-risk lifecycle cards (the Phase 2 ceiling remains SHADOW_ONLY);
 6. provenance-first research artifacts.
 
-The bridge serializes dataclass fields recursively, converts enum values to their stable string values and tuples to JSON arrays. It requires a recognized service family and a dataclass result. The journal then enforces canonical finite JSON, atomic append, event uniqueness and idempotency. This is an explicit producer-side adapter, not an automatically scheduled worker or a claim that every existing Phase 2 call site has been rewired.
+The orchestrator invokes the existing Phase 2 domain producer, passes its actual immutable result to the typed bridge, and appends it to the journal. The bridge serializes dataclass fields recursively, converts enum values to stable strings and tuples to JSON arrays. The journal enforces canonical finite JSON, atomic append, event uniqueness and idempotency. This façade is covered end-to-end for all six producer families, but it is not an automatically scheduled worker and existing independent application call sites are not all rewired to use it. The domain operation and SQLite append are not a distributed transaction; if persistence fails after a producer returns, the caller must retain that result and retry with the same context/idempotency key.
 
 The control-center API exposes `GET /api/mgx/readiness`, `GET /api/mgx/events` and `POST /api/mgx/service-outputs`. The write endpoint uses the existing local session, role and CSRF guard and records local user attribution. The dashboard is read-only and has no manual order action.
 
@@ -47,6 +49,7 @@ Run:
 ```bash
 python -m unittest mgx.tests.test_phase3_runtime -v
 python -m unittest mgx.tests.test_phase2_journal_bridge -v
+python -m unittest mgx.tests.test_phase2_orchestrator -v
 python -m unittest discover -s mgx/tests -v
 ```
 
@@ -54,7 +57,7 @@ GitHub Actions is authoritative CI evidence. Passing unit tests do not establish
 
 ## Remaining production gates
 
-- Rewire each production Phase 2 producer call site to invoke the typed bridge and persist outputs in the same logical operation.
+- Route each independent application/service call site through the orchestrator and add recovery handling for the non-atomic domain-operation/journal boundary.
 - Add authenticated identity (MFA, session revocation and role/tenant enforcement).
 - Add signed, scoped, expiring owner approvals with atomic nonce/replay storage and independent risk veto.
 - Add protected backup/restore drills and external checkpoint anchoring.
