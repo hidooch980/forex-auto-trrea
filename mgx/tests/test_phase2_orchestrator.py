@@ -2,11 +2,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mgx.phase2_orchestrator import JournalContext, Phase2JournaledOrchestrator
+from mgx.phase2_orchestrator import (JournalContext, Phase2JournaledOrchestrator, Phase2PersistenceError)
 from mgx.phase2_services import (
     AssetLifecycleRecord, AssetLifecycleRegistry, AssetStatus, Exposure,
     LiquidityCostInput, ModelCard, ModelRiskRegistry, ModelStatus,
-    ResearchLibrary, ScenarioShock,
+    PortfolioExposureSummary, ResearchLibrary, ScenarioShock,
 )
 from mgx.phase3_runtime import Phase3Journal
 
@@ -101,6 +101,29 @@ class Phase2OrchestratorIntegrationTests(unittest.TestCase):
                 [], context=self.context(),
             )
         self.assertEqual(self.journal.count, 0)
+
+
+    def test_failed_journal_write_preserves_result_for_retry_without_recompute(self):
+        class UnavailableJournal(Phase3Journal):
+            def record_service_output(self, **kwargs):
+                raise OSError('simulated local disk outage')
+
+        broken = UnavailableJournal(Path(self.temp.name) / 'unavailable.sqlite3')
+        failed_orchestrator = Phase2JournaledOrchestrator(broken)
+        context = self.context('EURUSD')
+        exposures = [Exposure('EURUSD', 'forex', 'long', 1000.0, 20.0)]
+
+        with self.assertRaises(Phase2PersistenceError) as raised:
+            failed_orchestrator.portfolio_exposure(exposures, context=context)
+
+        error = raised.exception
+        self.assertEqual(error.service, 'portfolio_exposure')
+        self.assertEqual(error.context, context)
+        self.assertIsInstance(error.result, PortfolioExposureSummary)
+        recovered = self.orchestrator.persist_result(error.service, error.context, error.result)
+        self.assertEqual(recovered.event_type, 'portfolio_snapshot')
+        self.assertEqual(self.journal.count, 1)
+        self.assertTrue(self.journal.verify())
 
 
 if __name__ == "__main__":
