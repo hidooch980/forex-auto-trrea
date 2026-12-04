@@ -122,3 +122,8 @@ MIEDS opportunity scoring is a transparent unvalidated baseline until walk-forwa
 MGX Real & Prop Account Survival Intelligence is a separate cross-cutting control plane, not an additional item in the 16-engine research registry. MIEDS and all strategy engines are proposal sources only. Account-level daily/max drawdown, margin, exposure, account-specific risk policy, prop rules and emergency lock are evaluated independently before a human review can be requested. Details and current release limits are specified in [MGX Real & Prop Account Survival Intelligence](MGX_REAL_PROP_ACCOUNT_SURVIVAL_INTELLIGENCE.md).
 
 The offline implementation is in mgx/account_survival.py and persists account twin snapshots to the existing Phase 3 journal. It does not add a broker connection or order path. An account decision marked APPROVED is still human-review-only and never authorizes execution.
+
+
+## GFIMAC evidence layer
+
+The 16-engine financial architecture consumes standardized evidence from [GFIMAC](MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md). GFIMAC supplies source contracts, event/receive/process timestamps, category-specific freshness, quality states, market-scope-aware conflict detection and deterministic evidence hashes. It is not a seventeenth financial engine and does not replace existing owners. Financial research must reject stale, invalid, conflicted or unverified inputs; Account Survival remains the independent account-level hard gate.
