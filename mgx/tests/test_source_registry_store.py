@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -61,6 +62,40 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.assertEqual(second.revision, 2)
         self.assertEqual([x.revision for x in self.registry.revisions("feed-a")], [1, 2])
         self.assertEqual(self.registry.get("feed-a").contract.update_cadence_seconds, 30)
+
+    def test_concurrent_revision_writers_have_single_winner(self):
+        self.register()
+        def attempt(cadence):
+            try:
+                return self.registry.revise(
+                    replace(source(), update_cadence_seconds=cadence),
+                    expected_revision=1, actor_ref="operator",
+                    recorded_at_utc="2026-12-05T00:01:00Z",
+                )
+            except Exception as exc:
+                return exc
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(attempt, (30, 20)))
+        winners = [item for item in outcomes if not isinstance(item, Exception)]
+        failures = [item for item in outcomes if isinstance(item, Exception)]
+        self.assertEqual(len(winners), 1)
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(len(self.registry.revisions("feed-a")), 2)
+
+    def test_connected_source_status_is_rejected_without_provider_adapter(self):
+        connected = replace(
+            source(), status=SourceStatus.CONNECTED,
+            connected_at_utc="2026-12-05T00:00:00Z",
+        )
+        with self.assertRaisesRegex(SourceRegistryStoreError, "verified_provider"):
+            self.registry.register(connected, actor_ref="operator",
+                                   recorded_at_utc="2026-12-05T00:00:00Z")
+
+    def test_auth_method_must_be_a_nonsecret_label(self):
+        unsafe = replace(source(), auth_method="Bearer top-secret-token")
+        with self.assertRaisesRegex(SourceRegistryStoreError, "nonsecret_method_label"):
+            self.registry.register(unsafe, actor_ref="operator",
+                                   recorded_at_utc="2026-12-05T00:00:00Z")
 
     def test_same_revision_retry_is_idempotent_but_different_payload_conflicts(self):
         self.register()
