@@ -13,6 +13,7 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `market_structure.py`: offline Order Block and support/resistance trendline candidates from supplied OHLCV; confirmed pivots prevent premature use, third-touch validation is explicit, and every output is research-only (never an order signal).
 - `analysis_units.py`: independent volatility, regime, relative-volume, liquidity-sweep, confirmed-structure-break and multi-timeframe comparison units. Outputs are descriptive measurements/candidates, not entries or votes.
 - `data_quality.py`: non-destructive OHLCV cadence/gap, range-outlier and zero-volume diagnostics. It flags anomalies for review and never silently drops or repairs candles.
+- `departments.py`: governed registry of 12 specialist departments, required separation-of-duties roles, dependencies, acceptance gates and fail-closed readiness classification. This is an operating-model contract, not deployed autonomous agents.
 - `tests/`: deterministic synthetic fixtures; no real market data.
 
 ## Governance integration contract
@@ -51,7 +52,7 @@ Live order actions are always denied by this foundation, even if a caller suppli
 - A zone touch, mitigation, invalidation, trendline touch or break is not a standalone entry/exit instruction.
 - No data provider, chart terminal, broker or order route is connected.
 
-See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.md`, `docs/MGX_DATA_QUALITY_GATES.md` and `docs/MGX_THINK_TANK_AUDIT_2026-12-04.md`.
+See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.md`, `docs/MGX_DATA_QUALITY_GATES.md`, `docs/MGX_12_DEPARTMENT_OPERATING_MODEL.md` and `docs/MGX_THINK_TANK_AUDIT_2026-12-04.md`.
 
 ## Run tests
 
@@ -71,5 +72,6 @@ python -m unittest discover -s mgx/tests -v
 6. Extend OB/trendline tests with multi-timeframe data, gaps, session boundaries, parameter sensitivity, out-of-sample and frozen holdout evaluation.
 7. Gate analysis runs on data-quality review; never silently interpolate missing candles or delete outliers.
 8. Keep all agents research-only and all order permissions disabled.
+9. Integrate the 12-department operating model into real application workflows only after role identity, audit logging and bypass tests exist.
 
 No credentials, network calls, paid subscriptions, external services or live orders are used by this package.
