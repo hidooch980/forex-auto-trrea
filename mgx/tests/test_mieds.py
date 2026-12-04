@@ -337,7 +337,7 @@ class MIEDSEntryTests(unittest.TestCase):
             report = scan_opportunities(
                 (candidate,), now_utc="2026-12-04T10:01:00Z",
                 trigger_confirmations={"integrated": True},
-                source_health_state_by_id=registry.health_states(
+                source_health_state_by_id=registry.health_status_map(
                     as_of_utc="2026-12-04T10:01:00Z",
                 ),
             )
