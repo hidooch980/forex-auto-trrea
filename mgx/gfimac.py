@@ -298,8 +298,15 @@ def fuse_evidence(
         if policy is None:
             rejected.append(row.record_id)
             continue
-        source = source_registry.get(row.source_id) if source_registry else None
-        status = assess_record(row, policy=policy, as_of_utc=as_of_utc, source=source)
+        if source_registry is None:
+            status = DataStatus.UNVERIFIED
+        else:
+            try:
+                source = source_registry.get(row.source_id)
+            except GFIMACError:
+                status = DataStatus.UNVERIFIED
+            else:
+                status = assess_record(row, policy=policy, as_of_utc=as_of_utc, source=source)
         assessed.append((row, status))
         if status in (DataStatus.INVALID, DataStatus.STALE, DataStatus.INCOMPLETE, DataStatus.UNVERIFIED, DataStatus.CONFLICTED):
             rejected.append(row.record_id)
