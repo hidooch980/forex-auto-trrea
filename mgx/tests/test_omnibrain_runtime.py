@@ -102,6 +102,11 @@ class OmniBrainRuntimeTests(unittest.TestCase):
         self.assertEqual(disposition, ReviewDisposition.INSUFFICIENT_EVIDENCE)
 
     def test_desk_output_requires_evidence_and_limitations(self):
+        self.coordinator.plan_research(
+            run_id="run-1", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:01:00Z", envelope=self.envelope,
+            requested_desk_ids=("C03",),
+        )
         with self.assertRaises(OmniBrainValidationError):
             self.coordinator.record_desk_output(
                 run_id="run-1", desk_id="C03", actor_ref="local-test",
