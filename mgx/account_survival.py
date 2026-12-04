@@ -465,7 +465,9 @@ def evaluate_account(
             if anchor is None:
                 blockers.append("trailing_high_watermark_missing")
         current = snapshot.equity if rules.max_dd_basis is MeasurementBasis.EQUITY else snapshot.balance
-        if anchor is not None:
+        if anchor is not None and anchor < current:
+            blockers.append("trailing_high_watermark_below_current_value")
+        elif anchor is not None:
             max_used = max(0.0, anchor - current)
             max_limit = _limit_amount(rules.max_dd_kind, rules.max_dd_value, anchor)
             max_remaining = max(0.0, max_limit - max_used)
@@ -657,6 +659,8 @@ class TradePermissionGateway:
             return finish(PermissionStatus.BLOCKED, 0.0, "trade_side_invalid")
         requested = _number("requested_volume", proposal.requested_volume, positive=True)
         max_vol = _number("maximum_volume", maximum_volume, minimum=0)
+        if max_vol <= 0:
+            return finish(PermissionStatus.BLOCKED, 0.0, "no_permissible_position_size")
         if requested > max_vol:
             return finish(PermissionStatus.APPROVED_WITH_LIMITS, max_vol, "volume_reduced_to_guard_limit")
         return finish(PermissionStatus.APPROVED, requested, "all_pre_trade_guards_passed_human_approval_still_required")
