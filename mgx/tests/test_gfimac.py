@@ -55,6 +55,14 @@ class GFIMACTests(unittest.TestCase):
         with self.assertRaisesRegex(GFIMACError, "must_be_https"):
             replace(source(), official_url="http://example.com").validate()
 
+    def test_direct_assessment_without_source_is_unverified(self):
+        status = assess_record(record(), policy=self.policy, as_of_utc=self.now)
+        self.assertEqual(status, DataStatus.UNVERIFIED)
+
+    def test_unspecified_market_scope_is_rejected(self):
+        with self.assertRaisesRegex(GFIMACError, "market_scope_must_be_explicit"):
+            replace(record(), market_scope="UNSPECIFIED").validate()
+
     def test_reviewed_source_assessment_passes(self):
         status = assess_record(record(), policy=self.policy, as_of_utc=self.now, source=source())
         self.assertEqual(status, DataStatus.VALID)
@@ -114,6 +122,59 @@ class GFIMACTests(unittest.TestCase):
         self.assertFalse(result.accepted_record_ids)
         self.assertEqual(set(result.rejected_record_ids), {"a", "b"})
         self.assertEqual(result.conflicts[0].disposition, "WAIT_REVIEW_REQUIRED")
+
+    def test_time_series_movement_is_not_misclassified_as_source_conflict(self):
+        later = record(
+            "b", "src-b", 1.2,
+            event_time_utc="2026-12-04T10:00:20Z",
+            receive_time_utc="2026-12-04T10:00:21Z",
+            processing_time_utc="2026-12-04T10:00:22Z",
+        )
+        result = fuse_evidence(
+            [record("a", "src-a", 1.1), later],
+            policies={"spot_quote": FreshnessPolicy("spot_quote", 120)},
+            as_of_utc="2026-12-04T10:00:22Z",
+            source_registry=SourceRegistry([source("src-a"), source("src-b")]),
+            time_tolerance_seconds={"spot_quote": 2},
+        )
+        self.assertEqual(result.status, "VALID")
+        self.assertFalse(result.conflicts)
+        self.assertEqual(set(result.accepted_record_ids), {"a", "b"})
+
+    def test_same_source_repeated_observations_are_not_cross_source_conflicts(self):
+        later = record(
+            "later", "src-a", 1.2,
+            event_time_utc="2026-12-04T09:59:59Z",
+            receive_time_utc="2026-12-04T10:00:00Z",
+            processing_time_utc="2026-12-04T10:00:00Z",
+        )
+        result = fuse_evidence(
+            [record("first", "src-a", 1.1), later],
+            policies={"spot_quote": self.policy},
+            as_of_utc=self.now,
+            source_registry=SourceRegistry([source("src-a")]),
+            time_tolerance_seconds={"spot_quote": 2},
+        )
+        self.assertEqual(result.status, "VALID")
+        self.assertFalse(result.conflicts)
+
+    def test_cross_source_conflict_requires_time_alignment_window(self):
+        near = record(
+            "near", "src-b", 1.105,
+            event_time_utc="2026-12-04T09:59:59Z",
+            receive_time_utc="2026-12-04T10:00:00Z",
+            processing_time_utc="2026-12-04T10:00:00Z",
+        )
+        result = fuse_evidence(
+            [record("base", "src-a", 1.1), near],
+            policies={"spot_quote": self.policy},
+            as_of_utc=self.now,
+            source_registry=SourceRegistry([source("src-a"), source("src-b")]),
+            conflict_tolerance={"spot_quote": 0.001},
+            time_tolerance_seconds={"spot_quote": 2},
+        )
+        self.assertEqual(result.status, "CONFLICTED")
+        self.assertEqual(set(result.rejected_record_ids), {"base", "near"})
 
     def test_unlike_market_scopes_are_not_compared_as_conflicts(self):
         result = fuse_evidence(
