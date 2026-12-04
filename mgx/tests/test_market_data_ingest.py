@@ -1,0 +1,94 @@
+import csv
+from pathlib import Path
+import tempfile
+import unittest
+
+from mgx.market_data_ingest import ingest_mt5_csv
+from mgx.phase3_runtime import Phase3Journal
+
+
+FIELDS = [
+    "schema_version", "source", "broker_server", "symbol", "calc_mode",
+    "source_time_msc", "received_utc", "bid", "ask", "last", "volume",
+    "volume_real", "flags", "digits", "point", "tick_size", "quality",
+    "capture_mode",
+]
+
+
+def row(**overrides):
+    data = {
+        "schema_version": "1", "source": "MT5_TERMINAL",
+        "broker_server": "Demo-Server", "symbol": "EURUSD", "calc_mode": "0",
+        "source_time_msc": "1796385600000", "received_utc": "2026-12-04T12:00:00Z",
+        "bid": "1.10000", "ask": "1.10010", "last": "0", "volume": "0",
+        "volume_real": "0", "flags": "6", "digits": "5", "point": "0.00001",
+        "tick_size": "0.00001", "quality": "VALID", "capture_mode": "ON_TICK",
+    }
+    data.update(overrides)
+    return data
+
+
+class MarketDataIngestTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.csv_path = Path(self.temp.name) / "quotes.csv"
+        self.journal = Phase3Journal(Path(self.temp.name) / "journal.sqlite")
+
+    def write_rows(self, rows):
+        with self.csv_path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def test_valid_quote_is_normalized_and_journaled(self):
+        self.write_rows([row()])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.quotes_accepted, 1)
+        self.assertEqual(result.rows_rejected, 0)
+        event = self.journal.list_events()[0]
+        self.assertEqual(event.event_type, "market_data_quote")
+        self.assertEqual(event.payload["symbol"], "EURUSD")
+        self.assertAlmostEqual(event.payload["mid_derived"], 1.10005)
+        self.assertEqual(event.payload["volume_semantics"],
+                         "source_value_only_not_assumed_exchange_volume")
+        self.assertTrue(self.journal.verify())
+
+    def test_replay_is_idempotent(self):
+        self.write_rows([row()])
+        ingest_mt5_csv(self.csv_path, self.journal)
+        ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(self.journal.count, 1)
+
+    def test_invalid_crossed_quote_is_quarantined_in_journal(self):
+        self.write_rows([row(ask="1.09900")])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.quotes_accepted, 0)
+        self.assertEqual(result.rows_rejected, 1)
+        event = self.journal.list_events()[0]
+        self.assertEqual(event.event_type, "market_data_rejected")
+        self.assertEqual(event.payload["reason"], "crossed_quote")
+
+    def test_future_timestamp_is_rejected(self):
+        self.write_rows([row(source_time_msc="1893456000000")])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.rows_rejected, 1)
+        self.assertIn("source_timestamp_too_far_in_future", result.rejection_reasons)
+
+    def test_bounded_checkpointed_read(self):
+        self.write_rows([row(symbol="EURUSD"), row(symbol="GBPUSD"), row(symbol="USDJPY")])
+        first = ingest_mt5_csv(self.csv_path, self.journal, max_rows=2)
+        second = ingest_mt5_csv(self.csv_path, self.journal, after_line=first.next_line, max_rows=2)
+        self.assertEqual(first.rows_seen, 2)
+        self.assertEqual(second.rows_seen, 1)
+        self.assertEqual(self.journal.count, 3)
+
+    def test_bad_receive_time_is_not_journaled_as_quote(self):
+        self.write_rows([row(received_utc="not-a-time")])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.rows_rejected, 1)
+        self.assertEqual(self.journal.count, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
