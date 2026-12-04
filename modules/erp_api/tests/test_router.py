@@ -84,7 +84,7 @@ def test_erp_risk_api_rejects_over_budget_and_requires_admin_for_unlock(tmp_path
     assert calls[-1] == ("admin",)
 
 
-def test_brain_pipeline_validates_evidence_fuses_and_reserves_central_risk(tmp_path, monkeypatch):
+def test_brain_pipeline_builds_mgx_dossier_without_approval_or_reservation(tmp_path, monkeypatch):
     from datetime import datetime, timezone, timedelta
     from modules.erp_api.router import BrainPipelinePayload, AgentEvidencePayload
 
@@ -97,8 +97,9 @@ def test_brain_pipeline_validates_evidence_fuses_and_reserves_central_risk(tmp_p
     def agent(name):
         return AgentEvidencePayload(
             agent_id=name, schema_version="1.0", scope="XAUUSD",
-            as_of=now.isoformat(), source_ids=[f"feed:{name}"],
-            data_quality="valid", confidence=0.95, stance="bullish",
+            as_of=now.isoformat(), source_ids=[f"feed:{name}"], evidence_ids=[f"evidence:{name}"],
+            dataset_id="dataset:gold-1m", department_id="D01" if name == "technical" else "D07",
+            data_quality="PASS", confidence=0.95, stance="bullish",
             rationale="test evidence",
         )
     payload = BrainPipelinePayload(
@@ -110,10 +111,11 @@ def test_brain_pipeline_validates_evidence_fuses_and_reserves_central_risk(tmp_p
     result = endpoint(payload, SimpleNamespace(headers={"idempotency-key": "brain-test"}))
     run = result["run"]
     assert run["status"] == "COMPLETE"
-    assert run["output"]["decision"]["action"] == "BUY"
+    assert run["output"]["dossier"]["status"] == "READY_FOR_HUMAN_REVIEW"
+    assert run["output"]["decision_authority"] == "HUMAN_REVIEW_ONLY"
     assert run["output"]["execution_allowed"] is False
-    assert run["output"]["risk_reservation"]["active_reservations"] == 1
-    assert ledger.snapshot().active_risk_pct == pytest.approx(0.025)
+    assert run["output"]["risk_reservation"] is None
+    assert ledger.snapshot().active_risk_pct == pytest.approx(0.0)
 
 
 def test_brain_pipeline_quarantines_stale_or_bad_market_data(tmp_path, monkeypatch):
@@ -124,8 +126,9 @@ def test_brain_pipeline_quarantines_stale_or_bad_market_data(tmp_path, monkeypat
     now = datetime.now(timezone.utc)
     agent = AgentEvidencePayload(
         agent_id="technical", schema_version="1.0", scope="XAUUSD",
-        as_of=now.isoformat(), source_ids=["feed:technical"],
-        data_quality="valid", confidence=0.9, stance="bullish", rationale="test",
+        as_of=now.isoformat(), source_ids=["feed:technical"], evidence_ids=["evidence:technical"],
+        dataset_id="dataset:gold-1m", department_id="D01",
+        data_quality="PASS", confidence=0.9, stance="bullish", rationale="test",
     )
     payload = BrainPipelinePayload(
         symbol="XAUUSD",
