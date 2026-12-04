@@ -1,4 +1,8 @@
+import tempfile
 import unittest
+from pathlib import Path
+
+from mgx.phase3_runtime import Phase3Journal
 
 from mgx.account_survival import (
     AccountLimitPolicy, AccountProfile, AccountRegistry, AccountSnapshot,
@@ -6,6 +10,7 @@ from mgx.account_survival import (
     PositionRisk, PositionSizeRequest, PropRuleSet, TradePermissionGateway,
     TradeProposal, aggregate_multi_account_risk, assess_payout_eligibility,
     calculate_position_size, emergency_protection_state, evaluate_account,
+    persist_account_twin,
 )
 
 
@@ -83,7 +88,7 @@ class AccountTwinTests(unittest.TestCase):
             max_kind=LimitKind.PERCENT, max_value=10),
             evaluation_time_utc="2026-12-04T10:00:05Z")
         self.assertEqual(twin.daily_loss_remaining, 200)
-        self.assertEqual(twin.maximum_drawdown_remaining, 750)
+        self.assertEqual(twin.maximum_drawdown_remaining, 700)
 
     def test_reset_timezone_and_daily_reference_before_reset_block(self):
         twin, guard = evaluate_account(profile(), snapshot(
@@ -102,6 +107,22 @@ class AccountTwinTests(unittest.TestCase):
         _, guard = evaluate_account(profile(), snapshot(connection_healthy=False),
             rules=rules(), evaluation_time_utc="2026-12-04T10:00:05Z")
         self.assertIn("broker_connection_unhealthy", guard.blockers)
+
+    def test_real_account_without_its_own_policy_is_blocked(self):
+        real = profile(account_type=AccountType.REAL, ruleset_id=None, firm="Broker")
+        real_snapshot = snapshot()
+        twin, guard = evaluate_account(real, real_snapshot, rules=None,
+            evaluation_time_utc="2026-12-04T10:00:05Z")
+        self.assertIn("account_risk_policy_missing", guard.blockers)
+        self.assertEqual(twin.account_survival_status, "CRITICAL")
+
+    def test_timezone_reset_mismatch_blocks(self):
+        mismatched = rules()
+        from dataclasses import replace
+        mismatched = replace(mismatched, daily_reset_local="01:00")
+        _, guard = evaluate_account(profile(), snapshot(), rules=mismatched,
+            evaluation_time_utc="2026-12-04T10:00:05Z")
+        self.assertIn("account_timezone_reset_mismatch", guard.blockers)
 
     def test_missing_evaluation_time_is_fail_closed(self):
         _, guard = evaluate_account(profile(), snapshot(), rules=rules())
@@ -154,7 +175,17 @@ class PositionSizingTests(unittest.TestCase):
             volume_step=0.01, minimum_volume=0.01, maximum_volume=10)
         size = calculate_position_size(profile(), snapshot(open_stop_risk=0), guard, request,
             account_risk_cap_pct=2, portfolio_remaining_risk=500)
-        self.assertEqual(size, 1.0)
+        self.assertEqual(size, 1.76)
+
+    def test_all_cost_components_reduce_position_size(self):
+        _, guard = evaluate_account(profile(), snapshot(open_stop_risk=0), rules=rules(),
+            evaluation_time_utc="2026-12-04T10:00:05Z")
+        request = PositionSizeRequest(500, 0.01, 10000, 0, 1000,
+            commission_per_lot=5, swap_per_lot=2, spread_cost_per_lot=3,
+            slippage_cost_per_lot=4, volume_step=0.01)
+        size = calculate_position_size(profile(), snapshot(open_stop_risk=0), guard, request,
+            account_risk_cap_pct=2, portfolio_remaining_risk=500)
+        self.assertEqual(size, 1.75)
 
     def test_bad_cost_or_size_inputs_rejected(self):
         with self.assertRaises(ValueError):
@@ -217,6 +248,23 @@ class PermissionGatewayTests(unittest.TestCase):
             rules_verified=True)
         self.assertEqual(mismatch.status, PermissionStatus.BLOCKED)
         self.assertEqual(mismatch.reason, "duplicate_order_id_payload_mismatch")
+
+
+class JournalPersistenceTests(unittest.TestCase):
+    def test_account_twin_persists_idempotently_to_phase3_journal(self):
+        twin, _ = evaluate_account(profile(), snapshot(), rules=rules(),
+            evaluation_time_utc="2026-12-04T10:00:05Z")
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Phase3Journal(Path(tmp) / "account.sqlite")
+            first = persist_account_twin(journal, twin, actor_ref="test",
+                recorded_at_utc="2026-12-04T10:00:06Z",
+                event_id="twin-1", idempotency_key="twin-1")
+            again = persist_account_twin(journal, twin, actor_ref="test",
+                recorded_at_utc="2026-12-04T10:00:06Z",
+                event_id="twin-1", idempotency_key="twin-1")
+            self.assertEqual(first.event_hash, again.event_hash)
+            self.assertEqual(journal.count, 1)
+            self.assertTrue(journal.verify_chain().valid)
 
 
 class MultiAccountAndPayoutTests(unittest.TestCase):
