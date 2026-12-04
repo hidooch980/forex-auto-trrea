@@ -60,6 +60,7 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 
 ## MGX OMNIBRAIN — Global Think Tank
 - Operational coordinator: mgx/omnibrain_runtime.py — evidence-envelope validation, asset-class routing, mandatory risk/security desk inclusion, idempotent research-plan persistence, desk-output intake and forecast-resolution ledger.
+- Human-operated task queue: append-only PENDING → IN_PROGRESS/BLOCKED → COMPLETED transitions; completion requires an evidence-backed output. Status counts are shown in the control-center dashboard.
 - Control-center APIs and read-only dashboard: /api/mgx/omnibrain/*; CI tests routing, evidence, forecast lifecycle and access controls.
 
 - [OMNIBRAIN operating charter](docs/MGX_OMNIBRAIN_THINK_TANK.md): 24 cross-disciplinary command desks, seven-seat asset councils, four-sided debate, 12-stage research workflow, fail-closed review gates and forecast-calibration controls.
