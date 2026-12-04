@@ -182,7 +182,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
     def test_invalid_request_and_batch_envelopes_fail_closed(self):
         with self.assertRaisesRegex(ProviderAdapterError, "max_age_seconds"):
             validate_provider_batch(
-                batch(record()), request(max_age_seconds=True),
+                batch(record()), request=request(max_age_seconds=True),
                 source=reviewed_source(), expected_source_revision=1,
             )
         with self.assertRaisesRegex(ProviderAdapterError, "received_in_future"):
