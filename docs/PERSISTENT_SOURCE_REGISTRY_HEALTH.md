@@ -86,3 +86,18 @@ The source-health SQLite journal now has a dedicated backup module, separate fro
 - Backup and restore return the event count and chain head hash for operator comparison.
 
 This does **not** yet create a single coordinated backup set with the Phase 3 journal, nor an off-device/off-repository protected copy, scheduled backup, retention policy, restore drill automation or external checkpoint anchoring. Operators must back up both journals separately and keep copies outside the same device/filesystem. The source-health chain remains tamper-evident, not cryptographically immutable against a privileged owner who can replace both the database and all local copies.
+
+
+## Unified local journal mode
+
+For deployments that need one local backup unit, use `MGXIntegratedStore(path)`. It initializes the existing Phase 3 event journal (`mgx_events`) and the persistent source-health journal (`source_events`) in the **same SQLite file** while preserving their independent append-only hash chains and APIs:
+- `store.phase3` is the Phase 3 `Phase3Journal`.
+- `store.sources` is the `PersistentSourceRegistry`.
+- `store.verify()` verifies both chains.
+- `create_verified_integrated_backup(store, destination)` creates one SQLite online-backup snapshot.
+- `verify_integrated_backup(path)` checks SQLite integrity, both journal tables, all four append-only triggers and both hash chains.
+- `restore_verified_integrated_backup(backup, new_path)` restores both journals together and refuses overwrite.
+
+The two journals remain logically separate and each append is its own transaction; this does not create a cross-domain transaction between a Phase 3 event and a source-registry event. Existing callers that instantiate the two stores with different file paths remain separate and must use separate backups. The unified mode is an explicit integration path, not proof that every current application caller has migrated to it.
+
+The unified local file still needs a protected copy outside the device/filesystem, retention controls, scheduled backup operations, restore drills and independently anchored checkpoints. GitHub source control is not a suitable repository for live market records, credentials or runtime database backups.
