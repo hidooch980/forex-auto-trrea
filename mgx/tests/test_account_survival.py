@@ -137,6 +137,26 @@ class AccountTwinTests(unittest.TestCase):
         self.assertIn("account_risk_policy_missing", guard.blockers)
         self.assertEqual(twin.account_survival_status, "CRITICAL")
 
+    def test_nonexistent_dst_reset_time_fails_closed(self):
+        from dataclasses import replace
+        p = replace(profile(), daily_reset_local="02:30")
+        r = replace(rules(), daily_reset_local="02:30")
+        s = snapshot(as_of_utc="2026-03-29T01:30:00Z",
+            daily_reference_at_utc="2026-03-29T01:00:00Z")
+        _, guard = evaluate_account(p, s, rules=r,
+            evaluation_time_utc="2026-03-29T01:30:05Z")
+        self.assertIn("daily_reset_dst_ambiguous_or_nonexistent", guard.blockers)
+
+    def test_ambiguous_dst_reset_time_fails_closed(self):
+        from dataclasses import replace
+        p = replace(profile(), daily_reset_local="02:30")
+        r = replace(rules(), daily_reset_local="02:30")
+        s = snapshot(as_of_utc="2026-10-25T02:00:00Z",
+            daily_reference_at_utc="2026-10-25T01:00:00Z")
+        _, guard = evaluate_account(p, s, rules=r,
+            evaluation_time_utc="2026-10-25T02:00:05Z")
+        self.assertIn("daily_reset_dst_ambiguous_or_nonexistent", guard.blockers)
+
     def test_timezone_reset_mismatch_blocks(self):
         mismatched = rules()
         from dataclasses import replace
