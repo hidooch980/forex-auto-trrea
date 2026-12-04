@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import Enum
+import re
 from typing import Any
 
 from mgx.gfimac import CostClass, GFIMACError, SourceContract, SourceStatus, _utc
@@ -58,10 +59,10 @@ class HealthObservation:
         ):
             raise SourceRegistryStoreError("latency_ms_must_be_nonnegative_integer")
         if self.error_code is not None and (
-            not isinstance(self.error_code, str) or not self.error_code.strip()
-            or len(self.error_code) > 80
+            not isinstance(self.error_code, str)
+            or re.fullmatch(r"[A-Z0-9_]{1,80}", self.error_code) is None
         ):
-            raise SourceRegistryStoreError("error_code_invalid")
+            raise SourceRegistryStoreError("error_code_must_be_a_safe_code")
         if self.outcome == "SUCCESS" and self.error_code is not None:
             raise SourceRegistryStoreError("successful_observation_cannot_have_error_code")
 
@@ -111,7 +112,17 @@ class PersistentSourceRegistry:
     def _events(self):
         if not self.journal.verify():
             raise SourceRegistryStoreError("journal_integrity_failed")
-        return self.journal.list_events(limit=1000)
+        rows = []
+        cursor = 0
+        while True:
+            page = self.journal.list_events(after_sequence=cursor, limit=1000)
+            if not page:
+                break
+            rows.extend(page)
+            cursor = page[-1].sequence
+            if len(page) < 1000:
+                break
+        return tuple(rows)
 
     def revisions(self, source_id: str) -> tuple[SourceRevision, ...]:
         if not isinstance(source_id, str) or not source_id.strip():
@@ -152,6 +163,10 @@ class PersistentSourceRegistry:
             raise SourceRegistryStoreError("expected_revision_must_be_positive_integer")
         history = self.revisions(source.source_id)
         current = history[-1].revision if history else 0
+        if current == expected_revision + 1:
+            if _contract_payload(history[-1].contract) == _contract_payload(source):
+                return history[-1]
+            raise SourceRegistryStoreError("source_revision_idempotency_conflict")
         if current != expected_revision:
             raise SourceRegistryStoreError("source_revision_precondition_failed")
         return self._append_revision(source, revision=current + 1,
