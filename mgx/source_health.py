@@ -394,25 +394,28 @@ class PersistentSourceRegistry:
                 "SELECT payload_json FROM source_events WHERE event_type='HEALTH_OBSERVATION' AND subject_id=? ORDER BY sequence",
                 (source_id,),
             ).fetchall()
-        if source.status is SourceStatus.DISABLED:
-            return SourceHealth(source_id, "DISABLED", None, None, None, None, len(rows), 0)
-        if not rows:
-            return SourceHealth(source_id, "NO_OBSERVATION", None, None, None, None, 0, 0)
         payloads = [json.loads(row["payload_json"]) for row in rows]
-        latest = max(payloads, key=lambda p: p["observed_at_utc"])
-        observed = _utc(latest["observed_at_utc"], "observed_at_utc")
-        age = (now - observed).total_seconds()
-        if age < 0:
+        latest = max(payloads, key=lambda p: p["observed_at_utc"]) if payloads else None
+        observed = _utc(latest["observed_at_utc"], "observed_at_utc") if latest else None
+        age = (now - observed).total_seconds() if observed else None
+        if age is not None and age < 0:
             state = "INVALID_FUTURE_OBSERVATION"
-        elif age > stale_after_seconds:
+        elif source.status is SourceStatus.DISABLED:
+            state = "DISABLED"
+        elif source.status is SourceStatus.REGISTERED_UNVERIFIED:
+            state = "SOURCE_UNREVIEWED"
+        elif latest is None:
+            state = "NO_OBSERVATION"
+        elif age is not None and age > stale_after_seconds:
             state = "OBSERVATION_STALE"
         elif latest["outcome"] == ObservationOutcome.FAILURE.value:
             state = "FAILURE_REPORTED"
         else:
             state = "RECENT_SUCCESS_REPORTED"
         return SourceHealth(
-            source_id, state, latest["outcome"], latest["observed_at_utc"],
-            age, latest["latency_ms"], len(payloads),
+            source_id, state, latest["outcome"] if latest else None,
+            latest["observed_at_utc"] if latest else None, age,
+            latest["latency_ms"] if latest else None, len(payloads),
             sum(1 for p in payloads if p["outcome"] == ObservationOutcome.FAILURE.value),
         )
 
