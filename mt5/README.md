@@ -86,3 +86,8 @@ Still required:
 - Use a demo account first. No EA guarantees returns.
 
 See [the product completion plan](../../docs/MGX_MT5_PRODUCT_COMPLETION_PLAN.md), [the technical audit](../../docs/MGX_MT5_TECHNICAL_AUDIT.md), [the release gates](docs/RELEASE_GATES.md) and [the Persian user guide](docs/USER_GUIDE_FA.md).
+
+
+## Legacy source warning
+
+`Experts/ForexAIHybridScalper.mq5` is a legacy AI-bridge EA and is not the canonical MGX Risk Manager release. It contains an opt-in live-order path and is not included in the MGX source artifact. Do not enable `InpEnableLiveTrading` or use this legacy EA for live trading. The supported source artifact contains only `Experts/MGX_Risk_Manager.mq5` and its matching guide, tests and local compile helper.
