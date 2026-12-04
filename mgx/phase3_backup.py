@@ -27,9 +27,10 @@ class BackupReport:
     source_chain_valid: bool | None = None
 
 
-def _source_registry_metadata(path: Path) -> tuple[int, str] | None:
+def _source_registry_metadata(path: str | Path) -> tuple[int, str] | None:
     """Verify the optional co-resident source registry without creating its schema."""
-    with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as conn:
+    resolved = Path(path).expanduser().resolve()
+    with sqlite3.connect(f"file:{resolved}?mode=ro", uri=True) as conn:
         exists = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_events'"
         ).fetchone()
