@@ -17,6 +17,10 @@ class UnitResult:
     evidence: tuple[str, ...]
     warnings: tuple[str, ...] = ()
 
+def _positive_int(name: str, value: int, minimum: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise MarketStructureError(f"{name} must be an integer >= {minimum}")
+
 def _rows(candles: Iterable[Candle], minimum: int = 5) -> tuple[Candle, ...]:
     rows = validate_candles(candles)
     if len(rows) < minimum:
@@ -24,9 +28,8 @@ def _rows(candles: Iterable[Candle], minimum: int = 5) -> tuple[Candle, ...]:
     return rows
 
 def volatility_unit(candles: Iterable[Candle], period: int = 14) -> UnitResult:
+    _positive_int("period", period, 2)
     rows = _rows(candles, period + 1)
-    if period < 2:
-        raise MarketStructureError("period must be at least 2")
     tr = []
     for i in range(1, len(rows)):
         c, prev = rows[i], rows[i-1].close
@@ -39,6 +42,7 @@ def volatility_unit(candles: Iterable[Candle], period: int = 14) -> UnitResult:
     }, ("true_range_from_ohlc",), ("ATR is descriptive; no universal high/low volatility threshold is assumed.",))
 
 def regime_unit(candles: Iterable[Candle], period: int = 20) -> UnitResult:
+    _positive_int("period", period, 2)
     rows = _rows(candles, period + 1)
     closes = [c.close for c in rows[-(period+1):]]
     path = sum(abs(closes[i]-closes[i-1]) for i in range(1,len(closes)))
@@ -51,9 +55,8 @@ def regime_unit(candles: Iterable[Candle], period: int = 20) -> UnitResult:
     }, ("close_path_efficiency_ratio",), ("Regime is a descriptive window classification, not a forecast.",))
 
 def volume_unit(candles: Iterable[Candle], baseline: int = 20) -> UnitResult:
+    _positive_int("baseline", baseline, 3)
     rows = _rows(candles, baseline + 1)
-    if baseline < 3:
-        raise MarketStructureError("baseline must be at least 3")
     reference = [c.volume for c in rows[-(baseline+1):-1]]
     base = median(reference)
     current = rows[-1].volume
@@ -68,9 +71,8 @@ def volume_unit(candles: Iterable[Candle], baseline: int = 20) -> UnitResult:
     }, ("current_volume_vs_prior_median",), tuple(warnings))
 
 def liquidity_sweep_unit(candles: Iterable[Candle], lookback: int = 20) -> UnitResult:
+    _positive_int("lookback", lookback, 3)
     rows = _rows(candles, lookback + 1)
-    if lookback < 3:
-        raise MarketStructureError("lookback must be at least 3")
     prior = rows[-(lookback+1):-1]
     last = rows[-1]
     prior_high, prior_low = max(c.high for c in prior), min(c.low for c in prior)
@@ -110,8 +112,11 @@ def structure_unit(candles: Iterable[Candle], left: int = 2, right: int = 2) -> 
     }, tuple(events), ("BOS/CHOCH labels require prior trend context; this unit reports only confirmed-level breaks.",))
 
 def multi_timeframe_unit(timeframes: dict[str, Iterable[Candle]], period: int = 20) -> UnitResult:
-    if len(timeframes) < 2:
+    if not isinstance(timeframes, dict) or len(timeframes) < 2:
         raise MarketStructureError("at least two separately sourced timeframes are required")
+    _positive_int("period", period, 2)
+    if any(not isinstance(name, str) or not name.strip() for name in timeframes):
+        raise MarketStructureError("timeframe names must be non-empty strings")
     results = {}
     directions = []
     for name, candles in sorted(timeframes.items()):
@@ -130,6 +135,9 @@ def multi_timeframe_unit(timeframes: dict[str, Iterable[Candle]], period: int = 
 
 def run_analysis_suite(candles: Iterable[Candle], *, period: int = 14,
                        volume_baseline: int = 20, liquidity_lookback: int = 20) -> tuple[UnitResult, ...]:
+    _positive_int("period", period, 2)
+    _positive_int("volume_baseline", volume_baseline, 3)
+    _positive_int("liquidity_lookback", liquidity_lookback, 3)
     rows = _rows(candles, max(period, volume_baseline, liquidity_lookback) + 1)
     return (
         volatility_unit(rows, period),
