@@ -103,3 +103,8 @@ Still required before higher release status:
 **Not implemented / not verified:** live data provider integrations, 15 functioning collectors, full macro/news feeds, full currency index suite, full regime engine, all liquidity/SMC detectors, all entry-pattern detectors, true order flow, opportunity scanner scheduler/UI, automated council agents, production risk/prop approvals, EA gateway execution and any real trading performance.
 
 No market data, price, fill, account, provider connection or trading performance is fabricated. No production readiness is claimed.
+
+
+## GFIMAC upstream evidence contract
+
+MIEDS consumes standardized source and data envelopes from [GFIMAC](MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md). GFIMAC handles source registry, freshness, data quality and comparable-evidence conflict detection; MIEDS retains ownership of opportunity scoring, multi-timeframe assessment, entry maps, setup lifecycle and evidence packets. GFIMAC does not create entry signals or replace MIEDS validation. Conflicted or unverified inputs must not be represented as clean evidence.
