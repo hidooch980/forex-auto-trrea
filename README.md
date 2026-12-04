@@ -21,9 +21,9 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 ## Repository areas
 
 - `mt5/`: standalone local MT5 Expert Advisor.
-- `mgx/`: provider-neutral asset registry, governance and research-intelligence foundations.
+- `mgx/`: provider-neutral asset registry, governance, research intelligence and 16-role financial advisory council foundations.
 - `docs/`: architecture, remediation and governance specifications.
-- `modules/` and `apps/`: earlier research/dashboard experiments. These are not required to install or run the standalone EA and are not a hosted production service.
+- `modules/` and `apps/`: retained legacy/research components under rationalization; isolated from the standalone EA release and not a hosted production service. Retired the legacy Master Brain, its live-capable EA bridge and duplicate root starter dashboard from the active branch.
 
 ## GitHub-only workflow
 
