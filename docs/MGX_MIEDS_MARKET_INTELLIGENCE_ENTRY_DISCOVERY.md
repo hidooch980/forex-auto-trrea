@@ -46,6 +46,9 @@ The baseline relative-strength primitive accepts same-horizon, source-backed, qu
 ## 6. Market regime, structure, liquidity and geometry
 MIEDS consumes existing market structure and geometry outputs. The current modules provide confirmed pivot and geometry candidates with point-in-time controls, but full regime classification, BOS/CHoCH/MSS coverage, liquidity sweep validation and all smart-money patterns are not certified complete. Every feature must preserve the bar index/time at which it became knowable. A pivot's confirmation time is later than its pivot time.
 
+## 6A. Multi-timeframe point-in-time assessment
+The MTF contract accepts per-timeframe bias observations with evidence IDs, source IDs, UTC as-of and candle-finality. It rejects future observations, unfinished candles, duplicate timeframe rows and instrument mismatches. It reports aligned and conflicting timeframes separately; no majority vote or synthetic consensus is produced. Required timeframe coverage gaps remain INSUFFICIENT_DATA.
+
 ## 7. Entry discovery and precision mapping
 Registered pattern families: breakout, breakout retest, pullback, trend continuation, reversal, liquidity-sweep reversal, order block, FVG, S/R rejection, momentum, mean reversion, range rejection, MTF confluence and volatility expansion.
 
