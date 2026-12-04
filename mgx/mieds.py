@@ -290,6 +290,9 @@ def load_quotes_from_phase3_journal(
         raise MIEDSError("page_size_out_of_range")
     if not feed_contracts:
         raise MIEDSError("explicit_feed_contract_mapping_required")
+    verify = getattr(journal, "verify", None)
+    if not callable(verify) or verify() is not True:
+        raise MIEDSError("phase3_journal_integrity_check_failed")
     for key, contract in feed_contracts.items():
         if not isinstance(key, str) or not key.strip() or not isinstance(contract, MarketFeedContract):
             raise MIEDSError("invalid_feed_contract_mapping")
