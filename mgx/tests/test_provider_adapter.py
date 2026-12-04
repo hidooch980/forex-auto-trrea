@@ -6,7 +6,7 @@ from pathlib import Path
 from dataclasses import replace
 
 from mgx.gfimac import (
-    CostClass, DataRecord, DataStatus, SourceContract, SourceStatus,
+    CostClass, DataRecord, DataStatus, FreshnessPolicy, SourceContract, SourceStatus,
 )
 from mgx.local_store import MGXLocalStore
 from mgx.provider_adapter import (
@@ -200,6 +200,40 @@ class ProviderAdapterContractTests(unittest.TestCase):
                 store.sources.health("feed-a", as_of_utc="2026-12-05T00:00:10Z").state,
                 "NO_OBSERVATION",
             )
+
+    def test_persisted_provider_records_replay_through_strict_gfimac_health_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXLocalStore(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                reviewed_source(), event_id="register", actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:00Z",
+                idempotency_key="register-idem",
+            )
+            store.ingest_provider_batch(
+                batch(record()), request=request(), actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:09Z",
+            )
+            loaded = store.load_provider_records()
+            self.assertEqual(len(loaded), 1)
+            policies = {"spot_quote": FreshnessPolicy("spot_quote", 30)}
+            blocked = store.fuse_persisted_gfimac_evidence(
+                policies=policies, as_of_utc="2026-12-05T00:00:10Z",
+            )
+            self.assertEqual(blocked.status, "INSUFFICIENT_DATA")
+
+            store.sources.observe(
+                source_id="feed-a", outcome=__import__(
+                    "mgx.source_health", fromlist=["ObservationOutcome"]
+                ).ObservationOutcome.SUCCESS,
+                observed_at_utc="2026-12-05T00:00:09Z", latency_ms=50,
+                event_id="health", actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:09Z",
+                idempotency_key="health-idem",
+            )
+            accepted = store.fuse_persisted_gfimac_evidence(
+                policies=policies, as_of_utc="2026-12-05T00:00:10Z",
+            )
+            self.assertEqual(accepted.status, "VALID")
 
     def test_partial_or_invalid_batch_is_never_persisted(self):
         with tempfile.TemporaryDirectory() as tmp:
