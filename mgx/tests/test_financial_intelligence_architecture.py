@@ -45,6 +45,16 @@ class FinancialIntelligenceArchitectureTests(unittest.TestCase):
         result=evaluate_research_gate(packet(source_ids=(),evidence_ids=()))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
 
+    def test_invalid_or_non_utc_timestamp_fails_closed(self):
+        result=evaluate_research_gate(packet(as_of_utc="2026-12-04T12:00:00+02:00"))
+        self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("as_of_must_be_valid_utc",result.reasons)
+
+    def test_invalid_dataset_hash_fails_closed(self):
+        result=evaluate_research_gate(packet(dataset_hash="not-a-sha256"))
+        self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("dataset_hash_must_be_sha256",result.reasons)
+
     def test_bad_quality_fails_closed(self):
         result=evaluate_research_gate(packet(data_quality="QUARANTINED"))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
