@@ -404,3 +404,36 @@ def test_mgx_omnibrain_desk_output_api_requires_evidence_and_limits(tmp_path, mo
     assert saved["execution_allowed"] is False
     assert app_module.MGX_JOURNAL.count == 2
     assert app_module.MGX_JOURNAL.verify()
+
+
+def test_mgx_omnibrain_task_status_api_enforces_output_before_completion(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    request, _ = make_user("analyst")
+    request.method = "POST"
+    app_module.mgx_omnibrain_plan(
+        app_module.MGXOmniBrainPlanPayload(
+            run_id="status-api-run", recorded_at_utc="2026-12-04T10:01:00Z",
+            envelope=_omnibrain_fixture_envelope(), requested_desk_ids=["C03"],
+        ), request,
+    )
+    started = app_module.mgx_omnibrain_update_desk_status(
+        "status-api-run", "C03",
+        app_module.MGXOmniBrainTaskStatusPayload(
+            transition_id="api-status-start", status="IN_PROGRESS",
+            recorded_at_utc="2026-12-04T10:02:00Z", note="analyst started",
+        ), request,
+    )
+    assert started["status"] == "IN_PROGRESS"
+    completed_payload = app_module.MGXOmniBrainTaskStatusPayload(
+        transition_id="api-status-complete", status="COMPLETED",
+        recorded_at_utc="2026-12-04T10:03:00Z", note="should be blocked",
+    )
+    try:
+        app_module.mgx_omnibrain_update_desk_status(
+            "status-api-run", "C03", completed_payload, request,
+        )
+        assert False, "completion requires persisted desk output"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 400
+    assert app_module.MGX_JOURNAL.verify()
