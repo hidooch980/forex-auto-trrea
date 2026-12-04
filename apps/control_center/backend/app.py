@@ -116,6 +116,13 @@ class MGXOmniBrainDeskOutputPayload(BaseModel):
     limitations: list[str] = Field(min_length=1, max_length=50)
 
 
+class MGXOmniBrainTaskStatusPayload(BaseModel):
+    transition_id: str = Field(min_length=1, max_length=150)
+    status: str = Field(pattern="^(IN_PROGRESS|BLOCKED|COMPLETED)$")
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    note: str = Field(min_length=1, max_length=500)
+
+
 class MGXOmniBrainForecastPayload(BaseModel):
     forecast_id: str = Field(min_length=1, max_length=150)
     subject_id: str = Field(min_length=1, max_length=200)
@@ -287,6 +294,23 @@ def mgx_omnibrain_record_desk_output(payload: MGXOmniBrainDeskOutputPayload, req
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "sequence": event.sequence, "event_hash": event.event_hash,
             "execution_allowed": False}
+
+
+@app.post("/api/mgx/omnibrain/runs/{run_id}/desks/{desk_id}/status")
+def mgx_omnibrain_update_desk_status(run_id: str, desk_id: str,
+                                     payload: MGXOmniBrainTaskStatusPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        event = OmniBrainCoordinator(MGX_JOURNAL).update_desk_status(
+            run_id=run_id, desk_id=desk_id, status=payload.status,
+            transition_id=payload.transition_id,
+            actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc, note=payload.note,
+        )
+    except (OmniBrainValidationError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "sequence": event.sequence, "event_hash": event.event_hash,
+            "status": event.payload["status"], "execution_allowed": False}
 
 
 @app.post("/api/mgx/omnibrain/forecasts")
