@@ -61,6 +61,21 @@ class MIEDSDataTests(unittest.TestCase):
         self.assertEqual(verdict,DataVerdict.PASS)
         self.assertEqual(reasons,())
 
+    def test_old_source_generation_is_rejected_even_if_recently_received(self):
+        stamp=SourceStamp("feed-old","v1","2026-12-04T10:00:00Z",
+            "2026-12-04T10:00:20Z","licensed_or_user_supplied",MarketKind.SPOT_FX)
+        q=QuoteObservation("EURUSD",MarketKind.SPOT_FX,"EURUSD.SPOT",stamp,
+            1.1,1.1002,DataVerdict.PASS,True)
+        verdict,reasons=validate_quote(q,now_utc="2026-12-04T10:00:21Z",max_age_seconds=5)
+        self.assertEqual(verdict,DataVerdict.REJECT)
+        self.assertIn("quote_stale",reasons)
+
+    def test_multi_timeframe_missing_required_coverage_is_insufficient(self):
+        result=assess_multi_timeframe((),instrument_id="EURUSD",
+            evaluation_time_utc="2026-12-04T10:01:00Z",required_timeframes=("D1","H1"))
+        self.assertEqual(result.status,"INSUFFICIENT_DATA")
+        self.assertEqual(result.missing_timeframes,("D1","H1"))
+
     def test_stale_quote_rejected(self):
         verdict,reasons=validate_quote(quote("feed-a",1.1,1.1002),
                                        now_utc="2026-12-04T10:01:00Z",
