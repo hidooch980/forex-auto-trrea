@@ -167,8 +167,8 @@ class OmniBrainRuntimeTests(unittest.TestCase):
             )
         metrics = self.coordinator.forecast_metrics()
         self.assertEqual(metrics["resolved_count"], 30)
-        self.assertEqual(metrics["brier"], 0.04)
-        self.assertEqual(metrics["benchmark_brier"], 0.25)
+        self.assertAlmostEqual(metrics["brier"], 0.04)
+        self.assertAlmostEqual(metrics["benchmark_brier"], 0.25)
         self.assertTrue(metrics["sample_sufficient"])
         self.assertEqual(metrics["flags"], [])
 
