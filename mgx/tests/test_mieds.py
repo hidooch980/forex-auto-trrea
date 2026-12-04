@@ -23,6 +23,13 @@ def quote(source, bid, ask, *, market=MarketKind.SPOT_FX, contract="EURUSD.SPOT"
                             DataVerdict.PASS, True)
 
 
+
+
+def scan_with_healthy_fixture_sources(*args, **kwargs):
+    kwargs.setdefault("source_health_state_by_id", {"feed-a": "RECENT_SUCCESS_REPORTED"})
+    return scan_opportunities(*args, **kwargs)
+
+
 class MIEDSDataTests(unittest.TestCase):
     def test_end_to_end_local_mt5_csv_to_mieds_journal_bridge(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -243,7 +250,7 @@ class MIEDSDataTests(unittest.TestCase):
 
 
 class MIEDSEntryTests(unittest.TestCase):
-    def make_opportunity(self, oid, *, risk="APPROVED", prop="APPROVED", score=85.0, as_of="2026-12-04T10:00:00Z", sources=()):
+    def make_opportunity(self, oid, *, risk="APPROVED", prop="APPROVED", score=85.0, as_of="2026-12-04T10:00:00Z", sources=("feed-a",)):
         entry=build_entry_map(side="BUY",entry_low=1.1,entry_high=1.101,
             ideal_entry=1.1005,trigger_price=1.101,stop_loss=1.099,
             take_profits=(1.103,),transaction_cost_price=0.0001,
@@ -291,6 +298,29 @@ class MIEDSEntryTests(unittest.TestCase):
                 trigger_confirmations={"bad": True},
                 session_open_by_opportunity={"bad": 1},
             )
+
+    def test_scanner_requires_source_health_snapshot_by_default(self):
+        candidate = self.make_opportunity("snapshot-required")
+        report = scan_opportunities(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"snapshot-required": True},
+        )
+        self.assertEqual(
+            report.waiting_for_confirmation[0].reason,
+            "source_health_snapshot_missing",
+        )
+
+    def test_scanner_legacy_bypass_requires_explicit_opt_out(self):
+        candidate = self.make_opportunity("legacy-opt-out")
+        report = scan_opportunities(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"legacy-opt-out": True},
+            require_source_health=False,
+        )
+        self.assertEqual(
+            report.best_opportunities[0].disposition,
+            "CANDIDATE_FOR_HUMAN_REVIEW",
+        )
 
     def test_scanner_source_health_gate_requires_every_evidence_source(self):
         candidate = self.make_opportunity("source-gated", sources=("feed-a", "feed-b"))
