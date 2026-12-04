@@ -101,3 +101,38 @@ Trust model:
 - All assistant tool calls are capability-scoped and logged.
 - Every finding has file/line, severity, reproduction test, owner and acceptance test.
 - PR remains Draft until all CI, integration, security and local MT5 acceptance gates pass.
+
+
+## Second audit tranche — legacy app, Master Brain and MT5 bridge
+
+### CRIT-03 — Legacy EA can place live orders without per-action human approval
+Files: `mt5/Experts/ForexAIHybridScalper.mq5`, lines 13, 456–540, 551–558; `modules/master_brain/engine.py`, lines 227–247; `modules/master_brain/signal_bridge.py`, lines 78–112.
+The legacy EA defaults `InpEnableLiveTrading=false`, but when manually enabled it can send BUY/SELL orders. The Master Brain sets `approved=True` whenever its weighted signal gates pass; the bridge converts that field directly into a signed `approved=1` message. The EA then checks the input toggle, bridge signature, signal freshness, risk sizing and market constraints, but no separate action-scoped human approval token is required for each live order. The bridge HMAC proves message integrity/authenticity by possession of the shared secret; it does not prove human approval.
+Required fix: quarantine or explicitly deprecate this legacy EA, remove its live-order route from the active release, or implement a non-replayable, action-scoped human approval token verified at the terminal for every order. Until then, do not enable `InpEnableLiveTrading`; keep the legacy EA out of any production package.
+
+### HIGH-09 — Two distinct MT5 EAs coexist
+Files: `mt5/Experts/MGX_Risk_Manager.mq5` and `mt5/Experts/ForexAIHybridScalper.mq5`.
+The first is the current standalone risk manager with new-entry defaults disabled; the second is a legacy AI bridge EA with an opt-in live-order path. Their different behavior, magic numbers, risk defaults and execution model can confuse installation and user expectations.
+Required fix: designate one canonical release EA, label the other LEGACY / NOT FOR PRODUCTION, exclude it from release artifacts by default, and add CI assertions preventing accidental packaging.
+
+### HIGH-10 — Master Brain output is not evidence-bound
+File: `modules/master_brain/engine.py`, lines 20–29 and 181–249.
+`AgentSignal` contains name, score, confidence, rationale, age and availability but no source IDs, dataset ID, as-of timestamp, quality status, model/version hash or independent-veto reference. Configured weights are explicitly priors, while the result can still set `approved=True` for BUY/SELL. This output contract is weaker than MGX's evidence-packet contract.
+Required fix: enrich signals with provenance and point-in-time identity, make the output a research proposal rather than an execution approval, require independent risk clearance and action-scoped human approval before any downstream execution adapter.
+
+### HIGH-11 — Signal bridge approval flag conflates model verdict and human authorization
+File: `modules/master_brain/signal_bridge.py`, lines 78–112.
+`publish_decision` derives the signed approval bit from `decision.approved`; there is no separate human approval object, approval ID, expiry, actor identity or consumed-approval ledger. HMAC signing alone does not provide authorization semantics.
+Required fix: separate `research_eligible` from `human_authorized`; default the bridge to HOLD/research-only and require a verified one-time approval artifact with symbol, side, size/risk ceiling, stop, expiry, nonce and account/environment scope. Replay prevention must be persistent across terminal restarts.
+
+### HIGH-12 — Backend account/server records are metadata, not connectivity
+File: `apps/control_center/backend/app.py`, lines 54–59 and 203–269.
+The API accepts a `demo/live` environment label and stores broker server/account metadata. This code does not establish a broker connection, but the UI wording could be misread as a live connection. Keep labels explicit: `saved profile only / not connected`; never store passwords or broker credentials in this registry.
+
+### HIGH-13 — Backend emergency-stop state is process-local
+File: `apps/control_center/backend/app.py`, lines 122–127 and 363–368.
+The latch is a module-level boolean that resets to active on process restart and is not shared with the MT5 EA. It is not a durable or cross-process kill switch. Safe for the current preview-only API, but not acceptable as a future live execution control.
+Required fix: do not advertise it as a production kill switch; future design requires durable, authenticated, monotonic stop state with terminal-side fail-closed polling/acknowledgement and independent audit.
+
+## Second tranche verification
+The new trusted-assistant registry tests and the configured full Python checks both passed on commit `abf0ab9ff1769a32397aad493ed5d5ff285c14f2`. This verifies the new blueprint contract and configured CI suite only; it does not close the critical approval findings above.
