@@ -216,8 +216,6 @@ class MGXLocalStore:
         The source catalogue and research journal are separate databases, so
         the caller must treat their operations as independently committed.
         """
-        from mgx.provider_adapter import validate_provider_batch
-
         validation = self.validate_provider_batch(batch, request=request)
         if not validation.promotion_eligible:
             return ProviderIngestResult(validation, False, None)
