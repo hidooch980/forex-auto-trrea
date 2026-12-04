@@ -14,7 +14,7 @@ Each batch carries request ID, reviewed source ID and exact registry revision, a
 - Request, source, symbol, asset class, category, market scope, source version, and rights basis must agree exactly.
 - Rights basis cannot be blank, unknown, or `UNVERIFIED`; this is a declared basis, not legal proof of licensing.
 - Records must have valid IANA timezone and UTC timestamps, event time no later than receive time, processing no earlier than receive time, and no future processing/receive times.
-- Stale records, duplicate record IDs, unsupported quality states, out-of-coverage symbols, and category/scope mismatches are rejected.
+- Stale records, every occurrence of duplicate record IDs, unsupported quality states, out-of-coverage symbols, and category/scope mismatches are rejected. Batch size is capped at 10,000 records.
 - Partial or incomplete batches are never promotion-eligible. Only a complete batch in which every record passes returns `promotion_eligible=True`.
 
 ## Explicit limitations
