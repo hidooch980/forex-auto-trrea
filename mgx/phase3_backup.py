@@ -96,11 +96,16 @@ def _validate_snapshot(path: Path) -> BackupReport:
         raise Phase3BackupError("backup is unreadable or invalid") from exc
 
 
-def create_verified_backup(journal: Phase3Journal, destination: str | Path) -> BackupReport:
+def create_verified_backup(
+    journal: Phase3Journal, destination: str | Path, *,
+    source_registry: PersistentSourceRegistry | None = None,
+) -> BackupReport:
     """Create a consistent SQLite snapshot; refuse to overwrite an existing backup."""
     if not isinstance(journal, Phase3Journal):
         raise TypeError("journal must be a Phase3Journal")
     source = Path(journal.path).expanduser().resolve()
+    if source_registry is not None and Path(source_registry.path).expanduser().resolve() != source:
+        raise Phase3BackupError("source_registry_must_share_the_phase3_database_file")
     target = Path(destination).expanduser().resolve()
     if source == target:
         raise Phase3BackupError("backup destination must differ from the live journal")
@@ -116,7 +121,10 @@ def create_verified_backup(journal: Phase3Journal, destination: str | Path) -> B
         # Use a fresh database connection so the snapshot includes every
         # co-resident ledger, not merely tables observed by a long-lived
         # journal connection.
-        source_conn = sqlite3.connect(source, timeout=journal.timeout_seconds)
+        source_conn = (
+            source_registry._connect() if source_registry is not None
+            else sqlite3.connect(source, timeout=journal.timeout_seconds)
+        )
         source_conn.execute(f"PRAGMA busy_timeout={int(journal.timeout_seconds * 1000)}")
         backup_conn = sqlite3.connect(temp)
         try:
@@ -129,7 +137,10 @@ def create_verified_backup(journal: Phase3Journal, destination: str | Path) -> B
         report = _validate_snapshot(temp)
         if report.event_count != journal.count or report.head_hash != journal.head_hash:
             raise Phase3BackupError("backup snapshot does not match the live journal head")
-        live_source_meta = _source_registry_metadata(source)
+        live_source_meta = (
+            _source_registry_metadata(source_registry.path)
+            if source_registry is not None else _source_registry_metadata(source)
+        )
         if (report.source_event_count, report.source_head_hash) != (
             live_source_meta if live_source_meta else (0, None)
         ):
