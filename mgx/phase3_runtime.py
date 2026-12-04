@@ -21,6 +21,8 @@ ALLOWED_EVENT_TYPES = {
     "asset_transition", "portfolio_snapshot", "stress_test",
     "execution_cost_estimate", "model_risk_transition",
     "research_artifact", "analysis_run", "decision_review", "security_event",
+    "omnibrain_run", "omnibrain_desk_output",
+    "omnibrain_forecast", "omnibrain_forecast_resolution",
 }
 
 
