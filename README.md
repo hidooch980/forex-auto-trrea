@@ -48,6 +48,7 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 
 - [GFIMAC architecture](docs/MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md): 20 canonical intelligence domains, unified source/data contracts, category-specific freshness, quality states, conflict detection and deterministic evidence fusion.
 - Contract implementation: `mgx/gfimac.py`; dedicated tests: `mgx/tests/test_gfimac.py`.
+- Persistent source catalogue and caller-reported health observations: `mgx/source_health.py`; GFIMAC adapter exposes verified source contracts and an opt-in fail-closed health gate (`require_source_health=True`). This is not a live provider monitor.
 - Canonical instrument/venue/broker-symbol registry and deterministic point-in-time replay: `mgx/instrument_registry.py`; tests: `mgx/tests/test_instrument_registry.py`. These are offline contracts and do not invent instruments or connect providers.
 - GFIMAC is an offline evidence layer, not a connected market-data service. It reuses MIEDS, Broker Intelligence, Quant, Portfolio Risk, Account Survival, OMNIBRAIN and the Phase 3 journal as canonical domain owners.
 - Provider adapters, licensed live feeds, always-on scheduling, news/COT/options/sentiment providers and live broker connections are not included. No live execution permission is created.

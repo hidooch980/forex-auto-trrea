@@ -297,3 +297,8 @@ The same module adds deterministic point-in-time replay. A record is eligible on
 CI adds a dedicated suite for registry uniqueness, mapping resolution, contract validation, stable snapshots, late-arrival/future exclusion and deterministic replay. These tests use synthetic fixtures only; they do not prove historical market-data coverage or a profitable strategy.
 
 **Boundary:** this increment is source implementation pending exact-head CI. It is not a connected instrument master, official broker specification catalogue, historical database, scheduled pipeline, live data adapter or production replay service. Provider rights and actual contract specifications must be reviewed before a real instrument/source is registered.
+
+
+## Persistent source-health enforcement
+
+The persistent source registry exposes verified latest source revisions to the existing GFIMAC `SourceRegistry` and exports a point-in-time `source_health_by_id` map. When a caller sets `require_source_health=True`, evidence fusion accepts a source only when its latest caller-reported state is `RECENT_SUCCESS_REPORTED`. Missing observations remain UNVERIFIED; stale observations remain STALE; failure, disabled and future-dated states are rejected. The gate is opt-in for backward compatibility, so production callers must explicitly enable it. This does not create provider connectivity or autonomous monitoring.
