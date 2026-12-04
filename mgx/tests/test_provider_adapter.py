@@ -9,6 +9,7 @@ from mgx.gfimac import (
     CostClass, DataRecord, DataStatus, FreshnessPolicy, SourceContract, SourceStatus,
 )
 from mgx.local_store import MGXLocalStore
+from mgx.source_health import ObservationOutcome
 from mgx.provider_adapter import (
     ProviderAdapterError, ProviderBatch, ProviderRequest, validate_provider_batch,
 )
@@ -222,9 +223,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
             self.assertEqual(blocked.status, "INSUFFICIENT_DATA")
 
             store.sources.observe(
-                source_id="feed-a", outcome=__import__(
-                    "mgx.source_health", fromlist=["ObservationOutcome"]
-                ).ObservationOutcome.SUCCESS,
+                source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
                 observed_at_utc="2026-12-05T00:00:09Z", latency_ms=50,
                 event_id="health", actor_ref="test-operator",
                 recorded_at_utc="2026-12-05T00:00:09Z",
