@@ -61,6 +61,6 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 ## MGX Phase 3 — Local Integration & Durable Audit
 
 - [Phase 3 integration](docs/MGX_PHASE3_LOCAL_INTEGRATION.md): local SQLite journal, typed Phase 2 bridge, six-family serialization tests, idempotency and explicit fail-closed readiness.
-- Runtime: `mgx/phase3_runtime.py`; typed bridge: `mgx/phase2_journal_bridge.py`.
-- Tests: `mgx/tests/test_phase3_runtime.py` and `mgx/tests/test_phase2_journal_bridge.py`.
-- This remains a local research persistence boundary. Existing local session/role/CSRF checks gate API writes; MFA, signed owner approvals, automatic producer rewiring, connected providers and live trading are not enabled.
+- Runtime: `mgx/phase3_runtime.py`; typed bridge: `mgx/phase2_journal_bridge.py`; producer façade: `mgx/phase2_orchestrator.py`.
+- Tests: `mgx/tests/test_phase3_runtime.py`, `mgx/tests/test_phase2_journal_bridge.py` and `mgx/tests/test_phase2_orchestrator.py`.
+- This remains a local research persistence boundary. Existing local session/role/CSRF checks gate API writes; MFA, signed owner approvals, automatic application-wide producer rewiring, connected providers and live trading are not enabled.
