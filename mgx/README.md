@@ -107,3 +107,10 @@ See `docs/MGX_CRITICAL_APPROVAL_BOUNDARY_REMEDIATION_2026-12-04.md`. Caller-supp
 
 
 Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
+
+
+## Financial Market Ecosystem v2
+
+- `financial_market_ecosystem.py`: seven-institution target blueprint, twelve-hall taxonomy and twenty cross-cutting control domains.
+- `tests/test_financial_market_ecosystem.py`: structural contract tests. This is target architecture, not deployed market infrastructure.
+- Full charter: `docs/MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md`.
