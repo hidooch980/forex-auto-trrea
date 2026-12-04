@@ -33,7 +33,9 @@ class TitanNetworkTests(unittest.TestCase):
         self.assertEqual(summary["shared_councils"], 10)
         self.assertEqual(summary["total_council_assignments"], 16)
         self.assertEqual(summary["instrument_council_seats"], 11)
+        self.assertEqual(summary["council_seat_slots"], 16 * 11)
         self.assertEqual(summary["debate_roles_per_run"], len(DEBATE_ROLES))
+        self.assertEqual(summary["potential_role_slots"], 36 + 16 * 11 + 4)
         self.assertEqual(len({row.council_id for row in network}), len(network))
         self.assertTrue(all(len(row.seats) == len(INSTRUMENT_COUNCIL_SEATS) for row in network))
 
@@ -48,6 +50,8 @@ class TitanNetworkTests(unittest.TestCase):
     def test_invalid_identifiers_fail_closed(self):
         with self.assertRaises(ValueError):
             build_research_network(currencies=("!!!",), instruments=())
+        with self.assertRaises(ValueError):
+            build_research_network(currencies=("EURO",), instruments=())
 
 
 if __name__ == "__main__":
