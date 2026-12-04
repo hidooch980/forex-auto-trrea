@@ -62,3 +62,15 @@ A privileged filesystem/database owner can still replace the database and recomp
 7. End-to-end MIEDS/GFIMAC freshness enforcement and historical replay without lookahead.
 
 Until those items are separately implemented and verified, the capability remains local/offline and non-production.
+
+
+## GFIMAC integration
+
+`PersistentSourceRegistry.to_gfimac_registry()` returns the latest verified source contracts through the existing GFIMAC registry. `health_status_map(as_of_utc=...)` returns caller-reported point-in-time states for evidence fusion. A caller must explicitly set `require_source_health=True` in GFIMAC fusion to require a recent success observation; missing, stale, failed, disabled, unreviewed or future observations cannot pass that gate. The default remains backward-compatible, so production call sites still need explicit enforcement.
+
+
+## MIEDS integration boundary
+
+The persistent registry exposes a deterministic point-in-time `health_status_map(as_of_utc=...)` snapshot. MIEDS accepts this as `source_health_state_by_id`. When the caller supplies the map, every source ID referenced by an opportunity's supporting or contradictory evidence must be present and have `RECENT_SUCCESS_REPORTED`; otherwise the opportunity remains WAIT. An empty evidence-source set, missing source state, stale observation, failure, disabled source, future observation, or unreviewed source cannot be promoted. Risk and Prop vetoes retain precedence over this additional wait gate.
+
+The MIEDS parameter remains optional for backward compatibility. A production caller must explicitly supply the snapshot; omission does not mean sources are healthy. The snapshot is caller-generated from the local registry, not a live network monitor.

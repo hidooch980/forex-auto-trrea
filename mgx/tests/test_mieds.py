@@ -4,13 +4,15 @@ import unittest
 from pathlib import Path
 
 from mgx.mieds import (
-    DataVerdict, FinalDecision, MarketKind, MarketFeedContract, Opportunity, OpportunityScore, PairReturn, TimeframeObservation,
+    DataVerdict, FinalDecision, MarketKind, MarketFeedContract, Opportunity, OpportunityScore, PairReturn, TimeframeObservation, Evidence,
     QuoteObservation, SourceStamp, SetupState, MIEDSError, build_entry_map,
     assess_multi_timeframe, calculate_currency_strength, compare_quotes, final_decision, load_quotes_from_phase3_journal, scan_opportunities, score_opportunity,
     transition_setup, validate_quote, persist_lifecycle_event,
 )
 from mgx.phase3_runtime import Phase3Journal
 from mgx.market_data_ingest import ingest_mt5_csv
+from mgx.gfimac import CostClass, SourceContract, SourceStatus
+from mgx.source_health import ObservationOutcome, PersistentSourceRegistry
 
 
 def quote(source, bid, ask, *, market=MarketKind.SPOT_FX, contract="EURUSD.SPOT"):
@@ -241,14 +243,16 @@ class MIEDSDataTests(unittest.TestCase):
 
 
 class MIEDSEntryTests(unittest.TestCase):
-    def make_opportunity(self, oid, *, risk="APPROVED", prop="APPROVED", score=85.0, as_of="2026-12-04T10:00:00Z"):
+    def make_opportunity(self, oid, *, risk="APPROVED", prop="APPROVED", score=85.0, as_of="2026-12-04T10:00:00Z", sources=()):
         entry=build_entry_map(side="BUY",entry_low=1.1,entry_high=1.101,
             ideal_entry=1.1005,trigger_price=1.101,stop_loss=1.099,
             take_profits=(1.103,),transaction_cost_price=0.0001,
             setup_expires_at_utc="2026-12-04T12:00:00Z")
+        evidence=tuple(Evidence(f"e-{source}","price","source-backed price evidence",
+            (source,),as_of,"M5",DataVerdict.PASS) for source in sources)
         return Opportunity(oid,"EURUSD",MarketKind.SPOT_FX,"BUY","strategy-v1","BREAKOUT",
             as_of,DataVerdict.PASS,entry,OpportunityScore(score,"UNVALIDATED_BASELINE",()),
-            (),(),("close below 1.099",),"BULLISH","M5","LOW","GOOD",risk,prop)
+            evidence,(),("close below 1.099",),"BULLISH","M5","LOW","GOOD",risk,prop)
 
     def test_scanner_ranks_only_triggered_gate_passed_opportunities(self):
         ready=self.make_opportunity("ready",score=88)
@@ -287,6 +291,93 @@ class MIEDSEntryTests(unittest.TestCase):
                 trigger_confirmations={"bad": True},
                 session_open_by_opportunity={"bad": 1},
             )
+
+    def test_scanner_source_health_gate_requires_every_evidence_source(self):
+        candidate = self.make_opportunity("source-gated", sources=("feed-a", "feed-b"))
+        missing = scan_opportunities(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"source-gated": True},
+            source_health_state_by_id={"feed-a": "RECENT_SUCCESS_REPORTED"},
+        )
+        self.assertEqual(missing.waiting_for_confirmation[0].reason, "source_health_status_missing")
+
+        unhealthy = scan_opportunities(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"source-gated": True},
+            source_health_state_by_id={
+                "feed-a": "RECENT_SUCCESS_REPORTED", "feed-b": "OBSERVATION_STALE",
+            },
+        )
+        self.assertEqual(unhealthy.waiting_for_confirmation[0].reason, "source_health_not_eligible")
+
+    def test_source_registry_snapshot_integrates_with_mieds_scanner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = PersistentSourceRegistry(Path(tmp) / "sources.sqlite")
+            contract = SourceContract(
+                source_id="feed-a", provider_name="Reviewed Fixture",
+                source_type="market_data", official_url="https://example.test/data",
+                data_categories=("spot_quote",), terms_reference="https://example.test/terms",
+                cost_class=CostClass.FREE, rate_limit_reference="published quota",
+                coverage=("EURUSD",), auth_method="none", update_cadence_seconds=60,
+                status=SourceStatus.REVIEWED, reviewed_at_utc="2026-12-04T10:00:00Z",
+            )
+            registry.register(
+                contract, event_id="register-feed-a", actor_ref="test",
+                recorded_at_utc="2026-12-04T10:00:00Z",
+                idempotency_key="register-feed-a",
+            )
+            registry.observe(
+                source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+                observed_at_utc="2026-12-04T10:00:30Z", latency_ms=80,
+                event_id="health-feed-a", actor_ref="test",
+                recorded_at_utc="2026-12-04T10:00:31Z",
+                idempotency_key="health-feed-a",
+            )
+            candidate = self.make_opportunity("integrated", sources=("feed-a",))
+            report = scan_opportunities(
+                (candidate,), now_utc="2026-12-04T10:01:00Z",
+                trigger_confirmations={"integrated": True},
+                source_health_state_by_id=registry.health_status_map(
+                    as_of_utc="2026-12-04T10:01:00Z",
+                ),
+            )
+            self.assertEqual(report.best_opportunities[0].disposition, "CANDIDATE_FOR_HUMAN_REVIEW")
+
+    def test_scanner_source_health_gate_allows_only_recent_success_reported(self):
+        candidate = self.make_opportunity("source-gated", sources=("feed-a",))
+        report = scan_opportunities(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"source-gated": True},
+            source_health_state_by_id={"feed-a": "RECENT_SUCCESS_REPORTED"},
+        )
+        self.assertEqual(report.best_opportunities[0].disposition, "CANDIDATE_FOR_HUMAN_REVIEW")
+
+    def test_scanner_source_health_gate_requires_source_evidence(self):
+        candidate = self.make_opportunity("no-source-evidence")
+        report = scan_opportunities(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"no-source-evidence": True},
+            source_health_state_by_id={},
+        )
+        self.assertEqual(report.waiting_for_confirmation[0].reason, "source_health_evidence_missing")
+
+    def test_scanner_source_health_gate_rejects_malformed_states(self):
+        candidate = self.make_opportunity("bad-health", sources=("feed-a",))
+        with self.assertRaisesRegex(MIEDSError, "source_health_state_must_be_nonempty_string"):
+            scan_opportunities(
+                (candidate,), now_utc="2026-12-04T10:01:00Z",
+                trigger_confirmations={"bad-health": True},
+                source_health_state_by_id={"feed-a": True},
+            )
+
+    def test_risk_veto_precedes_source_health_wait(self):
+        veto = self.make_opportunity("veto-health", risk="VETO")
+        report = scan_opportunities(
+            (veto,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"veto-health": True},
+            source_health_state_by_id={},
+        )
+        self.assertEqual(report.rejected_opportunities[0].reason, "risk_or_prop_veto")
 
     def test_scanner_rejects_stale_or_future_snapshots(self):
         stale=self.make_opportunity("stale",as_of="2026-12-04T09:00:00Z")
