@@ -51,7 +51,7 @@ Live order actions are always denied by this foundation, even if a caller suppli
 - A zone touch, mitigation, invalidation, trendline touch or break is not a standalone entry/exit instruction.
 - No data provider, chart terminal, broker or order route is connected.
 
-See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.md` and `docs/MGX_DATA_QUALITY_GATES.md`.
+See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.md`, `docs/MGX_DATA_QUALITY_GATES.md` and `docs/MGX_THINK_TANK_AUDIT_2026-12-04.md`.
 
 ## Run tests
 
