@@ -113,7 +113,7 @@ class AccountProfile:
 
 
 @dataclass(frozen=True)
-class PropRuleSet:
+class AccountLimitPolicy:
     ruleset_id: str
     firm: str
     version: str
@@ -129,18 +129,14 @@ class PropRuleSet:
     max_dd_value: float
     max_dd_basis: MeasurementBasis
     max_dd_mode: DrawdownMode
-    payout_minimum_days: int = 0
-    payout_minimum_profit: float = 0.0
-    payout_consistency_pct: float | None = None
-    payout_wait_days: int = 0
-    verified_by: str = ""
+    verified_by: str
 
     def validate(self) -> None:
         for name in ("ruleset_id", "firm", "version", "official_source_url", "verified_by"):
             if not isinstance(getattr(self, name), str) or not getattr(self, name).strip():
                 raise AccountGuardError(f"ruleset_{name}_required")
         if not self.official_source_url.startswith("https://"):
-            raise AccountGuardError("prop_rules_require_https_official_source")
+            raise AccountGuardError("account_rules_require_https_source")
         _utc(self.retrieved_at_utc, "retrieved_at_utc")
         _utc(self.effective_from_utc, "effective_from_utc")
         if not isinstance(self.daily_limit_kind, LimitKind) or not isinstance(self.max_dd_kind, LimitKind):
@@ -162,8 +158,18 @@ class PropRuleSet:
             raise AccountGuardError("daily_limit_percent_over_100")
         if self.max_dd_kind is LimitKind.PERCENT and self.max_dd_value > 100:
             raise AccountGuardError("max_drawdown_percent_over_100")
-        for name in ("payout_minimum_profit",):
-            _number(name, getattr(self, name), minimum=0)
+
+
+@dataclass(frozen=True)
+class PropRuleSet(AccountLimitPolicy):
+    payout_minimum_days: int = 0
+    payout_minimum_profit: float = 0.0
+    payout_consistency_pct: float | None = None
+    payout_wait_days: int = 0
+
+    def validate(self) -> None:
+        super().validate()
+        _number("payout_minimum_profit", self.payout_minimum_profit, minimum=0)
         if isinstance(self.payout_minimum_days, bool) or not isinstance(self.payout_minimum_days, int) or self.payout_minimum_days < 0:
             raise AccountGuardError("payout_minimum_days_invalid")
         if isinstance(self.payout_wait_days, bool) or not isinstance(self.payout_wait_days, int) or self.payout_wait_days < 0:
@@ -172,7 +178,6 @@ class PropRuleSet:
             _number("payout_consistency_pct", self.payout_consistency_pct, minimum=0)
             if self.payout_consistency_pct > 100:
                 raise AccountGuardError("payout_consistency_pct_over_100")
-
 
 @dataclass(frozen=True)
 class AccountSnapshot:
@@ -284,7 +289,7 @@ class PositionSizeRequest:
 class AccountRegistry:
     def __init__(self) -> None:
         self._accounts: dict[str, AccountProfile] = {}
-        self._rules: dict[str, PropRuleSet] = {}
+        self._rules: dict[str, AccountLimitPolicy] = {}
 
     def register_account(self, profile: AccountProfile) -> AccountProfile:
         profile.validate()
@@ -294,7 +299,7 @@ class AccountRegistry:
         self._accounts[key] = profile
         return profile
 
-    def register_ruleset(self, rules: PropRuleSet) -> PropRuleSet:
+    def register_ruleset(self, rules: AccountLimitPolicy) -> AccountLimitPolicy:
         rules.validate()
         if rules.ruleset_id in self._rules:
             raise AccountGuardError("ruleset_id_is_immutable")
@@ -307,7 +312,7 @@ class AccountRegistry:
         except (KeyError, AttributeError) as exc:
             raise AccountGuardError("unknown_account") from exc
 
-    def ruleset(self, ruleset_id: str) -> PropRuleSet:
+    def ruleset(self, ruleset_id: str) -> AccountLimitPolicy:
         try:
             return self._rules[ruleset_id]
         except KeyError as exc:
@@ -351,19 +356,22 @@ def evaluate_account(
     profile: AccountProfile,
     snapshot: AccountSnapshot,
     *,
-    rules: PropRuleSet | None,
+    rules: AccountLimitPolicy | None,
     positions: Iterable[PositionRisk] = (),
     max_snapshot_age_seconds: int = 30,
+    evaluation_time_utc: str | None = None,
 ) -> tuple[AccountTwin, GuardResult]:
     profile.validate()
     snapshot.validate()
     if snapshot.account_id != profile.account_id:
         raise AccountGuardError("account_snapshot_identity_mismatch")
-    if profile.account_type is AccountType.PROP and rules is None:
+    if profile.account_type is AccountType.PROP and not isinstance(rules, PropRuleSet):
         return _blocked_twin(profile, snapshot, "prop_rules_unverified")
+    if profile.account_type is AccountType.REAL and rules is not None and not isinstance(rules, AccountLimitPolicy):
+        raise AccountGuardError("real_account_policy_type_invalid")
     if rules is not None:
         rules.validate()
-        if profile.account_type is not AccountType.PROP or rules.firm.casefold() != profile.broker_or_firm.casefold():
+        if rules.firm.casefold() != profile.broker_or_firm.casefold():
             raise AccountGuardError("ruleset_account_firm_mismatch")
         if profile.ruleset_id != rules.ruleset_id:
             return _blocked_twin(profile, snapshot, "ruleset_version_not_pinned_to_account")
@@ -388,9 +396,14 @@ def evaluate_account(
     margin_level = (snapshot.equity / snapshot.used_margin * 100.0) if snapshot.used_margin > 0 else None
     blockers: list[str] = []
     daily_remaining = daily_used = max_remaining = max_used = None
-    if (now - _utc(snapshot.as_of_utc, "snapshot_as_of_utc")).total_seconds() > max_snapshot_age_seconds:
-        blockers.append("snapshot_stale")
-    if profile.account_type is AccountType.PROP and rules is not None:
+    if evaluation_time_utc is None:
+        blockers.append("evaluation_time_missing")
+    else:
+        evaluated_at = _utc(evaluation_time_utc, "evaluation_time_utc")
+        age = (evaluated_at - now).total_seconds()
+        if age < 0 or age > max_snapshot_age_seconds:
+            blockers.append("snapshot_stale_or_future")
+    if rules is not None:
         reset_at = _latest_reset_utc(now, rules.timezone_name, rules.daily_reset_local)
         if snapshot.daily_reference_at_utc is None or _utc(snapshot.daily_reference_at_utc, "daily_reference_at_utc") < reset_at:
             blockers.append("daily_reference_missing_or_before_reset")
