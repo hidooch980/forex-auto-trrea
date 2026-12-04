@@ -151,9 +151,12 @@ class ProviderAdapterContractTests(unittest.TestCase):
             batch(record(), record()), request=request(),
             source=reviewed_source(), expected_source_revision=1,
         )
-        self.assertEqual(report.disposition, "PARTIAL")
-        self.assertEqual(report.accepted_record_ids, ("r1",))
-        self.assertEqual(report.rejected_records, (("r1", "duplicate_record_id"),))
+        self.assertEqual(report.disposition, "REJECTED")
+        self.assertEqual(report.accepted_record_ids, ())
+        self.assertEqual(
+            report.rejected_records,
+            (("r1", "duplicate_record_id"), ("r1", "duplicate_record_id")),
+        )
 
     def test_local_store_uses_exact_persistent_source_revision(self):
         with tempfile.TemporaryDirectory() as tmp:
