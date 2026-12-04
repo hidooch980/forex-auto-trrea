@@ -318,7 +318,7 @@ def fuse_evidence(
             for key, value in source_health_by_id.items()
         ):
             raise GFIMACError("source_health_by_id_must_map_source_ids_to_states")
-    enforce_health = require_source_health or source_health_by_id is not None
+    enforce_health = require_source_health
     rows = tuple(records)
     counts: dict[str, int] = {}
     for row in rows:
