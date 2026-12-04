@@ -25,7 +25,8 @@ ALLOWED_EVENT_TYPES = {
     "omnibrain_forecast", "omnibrain_forecast_resolution",
     "omnibrain_task_status", "market_data_quote", "market_data_rejected",
     "account_twin_snapshot", "account_guard_decision", "account_ruleset_registered",
-    "account_emergency_state",
+    "account_emergency_state", "source_registered", "source_revised",
+    "source_health_observation",
 }
 
 
