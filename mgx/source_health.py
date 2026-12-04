@@ -135,6 +135,10 @@ class PersistentSourceRegistry:
         conn.execute("PRAGMA synchronous=FULL")
         return conn
 
+    def _assert_integrity(self) -> None:
+        if not self.verify():
+            raise SourceHealthError("journal_integrity_failed")
+
     def _initialize(self) -> None:
         with closing(self._connect()) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
@@ -227,6 +231,7 @@ class PersistentSourceRegistry:
         if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
             raise SourceHealthError("expected_revision_must_be_nonnegative_integer")
         payload_source = _source_payload(source)
+        self._assert_integrity()
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -270,6 +275,7 @@ class PersistentSourceRegistry:
             conn.close()
 
     def get(self, source_id: str) -> tuple[int, SourceContract]:
+        self._assert_integrity()
         with closing(self._connect()) as conn:
             row = conn.execute(
                 "SELECT payload_json FROM source_events WHERE event_type='SOURCE_REVISION' AND subject_id=? ORDER BY sequence DESC LIMIT 1",
@@ -281,6 +287,7 @@ class PersistentSourceRegistry:
         return payload["revision"], _source_from_payload(payload["source"])
 
     def history(self, source_id: str) -> tuple[tuple[int, SourceContract], ...]:
+        self._assert_integrity()
         with closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT payload_json FROM source_events WHERE event_type='SOURCE_REVISION' AND subject_id=? ORDER BY sequence",
@@ -292,6 +299,7 @@ class PersistentSourceRegistry:
         )
 
     def snapshot(self) -> tuple[tuple[int, SourceContract], ...]:
+        self._assert_integrity()
         with closing(self._connect()) as conn:
             rows = conn.execute(
                 """SELECT e.payload_json FROM source_events e
@@ -312,6 +320,7 @@ class PersistentSourceRegistry:
                 actor_ref: str, recorded_at_utc: str,
                 idempotency_key: str) -> None:
         self._validate_meta(event_id, actor_ref, idempotency_key)
+        self._assert_integrity()
         if not isinstance(outcome, ObservationOutcome):
             raise SourceHealthError("outcome_must_use_supported_enum")
         observed = _utc(observed_at_utc, "observed_at_utc")
@@ -356,6 +365,7 @@ class PersistentSourceRegistry:
             conn.close()
 
     def observation_history(self, source_id: str) -> tuple[SourceObservation, ...]:
+        self._assert_integrity()
         with closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT event_id, actor_ref, recorded_at_utc, payload_json FROM source_events WHERE event_type='HEALTH_OBSERVATION' AND subject_id=? ORDER BY sequence",
@@ -384,6 +394,8 @@ class PersistentSourceRegistry:
                 "SELECT payload_json FROM source_events WHERE event_type='HEALTH_OBSERVATION' AND subject_id=? ORDER BY sequence",
                 (source_id,),
             ).fetchall()
+        if source.status is SourceStatus.DISABLED:
+            return SourceHealth(source_id, "DISABLED", None, None, None, None, len(rows), 0)
         if not rows:
             return SourceHealth(source_id, "NO_OBSERVATION", None, None, None, None, 0, 0)
         payloads = [json.loads(row["payload_json"]) for row in rows]
