@@ -339,6 +339,18 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:10Z")
         self.assertEqual(status.state, "DISABLED")
 
+    def test_timeout_rejects_nonfinite_and_nonpositive_values(self):
+        for value in (True, 0, -1, float("nan"), float("inf"), "10"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(SourceHealthError, "positive_finite_number"):
+                    PersistentSourceRegistry(self.path, timeout_seconds=value)
+
+    def test_source_id_inputs_are_validated_before_database_access(self):
+        for value in ("", "   ", None, 123):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(SourceHealthError, "source_id_must_be_nonempty"):
+                    self.store.get(value)
+
     def test_memory_database_is_rejected(self):
         with self.assertRaisesRegex(SourceHealthError, "file_backed"):
             PersistentSourceRegistry(":memory:")
