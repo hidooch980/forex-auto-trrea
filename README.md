@@ -21,9 +21,9 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 ## Repository areas
 
 - `mt5/`: standalone local MT5 Expert Advisor.
-- `mgx/`: provider-neutral asset registry, governance, research intelligence and 16-role financial advisory council foundations.
+- `mgx/`: provider-neutral asset registry, governance, research intelligence and financial-control service foundations.
 - `docs/`: architecture, remediation and governance specifications.
-- `modules/` and `apps/`: retained legacy/research components under rationalization; isolated from the standalone EA release and not a hosted production service. Retired the legacy Master Brain, its live-capable EA bridge and duplicate root starter dashboard from the active branch.
+- `modules/` and `apps/`: retained legacy/research components under rationalization; isolated from the standalone EA release and not a hosted production service.
 
 ## GitHub-only workflow
 
@@ -54,14 +54,13 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - [MGX MT5 Technical Audit](docs/MGX_MT5_TECHNICAL_AUDIT.md): source-level findings and blockers; not a compile or runtime certification.
 - [MGX Broker Intelligence](docs/MGX_BROKER_INTELLIGENCE.md): due-diligence rubric, evidence hierarchy, hard stops and future EA integration contract.
 
-
 ## MGX Financial Market Ecosystem v2
 
 - [Target architecture](docs/MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md): seven institutions, twelve target market halls, twenty cross-cutting control capabilities and research/simulation-only lifecycle.
 
-
 ## MGX Phase 3 — Local Integration & Durable Audit
 
-- [Phase 3 local integration](docs/MGX_PHASE3_LOCAL_INTEGRATION.md): offline SQLite journal, Phase 2 service-output recorder, idempotent append, hash-chain verification and explicit fail-closed readiness.
-- Runtime module: `mgx/phase3_runtime.py`; tests: `mgx/tests/test_phase3_runtime.py`.
-- This remains a local research persistence boundary. Existing local session/role/CSRF checks gate the journal API; MFA, signed owner approvals, connected providers, direct Phase 2 producer wiring, a dedicated journal dashboard and live trading are not enabled.
+- [Phase 3 integration](docs/MGX_PHASE3_LOCAL_INTEGRATION.md): local SQLite journal, typed Phase 2 bridge, six-family serialization tests, idempotency and explicit fail-closed readiness.
+- Runtime: `mgx/phase3_runtime.py`; typed bridge: `mgx/phase2_journal_bridge.py`.
+- Tests: `mgx/tests/test_phase3_runtime.py` and `mgx/tests/test_phase2_journal_bridge.py`.
+- This remains a local research persistence boundary. Existing local session/role/CSRF checks gate API writes; MFA, signed owner approvals, automatic producer rewiring, connected providers and live trading are not enabled.
