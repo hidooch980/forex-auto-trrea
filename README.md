@@ -58,6 +58,16 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 
 - [Target architecture](docs/MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md): seven institutions, twelve target market halls, twenty cross-cutting control capabilities and research/simulation-only lifecycle.
 
+## MGX OMNIBRAIN — Global Think Tank
+- Operational coordinator: mgx/omnibrain_runtime.py — evidence-envelope validation, asset-class routing, mandatory risk/security desk inclusion, idempotent research-plan persistence, desk-output intake and forecast-resolution ledger.
+- Human-operated task queue: append-only PENDING → IN_PROGRESS/BLOCKED → COMPLETED transitions; completion requires an evidence-backed output. Status counts are shown in the control-center dashboard.
+- Control-center APIs and read-only dashboard: /api/mgx/omnibrain/*; CI tests routing, evidence, forecast lifecycle and access controls.
+
+- [OMNIBRAIN operating charter](docs/MGX_OMNIBRAIN_THINK_TANK.md): 24 cross-disciplinary command desks, seven-seat asset councils, four-sided debate, 12-stage research workflow, fail-closed review gates and forecast-calibration controls.
+- Runtime contracts: `mgx/omnibrain.py`; tests: `mgx/tests/test_omnibrain.py`.
+- OMNIBRAIN reuses the canonical four divisions, 12 departments, six market halls, ten shared services and existing role blueprints. The 24 desks are not extra departments or deployed AI agents.
+- Research/simulation/shadow-only. No broker connection, paid provider, hosted runtime or live order permission is added.
+
 ## MGX Phase 3 — Local Integration & Durable Audit
 
 - [Phase 3 integration](docs/MGX_PHASE3_LOCAL_INTEGRATION.md): local SQLite journal, typed Phase 2 bridge, six-family serialization tests, idempotency and explicit fail-closed readiness.

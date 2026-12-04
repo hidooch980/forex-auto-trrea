@@ -273,3 +273,167 @@ def test_mgx_phase3_dashboard_exposes_read_only_ledger_and_clear_gaps():
     assert "/api/mgx/readiness" in html
     assert "/api/mgx/events?limit=100" in html
     assert "MFA / IdP مستقل" in html
+
+
+def _omnibrain_fixture_envelope():
+    return {
+        "subject_id": "EURUSD:H1",
+        "asset_class": "forex",
+        "venue": "offline-test-fixture",
+        "timeframe": "H1",
+        "as_of_utc": "2026-12-04T10:00:00Z",
+        "source_ids": ["source-a", "source-b"],
+        "evidence_ids": ["evidence-a", "evidence-b"],
+        "dataset_hash": "a" * 64,
+        "quality_status": "PASS",
+        "license_basis": "offline synthetic test fixture",
+        "fact_interpretation_separated": True,
+    }
+
+
+def test_mgx_omnibrain_registry_and_dashboard_are_read_only(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    request, _ = make_user("viewer")
+    registry = app_module.mgx_omnibrain_registry(request)
+    dashboard = app_module.mgx_omnibrain_dashboard(request)
+    assert len(registry["desks"]) == 24
+    assert len(registry["workflow_stages"]) == 12
+    assert registry["agents_deployed"] is False
+    assert dashboard["registry"]["desk_count"] == 24
+    assert dashboard["live_trading"] is False
+    assert dashboard["execution_allowed"] is False
+
+
+def test_mgx_omnibrain_plan_api_persists_idempotently_and_denies_viewer_writes(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    request, _ = make_user("analyst")
+    request.method = "POST"
+    payload = app_module.MGXOmniBrainPlanPayload(
+        run_id="api-run-1", recorded_at_utc="2026-12-04T10:01:00Z",
+        envelope=_omnibrain_fixture_envelope(), requested_desk_ids=["C03"],
+    )
+    first = app_module.mgx_omnibrain_plan(payload, request)
+    second = app_module.mgx_omnibrain_plan(payload, request)
+    assert first["sequence"] == second["sequence"]
+    assert first["plan"]["execution_allowed"] is False
+    assert {d["desk_id"] for d in first["plan"]["desk_assignments"]} == {"C03", "C11", "C18", "C23"}
+    assert app_module.MGX_JOURNAL.count == 1
+
+    viewer, _ = make_user("viewer")
+    viewer.method = "POST"
+    try:
+        app_module.mgx_omnibrain_plan(payload, viewer)
+        assert False, "viewer must not create research plans"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 403
+
+
+def test_mgx_omnibrain_plan_api_rejects_bad_provenance(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    request, _ = make_user("analyst")
+    request.method = "POST"
+    envelope = _omnibrain_fixture_envelope()
+    envelope["dataset_hash"] = "fake"
+    payload = app_module.MGXOmniBrainPlanPayload(
+        run_id="api-run-bad", recorded_at_utc="2026-12-04T10:01:00Z", envelope=envelope,
+    )
+    try:
+        app_module.mgx_omnibrain_plan(payload, request)
+        assert False, "bad dataset hash must fail closed"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 400
+    assert app_module.MGX_JOURNAL.count == 0
+
+
+def test_mgx_omnibrain_forecast_api_and_resolution_are_audited(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    request, _ = make_user("analyst")
+    request.method = "POST"
+    payload = app_module.MGXOmniBrainForecastPayload(
+        forecast_id="api-forecast-1", subject_id="EURUSD",
+        recorded_at_utc="2026-12-04T10:03:00Z", horizon="24h",
+        event_definition="offline fixture event", probability=0.7,
+        baseline_probability=0.5, source_ids=["source-a"], dataset_hash="a" * 64,
+    )
+    saved = app_module.mgx_omnibrain_record_forecast(payload, request)
+    assert saved["ok"] is True
+    resolved = app_module.mgx_omnibrain_resolve_forecast(
+        "api-forecast-1",
+        app_module.MGXOmniBrainResolutionPayload(
+            outcome=1, actor_reason="verified by fixture", recorded_at_utc="2026-12-05T10:03:00Z",
+            resolution_source_ids=["resolution-source"],
+        ),
+        request,
+    )
+    assert resolved["ok"] is True
+    assert app_module.MGX_JOURNAL.verify()
+    assert app_module.MGX_JOURNAL.count == 2
+
+
+def test_mgx_omnibrain_dashboard_includes_registry_and_operational_status():
+    html = app_module.dashboard()
+    assert 'id="omnibrain-desk-registry"' in html
+    assert 'id="omnibrain-run-count"' in html
+    assert 'id="omnibrain-forecast-status"' in html
+    assert "/api/mgx/omnibrain/dashboard" in html
+    assert "/api/mgx/omnibrain/registry" in html
+
+
+def test_mgx_omnibrain_desk_output_api_requires_evidence_and_limits(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    request, _ = make_user("analyst")
+    request.method = "POST"
+    plan_payload = app_module.MGXOmniBrainPlanPayload(
+        run_id="run-output-api", recorded_at_utc="2026-12-04T10:01:00Z",
+        envelope=_omnibrain_fixture_envelope(), requested_desk_ids=["C03"],
+    )
+    app_module.mgx_omnibrain_plan(plan_payload, request)
+    payload = app_module.MGXOmniBrainDeskOutputPayload(
+        run_id="run-output-api", desk_id="C03", output_id="output-api-1",
+        recorded_at_utc="2026-12-04T10:02:00Z",
+        evidence_ids=["evidence-1"], result={"hypothesis": "fixture only"},
+        limitations=["no live market data"],
+    )
+    saved = app_module.mgx_omnibrain_record_desk_output(payload, request)
+    assert saved["ok"] is True
+    assert saved["execution_allowed"] is False
+    assert app_module.MGX_JOURNAL.count == 2
+    assert app_module.MGX_JOURNAL.verify()
+
+
+def test_mgx_omnibrain_task_status_api_enforces_output_before_completion(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    request, _ = make_user("analyst")
+    request.method = "POST"
+    app_module.mgx_omnibrain_plan(
+        app_module.MGXOmniBrainPlanPayload(
+            run_id="status-api-run", recorded_at_utc="2026-12-04T10:01:00Z",
+            envelope=_omnibrain_fixture_envelope(), requested_desk_ids=["C03"],
+        ), request,
+    )
+    started = app_module.mgx_omnibrain_update_desk_status(
+        "status-api-run", "C03",
+        app_module.MGXOmniBrainTaskStatusPayload(
+            transition_id="api-status-start", status="IN_PROGRESS",
+            recorded_at_utc="2026-12-04T10:02:00Z", note="analyst started",
+        ), request,
+    )
+    assert started["status"] == "IN_PROGRESS"
+    completed_payload = app_module.MGXOmniBrainTaskStatusPayload(
+        transition_id="api-status-complete", status="COMPLETED",
+        recorded_at_utc="2026-12-04T10:03:00Z", note="should be blocked",
+    )
+    try:
+        app_module.mgx_omnibrain_update_desk_status(
+            "status-api-run", "C03", completed_payload, request,
+        )
+        assert False, "completion requires persisted desk output"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 400
+    assert app_module.MGX_JOURNAL.verify()
