@@ -86,7 +86,8 @@ class LiquidityAndModelTests(unittest.TestCase):
             10000, 50000, 2, 1, 3, 10, 5))
         self.assertAlmostEqual(result.total_cost_bps, 6.4)
         self.assertAlmostEqual(result.total_cost, 6.4)
-        self.assertEqual(result.status, "ESTIMATE_ONLY")
+        self.assertEqual(result.status, "REVIEW_REQUIRED")
+        self.assertTrue(any("participation exceeds" in warning for warning in result.warnings))
 
     def test_model_cannot_reach_live_and_requires_validation_gates(self):
         registry = ModelRiskRegistry(min_sample=50, max_calibration_error=0.1,
