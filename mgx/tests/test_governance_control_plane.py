@@ -3,13 +3,14 @@ import unittest
 from mgx.governance_control_plane import (
     CAPABILITIES, GovernanceAction, GovernanceRole, WorkflowAssignment,
     WorkflowStatus, assess_workflow, authorize_action, validate_assignment,
-    validate_control_plane,
+    validate_control_plane, validate_governance_integration,
 )
 
 
 class GovernanceControlPlaneTests(unittest.TestCase):
     def test_registry_is_complete_and_unique(self):
         self.assertEqual(validate_control_plane(), ())
+        self.assertEqual(validate_governance_integration(), ())
         self.assertEqual(len(CAPABILITIES), 14)
 
     def test_live_and_sensitive_actions_fail_closed_for_every_role(self):
