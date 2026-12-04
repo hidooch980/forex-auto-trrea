@@ -1,7 +1,7 @@
 """MGX decision and evidence registry backed by the append-only event ledger.
 
-This records claims and review outcomes. It does not authenticate identities,
-grant execution permission, or authorize broker/account actions.
+Reviewer role strings are unverified claims for audit context only. This registry
+cannot authenticate actors or record an APPROVED state.
 """
 from dataclasses import dataclass
 from enum import Enum
@@ -269,8 +269,10 @@ class DecisionEvidenceRegistry:
             raise DecisionRegistryError("review_references_unknown_evidence")
         if any(self._evidence[e].subject_id != decision.subject_id for e in refs):
             raise DecisionRegistryError("review_evidence_subject_mismatch")
-        if outcome == DecisionState.APPROVED and reviewer_role != "OWNER_FINAL_REVIEW":
-            raise DecisionRegistryError("approval_must_be_recorded_by_owner_final_reviewer")
+        if outcome == DecisionState.APPROVED:
+            raise DecisionRegistryError(
+                "approval_disabled_until_authenticated_owner_workflow_is_integrated"
+            )
         try:
             _utc(reviewed_at_utc)
         except ValueError as exc:
