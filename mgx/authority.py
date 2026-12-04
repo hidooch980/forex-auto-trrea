@@ -1,4 +1,9 @@
-"""MGX least-privilege authority policy. This is a policy primitive, not identity authentication."""
+"""MGX least-privilege authority policy.
+
+This is a fail-closed policy primitive, not an authentication system. Owner-gated
+actions remain denied until a trusted server-side identity/approval adapter is
+implemented and independently tested. Live orders are unconditionally denied.
+"""
 from dataclasses import dataclass
 from enum import Enum
 
@@ -53,21 +58,24 @@ OWNER_GATED = {
     Action.CHANGE_RISK_LIMITS,
     Action.ENABLE_PAID_SERVICE,
     Action.PUBLIC_PUBLISH,
+    Action.CHANGE_RESEARCH_POLICY,
 }
 
 
-def authorize(role: Role, action: Action, *, explicit_owner_approval: bool = False,
-              trusted_approval_verified: bool = False) -> AuthorityDecision:
+def authorize(role: Role, action: Action) -> AuthorityDecision:
+    """Authorize only non-sensitive capabilities from a typed server-side role.
+
+    No caller-supplied boolean or request field can prove owner approval.
+    Sensitive actions are denied until an authenticated approval adapter exists.
+    """
     if not isinstance(role, Role) or not isinstance(action, Action):
         return AuthorityDecision(False, "unknown_role_or_action")
     if action == Action.LIVE_ORDER:
         return AuthorityDecision(False, "live_orders_disabled_by_system_policy")
     if action in OWNER_GATED:
-        if role != Role.OWNER:
-            return AuthorityDecision(False, "owner_role_required", True)
-        if not explicit_owner_approval or not trusted_approval_verified:
-            return AuthorityDecision(False, "trusted_explicit_owner_approval_required", True)
-        return AuthorityDecision(True, "owner_approval_verified", True)
+        return AuthorityDecision(False, "trusted_identity_and_approval_adapter_not_integrated", True)
+    if action == Action.APPROVE_RESEARCH:
+        return AuthorityDecision(False, "approval_requires_authenticated_independent_workflow")
     if action not in ROLE_ACTIONS[role]:
         return AuthorityDecision(False, "role_lacks_action_capability")
     return AuthorityDecision(True, "least_privilege_capability_granted")
