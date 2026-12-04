@@ -82,8 +82,8 @@ class GFIMACTests(unittest.TestCase):
     def test_stale_and_future_records_rejected(self):
         stale = record(event_time_utc="2026-12-04T09:00:00Z", receive_time_utc="2026-12-04T09:00:01Z", processing_time_utc="2026-12-04T10:00:00Z")
         future = record(event_time_utc="2026-12-04T10:01:00Z", receive_time_utc="2026-12-04T10:01:01Z", processing_time_utc="2026-12-04T10:01:02Z")
-        self.assertEqual(assess_record(stale, policy=self.policy, as_of_utc=self.now), DataStatus.STALE)
-        self.assertEqual(assess_record(future, policy=self.policy, as_of_utc=self.now), DataStatus.INVALID)
+        self.assertEqual(assess_record(stale, policy=self.policy, as_of_utc=self.now, source=source()), DataStatus.STALE)
+        self.assertEqual(assess_record(future, policy=self.policy, as_of_utc=self.now, source=source()), DataStatus.INVALID)
 
     def test_invalid_timezone_and_quality_enum_are_rejected(self):
         with self.assertRaisesRegex(GFIMACError, "valid_iana_zone"):
