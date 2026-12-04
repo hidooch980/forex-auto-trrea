@@ -243,8 +243,9 @@ class PermissionGatewayTests(unittest.TestCase):
     def setUp(self):
         self.profile = profile()
         self.snapshot = snapshot()
+        self.rules = rules()
         self.twin, self.guard = evaluate_account(self.profile, self.snapshot,
-            rules=rules(), evaluation_time_utc="2026-12-04T10:00:05Z")
+            rules=self.rules, evaluation_time_utc="2026-12-04T10:00:05Z")
         self.gateway = TradePermissionGateway()
         self.proposal = TradeProposal("order-1", "acct-1", "EURUSD", "BUY",
             0.1, 0.01, 10000, 5, 1000, "USD_RISK", True, True)
@@ -252,7 +253,7 @@ class PermissionGatewayTests(unittest.TestCase):
     def test_approved_means_human_review_not_execution(self):
         decision = self.gateway.evaluate(self.proposal, profile=self.profile,
             snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
-            rules_verified=True)
+            rules=self.rules)
         self.assertEqual(decision.status, PermissionStatus.APPROVED)
         self.assertTrue(decision.requires_human_approval)
 
@@ -270,10 +271,19 @@ class PermissionGatewayTests(unittest.TestCase):
             rules_verified=True)
         self.assertEqual(decision.status, PermissionStatus.EMERGENCY_LOCK)
 
+    def test_gateway_rejects_ruleset_not_pinned_to_account(self):
+        from dataclasses import replace
+        wrong = replace(self.rules, ruleset_id="other-version")
+        decision = self.gateway.evaluate(self.proposal, profile=self.profile,
+            snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
+            rules=wrong)
+        self.assertEqual(decision.status, PermissionStatus.RULE_UNVERIFIED)
+        self.assertEqual(decision.reason, "account_rules_not_pinned_current_or_fresh")
+
     def test_prop_rules_unverified_blocks(self):
         decision = self.gateway.evaluate(self.proposal, profile=self.profile,
             snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
-            rules_verified=False)
+            rules=None)
         self.assertEqual(decision.status, PermissionStatus.RULE_UNVERIFIED)
 
     def test_trigger_waits_and_bad_data_fails_closed(self):
