@@ -60,6 +60,45 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.assertEqual(registry.get("feed-a"), source())
         self.assertEqual(states, {"feed-a": "NO_OBSERVATION"})
 
+    def test_historical_snapshot_excludes_later_recorded_observations(self):
+        self.register()
+        self.store.observe(
+            source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+            observed_at_utc="2026-12-05T00:00:02Z", latency_ms=80,
+            event_id="future-recorded-health", actor_ref="operator",
+            recorded_at_utc="2026-12-05T00:00:10Z",
+            idempotency_key="future-recorded-health",
+        )
+        historical_health = self.store.health(
+            "feed-a", as_of_utc="2026-12-05T00:00:05Z",
+        )
+        registry, states = self.store.gfimac_snapshot(
+            as_of_utc="2026-12-05T00:00:05Z",
+        )
+        self.assertEqual(historical_health.state, "NO_OBSERVATION")
+        self.assertEqual(states, {"feed-a": "NO_OBSERVATION"})
+        self.assertEqual(registry.get("feed-a"), source())
+
+    def test_historical_snapshot_uses_revision_known_at_replay_time(self):
+        self.register()
+        self.observe()
+        self.store.revise(
+            replace(source(), provider_name="Future Revision"),
+            expected_revision=1, event_id="future-revision",
+            actor_ref="operator", recorded_at_utc="2026-12-05T00:00:10Z",
+            idempotency_key="future-revision",
+        )
+        old_registry, old_states = self.store.gfimac_snapshot(
+            as_of_utc="2026-12-05T00:00:05Z",
+        )
+        new_registry, new_states = self.store.gfimac_snapshot(
+            as_of_utc="2026-12-05T00:00:15Z",
+        )
+        self.assertEqual(old_registry.get("feed-a").provider_name, "Example Data")
+        self.assertEqual(old_states, {"feed-a": "RECENT_SUCCESS_REPORTED"})
+        self.assertEqual(new_registry.get("feed-a").provider_name, "Future Revision")
+        self.assertEqual(new_states, {"feed-a": "NO_OBSERVATION"})
+
     def test_revision_persists_across_reopen(self):
         self.assertEqual(self.register(), 1)
         reopened = PersistentSourceRegistry(self.path)
