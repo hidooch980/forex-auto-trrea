@@ -30,8 +30,7 @@ class ProviderRequest:
     def validate(self) -> None:
         for name in ("request_id", "symbol", "asset_class", "category", "market_scope"):
             value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip():
-                raise ProviderAdapterError(f"{name}_required")
+            _safe_label(value, f"request_{name}")
         if self.market_scope == "UNSPECIFIED":
             raise ProviderAdapterError("market_scope_must_be_explicit")
         _utc(self.as_of_utc, "as_of_utc")
@@ -135,6 +134,8 @@ def validate_provider_batch(
         raise ProviderAdapterError("provider_batch_complete_must_be_boolean")
     if not isinstance(batch.records, tuple) or not batch.records:
         raise ProviderAdapterError("provider_batch_records_must_be_nonempty_tuple")
+    if len(batch.records) > 10000:
+        raise ProviderAdapterError("provider_batch_record_limit_exceeded")
 
     as_of = _utc_datetime(request.as_of_utc, "as_of_utc")
     received = _utc_datetime(batch.received_at_utc, "batch_received_at_utc")
@@ -147,16 +148,22 @@ def validate_provider_batch(
 
     accepted: list[str] = []
     rejected: list[tuple[str, str]] = []
-    seen: set[str] = set()
+    record_id_counts: dict[str, int] = {}
+    for item in batch.records:
+        item_id = getattr(item, "record_id", None)
+        if isinstance(item_id, str):
+            record_id_counts[item_id] = record_id_counts.get(item_id, 0) + 1
+    duplicate_ids = {
+        record_id for record_id, count in record_id_counts.items() if count > 1
+    }
     for index, record in enumerate(batch.records):
         record_id = getattr(record, "record_id", f"row-{index}")
         try:
             if not isinstance(record, DataRecord):
                 raise ProviderAdapterError("record_must_be_gfimac_data_record")
             record.validate()
-            if record.record_id in seen:
+            if record.record_id in duplicate_ids:
                 raise ProviderAdapterError("duplicate_record_id")
-            seen.add(record.record_id)
             if record.source_id != source.source_id:
                 raise ProviderAdapterError("record_source_id_mismatch")
             if record.source_version != batch.source_version:
