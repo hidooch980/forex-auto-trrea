@@ -74,3 +74,15 @@ Until those items are separately implemented and verified, the capability remain
 The persistent registry exposes a deterministic point-in-time `health_status_map(as_of_utc=...)` snapshot. MIEDS accepts this as `source_health_state_by_id`. When the caller supplies the map, every source ID referenced by an opportunity's supporting or contradictory evidence must be present and have `RECENT_SUCCESS_REPORTED`; otherwise the opportunity remains WAIT. An empty evidence-source set, missing source state, stale observation, failure, disabled source, future observation, or unreviewed source cannot be promoted. Risk and Prop vetoes retain precedence over this additional wait gate.
 
 The MIEDS parameter remains optional for backward compatibility. A production caller must explicitly supply the snapshot; omission does not mean sources are healthy. The snapshot is caller-generated from the local registry, not a live network monitor.
+
+
+## Verified offline backup and restore
+
+The source-health SQLite journal now has a dedicated backup module, separate from the Phase 3 journal backup:
+- `create_verified_source_health_backup(registry, destination)` uses SQLite's online backup API to create a consistent snapshot while the source database is in WAL mode.
+- `verify_source_health_backup(path)` checks SQLite integrity, both append-only triggers, event sequence, request hashes and the complete SHA-256 chain.
+- `restore_verified_source_health_backup(backup_path, destination)` restores only to a new destination. Existing files are never overwritten.
+- Publication uses a same-directory temporary file and atomic hard-link creation, so a concurrent destination creator cannot be silently overwritten.
+- Backup and restore return the event count and chain head hash for operator comparison.
+
+This does **not** yet create a single coordinated backup set with the Phase 3 journal, nor an off-device/off-repository protected copy, scheduled backup, retention policy, restore drill automation or external checkpoint anchoring. Operators must back up both journals separately and keep copies outside the same device/filesystem. The source-health chain remains tamper-evident, not cryptographically immutable against a privileged owner who can replace both the database and all local copies.
