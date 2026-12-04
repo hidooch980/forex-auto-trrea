@@ -27,9 +27,12 @@ def _parse_time(value: str) -> time:
 
 def _local_boundary(day: date, clock: time, zone: ZoneInfo, fold: int) -> datetime:
     naive = datetime.combine(day, clock)
-    aware = naive.replace(tzinfo=zone, fold=fold)
+    candidate0 = naive.replace(tzinfo=zone, fold=0)
+    candidate1 = naive.replace(tzinfo=zone, fold=1)
+    ambiguous = candidate0.utcoffset() != candidate1.utcoffset()
+    aware = naive.replace(tzinfo=zone, fold=fold if ambiguous else 0)
     round_trip = aware.astimezone(timezone.utc).astimezone(zone)
-    if round_trip.replace(tzinfo=None) != naive or round_trip.fold != fold:
+    if round_trip.replace(tzinfo=None) != naive or (ambiguous and round_trip.fold != fold):
         raise SessionCalendarError("session_boundary_ambiguous_or_nonexistent_for_dst")
     return aware.astimezone(timezone.utc)
 
