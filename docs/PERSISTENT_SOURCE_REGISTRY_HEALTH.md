@@ -17,7 +17,7 @@ Capability status:
 
 Each source revision stores source ID, provider name and type, official HTTPS URL and terms reference, data categories and coverage, cost class, rate-limit reference, declared cadence, auth-method description (never a credential), review status and review timestamp.
 
-Revision writes require expected_revision. The current revision comparison and append happen inside one SQLite BEGIN IMMEDIATE transaction. This prevents two concurrent writers from both committing the same next revision. Revision 1 is the initial registration. Revision history is never overwritten.
+Revision writes require expected_revision. The current revision comparison and append happen inside one SQLite BEGIN IMMEDIATE transaction. This prevents two concurrent writers from both committing the same next revision. Revision 1 is the initial registration. Revision history is never overwritten and is exposed through a read-only history API.
 
 CONNECTED is rejected by this offline registry because no provider adapter exists to substantiate that status. The registry does not upgrade a source to REVIEWED or CONNECTED automatically.
 
@@ -25,7 +25,7 @@ CONNECTED is rejected by this offline registry because no provider adapter exist
 
 A caller may append a SUCCESS or FAILURE observation with source ID, observed UTC time and journal-recorded UTC time, measured latency for success, short error code for failure, event ID, actor reference and idempotency key.
 
-The API does not accept response bodies, headers, tokens, passwords, API keys, or arbitrary diagnostic blobs. actor_ref is attribution only, not authenticated identity.
+The API does not accept response bodies, headers, tokens, passwords, API keys, or arbitrary diagnostic blobs. Authentication method is a restricted label; failure codes are restricted to short machine-readable identifiers. actor_ref is attribution only, not authenticated identity.
 
 Health states:
 - NO_OBSERVATION: no observation exists.
@@ -34,7 +34,7 @@ Health states:
 - OBSERVATION_STALE: latest observation exceeds the threshold.
 - INVALID_FUTURE_OBSERVATION: latest observation is later than the requested as-of time.
 
-The state names intentionally say “reported”; they are not proof of provider availability. Failure counts and observation counts are descriptive only. No observation is synthesized when a source has no caller.
+The state names intentionally say “reported”; they are not proof of provider availability. The complete observation history is exposed read-only. Failure counts and observation counts are descriptive only. No observation is synthesized when a source has no caller.
 
 ### Persistence and integrity
 
