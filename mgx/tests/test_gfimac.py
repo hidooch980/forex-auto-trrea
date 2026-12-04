@@ -107,7 +107,7 @@ class GFIMACTests(unittest.TestCase):
     def test_duplicate_record_ids_are_rejected(self):
         row = record()
         result = fuse_evidence([row, row], policies={"spot_quote": self.policy}, as_of_utc=self.now)
-        self.assertEqual(result.accepted_record_ids, ("r1",))
+        self.assertEqual(result.accepted_record_ids, ())
         self.assertEqual(result.rejected_record_ids, ("r1",))
 
     def test_missing_policy_is_rejected(self):
