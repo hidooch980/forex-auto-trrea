@@ -138,8 +138,14 @@ class PreTradeCouncilTests(unittest.TestCase):
             proposal(proposed_risk_pct=0.30), opinions(), risk_review(proposed_risk_pct=0.30),
             now_utc=NOW,
         )
-        self.assertEqual(result.status, CouncilStatus.WAIT)
+        self.assertEqual(result.status, CouncilStatus.BLOCKED_BY_RISK)
         self.assertIn("proposed_risk_exceeds_policy_maximum", result.reasons)
+
+    def test_risk_percentages_are_not_mistaken_for_probabilities(self):
+        candidate = proposal(proposed_risk_pct=1.2, policy_max_risk_pct=1.5)
+        review = risk_review(proposed_risk_pct=1.2, approved_max_risk_pct=1.5)
+        result = evaluate_pre_trade_council(candidate, opinions(), review, now_utc=NOW)
+        self.assertEqual(result.status, CouncilStatus.READY_FOR_HUMAN_REVIEW)
 
     def test_missing_evidence_in_any_seat_waits(self):
         rows = list(opinions())
