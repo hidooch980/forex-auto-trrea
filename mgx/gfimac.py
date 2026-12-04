@@ -269,7 +269,7 @@ def assess_record(
     if age > policy.max_age_seconds:
         return DataStatus.STALE
     if require_source_health:
-        if source_health_state == "INVALID_FUTURE_OBSERVATION" or source_health_state == "DISABLED":
+        if source_health_state in {"INVALID_FUTURE_OBSERVATION", "DISABLED", "FAILURE_REPORTED"}:
             return DataStatus.INVALID
         if source_health_state == "OBSERVATION_STALE":
             return DataStatus.STALE
