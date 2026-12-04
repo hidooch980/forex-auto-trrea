@@ -257,6 +257,31 @@ class OmniBrainRuntimeTests(unittest.TestCase):
         self.assertTrue(self.journal.verify())
 
 
+    def test_dashboard_and_forecast_metrics_read_beyond_first_journal_page(self):
+        for index in range(1001):
+            self.journal.append(
+                event_id=f"padding-run-{index}",
+                event_type="omnibrain_run",
+                subject_id="fixture",
+                actor_ref="local-test",
+                recorded_at_utc="2026-12-04T10:00:00Z",
+                idempotency_key=f"padding-run-{index}",
+                payload={"run_id": f"padding-run-{index}", "desk_assignments": []},
+            )
+        self.coordinator.record_forecast(
+            forecast_id="after-page-one", subject_id="EURUSD", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:03:00Z", horizon="24h",
+            event_definition="pagination regression fixture", probability=0.6,
+            source_ids=["source-a"], dataset_hash="a" * 64, baseline_probability=0.5,
+        )
+        metrics = self.coordinator.forecast_metrics()
+        dashboard = self.coordinator.dashboard_summary()
+        self.assertEqual(metrics["forecast_count"], 1)
+        self.assertEqual(metrics["resolved_count"], 0)
+        self.assertEqual(dashboard["run_count"], 1001)
+        self.assertEqual(dashboard["registry"]["desk_count"], 24)
+
+
 if __name__ == "__main__":
     unittest.main()
 
