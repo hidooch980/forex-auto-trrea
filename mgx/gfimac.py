@@ -174,6 +174,8 @@ class DataRecord:
                 raise GFIMACError(f"{name}_required")
         if not isinstance(self.quality_status, DataStatus):
             raise GFIMACError("quality_status_must_use_supported_enum")
+        if self.market_scope == "UNSPECIFIED":
+            raise GFIMACError("market_scope_must_be_explicit")
         try:
             ZoneInfo(self.timezone_name)
         except (ZoneInfoNotFoundError, ValueError) as exc:
@@ -241,6 +243,8 @@ def assess_record(record: DataRecord, *, policy: FreshnessPolicy, as_of_utc: str
     age = (now - event).total_seconds()
     if age < -policy.future_tolerance_seconds:
         return DataStatus.INVALID
+    if source is None:
+        return DataStatus.UNVERIFIED
     if source is not None:
         source.validate()
         if source.source_id != record.source_id:
@@ -286,12 +290,16 @@ def fuse_evidence(
     as_of_utc: str,
     source_registry: SourceRegistry | None = None,
     conflict_tolerance: Mapping[str, float] | None = None,
+    time_tolerance_seconds: Mapping[str, int] | None = None,
 ) -> FusionResult:
     """Assess and group comparable evidence; never average unlike contracts.
 
     Conflict key includes symbol, asset class, category, unit and market_scope.
-    Numeric values are considered divergent only when the relative difference
-    exceeds the explicit category tolerance. Non-numeric values must match.
+    Records are compared only across different sources and within the explicit
+    category time window (zero seconds by default). This avoids treating normal
+    time-series price movement or repeated observations from one source as a
+    cross-source contradiction. Numeric values use a relative category
+    tolerance; non-numeric values must match.
     """
     rows = tuple(records)
     counts: dict[str, int] = {}
@@ -331,27 +339,48 @@ def fuse_evidence(
     conflicts: list[EvidenceConflict] = []
     conflict_ids: set[str] = set()
     tolerances = conflict_tolerance or {}
+    time_tolerances = time_tolerance_seconds or {}
     for category, tolerance in tolerances.items():
         if (not isinstance(category, str) or not category.strip()
                 or isinstance(tolerance, bool) or not isinstance(tolerance, (int, float))
                 or not math.isfinite(float(tolerance)) or tolerance < 0):
             raise GFIMACError("conflict_tolerance_invalid")
+    for category, tolerance in time_tolerances.items():
+        if (not isinstance(category, str) or not category.strip()
+                or isinstance(tolerance, bool) or not isinstance(tolerance, int)
+                or tolerance < 0):
+            raise GFIMACError("time_tolerance_seconds_invalid")
+
     for key, group in groups.items():
-        values = [row.value for row in group]
-        divergent = False
-        if len(values) > 1:
-            if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
-                tolerance = tolerances.get(key[2], 0.0)
-                if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)) or not math.isfinite(float(tolerance)) or tolerance < 0:
-                    raise GFIMACError("conflict_tolerance_invalid")
-                scale = max(abs(float(v)) for v in values)
-                divergent = (max(float(v) for v in values) - min(float(v) for v in values)) > max(scale * float(tolerance), 1e-12)
-            else:
-                divergent = len({_canonical(v) for v in values}) > 1
-        if divergent:
-            ids = tuple(sorted(row.record_id for row in group))
+        value_tolerance = tolerances.get(key[2], 0.0)
+        time_tolerance = time_tolerances.get(key[2], 0)
+        ordered = sorted(group, key=lambda row: (_utc(row.event_time_utc, "event_time_utc"), row.source_id, row.record_id))
+        divergent_pairs: list[tuple[DataRecord, DataRecord]] = []
+        for index, left in enumerate(ordered):
+            left_time = _utc(left.event_time_utc, "event_time_utc")
+            for right in ordered[index + 1:]:
+                right_time = _utc(right.event_time_utc, "event_time_utc")
+                if (right_time - left_time).total_seconds() > time_tolerance:
+                    break
+                if left.source_id == right.source_id:
+                    continue
+                left_value, right_value = left.value, right.value
+                if (isinstance(left_value, (int, float)) and not isinstance(left_value, bool)
+                        and isinstance(right_value, (int, float)) and not isinstance(right_value, bool)):
+                    scale = max(abs(float(left_value)), abs(float(right_value)))
+                    divergent = abs(float(left_value) - float(right_value)) > max(scale * float(value_tolerance), 1e-12)
+                else:
+                    divergent = _canonical(left_value) != _canonical(right_value)
+                if divergent:
+                    divergent_pairs.append((left, right))
+        if divergent_pairs:
+            pair_rows = {row.record_id: row for pair in divergent_pairs for row in pair}
+            conflict_rows = sorted(pair_rows.values(), key=lambda row: (row.source_id, row.record_id))
+            ids = tuple(sorted(row.record_id for row in conflict_rows))
             conflict_ids.update(ids)
-            conflicts.append(EvidenceConflict("|".join(key), ids, tuple(sorted({r.source_id for r in group})), tuple(sorted({_canonical(v) for v in values})), "WAIT_REVIEW_REQUIRED"))
+            conflict_time = min(_utc(row.event_time_utc, "event_time_utc") for row in conflict_rows).isoformat()
+            conflict_key = "|".join(key) + "|" + conflict_time
+            conflicts.append(EvidenceConflict(conflict_key, ids, tuple(sorted({r.source_id for r in conflict_rows})), tuple(sorted({_canonical(r.value) for r in conflict_rows})), "WAIT_REVIEW_REQUIRED"))
 
     accepted = sorted(row.record_id for row, status in assessed if status in (DataStatus.VALID, DataStatus.VALID_WITH_WARNING) and row.record_id not in conflict_ids)
     warnings = sorted(row.record_id for row, status in assessed if status is DataStatus.VALID_WITH_WARNING)
