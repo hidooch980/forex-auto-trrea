@@ -28,3 +28,7 @@ Each batch carries request ID, reviewed source ID and exact registry revision, a
 ## Application boundary
 
 `MGXLocalStore.validate_provider_batch(batch, request=...)` resolves the latest persistent source revision and contract itself before validation. This prevents a caller from supplying a different in-memory source contract or stale revision to the preferred validation path. The method validates only; it does not persist the batch, mark the source live, or create a health observation.
+
+## Persistence boundary
+
+`MGXLocalStore.ingest_provider_batch(...)` appends only a complete, fully valid batch to the Phase 3 append-only journal as `market_data_batch`. The idempotency key is deterministic for the payload, actor attribution, and recorded timestamp. Rejected or partial batches are not persisted. Repeating the same call returns the original event. This operation does not create a source-health observation: passing validation does not prove a network connection, and the Source Registry remains a separate database. `list_provider_batches(...)` reads these events only after journal integrity verification.
