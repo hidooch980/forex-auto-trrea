@@ -157,6 +157,8 @@ Market halls are research-routing boundaries. They are not exchanges, matching e
 
 ## 6. OMNIBRAIN: central intelligence and 24 specialist desks
 
+**Scalable network extension:** `docs/MGX_TITAN_SCALABLE_INTELLIGENCE_AND_FX_DATA.md` defines dynamic currency/instrument councils, 36 reusable role blueprints, 11-seat councils, four-role debate and ten shared councils. These templates expand capacity without pretending that agents are already deployed.
+
 OMNIBRAIN is the single central research coordination layer. It owns intake, routing, workflow state, debate orchestration, synthesis and forecast calibration. It does not own independent risk veto or human approval.
 
 | ID | Desk | Primary department |
