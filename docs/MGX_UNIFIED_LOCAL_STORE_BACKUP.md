@@ -32,3 +32,7 @@ Use `MGXLocalStore(path)` as the composition root. It opens both ledgers against
 - Restored database verifies both chains and reproduces source health state.
 - Tampering with the source registry payload or removing its append-only trigger causes backup verification to fail.
 - Existing Phase 3-only backup and restore behavior remains supported.
+
+## GFIMAC source-health gate
+
+The persistent registry provides `to_gfimac_registry()` and `health_status_map(as_of_utc=...)`. GFIMAC evidence fusion accepts `source_health_by_id` and `require_source_health=True`. With the gate enabled, only `RECENT_SUCCESS_REPORTED` passes; absent, unreviewed, stale, failed, disabled, future-dated, or unsupported states cannot be treated as healthy. The gate remains opt-in for legacy compatibility, so production callers must explicitly enable it. MIEDS has its separate optional `source_health_state_by_id` gate; omission remains a legacy path and is not proof of health.
