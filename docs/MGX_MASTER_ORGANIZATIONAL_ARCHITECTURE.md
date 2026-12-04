@@ -195,3 +195,17 @@ The four-division organization in this document is the current research baseline
 The OMNIBRAIN layer is defined in `docs/MGX_OMNIBRAIN_THINK_TANK.md` and implemented as deterministic registry/review contracts in `mgx/omnibrain.py`. It adds 24 cross-disciplinary command desks while preserving the four divisions, twelve departments, six halls, ten shared services and existing thought/adviser/assistant blueprints. Each desk maps to one existing primary department and optional supporting departments; no duplicate department ownership is created.
 
 OMNIBRAIN formalizes the seven-function asset council, four-sided bull/bear/critic/judge debate, twelve-stage research workflow, fail-closed review dispositions and forecast calibration. A passing review only becomes READY_FOR_HUMAN_REVIEW; it never becomes a trade instruction or execution authorization. Independent D12 veto remains unoverridable. The 24 desks are blueprints, not deployed staff or autonomous agents.
+
+---
+
+## Canonical Advanced Financial Intelligence Architecture (2026-12-04)
+
+The canonical MGX architecture incorporates the 16-engine financial-intelligence capability map defined in [MGX Advanced Financial Intelligence Architecture](MGX_ADVANCED_FINANCIAL_INTELLIGENCE_ARCHITECTURE.md). These are capability domains routed through the existing OMNIBRAIN and canonical service owners; they are not 16 duplicate runtimes, duplicate departments or claims of 16 active autonomous agents.
+
+The authoritative integration registry is `mgx/financial_intelligence_architecture.py`. Existing broker, prop-compliance, risk, portfolio, data-integrity, strategy-validation, scenario, geometry, crisis, memory and governance modules remain authoritative in their bounded domains. New work must extend these modules through versioned contracts and adapters, not create competing registries or ledgers.
+
+Canonical precedence: Data Integrity → Regime/Opportunity Research → Adversarial Research & Supreme Council → Strategy Validation → Adaptive Selection of validated versions → Portfolio/Risk & Scenario Analysis → Prop Rules (where applicable) → Independent D12 Risk/Compliance Veto → Owner Human Review. A failed upstream gate cannot be cleared downstream. D12 veto is independent and non-overridable.
+
+Every research result must retain point-in-time UTC, instrument/venue identity, source/evidence IDs, dataset hash, quality and rights status, engine/model versions, uncertainty, costs, counter-evidence, risk/prop findings and audit references. Missing or unknown critical evidence fails closed.
+
+No engine in this architecture grants order execution, changes risk limits, or autonomously promotes a model. `READY_FOR_HUMAN_REVIEW` is not trade authorization. Live actions remain disabled pending trusted identity, scoped human approval, independent review, validation and separate operational acceptance.
