@@ -630,6 +630,7 @@ def scan_opportunities(
     developing_threshold: float = 65.0, limit: int = 10,
     session_open_by_opportunity: Mapping[str, bool] | None = None,
     source_health_state_by_id: Mapping[str, str] | None = None,
+    require_source_health: bool = True,
 ) -> OpportunityScanReport:
     """Rank evidence-backed candidates without producing execution instructions."""
     now = _utc(now_utc, "now_utc")
@@ -652,6 +653,8 @@ def scan_opportunities(
                 raise MIEDSError("session_status_opportunity_id_required")
             if not isinstance(is_open, bool):
                 raise MIEDSError("session_status_value_must_be_boolean")
+    if not isinstance(require_source_health, bool):
+        raise MIEDSError("require_source_health_must_be_boolean")
     if source_health_state_by_id is not None:
         if not isinstance(source_health_state_by_id, Mapping):
             raise MIEDSError("source_health_state_must_be_mapping")
@@ -679,7 +682,7 @@ def scan_opportunities(
         score = opportunity.score.score
         item = None
         evidence_source_ids: set[str] = set()
-        if source_health_state_by_id is not None:
+        if require_source_health or source_health_state_by_id is not None:
             for evidence in opportunity.supporting_evidence + opportunity.contradictory_evidence:
                 if not isinstance(evidence, Evidence):
                     raise MIEDSError("source_health_gate_requires_typed_evidence")
@@ -710,6 +713,9 @@ def scan_opportunities(
             waiting.append(item)
         elif opportunity.risk_gate not in {"APPROVED", "APPROVED_WITH_LIMITS"} or opportunity.prop_gate not in {"APPROVED", "APPROVED_WITH_LIMITS", "NOT_APPLICABLE"}:
             item = OpportunityScanItem(oid, "WAIT", "risk_or_prop_review_pending", score)
+            waiting.append(item)
+        elif require_source_health and source_health_state_by_id is None:
+            item = OpportunityScanItem(oid, "WAIT", "source_health_snapshot_missing", score)
             waiting.append(item)
         elif source_health_state_by_id is not None and not evidence_source_ids:
             item = OpportunityScanItem(oid, "WAIT", "source_health_evidence_missing", score)

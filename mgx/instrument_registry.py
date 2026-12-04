@@ -143,6 +143,8 @@ def replay_as_of(
     as_of_utc: str,
     policies: Mapping[str, FreshnessPolicy],
     sources: SourceRegistry,
+    source_health_by_id: Mapping[str, str] | None = None,
+    require_source_health: bool = True,
 ) -> ReplaySnapshot:
     """Rebuild evidence using only records fully available at the requested time.
 
@@ -163,6 +165,8 @@ def replay_as_of(
     fused = fuse_evidence(
         eligible, policies=policies, as_of_utc=as_of_utc,
         source_registry=sources,
+        source_health_by_id=source_health_by_id,
+        require_source_health=require_source_health,
     )
     ids = tuple(row.record_id for row in eligible)
     payload = {

@@ -23,6 +23,13 @@ def quote(source, bid, ask, *, market=MarketKind.SPOT_FX, contract="EURUSD.SPOT"
                             DataVerdict.PASS, True)
 
 
+
+
+def scan_with_healthy_fixture_sources(*args, **kwargs):
+    kwargs.setdefault("source_health_state_by_id", {"feed-a": "RECENT_SUCCESS_REPORTED"})
+    return scan_opportunities(*args, **kwargs)
+
+
 class MIEDSDataTests(unittest.TestCase):
     def test_end_to_end_local_mt5_csv_to_mieds_journal_bridge(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -243,7 +250,7 @@ class MIEDSDataTests(unittest.TestCase):
 
 
 class MIEDSEntryTests(unittest.TestCase):
-    def make_opportunity(self, oid, *, risk="APPROVED", prop="APPROVED", score=85.0, as_of="2026-12-04T10:00:00Z", sources=()):
+    def make_opportunity(self, oid, *, risk="APPROVED", prop="APPROVED", score=85.0, as_of="2026-12-04T10:00:00Z", sources=("feed-a",)):
         entry=build_entry_map(side="BUY",entry_low=1.1,entry_high=1.101,
             ideal_entry=1.1005,trigger_price=1.101,stop_loss=1.099,
             take_profits=(1.103,),transaction_cost_price=0.0001,
@@ -258,7 +265,7 @@ class MIEDSEntryTests(unittest.TestCase):
         ready=self.make_opportunity("ready",score=88)
         waiting=self.make_opportunity("waiting",score=95)
         blocked=self.make_opportunity("blocked",risk="VETO",score=99)
-        report=scan_opportunities((ready,waiting,blocked),now_utc="2026-12-04T10:01:00Z",
+        report=scan_with_healthy_fixture_sources((ready,waiting,blocked),now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"ready":True,"blocked":True})
         self.assertEqual([x.opportunity_id for x in report.best_opportunities],["ready"])
         self.assertEqual(report.best_opportunities[0].disposition,"CANDIDATE_FOR_HUMAN_REVIEW")
@@ -270,7 +277,7 @@ class MIEDSEntryTests(unittest.TestCase):
         closed_candidate = self.make_opportunity("closed")
         missing_candidate = self.make_opportunity("missing")
         veto_candidate = self.make_opportunity("veto", risk="VETO")
-        report = scan_opportunities(
+        report = scan_with_healthy_fixture_sources(
             (open_candidate, closed_candidate, missing_candidate, veto_candidate),
             now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"open": True, "closed": True, "missing": True},
@@ -285,23 +292,46 @@ class MIEDSEntryTests(unittest.TestCase):
 
     def test_scanner_session_gate_rejects_non_boolean_values(self):
         with self.assertRaisesRegex(MIEDSError, "session_status_value_must_be_boolean"):
-            scan_opportunities(
+            scan_with_healthy_fixture_sources(
                 (self.make_opportunity("bad"),),
                 now_utc="2026-12-04T10:01:00Z",
                 trigger_confirmations={"bad": True},
                 session_open_by_opportunity={"bad": 1},
             )
 
+    def test_scanner_requires_source_health_snapshot_by_default(self):
+        candidate = self.make_opportunity("snapshot-required")
+        report = scan_opportunities(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"snapshot-required": True},
+        )
+        self.assertEqual(
+            report.waiting_for_confirmation[0].reason,
+            "source_health_snapshot_missing",
+        )
+
+    def test_scanner_legacy_bypass_requires_explicit_opt_out(self):
+        candidate = self.make_opportunity("legacy-opt-out")
+        report = scan_opportunities(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"legacy-opt-out": True},
+            require_source_health=False,
+        )
+        self.assertEqual(
+            report.best_opportunities[0].disposition,
+            "CANDIDATE_FOR_HUMAN_REVIEW",
+        )
+
     def test_scanner_source_health_gate_requires_every_evidence_source(self):
         candidate = self.make_opportunity("source-gated", sources=("feed-a", "feed-b"))
-        missing = scan_opportunities(
+        missing = scan_with_healthy_fixture_sources(
             (candidate,), now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"source-gated": True},
             source_health_state_by_id={"feed-a": "RECENT_SUCCESS_REPORTED"},
         )
         self.assertEqual(missing.waiting_for_confirmation[0].reason, "source_health_status_missing")
 
-        unhealthy = scan_opportunities(
+        unhealthy = scan_with_healthy_fixture_sources(
             (candidate,), now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"source-gated": True},
             source_health_state_by_id={
@@ -334,7 +364,7 @@ class MIEDSEntryTests(unittest.TestCase):
                 idempotency_key="health-feed-a",
             )
             candidate = self.make_opportunity("integrated", sources=("feed-a",))
-            report = scan_opportunities(
+            report = scan_with_healthy_fixture_sources(
                 (candidate,), now_utc="2026-12-04T10:01:00Z",
                 trigger_confirmations={"integrated": True},
                 source_health_state_by_id=registry.health_status_map(
@@ -345,7 +375,7 @@ class MIEDSEntryTests(unittest.TestCase):
 
     def test_scanner_source_health_gate_allows_only_recent_success_reported(self):
         candidate = self.make_opportunity("source-gated", sources=("feed-a",))
-        report = scan_opportunities(
+        report = scan_with_healthy_fixture_sources(
             (candidate,), now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"source-gated": True},
             source_health_state_by_id={"feed-a": "RECENT_SUCCESS_REPORTED"},
@@ -353,8 +383,8 @@ class MIEDSEntryTests(unittest.TestCase):
         self.assertEqual(report.best_opportunities[0].disposition, "CANDIDATE_FOR_HUMAN_REVIEW")
 
     def test_scanner_source_health_gate_requires_source_evidence(self):
-        candidate = self.make_opportunity("no-source-evidence")
-        report = scan_opportunities(
+        candidate = self.make_opportunity("no-source-evidence", sources=())
+        report = scan_with_healthy_fixture_sources(
             (candidate,), now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"no-source-evidence": True},
             source_health_state_by_id={},
@@ -364,7 +394,7 @@ class MIEDSEntryTests(unittest.TestCase):
     def test_scanner_source_health_gate_rejects_malformed_states(self):
         candidate = self.make_opportunity("bad-health", sources=("feed-a",))
         with self.assertRaisesRegex(MIEDSError, "source_health_state_must_be_nonempty_string"):
-            scan_opportunities(
+            scan_with_healthy_fixture_sources(
                 (candidate,), now_utc="2026-12-04T10:01:00Z",
                 trigger_confirmations={"bad-health": True},
                 source_health_state_by_id={"feed-a": True},
@@ -372,7 +402,7 @@ class MIEDSEntryTests(unittest.TestCase):
 
     def test_risk_veto_precedes_source_health_wait(self):
         veto = self.make_opportunity("veto-health", risk="VETO")
-        report = scan_opportunities(
+        report = scan_with_healthy_fixture_sources(
             (veto,), now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"veto-health": True},
             source_health_state_by_id={},
@@ -382,7 +412,7 @@ class MIEDSEntryTests(unittest.TestCase):
     def test_scanner_rejects_stale_or_future_snapshots(self):
         stale=self.make_opportunity("stale",as_of="2026-12-04T09:00:00Z")
         future=self.make_opportunity("future",as_of="2026-12-04T11:00:00Z")
-        report=scan_opportunities((stale,future),now_utc="2026-12-04T10:01:00Z",
+        report=scan_with_healthy_fixture_sources((stale,future),now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"stale":True,"future":True},max_age_seconds=60)
         self.assertEqual(report.waiting_for_confirmation[0].reason,"opportunity_snapshot_stale")
         self.assertEqual(report.rejected_opportunities[0].reason,"future_opportunity_snapshot")

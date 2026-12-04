@@ -52,9 +52,52 @@ class PersistentSourceRegistryTests(unittest.TestCase):
             idempotency_key=kwargs.get("idempotency_key", "health-idem"),
         )
 
-    def test_verified_gfimac_registry_adapter_returns_latest_source(self):
+    def test_verified_gfimac_snapshot_returns_contract_and_health_together(self):
         self.register()
-        self.assertEqual(self.store.to_gfimac_registry().get("feed-a"), source())
+        registry, states = self.store.gfimac_snapshot(
+            as_of_utc="2026-12-05T00:00:10Z",
+        )
+        self.assertEqual(registry.get("feed-a"), source())
+        self.assertEqual(states, {"feed-a": "NO_OBSERVATION"})
+
+    def test_historical_snapshot_excludes_later_recorded_observations(self):
+        self.register()
+        self.store.observe(
+            source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+            observed_at_utc="2026-12-05T00:00:02Z", latency_ms=80,
+            event_id="future-recorded-health", actor_ref="operator",
+            recorded_at_utc="2026-12-05T00:00:10Z",
+            idempotency_key="future-recorded-health",
+        )
+        historical_health = self.store.health(
+            "feed-a", as_of_utc="2026-12-05T00:00:05Z",
+        )
+        registry, states = self.store.gfimac_snapshot(
+            as_of_utc="2026-12-05T00:00:05Z",
+        )
+        self.assertEqual(historical_health.state, "NO_OBSERVATION")
+        self.assertEqual(states, {"feed-a": "NO_OBSERVATION"})
+        self.assertEqual(registry.get("feed-a"), source())
+
+    def test_historical_snapshot_uses_revision_known_at_replay_time(self):
+        self.register()
+        self.observe()
+        self.store.revise(
+            replace(source(), provider_name="Future Revision"),
+            expected_revision=1, event_id="future-revision",
+            actor_ref="operator", recorded_at_utc="2026-12-05T00:00:10Z",
+            idempotency_key="future-revision",
+        )
+        old_registry, old_states = self.store.gfimac_snapshot(
+            as_of_utc="2026-12-05T00:00:05Z",
+        )
+        new_registry, new_states = self.store.gfimac_snapshot(
+            as_of_utc="2026-12-05T00:00:15Z",
+        )
+        self.assertEqual(old_registry.get("feed-a").provider_name, "Example Data")
+        self.assertEqual(old_states, {"feed-a": "RECENT_SUCCESS_REPORTED"})
+        self.assertEqual(new_registry.get("feed-a").provider_name, "Future Revision")
+        self.assertEqual(new_states, {"feed-a": "NO_OBSERVATION"})
 
     def test_revision_persists_across_reopen(self):
         self.assertEqual(self.register(), 1)
@@ -149,6 +192,56 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.assertEqual(status.latency_ms, 125)
         self.assertEqual(status.observation_count, 1)
 
+    def test_source_revision_invalidates_previous_health_observations(self):
+        self.register()
+        self.observe()
+        self.assertEqual(
+            self.store.health("feed-a", as_of_utc="2026-12-05T00:00:05Z").state,
+            "RECENT_SUCCESS_REPORTED",
+        )
+        self.store.revise(
+            replace(source(), provider_name="Updated Provider"),
+            expected_revision=1, event_id="rev-after-health",
+            actor_ref="operator", recorded_at_utc="2026-12-05T00:00:06Z",
+            idempotency_key="rev-after-health",
+        )
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:07Z")
+        self.assertEqual(status.source_revision, 2)
+        self.assertEqual(status.state, "NO_OBSERVATION")
+        self.store.observe(
+            source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+            observed_at_utc="2026-12-05T00:00:08Z", latency_ms=60,
+            event_id="health-rev-2", actor_ref="operator",
+            recorded_at_utc="2026-12-05T00:00:09Z",
+            idempotency_key="health-rev-2",
+        )
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:10Z")
+        self.assertEqual(status.state, "RECENT_SUCCESS_REPORTED")
+        self.assertEqual(status.observation_count, 1)
+        self.assertEqual(
+            [item.source_revision for item in self.store.observation_history("feed-a")],
+            [1, 2],
+        )
+
+    def test_latest_recorded_failure_supersedes_delayed_older_success(self):
+        self.register()
+        self.observe(
+            event_id="success-first", idempotency_key="success-first",
+            observed_at_utc="2026-12-05T00:00:02Z",
+            recorded_at_utc="2026-12-05T00:00:03Z",
+        )
+        self.observe(
+            outcome=ObservationOutcome.FAILURE, latency_ms=None,
+            error_code="HTTP_503", event_id="failure-later",
+            idempotency_key="failure-later",
+            observed_at_utc="2026-12-05T00:00:01Z",
+            recorded_at_utc="2026-12-05T00:00:04Z",
+        )
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:05Z")
+        self.assertEqual(status.state, "FAILURE_REPORTED")
+        self.assertEqual(status.latest_outcome, "FAILURE")
+        self.assertEqual(status.failure_count, 1)
+
     def test_failure_is_visible_and_counted(self):
         self.register()
         self.observe(outcome=ObservationOutcome.FAILURE, latency_ms=None, error_code="HTTP_503")
@@ -160,9 +253,13 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.register()
         self.observe()
         stale = self.store.health("feed-a", as_of_utc="2026-12-05T00:01:00Z")
-        future = self.store.health("feed-a", as_of_utc="2026-12-04T23:59:00Z")
+        # At this historical instant the source is registered, but the
+        # observation has not yet been recorded and must not leak backward.
+        before_observation = self.store.health(
+            "feed-a", as_of_utc="2026-12-05T00:00:00.500000Z",
+        )
         self.assertEqual(stale.state, "OBSERVATION_STALE")
-        self.assertEqual(future.state, "INVALID_FUTURE_OBSERVATION")
+        self.assertEqual(before_observation.state, "NO_OBSERVATION")
 
     def test_observation_history_preserves_reported_evidence(self):
         self.register()
@@ -241,6 +338,18 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.register(disabled, event_id="disabled-register", idempotency_key="disabled-idem")
         status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:10Z")
         self.assertEqual(status.state, "DISABLED")
+
+    def test_timeout_rejects_nonfinite_and_nonpositive_values(self):
+        for value in (True, 0, -1, float("nan"), float("inf"), "10", 10**10000):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(SourceHealthError, "positive_finite_number"):
+                    PersistentSourceRegistry(self.path, timeout_seconds=value)
+
+    def test_source_id_inputs_are_validated_before_database_access(self):
+        for value in ("", "   ", None, 123):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(SourceHealthError, "source_id_must_be_nonempty"):
+                    self.store.get(value)
 
     def test_memory_database_is_rejected(self):
         with self.assertRaisesRegex(SourceHealthError, "file_backed"):

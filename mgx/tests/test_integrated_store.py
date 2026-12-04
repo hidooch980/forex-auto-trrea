@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from mgx.gfimac import CostClass, SourceContract, SourceStatus
+from mgx.mieds import (
+    DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScore,
+    build_entry_map,
+)
+from mgx.source_health import ObservationOutcome
+from mgx.integrated_store import (
+    IntegratedStoreError,
+    MGXIntegratedStore,
+    create_verified_integrated_backup,
+    restore_verified_integrated_backup,
+    verify_integrated_backup,
+)
+
+
+def source():
+    return SourceContract(
+        source_id="feed-a", provider_name="Example Data",
+        source_type="market_data", official_url="https://example.test/data",
+        data_categories=("spot_quote",), terms_reference="https://example.test/terms",
+        cost_class=CostClass.FREE, rate_limit_reference="published quota",
+        coverage=("EURUSD",), auth_method="none", update_cadence_seconds=60,
+        status=SourceStatus.REVIEWED, reviewed_at_utc="2026-12-05T00:00:00Z",
+    )
+
+
+class IntegratedStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.live = self.root / "mgx-integrated.sqlite3"
+        self.store = MGXIntegratedStore(self.live)
+        self.store.phase3.append(
+            event_id="phase3-event-1", event_type="research_artifact",
+            subject_id="EURUSD:H1", actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:01Z",
+            idempotency_key="phase3-idem-1", payload={"offline": True},
+        )
+        self.store.sources.register(
+            source(), event_id="source-event-1", actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:02Z", idempotency_key="source-idem-1",
+        )
+        self.store.sources.observe(
+            source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+            observed_at_utc="2026-12-05T00:00:03Z", latency_ms=50,
+            event_id="health-event-1", actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:04Z", idempotency_key="health-idem-1",
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_both_journals_share_one_file_and_backup_restore_together(self):
+        report = create_verified_integrated_backup(
+            self.store, self.root / "backups" / "mgx.sqlite3"
+        )
+        self.assertTrue(report.both_chains_valid)
+        self.assertEqual(report.phase3_event_count, 1)
+        self.assertEqual(report.source_event_count, 2)
+
+        backup = verify_integrated_backup(report.path)
+        self.assertEqual(backup.phase3_head_hash, report.phase3_head_hash)
+        self.assertEqual(backup.source_head_hash, report.source_head_hash)
+
+        restored_path = self.root / "restore" / "mgx.sqlite3"
+        restored_report = restore_verified_integrated_backup(report.path, restored_path)
+        restored = MGXIntegratedStore(restored_path)
+        self.assertTrue(restored.verify())
+        self.assertEqual(restored.phase3.count, 1)
+        self.assertEqual(restored.sources.event_count, 2)
+        self.assertEqual(restored_report.source_head_hash, report.source_head_hash)
+        self.assertEqual(restored.sources.get("feed-a")[0], 1)
+        self.assertEqual(restored.sources.observation_history("feed-a")[0].latency_ms, 50)
+
+
+    def test_unified_snapshot_and_mieds_scanner_use_store_managed_health(self):
+        entry = build_entry_map(
+            side="BUY", entry_low=1.1, entry_high=1.101,
+            ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
+            take_profits=(1.103,), transaction_cost_price=0.0001,
+            setup_expires_at_utc="2026-12-05T01:00:00Z",
+        )
+        evidence = Evidence(
+            "e-feed-a", "price", "source-backed price evidence",
+            ("feed-a",), "2026-12-05T00:00:10Z", "M5", DataVerdict.PASS,
+        )
+        candidate = Opportunity(
+            "integrated-candidate", "EURUSD", MarketKind.SPOT_FX, "BUY",
+            "strategy-v1", "BREAKOUT", "2026-12-05T00:00:10Z",
+            DataVerdict.PASS, entry,
+            OpportunityScore(85.0, "UNVALIDATED_BASELINE", ()),
+            (evidence,), (), ("close below 1.099",), "BULLISH", "M5",
+            "LOW", "GOOD", "APPROVED", "APPROVED",
+        )
+
+        registry, health = self.store.gfimac_snapshot(
+            as_of_utc="2026-12-05T00:00:30Z"
+        )
+        self.assertEqual(registry.get("feed-a").source_id, "feed-a")
+        self.assertEqual(health["feed-a"], "RECENT_SUCCESS_REPORTED")
+
+        report = self.store.scan_opportunities(
+            (candidate,), now_utc="2026-12-05T00:00:30Z",
+            trigger_confirmations={"integrated-candidate": True},
+        )
+        self.assertEqual(
+            report.best_opportunities[0].disposition,
+            "CANDIDATE_FOR_HUMAN_REVIEW",
+        )
+
+    def test_unified_mieds_adapter_rejects_caller_health_override(self):
+        with self.assertRaisesRegex(IntegratedStoreError, "store_managed"):
+            self.store.scan_opportunities(
+                (), now_utc="2026-12-05T00:00:30Z",
+                trigger_confirmations={}, source_health_state_by_id={},
+            )
+
+    def test_unified_gfimac_adapter_rejects_caller_snapshot_override(self):
+        with self.assertRaisesRegex(IntegratedStoreError, "store_managed"):
+            self.store.fuse_evidence(
+                (), as_of_utc="2026-12-05T00:00:30Z",
+                policies={}, source_health_by_id={},
+            )
+
+    def test_integrated_backup_refuses_overwrite(self):
+        backup = self.root / "backup.sqlite3"
+        create_verified_integrated_backup(self.store, backup)
+        with self.assertRaisesRegex(IntegratedStoreError, "exists_refusing_overwrite"):
+            create_verified_integrated_backup(self.store, backup)
+
+    def test_integrated_backup_detects_tampering_in_either_chain(self):
+        backup = self.root / "backup.sqlite3"
+        create_verified_integrated_backup(self.store, backup)
+        conn = sqlite3.connect(backup)
+        try:
+            conn.execute("DROP TRIGGER source_events_no_update")
+            conn.execute("UPDATE source_events SET payload_json='{}' WHERE sequence=1")
+            conn.commit()
+        finally:
+            conn.close()
+        with self.assertRaises(IntegratedStoreError):
+            verify_integrated_backup(backup)
+
+    def test_restore_refuses_tampered_backup_and_preserves_no_target(self):
+        backup = self.root / "backup.sqlite3"
+        create_verified_integrated_backup(self.store, backup)
+        conn = sqlite3.connect(backup)
+        try:
+            conn.execute("DROP TRIGGER mgx_events_no_update")
+            conn.execute("UPDATE mgx_events SET payload_json='{}' WHERE sequence=1")
+            conn.commit()
+        finally:
+            conn.close()
+        target = self.root / "restore.sqlite3"
+        with self.assertRaises(IntegratedStoreError):
+            restore_verified_integrated_backup(backup, target)
+        self.assertFalse(target.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
