@@ -1,0 +1,150 @@
+import tempfile
+import unittest
+import sqlite3
+from pathlib import Path
+
+from mgx.phase3_runtime import (
+    Phase3Journal, Phase3StoreError, IdempotencyConflict, GENESIS_HASH,
+)
+
+
+class Phase3JournalTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "mgx.sqlite3"
+        self.store = Phase3Journal(self.path)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def add(self, **overrides):
+        values = {
+            "event_id": "evt-1", "event_type": "research_artifact",
+            "subject_id": "EURUSD:H1", "actor_ref": "local-operator",
+            "recorded_at_utc": "2026-12-04T10:00:00Z",
+            "idempotency_key": "idem-1",
+            "payload": {"source_ids": ["feed-a"], "claims": ["test"],
+                        "limitations": ["offline fixture"]},
+        }
+        values.update(overrides)
+        return self.store.append(**values)
+
+    def test_append_persists_across_reopen_and_verifies(self):
+        event = self.add()
+        reopened = Phase3Journal(self.path)
+        self.assertEqual(reopened.count, 1)
+        self.assertEqual(reopened.list_events()[0], event)
+        self.assertTrue(reopened.verify())
+        self.assertEqual(reopened.head_hash, event.event_hash)
+
+    def test_synchronous_full_is_applied_to_every_connection(self):
+        conn = sqlite3.connect(self.path)
+        try:
+            self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+        finally:
+            conn.close()
+        journal_conn = self.store._connect()
+        try:
+            self.assertEqual(journal_conn.execute("PRAGMA synchronous").fetchone()[0], 2)
+        finally:
+            journal_conn.close()
+
+    def test_readiness_degrades_when_chain_is_tampered(self):
+        self.add()
+        conn = sqlite3.connect(self.path)
+        try:
+            conn.execute("DROP TRIGGER mgx_events_no_update")
+            conn.execute("UPDATE mgx_events SET payload_json=? WHERE sequence=1",
+                         ('{"tampered":true}',))
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertFalse(self.store.verify())
+        status = self.store.readiness()
+        self.assertFalse(status["journal_chain_valid"])
+        self.assertEqual(status["local_journal"], "degraded")
+        self.assertFalse(status["live_trading"])
+
+    def test_idempotent_retry_returns_original_event(self):
+        first = self.add()
+        second = self.add()
+        self.assertEqual(first, second)
+        self.assertEqual(self.store.count, 1)
+
+    def test_reused_idempotency_key_with_different_payload_is_rejected(self):
+        self.add()
+        with self.assertRaises(IdempotencyConflict):
+            self.add(payload={"different": True})
+
+    def test_duplicate_event_id_with_new_key_is_rejected(self):
+        self.add()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add(idempotency_key="idem-2")
+
+    def test_event_types_that_could_execute_are_rejected(self):
+        with self.assertRaises(Phase3StoreError):
+            self.add(event_type="live_order")
+
+    def test_non_finite_payload_is_rejected(self):
+        with self.assertRaises(Phase3StoreError):
+            self.add(payload={"bad": float("nan")})
+
+    def test_non_utc_timestamp_is_rejected(self):
+        with self.assertRaises(Phase3StoreError):
+            self.add(recorded_at_utc="2026-12-04T10:00:00+02:00")
+
+    def test_actor_attribution_is_required_but_not_authentication(self):
+        with self.assertRaises(Phase3StoreError):
+            self.add(actor_ref="")
+        status = self.store.readiness()
+        self.assertEqual(status["authentication_provider"], "not_integrated")
+        self.assertFalse(status["live_trading"])
+
+    def test_sql_update_and_delete_are_blocked(self):
+        self.add()
+        conn = sqlite3.connect(self.path)
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("UPDATE mgx_events SET subject_id='tampered' WHERE sequence=1")
+        conn.rollback()
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("DELETE FROM mgx_events WHERE sequence=1")
+        conn.rollback()
+        conn.close()
+        self.assertTrue(self.store.verify())
+
+    def test_hash_chain_and_pagination(self):
+        self.add()
+        self.add(event_id="evt-2", idempotency_key="idem-2")
+        self.assertEqual(len(self.store.list_events(limit=1)), 1)
+        self.assertEqual(self.store.list_events(after_sequence=1)[0].sequence, 2)
+        self.assertTrue(self.store.verify())
+        self.assertEqual(self.store.head_hash != GENESIS_HASH, True)
+
+    def test_invalid_page_bounds_fail_closed(self):
+        with self.assertRaises(Phase3StoreError):
+            self.store.list_events(limit=1001)
+        with self.assertRaises(Phase3StoreError):
+            self.store.list_events(after_sequence=-1)
+
+    def test_phase2_service_output_is_recorded_with_service_identity(self):
+        event = self.store.record_service_output(
+            service="stress_testing", event_id="stress-1", subject_id="portfolio-1",
+            actor_ref="local-operator", recorded_at_utc="2026-12-04T10:00:00Z",
+            idempotency_key="stress-idem", result={"scenario": "rate_shock", "loss_pct": 2.5},
+        )
+        self.assertEqual(event.event_type, "stress_test")
+        self.assertEqual(event.payload["service"], "stress_testing")
+        self.assertTrue(self.store.verify())
+
+    def test_tuple_payload_is_normalized_before_hashing(self):
+        self.add(payload={"source_ids": ("feed-a", "feed-b"), "claims": ["test"],
+                          "limitations": ["offline"]})
+        self.assertTrue(self.store.verify())
+
+    def test_memory_database_is_rejected_to_prevent_false_durability(self):
+        with self.assertRaises(Phase3StoreError):
+            Phase3Journal(":memory:")
+
+
+if __name__ == "__main__":
+    unittest.main()
