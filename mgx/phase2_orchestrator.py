@@ -35,6 +35,19 @@ class JournalContext:
     idempotency_key: str
 
 
+class Phase2PersistenceError(RuntimeError):
+    """Journal failure carrying the already-computed result for safe retry."""
+
+    def __init__(self, service: str, context: JournalContext, result: Any):
+        super().__init__(
+            f"Phase 2 {service} result was computed but not journaled; "
+            "retain result and retry persist_result with the same context"
+        )
+        self.service = service
+        self.context = context
+        self.result = result
+
+
 class Phase2JournaledOrchestrator:
     """Call Phase 2 producers and append each returned result to Phase 3.
 
@@ -49,7 +62,10 @@ class Phase2JournaledOrchestrator:
             raise TypeError("journal must be a Phase3Journal")
         self.journal = journal
 
-    def _persist(self, service: str, context: JournalContext, result: Any) -> StoredEvent:
+    def persist_result(
+        self, service: str, context: JournalContext, result: Any,
+    ) -> StoredEvent:
+        """Retry persistence of an already-computed result without rerunning it."""
         if not isinstance(context, JournalContext):
             raise TypeError("context must be JournalContext")
         return record_phase2_result(
@@ -62,6 +78,12 @@ class Phase2JournaledOrchestrator:
             idempotency_key=context.idempotency_key,
             result=result,
         )
+
+    def _persist(self, service: str, context: JournalContext, result: Any) -> StoredEvent:
+        try:
+            return self.persist_result(service, context, result)
+        except Exception as exc:
+            raise Phase2PersistenceError(service, context, result) from exc
 
     def asset_transition(
         self, registry: AssetLifecycleRegistry, *, context: JournalContext,
