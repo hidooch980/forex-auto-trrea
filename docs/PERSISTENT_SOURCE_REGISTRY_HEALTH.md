@@ -1,0 +1,63 @@
+# Persistent Source Registry & Data Health Monitor — MGX v1
+
+## Scope and status
+
+This phase adds an offline persistence primitive for source metadata revisions and caller-reported health observations. It does **not** connect to a provider, perform a network health check, poll continuously, schedule a worker, establish licensing rights, or claim a feed is live.
+
+Capability status:
+- Source metadata: **implemented locally** with versioned, compare-and-swap revisions.
+- Revision history: **implemented locally** as append-only hash-chained SQLite events.
+- Health observations: **implemented as caller-submitted evidence**, not autonomous monitoring.
+- Freshness state: **implemented deterministically** from observation time and an explicit threshold (default: three times the source's declared cadence).
+- Provider connectivity, live collection, alert delivery, external checkpointing, protected backup, and production deployment: **not implemented**.
+
+## Data and invariants
+
+### Source revisions
+
+Each source revision stores source ID, provider name and type, official HTTPS URL and terms reference, data categories and coverage, cost class, rate-limit reference, declared cadence, auth-method description (never a credential), review status and review timestamp.
+
+Revision writes require expected_revision. The current revision comparison and append happen inside one SQLite BEGIN IMMEDIATE transaction. This prevents two concurrent writers from both committing the same next revision. Revision 1 is the initial registration. Revision history is never overwritten.
+
+CONNECTED is rejected by this offline registry because no provider adapter exists to substantiate that status. The registry does not upgrade a source to REVIEWED or CONNECTED automatically.
+
+### Health observations
+
+A caller may append a SUCCESS or FAILURE observation with source ID, observed UTC time and journal-recorded UTC time, measured latency for success, short error code for failure, event ID, actor reference and idempotency key.
+
+The API does not accept response bodies, headers, tokens, passwords, API keys, or arbitrary diagnostic blobs. actor_ref is attribution only, not authenticated identity.
+
+Health states:
+- NO_OBSERVATION: no observation exists.
+- RECENT_SUCCESS_REPORTED: latest observation is a recent caller-reported success.
+- FAILURE_REPORTED: latest observation is a recent caller-reported failure.
+- OBSERVATION_STALE: latest observation exceeds the threshold.
+- INVALID_FUTURE_OBSERVATION: latest observation is later than the requested as-of time.
+
+The state names intentionally say “reported”; they are not proof of provider availability. Failure counts and observation counts are descriptive only. No observation is synthesized when a source has no caller.
+
+### Persistence and integrity
+
+The SQLite store uses WAL mode, synchronous=FULL on every connection, atomic transactions, unique event IDs and idempotency keys, append-only triggers, canonical finite JSON, and a SHA-256 event chain. verify() detects ordinary chain/payload tampering and sequence gaps.
+
+A privileged filesystem/database owner can still replace the database and recompute its chain. Production-grade tamper resistance therefore still requires independently protected backups and externally anchored checkpoints. This phase does not provide either.
+
+## Use boundary
+
+- Keep credentials in an approved secret manager only if one is later explicitly authorized; never put credentials in this registry, Git, event payloads, logs, or CI artifacts.
+- Do not use CI as a continuous market-data runtime.
+- Do not mark a provider connected based on a configuration entry or a successful unit test.
+- Do not feed a caller-reported health state into a trade permission without independent source, freshness, licensing, and risk gates.
+- Live orders remain disabled. This module has no order API or account permission API.
+
+## Required future work before production claims
+
+1. Explicit approval and selection of each data provider, rights, cost, rate limits, geography and retention policy.
+2. An authorized runtime for scheduled collection and authenticated provider checks.
+3. Secret management and rotation, network controls, provider-specific parsers and schema validation.
+4. Independently anchored journal checkpoints, protected backups, restore drills and recovery objectives.
+5. Authenticated operator identity, signed scoped approvals, independent security veto and alert delivery.
+6. Integration tests against provider sandboxes or approved fixtures, failure injection, clock-skew tests and operational monitoring.
+7. End-to-end MIEDS/GFIMAC freshness enforcement and historical replay without lookahead.
+
+Until those items are separately implemented and verified, the capability remains local/offline and non-production.
