@@ -58,6 +58,7 @@ class MGXLocalStoreTests(unittest.TestCase):
         self.populate()
         before = self.store.verify()
         self.assertTrue(before.valid)
+        self.assertNotEqual(Path(self.store.journal.path).resolve(), Path(self.store.sources.path).resolve())
         backup = self.root / "backups" / "mgx.sqlite3"
         report = self.store.create_backup(backup)
         self.assertEqual(report.event_count, 1)
@@ -83,7 +84,7 @@ class MGXLocalStoreTests(unittest.TestCase):
         self.populate()
         backup = self.root / "backup.sqlite3"
         self.store.create_backup(backup)
-        conn = sqlite3.connect(backup)
+        conn = sqlite3.connect(backup / "source_registry.sqlite3")
         try:
             conn.execute("DROP TRIGGER source_events_no_update")
             conn.execute("UPDATE source_events SET payload_json='{}' WHERE sequence=1")
