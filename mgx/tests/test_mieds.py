@@ -3,9 +3,9 @@ import unittest
 from pathlib import Path
 
 from mgx.mieds import (
-    DataVerdict, FinalDecision, MarketKind, OpportunityScore, PairReturn, TimeframeObservation,
+    DataVerdict, FinalDecision, MarketKind, MarketFeedContract, OpportunityScore, PairReturn, TimeframeObservation,
     QuoteObservation, SourceStamp, SetupState, MIEDSError, build_entry_map,
-    assess_multi_timeframe, calculate_currency_strength, compare_quotes, final_decision, score_opportunity,
+    assess_multi_timeframe, calculate_currency_strength, compare_quotes, final_decision, load_quotes_from_phase3_journal, score_opportunity,
     transition_setup, validate_quote, persist_lifecycle_event,
 )
 from mgx.phase3_runtime import Phase3Journal
@@ -20,6 +20,40 @@ def quote(source, bid, ask, *, market=MarketKind.SPOT_FX, contract="EURUSD.SPOT"
 
 
 class MIEDSDataTests(unittest.TestCase):
+    def test_phase3_mt5_quote_adapter_requires_explicit_contract_mapping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal=Phase3Journal(Path(tmp)/"mieds.sqlite")
+            journal.append(event_id="q1",event_type="market_data_quote",
+                subject_id="Demo-Server:EURUSD",actor_ref="test",
+                recorded_at_utc="2026-12-04T10:00:01Z",idempotency_key="q1",
+                payload={"quality":"VALID","broker_server":"Demo-Server","symbol":"EURUSD",
+                    "source":"MT5_TERMINAL","source_time_utc":"2026-12-04T10:00:00Z",
+                    "received_utc":"2026-12-04T10:00:01Z","bid":1.1,"ask":1.1002})
+            result=load_quotes_from_phase3_journal(journal,feed_contracts={
+                "Demo-Server:EURUSD":MarketFeedContract("FX:EURUSD",MarketKind.SPOT_FX,
+                    "DEMO-EURUSD-SPOT","mt5-csv-v1","owner-approved-local-terminal")})
+            self.assertEqual(len(result.quotes),1)
+            verdict,reasons=validate_quote(result.quotes[0],
+                now_utc="2026-12-04T10:00:02Z",max_age_seconds=5)
+            self.assertEqual(verdict,DataVerdict.PASS)
+            self.assertEqual(reasons,())
+
+    def test_phase3_mt5_quote_adapter_skips_unmapped_feed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal=Phase3Journal(Path(tmp)/"mieds.sqlite")
+            journal.append(event_id="q1",event_type="market_data_quote",
+                subject_id="Demo-Server:EURUSD",actor_ref="test",
+                recorded_at_utc="2026-12-04T10:00:01Z",idempotency_key="q1",
+                payload={"quality":"VALID","broker_server":"Demo-Server","symbol":"EURUSD",
+                    "source":"MT5_TERMINAL","source_time_utc":"2026-12-04T10:00:00Z",
+                    "received_utc":"2026-12-04T10:00:01Z","bid":1.1,"ask":1.1002})
+            result=load_quotes_from_phase3_journal(journal,feed_contracts={
+                "Demo-Server:GBPUSD":MarketFeedContract("FX:GBPUSD",MarketKind.SPOT_FX,
+                    "DEMO-GBPUSD-SPOT","mt5-csv-v1","owner-approved-local-terminal")})
+            self.assertEqual(result.quotes,())
+            self.assertEqual(result.rows_skipped,1)
+            self.assertIn("feed_contract_mapping_missing",result.skip_reasons[0])
+
     def test_quote_passes_with_provenance_and_freshness(self):
         verdict,reasons=validate_quote(quote("feed-a",1.1,1.1002),
                                        now_utc="2026-12-04T10:00:02Z",
