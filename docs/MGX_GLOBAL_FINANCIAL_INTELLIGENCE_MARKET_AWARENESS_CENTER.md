@@ -51,7 +51,7 @@ Validation enforces:
 - required provenance and explicit market scope.
 - no claim of rights/official status when rights basis is unverified.
 
-SourceContract records provider, HTTPS reference, categories, terms, cost class, quota reference, coverage, auth method, cadence and review/connection timestamps. Registration is not source verification. A source only becomes REVIEWED/CONNECTED through explicit reviewed metadata; this implementation does not independently authenticate the provider or establish contractual rights.
+SourceContract records provider, HTTPS reference, categories, terms, cost class, quota reference, coverage, auth method, cadence and review/connection timestamps. Registration is not source verification. A source only becomes REVIEWED/CONNECTED through explicit reviewed metadata; this implementation does not independently authenticate the provider or establish contractual rights. Evidence fusion requires a registered source; absent or unknown source IDs are UNVERIFIED and excluded. Enum values, IANA timezone names, HTTPS URLs without embedded credentials and numeric conflict tolerances are validated strictly.
 
 FreshnessPolicy is category-specific. There is deliberately no universal "live" threshold. Callers must provide category-appropriate age limits.
 
