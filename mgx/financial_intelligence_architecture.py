@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from datetime import datetime, timezone
+import re
 from typing import Iterable
 
 
@@ -61,7 +63,7 @@ ENGINE_CONTRACTS = (
         ("rule_breach", "unknown_rule_version", "missing_account_state"),
         "Extend existing FTMO/compliance module into provider-neutral rule packs; no duplicate account ledger."),
     EngineContract("SUPREME", "Supreme Financial Council", "OMNIBRAIN",
-        ImplementationState.PARTIAL, ("mgx/omnibrain.py", "mgx/omnibrain_runtime.py", "mgx/pre_trade_council.py (PR #16 candidate)"),
+        ImplementationState.PARTIAL, ("mgx/omnibrain.py", "mgx/omnibrain_runtime.py"),
         ("research_dossier", "desk_outputs", "dissent_records", "independent_reviews"),
         ("deliberation_record", "minority_report", "human_review_disposition"),
         ("missing_seat", "missing_evidence", "unresolved_material_conflict"),
@@ -133,7 +135,7 @@ ENGINE_CONTRACTS = (
         ("identity_untrusted", "reviewer_conflict", "hard_risk_flag", "compliance_unknown"),
         "One independent gate with veto authority; never duplicate or subordinate it to coordinator."),
     EngineContract("ADVERSARIAL", "Adversarial Decision Council", "OMNIBRAIN",
-        ImplementationState.PARTIAL, ("mgx/omnibrain.py", "mgx/omnibrain_runtime.py", "mgx/think_tank.py", "mgx/pre_trade_council.py (PR #16 candidate)"),
+        ImplementationState.PARTIAL, ("mgx/omnibrain.py", "mgx/omnibrain_runtime.py", "mgx/think_tank.py"),
         ("bull_case", "bear_case", "red_team_findings", "source_counterevidence"),
         ("challenge_record", "dissent_preserved", "judge_summary"),
         ("critic_missing", "counterevidence_unanswered", "judge_conflict"),
@@ -184,6 +186,16 @@ def validate_engine_registry(contracts: Iterable[EngineContract] = ENGINE_CONTRA
             raise ValueError(f"{row.engine_id}: duplicate policy is required")
 
 
+def _valid_utc_timestamp(value: str) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None and parsed.utcoffset() == timezone.utc.utcoffset(parsed)
+
+
 def evaluate_research_gate(packet: ResearchPacket) -> ResearchGateResult:
     """Return research disposition only. This function can never authorize orders."""
     reasons: list[str] = []
@@ -192,6 +204,10 @@ def evaluate_research_gate(packet: ResearchPacket) -> ResearchGateResult:
         packet.dataset_hash, packet.proposer_identity_id,
     )):
         reasons.append("identity_or_dataset_metadata_missing")
+    if not _valid_utc_timestamp(packet.as_of_utc):
+        reasons.append("as_of_must_be_valid_utc")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", packet.dataset_hash or ""):
+        reasons.append("dataset_hash_must_be_sha256")
     if not packet.source_ids or not packet.evidence_ids:
         reasons.append("source_or_evidence_missing")
     if packet.data_quality != "PASS":
