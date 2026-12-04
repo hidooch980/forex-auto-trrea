@@ -23,7 +23,7 @@ This is a machine-readable governance blueprint with deterministic policy tests.
 | G13 | Counterparty Intelligence | Broker Intelligence | Counterparty dossiers and concentration maps |
 | G14 | Portfolio Command | Portfolio Risk | Portfolio risk snapshots and capital scenarios |
 
-Each capability maps to existing C01–C20 cross-cutting control domains. The registry avoids creating a second market-hall router or duplicating the seven-institution and twelve-hall taxonomy.
+Each capability maps to existing C01–C20 cross-cutting control domains. An explicit ownership bridge maps all 14 capability owners to the canonical D01–D12 departments, S01–S10 shared services or the ARIAN_PRIME command role. D12 is reserved exclusively for independent oversight. Automated integration validation rejects unknown owners and control IDs. The registry avoids creating a second market-hall router or duplicating the seven-institution and twelve-hall taxonomy.
 
 ## Command and independence
 
