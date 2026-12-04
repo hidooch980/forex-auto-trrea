@@ -44,6 +44,13 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
 
+## MGX Global Financial Intelligence & Market Awareness Center (GFIMAC)
+
+- [GFIMAC architecture](docs/MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md): 20 canonical intelligence domains, unified source/data contracts, category-specific freshness, quality states, conflict detection and deterministic evidence fusion.
+- Contract implementation: `mgx/gfimac.py`; dedicated tests: `mgx/tests/test_gfimac.py`.
+- GFIMAC is an offline evidence layer, not a connected market-data service. It reuses MIEDS, Broker Intelligence, Quant, Portfolio Risk, Account Survival, OMNIBRAIN and the Phase 3 journal as canonical domain owners.
+- Provider adapters, licensed live feeds, always-on scheduling, news/COT/options/sentiment providers and live broker connections are not included. No live execution permission is created.
+
 ## MGX Market Intelligence & Entry Discovery System (MIEDS)
 
 - [MIEDS technical architecture](docs/MGX_MIEDS_MARKET_INTELLIGENCE_ENTRY_DISCOVERY.md): 15 data-collection domains, multi-source contract-aware validation, currency strength, entry mapping, evidence, scoring, lifecycle and 15 council seat contracts.
