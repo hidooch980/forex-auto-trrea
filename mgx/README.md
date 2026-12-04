@@ -11,6 +11,7 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `brokers.py`: evidence-backed broker/legal-entity due diligence, weighted research scoring, stale-evidence handling, hard-stop classification and disabled MT5 handoff.
 - `execution_lab.py`: offline CSV parser and stratified execution metrics for spread, directional slippage, rejects/requotes and latency; suppresses rankings and flags insufficient samples.
 - `market_structure.py`: offline Order Block and support/resistance trendline candidates from supplied OHLCV; confirmed pivots prevent premature use, third-touch validation is explicit, and every output is research-only (never an order signal).
+- `analysis_units.py`: independent volatility, regime, relative-volume, liquidity-sweep, confirmed-structure-break and multi-timeframe comparison units. Outputs are descriptive measurements/candidates, not entries or votes.
 - `tests/`: deterministic synthetic fixtures; no real market data.
 
 ## Governance integration contract
@@ -49,7 +50,7 @@ Live order actions are always denied by this foundation, even if a caller suppli
 - A zone touch, mitigation, invalidation, trendline touch or break is not a standalone entry/exit instruction.
 - No data provider, chart terminal, broker or order route is connected.
 
-See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`.
+See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md` and `docs/MGX_ADVANCED_ANALYSIS_UNITS.md`.
 
 ## Run tests
 
