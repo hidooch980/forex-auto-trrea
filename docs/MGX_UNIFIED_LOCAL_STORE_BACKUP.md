@@ -1,0 +1,34 @@
+# MGX Unified Local Store and Verified Backup
+
+## Purpose
+
+The local persistence boundary coordinates two independently hash-chained append-only ledgers in one SQLite database file:
+
+- Phase 3 research and operational events (`mgx_events`)
+- Source Registry revisions and caller-reported health observations (`source_events`)
+
+Use `MGXLocalStore(path)` as the composition root. It opens both ledgers against the same file and exposes a combined integrity report. Existing lower-level APIs remain available for compatibility.
+
+## Backup and recovery
+
+- `MGXLocalStore.create_backup(destination)` refuses to run if either ledger fails integrity verification.
+- Backup uses SQLite's online backup API, so both tables and their triggers are captured in one consistent database snapshot.
+- The backup verifier checks SQLite integrity, Phase 3 chain, source registry chain, and append-only triggers for both ledgers when present.
+- The report includes both event counts and both chain heads.
+- Restore is non-destructive: `MGXLocalStore.restore_to_new_path(backup, destination)` refuses an existing destination and verifies both ledgers after restore.
+- A Phase 3-only database remains supported; source-registry fields in its backup report are absent/zero.
+
+## Important boundaries
+
+- The two event chains are independently verifiable; this does not create a cross-ledger atomic transaction. A business operation that must atomically write both ledgers still needs a dedicated transaction boundary.
+- A local privileged filesystem owner can replace the whole SQLite file and its chains. Production-grade tamper resistance requires an independently protected, externally anchored checkpoint and a separately protected backup destination.
+- This is local/offline storage. It does not provide remote replication, a scheduler, live source polling, alert delivery, provider authentication, broker access, or always-on operation.
+- Health observations remain caller-reported, not proof of network reachability.
+- No live order or execution capability is added.
+
+## Acceptance checks
+
+- One backup contains both Phase 3 and Source Registry event histories.
+- Restored database verifies both chains and reproduces source health state.
+- Tampering with the source registry payload or removing its append-only trigger causes backup verification to fail.
+- Existing Phase 3-only backup and restore behavior remains supported.
