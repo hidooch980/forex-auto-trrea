@@ -155,6 +155,34 @@ class OmniBrainRuntimeTests(unittest.TestCase):
             )
         self.assertTrue(self.journal.verify())
 
+    def test_forecast_resolution_requires_later_time_and_independent_sources(self):
+        self.coordinator.record_forecast(
+            forecast_id="f-provenance", subject_id="EURUSD", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:03:00Z", horizon="24h",
+            event_definition="provenance fixture", probability=0.6,
+            source_ids=["forecast-source"], dataset_hash="a" * 64, baseline_probability=0.5,
+        )
+        with self.assertRaises(OmniBrainValidationError):
+            self.coordinator.resolve_forecast(
+                forecast_id="f-provenance", outcome=1, actor_ref="reviewer",
+                recorded_at_utc="2026-12-04T10:02:00Z",
+                resolution_source_ids=["independent-resolution-source"],
+            )
+        with self.assertRaises(OmniBrainValidationError):
+            self.coordinator.resolve_forecast(
+                forecast_id="f-provenance", outcome=1, actor_ref="reviewer",
+                recorded_at_utc="2026-12-05T10:03:00Z",
+                resolution_source_ids=["forecast-source"],
+            )
+        with self.assertRaises(OmniBrainValidationError):
+            self.coordinator.record_forecast(
+                forecast_id="f-duplicate-sources", subject_id="EURUSD", actor_ref="local-test",
+                recorded_at_utc="2026-12-04T10:03:00Z", horizon="24h",
+                event_definition="duplicate source fixture", probability=0.6,
+                source_ids=["same-source", "same-source"],
+                dataset_hash="a" * 64, baseline_probability=0.5,
+            )
+
     def test_forecast_metrics_use_resolved_events_and_baseline(self):
         for index in range(30):
             forecast_id = f"forecast-{index}"
