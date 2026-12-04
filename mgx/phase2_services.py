@@ -105,7 +105,7 @@ class AssetLifecycleRegistry:
                 raise ValueError(f"{field} is required")
         if record.status is not AssetStatus.DRAFT:
             raise ValueError("new asset proposals must start in DRAFT")
-        if not record.source_ids or any(not isinstance(x, str) or not x.strip() for x in record.source_ids):
+        if not isinstance(record.source_ids, tuple) or not record.source_ids or any(not isinstance(x, str) or not x.strip() for x in record.source_ids):
             raise ValueError("at least one non-empty source_id is required")
         if len(set(record.source_ids)) != len(record.source_ids):
             raise ValueError("source_ids must be unique")
@@ -124,7 +124,7 @@ class AssetLifecycleRegistry:
         key = asset_id.casefold() if isinstance(asset_id, str) else ""
         if key not in self._records:
             raise ValueError("unknown asset_id")
-        if not event_id or event_id in self._event_ids:
+        if not isinstance(event_id, str) or not event_id.strip() or event_id in self._event_ids:
             raise ValueError("event_id must be unique and non-empty")
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("transition reason is required")
@@ -197,7 +197,6 @@ class PortfolioExposureSummary:
     gross_long: float
     gross_short: float
     gross_stop_risk: float
-    net_directional_notional: float
     by_market: tuple[tuple[str, float], ...]
     warnings: tuple[str, ...]
 
@@ -209,15 +208,11 @@ def aggregate_exposures(exposures: Iterable[Exposure]) -> PortfolioExposureSumma
         raise ValueError("at least one exposure is required")
     gross_long = gross_short = gross_risk = 0.0
     by_market: dict[str, float] = {}
-    seen: set[str] = set()
     for row in rows:
         if not isinstance(row, Exposure):
             raise ValueError("all exposures must be Exposure records")
         if not row.asset_id or not row.market or row.side not in {"long", "short"}:
             raise ValueError("exposure identity, market and side are required")
-        if row.asset_id in seen:
-            raise ValueError("duplicate asset_id exposure; aggregate upstream by position identity")
-        seen.add(row.asset_id)
         notional = _finite("notional", row.notional, strictly_positive=True)
         risk = _finite("stop_risk", row.stop_risk, minimum=0)
         if row.side == "long":
@@ -231,7 +226,6 @@ def aggregate_exposures(exposures: Iterable[Exposure]) -> PortfolioExposureSumma
     return PortfolioExposureSummary(
         gross_notional=gross_long + gross_short, gross_long=gross_long,
         gross_short=gross_short, gross_stop_risk=gross_risk,
-        net_directional_notional=gross_long - gross_short,
         by_market=tuple(sorted(by_market.items())), warnings=warnings,
     )
 
@@ -371,6 +365,8 @@ class ModelRiskRegistry:
         self.min_sample = min_sample
         self.max_calibration_error = _finite("max_calibration_error", max_calibration_error, minimum=0)
         self.max_drawdown_pct = _finite("max_drawdown_pct", max_drawdown_pct, minimum=0)
+        if self.max_calibration_error > 1.0 or self.max_drawdown_pct > 100.0:
+            raise ValueError("calibration threshold must be <= 1 and drawdown threshold <= 100 percent")
         self._models: dict[tuple[str, str], ModelCard] = {}
 
     @property
@@ -382,12 +378,19 @@ class ModelRiskRegistry:
             raise ValueError("new model cards must begin in RESEARCH")
         if not card.model_id or not card.version or not card.algorithm_hash:
             raise ValueError("model identity and algorithm hash are required")
-        if not card.dataset_ids or len(set(card.dataset_ids)) != len(card.dataset_ids):
+        if (not isinstance(card.dataset_ids, tuple) or not card.dataset_ids
+                or any(not isinstance(x, str) or not x.strip() for x in card.dataset_ids)
+                or len(set(card.dataset_ids)) != len(card.dataset_ids)):
             raise ValueError("unique dataset provenance is required")
+        if (not isinstance(card.algorithm_hash, str) or len(card.algorithm_hash) != 64
+                or any(char not in "0123456789abcdef" for char in card.algorithm_hash.lower())):
+            raise ValueError("algorithm_hash must be a 64-character SHA-256 hex digest")
         if isinstance(card.sample_count, bool) or not isinstance(card.sample_count, int) or card.sample_count < 0:
             raise ValueError("sample_count must be a nonnegative integer")
-        _finite("calibration_error", card.calibration_error, minimum=0)
-        _finite("max_drawdown_pct", card.max_drawdown_pct, minimum=0)
+        calibration = _finite("calibration_error", card.calibration_error, minimum=0)
+        drawdown = _finite("max_drawdown_pct", card.max_drawdown_pct, minimum=0)
+        if calibration > 1.0 or drawdown > 100.0:
+            raise ValueError("calibration_error must be <= 1 and max_drawdown_pct <= 100")
         key = (card.model_id, card.version)
         if key in self._models:
             raise ValueError("model version already exists")
@@ -465,6 +468,8 @@ class ResearchLibrary:
         if not topic or not topic.strip():
             raise ValueError("topic is required")
         _utc(as_of_utc)
+        if any(isinstance(value, (str, bytes)) for value in (source_ids, claims, limitations)):
+            raise ValueError("source_ids, claims and limitations must be collections, not strings")
         sources, claim_rows, limit_rows = tuple(source_ids), tuple(claims), tuple(limitations)
         if not sources or any(not isinstance(x, str) or not x.strip() for x in sources):
             raise ValueError("at least one valid source_id is required")
