@@ -284,15 +284,16 @@ def fuse_evidence(
     exceeds the explicit category tolerance. Non-numeric values must match.
     """
     rows = tuple(records)
-    seen: set[str] = set()
-    assessed: list[tuple[DataRecord, DataStatus]] = []
-    rejected: list[str] = []
+    counts: dict[str, int] = {}
     for row in rows:
         row.validate()
-        if row.record_id in seen:
-            rejected.append(row.record_id)
+        counts[row.record_id] = counts.get(row.record_id, 0) + 1
+    duplicate_ids = {record_id for record_id, count in counts.items() if count > 1}
+    assessed: list[tuple[DataRecord, DataStatus]] = []
+    rejected: list[str] = sorted(duplicate_ids)
+    for row in rows:
+        if row.record_id in duplicate_ids:
             continue
-        seen.add(row.record_id)
         policy = policies.get(row.category)
         if policy is None:
             rejected.append(row.record_id)
