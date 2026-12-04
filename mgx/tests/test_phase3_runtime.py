@@ -98,6 +98,25 @@ class Phase3JournalTests(unittest.TestCase):
         with self.assertRaises(Phase3StoreError):
             self.store.list_events(after_sequence=-1)
 
+    def test_phase2_service_output_is_recorded_with_service_identity(self):
+        event = self.store.record_service_output(
+            service="stress_testing", event_id="stress-1", subject_id="portfolio-1",
+            actor_ref="local-operator", recorded_at_utc="2026-12-04T10:00:00Z",
+            idempotency_key="stress-idem", result={"scenario": "rate_shock", "loss_pct": 2.5},
+        )
+        self.assertEqual(event.event_type, "stress_test")
+        self.assertEqual(event.payload["service"], "stress_testing")
+        self.assertTrue(self.store.verify())
+
+    def test_tuple_payload_is_normalized_before_hashing(self):
+        self.add(payload={"source_ids": ("feed-a", "feed-b"), "claims": ["test"],
+                          "limitations": ["offline"]})
+        self.assertTrue(self.store.verify())
+
+    def test_memory_database_is_rejected_to_prevent_false_durability(self):
+        with self.assertRaises(Phase3StoreError):
+            Phase3Journal(":memory:")
+
 
 if __name__ == "__main__":
     unittest.main()
