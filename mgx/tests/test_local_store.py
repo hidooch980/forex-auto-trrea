@@ -9,7 +9,6 @@ from pathlib import Path
 
 from mgx.gfimac import CostClass, SourceContract, SourceStatus
 from mgx.local_store import MGXLocalStore
-from mgx.phase3_backup import Phase3BackupError
 from mgx.source_health import ObservationOutcome
 
 
@@ -91,7 +90,7 @@ class MGXLocalStoreTests(unittest.TestCase):
             conn.commit()
         finally:
             conn.close()
-        with self.assertRaises(Phase3BackupError):
+        with self.assertRaisesRegex(ValueError, "missing_append_only_triggers"):
             MGXLocalStore.verify_backup(backup)
 
     def test_strict_gfimac_entry_point_always_enforces_source_health(self):
