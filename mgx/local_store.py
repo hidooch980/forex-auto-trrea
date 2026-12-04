@@ -43,15 +43,8 @@ class MGXLocalStore:
             phase3_valid=phase3_valid,
             source_registry_valid=source_valid,
             phase3_event_count=self.journal.count,
-            source_event_count=self._source_event_count(),
+            source_event_count=self.sources.event_count,
         )
-
-    def _source_event_count(self) -> int:
-        import sqlite3
-        from contextlib import closing
-
-        with closing(self.sources._connect()) as conn:
-            return int(conn.execute("SELECT COUNT(*) FROM source_events").fetchone()[0])
 
     def create_backup(self, destination: str | Path) -> BackupReport:
         integrity = self.verify()
