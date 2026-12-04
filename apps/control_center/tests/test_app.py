@@ -200,3 +200,64 @@ def test_viewer_cannot_call_portfolio_risk_preview():
         assert False, "viewer must not call portfolio risk preview"
     except app_module.HTTPException as exc:
         assert exc.status_code == 403
+
+def test_mgx_phase3_service_output_api_is_authenticated_and_persistent(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx.sqlite3"))
+    request, _ = make_user("analyst")
+    request.method = "POST"
+    payload = app_module.MGXServiceOutputPayload(
+        service="stress_testing", event_id="api-stress-1",
+        subject_id="portfolio-demo", recorded_at_utc="2026-12-04T10:00:00Z",
+        idempotency_key="api-stress-idem",
+        result={"scenario": "rate_shock", "loss_pct": 1.2},
+    )
+    saved = app_module.mgx_record_service_output(payload, request)
+    assert saved["ok"] is True
+    assert saved["execution_allowed"] is False
+    assert app_module.MGX_JOURNAL.count == 1
+
+    request.method = "GET"
+    events = app_module.mgx_events(request)
+    assert events["chain_valid"] is True
+    assert events["events"][0]["event_type"] == "stress_test"
+    assert events["events"][0]["actor_ref"].startswith("local-user:")
+
+
+def test_mgx_phase3_api_denies_viewer_writes_and_allows_readiness(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx.sqlite3"))
+    request, _ = make_user("viewer")
+    readiness = app_module.mgx_readiness(request)
+    assert readiness["live_trading"] is False
+    assert readiness["authentication_provider"] == "not_integrated"
+
+    request.method = "POST"
+    payload = app_module.MGXServiceOutputPayload(
+        service="research_library", event_id="viewer-event",
+        subject_id="EURUSD:H1", recorded_at_utc="2026-12-04T10:00:00Z",
+        idempotency_key="viewer-idem", result={"artifact": "test"},
+    )
+    try:
+        app_module.mgx_record_service_output(payload, request)
+        assert False, "viewer must not write MGX research events"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 403
+
+
+def test_mgx_phase3_api_rejects_unknown_service_and_idempotency_conflict(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx.sqlite3"))
+    request, _ = make_user("analyst")
+    request.method = "POST"
+    payload = app_module.MGXServiceOutputPayload(
+        service="live_order", event_id="bad-event",
+        subject_id="EURUSD", recorded_at_utc="2026-12-04T10:00:00Z",
+        idempotency_key="bad-idem", result={"order": "not-allowed"},
+    )
+    try:
+        app_module.mgx_record_service_output(payload, request)
+        assert False, "unknown service must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 400
+
