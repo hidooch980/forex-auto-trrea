@@ -64,14 +64,13 @@ class SessionDefinition:
             raise SessionCalendarError("iana_timezone_required") from exc
         if not isinstance(self.weekdays, tuple) or not self.weekdays:
             raise SessionCalendarError("weekdays_must_be_nonempty_tuple")
-        if len(set(self.weekdays)) != len(self.weekdays):
-            raise SessionCalendarError("weekdays_must_be_nonempty_and_unique")
         if any(isinstance(day, bool) or not isinstance(day, int) or day not in range(7) for day in self.weekdays):
             raise SessionCalendarError("weekday_out_of_range")
-        if (isinstance(self.open_fold, bool) or isinstance(self.close_fold, bool)
-                or self.open_fold not in (None, 0, 1)
-                or self.close_fold not in (None, 0, 1)):
-            raise SessionCalendarError("dst_fold_must_be_none_zero_or_one")
+        if len(set(self.weekdays)) != len(self.weekdays):
+            raise SessionCalendarError("weekdays_must_be_nonempty_and_unique")
+        for fold in (self.open_fold, self.close_fold):
+            if fold is not None and (isinstance(fold, bool) or not isinstance(fold, int) or fold not in (0, 1)):
+                raise SessionCalendarError("dst_fold_must_be_none_zero_or_one")
         opening, closing = _parse_time(self.open_local), _parse_time(self.close_local)
         if not isinstance(self.holidays, tuple):
             raise SessionCalendarError("holidays_must_be_tuple")
