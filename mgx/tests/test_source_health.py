@@ -99,6 +99,18 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(SourceHealthError, "cannot_be_asserted"):
             self.register(connected)
 
+    def test_revision_history_is_exposed_without_overwriting_prior_versions(self):
+        self.register()
+        self.store.revise(
+            replace(source(), provider_name="Updated Provider"), expected_revision=1,
+            event_id="rev-2", actor_ref="operator",
+            recorded_at_utc="2026-12-05T00:01:00Z", idempotency_key="rev-idem",
+        )
+        history = self.store.history("feed-a")
+        self.assertEqual([revision for revision, _ in history], [1, 2])
+        self.assertEqual(history[0][1].provider_name, "Example Data")
+        self.assertEqual(history[1][1].provider_name, "Updated Provider")
+
     def test_snapshot_is_sorted_and_returns_latest_revisions(self):
         self.register()
         self.store.register(
@@ -135,6 +147,24 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         future = self.store.health("feed-a", as_of_utc="2026-12-04T23:59:00Z")
         self.assertEqual(stale.state, "OBSERVATION_STALE")
         self.assertEqual(future.state, "INVALID_FUTURE_OBSERVATION")
+
+    def test_observation_history_preserves_reported_evidence(self):
+        self.register()
+        self.observe()
+        history = self.store.observation_history("feed-a")
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0].event_id, "health-1")
+        self.assertEqual(history[0].latency_ms, 125)
+        self.assertEqual(history[0].outcome, "SUCCESS")
+
+    def test_error_code_rejects_freeform_values_that_might_contain_secrets(self):
+        self.register()
+        with self.assertRaisesRegex(SourceHealthError, "machine_readable"):
+            self.observe(outcome=ObservationOutcome.FAILURE, latency_ms=None, error_code="Bearer token secret")
+
+    def test_auth_method_rejects_freeform_credential_values(self):
+        with self.assertRaisesRegex(SourceHealthError, "nonsecret_method_label"):
+            self.register(replace(source(), auth_method="Bearer abc.def.ghi"))
 
     def test_observation_retry_is_idempotent(self):
         self.register()
