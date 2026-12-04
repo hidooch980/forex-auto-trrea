@@ -381,3 +381,21 @@ def test_mgx_omnibrain_dashboard_includes_registry_and_operational_status():
     assert 'id="omnibrain-forecast-status"' in html
     assert "/api/mgx/omnibrain/dashboard" in html
     assert "/api/mgx/omnibrain/registry" in html
+
+
+def test_mgx_omnibrain_desk_output_api_requires_evidence_and_limits(tmp_path, monkeypatch):
+    from mgx.phase3_runtime import Phase3Journal
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    request, _ = make_user("analyst")
+    request.method = "POST"
+    payload = app_module.MGXOmniBrainDeskOutputPayload(
+        run_id="run-output-api", desk_id="C03", output_id="output-api-1",
+        recorded_at_utc="2026-12-04T10:02:00Z",
+        evidence_ids=["evidence-1"], result={"hypothesis": "fixture only"},
+        limitations=["no live market data"],
+    )
+    saved = app_module.mgx_omnibrain_record_desk_output(payload, request)
+    assert saved["ok"] is True
+    assert saved["execution_allowed"] is False
+    assert app_module.MGX_JOURNAL.count == 1
+    assert app_module.MGX_JOURNAL.verify()
