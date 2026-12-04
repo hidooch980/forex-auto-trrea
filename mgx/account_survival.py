@@ -597,14 +597,15 @@ class TradePermissionGateway:
     def evaluate(
         self, proposal: TradeProposal, *, profile: AccountProfile,
         snapshot: AccountSnapshot, guard: GuardResult,
-        maximum_volume: float, rules_verified: bool,
+        maximum_volume: float, rules: AccountLimitPolicy | None,
+        max_rules_age_days: int = 90,
     ) -> PermissionDecision:
         if not isinstance(proposal, TradeProposal):
             raise AccountGuardError("trade_proposal_required")
         profile.validate()
         snapshot.validate()
-        if not isinstance(rules_verified, bool):
-            raise AccountGuardError("rules_verified_must_be_boolean")
+        if isinstance(max_rules_age_days, bool) or not isinstance(max_rules_age_days, int) or max_rules_age_days < 0:
+            raise AccountGuardError("max_rules_age_days_invalid")
         for name in ("stop_distance_price", "value_per_price_per_lot", "margin_per_lot"):
             _number(name, getattr(proposal, name), positive=True)
         for name in ("transaction_cost_per_lot", "commission_per_lot", "swap_per_lot", "spread_cost_per_lot", "slippage_cost_per_lot"):
@@ -647,8 +648,23 @@ class TradePermissionGateway:
             return finish(PermissionStatus.BLOCKED, 0.0, "account_identity_mismatch")
         if key in self._emergency_locks or profile.account_id.casefold() in self._emergency_locks:
             return finish(PermissionStatus.EMERGENCY_LOCK, 0.0, "account_emergency_lock_active")
-        if profile.account_type is AccountType.PROP and not rules_verified:
+        if profile.account_type is AccountType.PROP and not isinstance(rules, PropRuleSet):
             return finish(PermissionStatus.RULE_UNVERIFIED, 0.0, "official_prop_rules_not_verified")
+        if profile.account_type is AccountType.REAL and not isinstance(rules, AccountLimitPolicy):
+            return finish(PermissionStatus.INSUFFICIENT_DATA, 0.0, "account_risk_policy_missing")
+        if rules is not None:
+            try:
+                rules.validate()
+            except AccountGuardError:
+                return finish(PermissionStatus.RULE_UNVERIFIED, 0.0, "account_rules_validation_failed")
+            rules_age = (_utc(snapshot.as_of_utc, "snapshot_as_of_utc") - _utc(rules.retrieved_at_utc, "rules_retrieved_at_utc")).total_seconds()
+            if (rules.ruleset_id != profile.ruleset_id
+                    or rules.firm.casefold() != profile.broker_or_firm.casefold()
+                    or rules.timezone_name != profile.timezone_name
+                    or rules.daily_reset_local != profile.daily_reset_local
+                    or _utc(snapshot.as_of_utc, "snapshot_as_of_utc") < _utc(rules.effective_from_utc, "rules_effective_from_utc")
+                    or rules_age < 0 or rules_age > max_rules_age_days * 86400):
+                return finish(PermissionStatus.RULE_UNVERIFIED, 0.0, "account_rules_not_pinned_current_or_fresh")
         if guard.compliance_status == "BLOCKED" or guard.blockers:
             return finish(PermissionStatus.BLOCKED, 0.0, "account_guard_blocked")
         if not proposal.source_data_valid:
