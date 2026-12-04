@@ -76,19 +76,21 @@ def ingest_mt5_csv(
     seen = accepted = rejected = 0
     reasons: list[str] = []
     next_line = after_line
+    data_index = 0
 
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
         if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
             raise ValueError("mt5_csv_header_missing_required_fields")
         for row in reader:
-            if next_line < after_line:
-                next_line += 1
+            if data_index < after_line:
+                data_index += 1
                 continue
             if seen >= max_rows:
                 break
             seen += 1
-            next_line += 1
+            data_index += 1
+            next_line = data_index
             clean = {str(k): ("" if v is None else str(v)) for k, v in row.items() if k is not None}
             row_hash = _identity_hash(clean)
             reason = None
