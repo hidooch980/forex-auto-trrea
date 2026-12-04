@@ -85,6 +85,11 @@ class OmniBrainArchitectureTests(unittest.TestCase):
         self.assertIn("out_of_sample_validation_missing", flags)
         self.assertIn("complete_cost_model_missing", flags)
 
+    def test_non_utc_or_invalid_timestamp_is_insufficient(self):
+        disposition, flags = evaluate_review(self.valid_assessment(as_of_utc="2026-12-04T10:00:00+02:00"))
+        self.assertEqual(disposition, ReviewDisposition.INSUFFICIENT_EVIDENCE)
+        self.assertIn("as_of_utc_invalid_or_missing", flags)
+
     def test_unresolved_material_disagreement_is_no_trade(self):
         disposition, flags = evaluate_review(self.valid_assessment(unresolved_conflict=True))
         self.assertEqual(disposition, ReviewDisposition.CONFLICTED_NO_TRADE)
@@ -98,6 +103,16 @@ class OmniBrainArchitectureTests(unittest.TestCase):
             brier_score((1.2,), (1,))
         with self.assertRaises(ValueError):
             brier_score((0.5,), (2,))
+
+    def test_forecast_metrics_reject_invalid_counts_and_boolean_scores(self):
+        self.assertEqual(
+            forecast_review_metrics(forecast_count=-1, resolved_count=0, brier=0.2, benchmark_brier=0.3),
+            ("invalid_forecast_counts",),
+        )
+        self.assertIn(
+            "invalid_calibration_metric",
+            forecast_review_metrics(forecast_count=30, resolved_count=30, brier=True, benchmark_brier=0.3),
+        )
 
     def test_forecast_metrics_require_sample_and_benchmark(self):
         flags = forecast_review_metrics(
