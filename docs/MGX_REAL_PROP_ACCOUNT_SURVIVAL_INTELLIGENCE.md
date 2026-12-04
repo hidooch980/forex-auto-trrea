@@ -43,7 +43,7 @@ claim that an account is safe in production.
 
 ## Trade Permission Gateway
 
-A permission decision is not an order. Even APPROVED requires human review and a future trusted execution adapter. Duplicate order IDs are idempotent; reusing an ID with a different payload is blocked. Emergency lock blocks new orders only. No close order is automatically sent.
+A permission decision is not an order. Even APPROVED requires human review and a future trusted execution adapter. The gateway itself checks the immutable ruleset ID, firm, timezone/reset, effective date and freshness; it does not trust a caller-supplied boolean for prop-rule verification. Duplicate order IDs are idempotent; reusing an ID with a different payload is blocked. Emergency lock blocks new orders only. No close order is automatically sent.
 
 ## Source and trust limitations
 
