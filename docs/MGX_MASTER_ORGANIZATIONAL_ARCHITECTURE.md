@@ -182,3 +182,8 @@ Run:
 python -m unittest mgx.tests.test_organization -v
 python -m unittest discover -s mgx/tests -v
 ```
+
+
+## Target architecture expansion
+
+The four-division organization in this document is the current research baseline. The proposed seven-institution target operating model, twelve target market halls and twenty additional cross-cutting financial controls are defined separately in [MGX Financial Market Ecosystem v2](MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md). Existing modules are preserved during transition; target taxonomy must not be confused with deployed capabilities.
