@@ -44,6 +44,12 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
 
+## MGX Persistent Source Registry & Data Health Monitor
+
+- [Persistent source registry and health design](docs/MGX_PERSISTENT_SOURCE_REGISTRY_HEALTH.md): append-only source revisions and caller-supplied point-in-time health observations on the Phase 3 journal.
+- Implementation: `mgx/source_registry_store.py`; tests: `mgx/tests/test_source_registry_store.py`.
+- This is offline persistence and observation intake only. It does not connect providers, run a daemon, store credentials, establish a live service-level guarantee, or enable trading.
+
 ## MGX Global Financial Intelligence & Market Awareness Center (GFIMAC)
 
 - [GFIMAC architecture](docs/MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md): 20 canonical intelligence domains, unified source/data contracts, category-specific freshness, quality states, conflict detection and deterministic evidence fusion.
