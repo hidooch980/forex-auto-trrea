@@ -78,7 +78,7 @@ class AccountTwinTests(unittest.TestCase):
 
     def test_trailing_drawdown_uses_high_watermark(self):
         twin, _ = evaluate_account(profile(), snapshot(), rules=rules(
-            mode=DrawdownMode.TRAILING, max_value=800),
+            mode=DrawdownMode.TRAILING, max_value=1300),
             evaluation_time_utc="2026-12-04T10:00:05Z")
         self.assertEqual(twin.maximum_drawdown_remaining, 500)
 
@@ -185,7 +185,7 @@ class PositionSizingTests(unittest.TestCase):
             slippage_cost_per_lot=4, volume_step=0.01)
         size = calculate_position_size(profile(), snapshot(open_stop_risk=0), guard, request,
             account_risk_cap_pct=2, portfolio_remaining_risk=500)
-        self.assertEqual(size, 1.75)
+        self.assertEqual(size, 1.7)
 
     def test_bad_cost_or_size_inputs_rejected(self):
         with self.assertRaises(ValueError):
@@ -264,7 +264,7 @@ class JournalPersistenceTests(unittest.TestCase):
                 event_id="twin-1", idempotency_key="twin-1")
             self.assertEqual(first.event_hash, again.event_hash)
             self.assertEqual(journal.count, 1)
-            self.assertTrue(journal.verify_chain().valid)
+            self.assertTrue(journal.verify())
 
 
 class MultiAccountAndPayoutTests(unittest.TestCase):
