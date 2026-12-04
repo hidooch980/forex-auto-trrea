@@ -10,7 +10,7 @@ Implementation:
 - `mgx/phase2_orchestrator.py`: explicit façade that invokes all six existing Phase 2 producer families and journals each actual typed return value.
 - `mgx/tests/test_phase3_runtime.py`: persistence, restart, idempotency, validation, tamper-resistance and fail-closed tests.
 - `mgx/tests/test_phase2_journal_bridge.py`: all six Phase 2 result families, enum/tuple serialization, idempotency and rejection tests.
-- `mgx/tests/test_phase2_orchestrator.py`: end-to-end producer-to-journal coverage for all six Phase 2 families, idempotent retry of a pure producer and fail-closed invalid input.
+- `mgx/tests/test_phase2_orchestrator.py`: end-to-end producer-to-journal coverage for all six Phase 2 families, idempotent retry, fail-closed invalid input and recovery after a simulated journal outage without recomputing the domain result.
 - `actor_ref` is audit attribution only. It is not authenticated identity and cannot approve an action.
 - The journal accepts research/audit event types only. It has no order, execution, account-credential or approval event type.
 
@@ -24,7 +24,7 @@ Call `record_phase2_result(...)` after a Phase 2 service has returned its immuta
 5. model-risk lifecycle cards (the Phase 2 ceiling remains SHADOW_ONLY);
 6. provenance-first research artifacts.
 
-The orchestrator invokes the existing Phase 2 domain producer, passes its actual immutable result to the typed bridge, and appends it to the journal. The bridge serializes dataclass fields recursively, converts enum values to stable strings and tuples to JSON arrays. The journal enforces canonical finite JSON, atomic append, event uniqueness and idempotency. This façade is covered end-to-end for all six producer families, but it is not an automatically scheduled worker and existing independent application call sites are not all rewired to use it. The domain operation and SQLite append are not a distributed transaction; if persistence fails after a producer returns, the caller must retain that result and retry with the same context/idempotency key.
+The orchestrator invokes the existing Phase 2 domain producer, passes its actual immutable result to the typed bridge, and appends it to the journal. The bridge serializes dataclass fields recursively, converts enum values to stable strings and tuples to JSON arrays. The journal enforces canonical finite JSON, atomic append, event uniqueness and idempotency. This façade is covered end-to-end for all six producer families, but it is not an automatically scheduled worker and existing independent application call sites are not all rewired to use it. The domain operation and SQLite append are not a distributed transaction. If persistence fails after a producer returns, the orchestrator raises `Phase2PersistenceError` carrying the computed result and original context; callers can retry `persist_result(...)` without rerunning the domain operation.
 
 The control-center API exposes `GET /api/mgx/readiness`, `GET /api/mgx/events` and `POST /api/mgx/service-outputs`. The write endpoint uses the existing local session, role and CSRF guard and records local user attribution. The dashboard is read-only and has no manual order action.
 
