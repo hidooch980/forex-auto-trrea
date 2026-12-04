@@ -77,6 +77,26 @@ class GFIMACTests(unittest.TestCase):
         self.assertEqual(assess_record(stale, policy=self.policy, as_of_utc=self.now), DataStatus.STALE)
         self.assertEqual(assess_record(future, policy=self.policy, as_of_utc=self.now), DataStatus.INVALID)
 
+    def test_invalid_timezone_and_quality_enum_are_rejected(self):
+        with self.assertRaisesRegex(GFIMACError, "valid_iana_zone"):
+            replace(record(), timezone_name="Mars/Olympus").validate()
+        with self.assertRaisesRegex(GFIMACError, "supported_enum"):
+            replace(record(), quality_status="VALID").validate()
+
+    def test_invalid_source_enum_and_embedded_url_credentials_rejected(self):
+        with self.assertRaisesRegex(GFIMACError, "supported_enums"):
+            replace(source(), status="REVIEWED").validate()
+        with self.assertRaisesRegex(GFIMACError, "embedded_credentials"):
+            replace(source(), official_url="https://user:pass@example.com/data").validate()
+
+    def test_invalid_conflict_tolerance_is_rejected_even_without_conflict(self):
+        with self.assertRaisesRegex(GFIMACError, "conflict_tolerance_invalid"):
+            fuse_evidence(
+                [record()], policies={"spot_quote": self.policy}, as_of_utc=self.now,
+                source_registry=SourceRegistry([source()]),
+                conflict_tolerance={"spot_quote": float("nan")},
+            )
+
     def test_timestamp_order_and_nonfinite_values_rejected(self):
         with self.assertRaisesRegex(GFIMACError, "event_time_after_receive"):
             replace(record(), event_time_utc="2026-12-04T10:00:01Z").validate()
