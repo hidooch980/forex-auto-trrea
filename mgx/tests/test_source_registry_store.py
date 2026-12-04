@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from mgx.gfimac import CostClass, SourceContract, SourceStatus
-from mgx.phase3_runtime import Phase3Journal
+from mgx.phase3_runtime import Phase3Journal, Phase3StoreError
 from mgx.source_registry_store import (
     HealthObservation, HealthState, PersistentSourceRegistry,
     SourceRegistryStoreError,
@@ -72,7 +72,7 @@ class PersistentSourceRegistryTests(unittest.TestCase):
                     expected_revision=1, actor_ref="operator",
                     recorded_at_utc="2026-12-05T00:01:00Z",
                 )
-            except Exception as exc:
+            except (SourceRegistryStoreError, Phase3StoreError) as exc:
                 return exc
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes = list(pool.map(attempt, (30, 20)))
