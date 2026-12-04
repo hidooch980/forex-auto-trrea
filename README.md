@@ -44,6 +44,10 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
 
+## MGX organizational architecture
+
+- [MGX Master Organizational Architecture](docs/MGX_MASTER_ORGANIZATIONAL_ARCHITECTURE.md): canonical four-division command structure, 12-department ownership, independent risk/audit office, shared services, market halls, councils and structural acceptance gates.
+
 ## Completion and audit documents
 
 - [MGX MT5 Product Completion Plan](docs/MGX_MT5_PRODUCT_COMPLETION_PLAN.md): module scope, recommended P0/P1/P2 work, release gates and acceptance criteria.
