@@ -2,17 +2,17 @@
 
 ## Purpose
 
-The local persistence boundary coordinates two independently hash-chained append-only ledgers in one SQLite database file:
+The local persistence boundary coordinates two independently hash-chained append-only ledgers in two independent SQLite database files:
 
 - Phase 3 research and operational events (`mgx_events`)
 - Source Registry revisions and caller-reported health observations (`source_events`)
 
-Use `MGXLocalStore(path)` as the composition root. It opens both ledgers against the same file and exposes a combined integrity report. Existing lower-level APIs remain available for compatibility.
+Use `MGXLocalStore(path)` as the composition root. It opens the Phase 3 ledger at the supplied path and the Source Registry in a separate sibling file and exposes a combined integrity report. Existing lower-level APIs remain available for compatibility.
 
 ## Backup and recovery
 
 - `MGXLocalStore.create_backup(destination)` refuses to run if either ledger fails integrity verification.
-- Backup uses SQLite's online backup API, so both tables and their triggers are captured in one consistent database snapshot.
+- Backup uses SQLite's online backup API, so both database files and their append-only triggers are captured in one verified backup bundle containing both database snapshots.
 - The backup verifier checks SQLite integrity, Phase 3 chain, source registry chain, and append-only triggers for both ledgers when present.
 - The report includes both event counts and both chain heads.
 - Restore is non-destructive: `MGXLocalStore.restore_to_new_path(backup, destination)` refuses an existing destination and verifies both ledgers after restore.
