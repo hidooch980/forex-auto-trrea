@@ -268,7 +268,7 @@ class PermissionGatewayTests(unittest.TestCase):
         self.gateway.set_emergency_lock("acct-1", enabled=True)
         decision = self.gateway.evaluate(self.proposal, profile=self.profile,
             snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
-            rules_verified=True)
+            rules=self.rules)
         self.assertEqual(decision.status, PermissionStatus.EMERGENCY_LOCK)
 
     def test_gateway_rejects_ruleset_not_pinned_to_account(self):
@@ -291,25 +291,25 @@ class PermissionGatewayTests(unittest.TestCase):
         no_trigger = TradeProposal(**{**self.proposal.__dict__, "trigger_confirmed": False})
         self.assertEqual(gateway.evaluate(no_trigger, profile=self.profile,
             snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
-            rules_verified=True).status, PermissionStatus.WAIT)
+            rules=self.rules).status, PermissionStatus.WAIT)
         gateway = TradePermissionGateway()
         bad_data = TradeProposal(**{**self.proposal.__dict__, "source_data_valid": False})
         self.assertEqual(gateway.evaluate(bad_data, profile=self.profile,
             snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
-            rules_verified=True).status, PermissionStatus.INSUFFICIENT_DATA)
+            rules=self.rules).status, PermissionStatus.INSUFFICIENT_DATA)
 
     def test_duplicate_order_is_idempotent_and_payload_mismatch_blocks(self):
         first = self.gateway.evaluate(self.proposal, profile=self.profile,
             snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
-            rules_verified=True)
+            rules=self.rules)
         again = self.gateway.evaluate(self.proposal, profile=self.profile,
             snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
-            rules_verified=True)
+            rules=self.rules)
         self.assertEqual(first, again)
         changed = TradeProposal(**{**self.proposal.__dict__, "requested_volume": 0.15})
         mismatch = self.gateway.evaluate(changed, profile=self.profile,
             snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
-            rules_verified=True)
+            rules=self.rules)
         self.assertEqual(mismatch.status, PermissionStatus.BLOCKED)
         self.assertEqual(mismatch.reason, "duplicate_order_id_payload_mismatch")
 
