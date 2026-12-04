@@ -340,7 +340,7 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.assertEqual(status.state, "DISABLED")
 
     def test_timeout_rejects_nonfinite_and_nonpositive_values(self):
-        for value in (True, 0, -1, float("nan"), float("inf"), "10"):
+        for value in (True, 0, -1, float("nan"), float("inf"), "10", 10**10000):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(SourceHealthError, "positive_finite_number"):
                     PersistentSourceRegistry(self.path, timeout_seconds=value)
