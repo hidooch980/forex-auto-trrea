@@ -23,7 +23,7 @@ ALLOWED_EVENT_TYPES = {
     "research_artifact", "analysis_run", "decision_review", "security_event",
     "omnibrain_run", "omnibrain_desk_output",
     "omnibrain_forecast", "omnibrain_forecast_resolution",
-    "omnibrain_task_status",
+    "omnibrain_task_status", "market_data_quote", "market_data_rejected",
 }
 
 
