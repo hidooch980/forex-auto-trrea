@@ -3,9 +3,9 @@ import unittest
 from pathlib import Path
 
 from mgx.mieds import (
-    DataVerdict, FinalDecision, MarketKind, OpportunityScore, PairReturn,
+    DataVerdict, FinalDecision, MarketKind, OpportunityScore, PairReturn, TimeframeObservation,
     QuoteObservation, SourceStamp, SetupState, MIEDSError, build_entry_map,
-    calculate_currency_strength, compare_quotes, final_decision, score_opportunity,
+    assess_multi_timeframe, calculate_currency_strength, compare_quotes, final_decision, score_opportunity,
     transition_setup, validate_quote, persist_lifecycle_event,
 )
 from mgx.phase3_runtime import Phase3Journal
@@ -59,6 +59,33 @@ class MIEDSDataTests(unittest.TestCase):
         self.assertAlmostEqual(scores["EUR"],0.01)
         self.assertAlmostEqual(scores["USD"],-0.015)
         self.assertNotIn("JPY",scores)
+
+    def test_multi_timeframe_keeps_conflicts_visible(self):
+        rows=(
+            TimeframeObservation("EURUSD","D1","BULLISH","2026-12-04T00:00:00Z","D1-E",("D1-S",),True),
+            TimeframeObservation("EURUSD","H1","BEARISH","2026-12-04T10:00:00Z","H1-E",("H1-S",),True),
+            TimeframeObservation("EURUSD","M15","BULLISH","2026-12-04T10:00:00Z","M15-E",("M15-S",),True),
+        )
+        result=assess_multi_timeframe(rows,instrument_id="EURUSD",
+                    evaluation_time_utc="2026-12-04T10:01:00Z",
+                    required_timeframes=("D1","H1","M15"),reference_bias="BULLISH")
+        self.assertEqual(result.status,"CONFLICTED")
+        self.assertEqual(result.conflicting_timeframes,("H1",))
+        self.assertIn("D1",result.aligned_timeframes)
+
+    def test_multi_timeframe_rejects_future_observation(self):
+        row=TimeframeObservation("EURUSD","M5","BULLISH","2026-12-04T10:02:00Z","E",("S",),True)
+        with self.assertRaises(MIEDSError):
+            assess_multi_timeframe((row,),instrument_id="EURUSD",
+                    evaluation_time_utc="2026-12-04T10:01:00Z",
+                    required_timeframes=("M5",))
+
+    def test_multi_timeframe_rejects_incomplete_candle(self):
+        row=TimeframeObservation("EURUSD","M5","BULLISH","2026-12-04T10:00:00Z","E",("S",),False)
+        with self.assertRaises(MIEDSError):
+            assess_multi_timeframe((row,),instrument_id="EURUSD",
+                    evaluation_time_utc="2026-12-04T10:01:00Z",
+                    required_timeframes=("M5",))
 
     def test_currency_strength_rejects_mixed_horizons(self):
         rows=(
