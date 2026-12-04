@@ -930,6 +930,7 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
     <article class="card"><div class="metric-top"><span>پرونده‌های پژوهشی ثبت‌شده</span></div><div class="metric-value" id="omnibrain-run-count">—</div></article>
     <article class="card"><div class="metric-top"><span>خروجی‌های میزها</span></div><div class="metric-value" id="omnibrain-output-count">—</div></article>
     <article class="card"><div class="metric-top"><span>پیش‌بینی‌های حل‌شده</span></div><div class="metric-value" id="omnibrain-forecast-status">—</div></article>
+    <article class="card"><div class="metric-top"><span>وضعیت میزهای کاری</span></div><div class="metric-value" id="omnibrain-task-status">—</div></article>
    </div>
    <div class="actions"><button class="ghost" onclick="loadOmniBrain()">بازخوانی OMNIBRAIN</button><span class="eyebrow" id="omnibrain-safety-status">معاملات زنده غیرفعال</span></div>
    <div class="section-head"><h3>۲۴ میز فرماندهی تخصصی</h3><span class="eyebrow">مالکیت از دپارتمان‌های اصلی MGX</span></div>
@@ -1085,6 +1086,8 @@ async function loadOmniBrain(){
   set("omnibrain-output-count",summary.desk_output_count??0);
   const fm=summary.forecast_metrics||{};
   set("omnibrain-forecast-status",(fm.resolved_count??0)+" / "+(fm.forecast_count??0));
+  const tc=summary.task_counts||{};
+  set("omnibrain-task-status","در انتظار "+(tc.PENDING??0)+" · در حال انجام "+(tc.IN_PROGRESS??0)+" · مسدود "+(tc.BLOCKED??0)+" · تکمیل "+(tc.COMPLETED??0));
   set("omnibrain-safety-status",summary.execution_allowed===false&&summary.live_trading===false?"معاملات و اجرای زنده غیرفعال":"وضعیت ایمنی نامشخص");
   registryEl.replaceChildren();
   (registry.desks||[]).forEach(d=>{
