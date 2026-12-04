@@ -37,6 +37,34 @@ class Phase3JournalTests(unittest.TestCase):
         self.assertTrue(reopened.verify())
         self.assertEqual(reopened.head_hash, event.event_hash)
 
+    def test_synchronous_full_is_applied_to_every_connection(self):
+        conn = sqlite3.connect(self.path)
+        try:
+            self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+        finally:
+            conn.close()
+        journal_conn = self.store._connect()
+        try:
+            self.assertEqual(journal_conn.execute("PRAGMA synchronous").fetchone()[0], 2)
+        finally:
+            journal_conn.close()
+
+    def test_readiness_degrades_when_chain_is_tampered(self):
+        self.add()
+        conn = sqlite3.connect(self.path)
+        try:
+            conn.execute("DROP TRIGGER mgx_events_no_update")
+            conn.execute("UPDATE mgx_events SET payload_json=? WHERE sequence=1",
+                         ('{"tampered":true}',))
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertFalse(self.store.verify())
+        status = self.store.readiness()
+        self.assertFalse(status["journal_chain_valid"])
+        self.assertEqual(status["local_journal"], "degraded")
+        self.assertFalse(status["live_trading"])
+
     def test_idempotent_retry_returns_original_event(self):
         first = self.add()
         second = self.add()
@@ -74,7 +102,6 @@ class Phase3JournalTests(unittest.TestCase):
 
     def test_sql_update_and_delete_are_blocked(self):
         self.add()
-        import sqlite3
         conn = sqlite3.connect(self.path)
         with self.assertRaises(sqlite3.IntegrityError):
             conn.execute("UPDATE mgx_events SET subject_id='tampered' WHERE sequence=1")
