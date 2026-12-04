@@ -32,9 +32,10 @@ class MGXLocalStore:
     """Coordinates two independently chained ledgers in one SQLite file."""
 
     def __init__(self, path: str | Path):
-        self.path = str(path)
-        self.journal = Phase3Journal(path)
-        self.sources = PersistentSourceRegistry(path)
+        resolved_path = Path(path).expanduser().resolve()
+        self.path = str(resolved_path)
+        self.journal = Phase3Journal(resolved_path)
+        self.sources = PersistentSourceRegistry(resolved_path)
 
     def verify(self) -> LocalStoreIntegrity:
         phase3_valid = self.journal.verify()
@@ -50,9 +51,14 @@ class MGXLocalStore:
         integrity = self.verify()
         if not integrity.valid:
             raise ValueError("local_store_integrity_failed_backup_refused")
-        report = create_verified_backup(self.journal, destination)
+        report = create_verified_backup(
+            self.journal, destination, source_registry=self.sources,
+        )
         if report.source_chain_valid is not True:
-            raise ValueError("backup_did_not_verify_source_registry")
+            raise ValueError(
+                "backup_did_not_verify_source_registry:"
+                f"count={report.source_event_count}:head={report.source_head_hash}"
+            )
         if report.source_event_count != integrity.source_event_count:
             raise ValueError("backup_source_event_count_mismatch")
         return report
