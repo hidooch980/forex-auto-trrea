@@ -209,7 +209,7 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         conn.close()
         self.assertTrue(self.store.verify())
 
-    def test_hash_chain_detects_privileged_tampering(self):
+    def test_hash_chain_detects_privileged_tampering_and_reads_fail_closed(self):
         self.register()
         conn = sqlite3.connect(self.path)
         conn.execute("DROP TRIGGER source_events_no_update")
@@ -217,6 +217,14 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         conn.commit()
         conn.close()
         self.assertFalse(self.store.verify())
+        with self.assertRaisesRegex(SourceHealthError, "journal_integrity_failed"):
+            self.store.get("feed-a")
+
+    def test_disabled_source_never_reports_healthy(self):
+        disabled = replace(source(), status=SourceStatus.DISABLED, reviewed_at_utc=None)
+        self.register(disabled, event_id="disabled-register", idempotency_key="disabled-idem")
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:10Z")
+        self.assertEqual(status.state, "DISABLED")
 
     def test_memory_database_is_rejected(self):
         with self.assertRaisesRegex(SourceHealthError, "file_backed"):
