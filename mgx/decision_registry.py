@@ -115,7 +115,7 @@ class DecisionEvidenceRegistry:
             kind = payload.get("record_kind")
             if kind == "evidence":
                 self._evidence[event.subject_id] = EvidenceRecord(
-                    evidence_id=event.subject_id, subject_id=event.subject_id,
+                    evidence_id=event.event_id, subject_id=event.subject_id,
                     kind=EvidenceKind(payload["kind"]), title=payload["title"],
                     source_ids=tuple(payload["source_ids"]), dataset_id=payload["dataset_id"],
                     captured_at_utc=payload["captured_at_utc"],
@@ -123,8 +123,10 @@ class DecisionEvidenceRegistry:
                     quality_status=payload["quality_status"],
                     limitations=tuple(payload.get("limitations", ())))
             elif kind == "decision":
-                self._decisions[event.subject_id] = DecisionRecord(
-                    decision_id=event.subject_id, subject_id=payload["subject_id"],
+                if payload.get("subject_id") != event.subject_id:
+                    raise DecisionRegistryError("decision_event_subject_mismatch")
+                self._decisions[event.event_id] = DecisionRecord(
+                    decision_id=event.event_id, subject_id=payload["subject_id"],
                     title=payload["title"], proposal=payload["proposal"],
                     owner_identity_id=payload["owner_identity_id"],
                     created_at_utc=event.recorded_at_utc,
@@ -135,6 +137,8 @@ class DecisionEvidenceRegistry:
                     invalidation_conditions=tuple(payload["invalidation_conditions"]),
                     state=DecisionState(payload.get("initial_state", DecisionState.PROPOSED.value)))
             elif kind == "review":
+                if payload.get("decision_id") not in self._decisions:
+                    raise DecisionRegistryError("review_event_references_unknown_decision")
                 review = DecisionReview(
                     review_id=event.event_id, decision_id=payload["decision_id"],
                     reviewer_identity_id=payload["reviewer_identity_id"],
@@ -154,6 +158,12 @@ class DecisionEvidenceRegistry:
                           dataset_id: str, captured_at_utc: str, recorded_at_utc: str,
                           content_hash: str, quality_status: str,
                           limitations: Iterable[str] = ()) -> EvidenceRecord:
+        if not isinstance(kind, EvidenceKind):
+            raise DecisionRegistryError("invalid_evidence_kind")
+        if not isinstance(source_ids, (tuple, list, set)) or not isinstance(limitations, (tuple, list, set)):
+            raise DecisionRegistryError("source_ids_and_limitations_must_be_collections")
+        if not isinstance(title, str) or not isinstance(content_hash, str):
+            raise DecisionRegistryError("evidence_title_and_hash_must_be_strings")
         sources, limits = tuple(sorted(set(source_ids))), tuple(sorted(set(limitations)))
         if not evidence_id or evidence_id in self._evidence:
             raise DecisionRegistryError("missing_or_duplicate_evidence_id")
@@ -185,6 +195,13 @@ class DecisionEvidenceRegistry:
                         assumptions: Iterable[str] = (),
                         alternatives_considered: Iterable[str] = (),
                         invalidation_conditions: Iterable[str] = ()) -> DecisionRecord:
+        for name, value in (("supporting_evidence_ids", supporting_evidence_ids),
+                            ("contradicting_evidence_ids", contradicting_evidence_ids),
+                            ("assumptions", assumptions),
+                            ("alternatives_considered", alternatives_considered),
+                            ("invalidation_conditions", invalidation_conditions)):
+            if not isinstance(value, (tuple, list, set)):
+                raise DecisionRegistryError(f"{name}_must_be_a_collection")
         support = tuple(sorted(set(supporting_evidence_ids)))
         counter = tuple(sorted(set(contradicting_evidence_ids)))
         assumptions = tuple(assumptions)
@@ -192,7 +209,7 @@ class DecisionEvidenceRegistry:
         invalidations = tuple(invalidation_conditions)
         if not decision_id or decision_id in self._decisions:
             raise DecisionRegistryError("missing_or_duplicate_decision_id")
-        if not all((subject_id, title.strip(), proposal.strip(), owner_identity_id)):
+        if not all(isinstance(v, str) and v.strip() for v in (subject_id, title, proposal, owner_identity_id)):
             raise DecisionRegistryError("decision_identity_or_proposal_missing")
         if not support:
             raise DecisionRegistryError("decision_requires_supporting_evidence")
@@ -235,6 +252,10 @@ class DecisionEvidenceRegistry:
             raise DecisionRegistryError("terminal_decision_state_requires_new_decision")
         if not review_id or review_id in self._reviews:
             raise DecisionRegistryError("missing_or_duplicate_review_id")
+        if not isinstance(outcome, DecisionState):
+            raise DecisionRegistryError("invalid_review_outcome")
+        if not isinstance(rationale, str) or not rationale.strip():
+            raise DecisionRegistryError("review_rationale_required")
         if not reviewer_identity_id or reviewer_identity_id == decision.owner_identity_id:
             raise DecisionRegistryError("reviewer_must_be_independent_of_decision_owner")
         if reviewer_role not in {"INDEPENDENT_REVIEWER", "RISK_AUDITOR", "OWNER_FINAL_REVIEW"}:
