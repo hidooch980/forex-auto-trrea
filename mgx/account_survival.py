@@ -206,7 +206,7 @@ class AccountSnapshot:
         _utc(self.as_of_utc, "snapshot_as_of_utc")
         for name in ("balance", "equity", "used_margin", "open_stop_risk"):
             _number(name, getattr(self, name), minimum=0)
-        _number("floating_pnl", self.floating_pnl)
+        _number("floating_pnl", self.floating_pnl, minimum=-float("inf"))
         for name in ("daily_reference_balance", "daily_reference_equity", "high_watermark_balance", "high_watermark_equity", "best_day_profit", "total_profit"):
             value = getattr(self, name)
             if value is not None:
