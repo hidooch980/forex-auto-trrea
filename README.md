@@ -53,3 +53,8 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - [MGX MT5 Product Completion Plan](docs/MGX_MT5_PRODUCT_COMPLETION_PLAN.md): module scope, recommended P0/P1/P2 work, release gates and acceptance criteria.
 - [MGX MT5 Technical Audit](docs/MGX_MT5_TECHNICAL_AUDIT.md): source-level findings and blockers; not a compile or runtime certification.
 - [MGX Broker Intelligence](docs/MGX_BROKER_INTELLIGENCE.md): due-diligence rubric, evidence hierarchy, hard stops and future EA integration contract.
+
+
+## MGX Financial Market Ecosystem v2
+
+- [Target architecture](docs/MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md): seven institutions, twelve target market halls, twenty cross-cutting control capabilities and research/simulation-only lifecycle.
