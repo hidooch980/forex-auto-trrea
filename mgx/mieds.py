@@ -57,6 +57,7 @@ class FinalDecision(str, Enum):
     REJECT = "REJECT"
     NO_TRADE = "NO_TRADE"
     INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
+    RULE_UNVERIFIED = "RULE_UNVERIFIED"
 
 
 @dataclass(frozen=True)
