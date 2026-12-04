@@ -37,6 +37,7 @@ class ObservationOutcome(str, Enum):
 @dataclass(frozen=True)
 class SourceHealth:
     source_id: str
+    source_revision: int
     state: str
     latest_outcome: str | None
     observed_at_utc: str | None
@@ -49,6 +50,7 @@ class SourceHealth:
 @dataclass(frozen=True)
 class SourceObservation:
     event_id: str
+    source_revision: int | None
     actor_ref: str
     recorded_at_utc: str
     outcome: str
@@ -109,7 +111,8 @@ def _source_from_payload(payload: dict[str, Any]) -> SourceContract:
 
 
 def _health_from_snapshot(
-    source: SourceContract, payloads: list[dict[str, Any]], *,
+    source: SourceContract, source_revision: int,
+    payloads: list[dict[str, Any]], *,
     as_of: datetime, stale_after_seconds: int,
 ) -> SourceHealth:
     latest = payloads[-1] if payloads else None
@@ -130,7 +133,7 @@ def _health_from_snapshot(
     else:
         state = "RECENT_SUCCESS_REPORTED"
     return SourceHealth(
-        source.source_id, state, latest["outcome"] if latest else None,
+        source.source_id, source_revision, state, latest["outcome"] if latest else None,
         latest["observed_at_utc"] if latest else None, age,
         latest["latency_ms"] if latest else None, len(payloads),
         sum(1 for payload in payloads if payload["outcome"] == ObservationOutcome.FAILURE.value),
@@ -370,13 +373,15 @@ class PersistentSourceRegistry:
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
-            exists = conn.execute(
-                "SELECT 1 FROM source_events WHERE event_type='SOURCE_REVISION' AND subject_id=? LIMIT 1",
+            latest_revision = conn.execute(
+                "SELECT payload_json FROM source_events WHERE event_type='SOURCE_REVISION' AND subject_id=? ORDER BY sequence DESC LIMIT 1",
                 (source_id,),
             ).fetchone()
-            if exists is None:
+            if latest_revision is None:
                 raise SourceHealthError("source_not_registered")
+            source_revision = int(json.loads(latest_revision["payload_json"])["revision"])
             payload = {
+                "source_revision": source_revision,
                 "outcome": outcome.value, "observed_at_utc": observed.isoformat().replace("+00:00", "Z"),
                 "latency_ms": latency_ms, "error_code": error_code,
             }
@@ -405,6 +410,7 @@ class PersistentSourceRegistry:
                 event_id=row["event_id"], actor_ref=row["actor_ref"],
                 recorded_at_utc=row["recorded_at_utc"],
                 outcome=payload["outcome"], observed_at_utc=payload["observed_at_utc"],
+                source_revision=payload.get("source_revision"),
                 latency_ms=payload["latency_ms"], error_code=payload["error_code"],
             )
             for row in rows for payload in (json.loads(row["payload_json"]),)
@@ -415,6 +421,7 @@ class PersistentSourceRegistry:
         now = _utc(as_of_utc, "as_of_utc")
         rows = self._read_verified_rows()
         source_payload = None
+        source_revision = 0
         observations: list[dict[str, Any]] = []
         for row in rows:
             payload = json.loads(row["payload_json"])
@@ -422,6 +429,7 @@ class PersistentSourceRegistry:
                 continue
             if row["event_type"] == "SOURCE_REVISION":
                 source_payload = payload["source"]
+                source_revision = int(payload["revision"])
             elif row["event_type"] == "HEALTH_OBSERVATION":
                 observations.append(payload)
         if source_payload is None:
@@ -431,8 +439,12 @@ class PersistentSourceRegistry:
             stale_after_seconds = source.update_cadence_seconds * 3
         if isinstance(stale_after_seconds, bool) or not isinstance(stale_after_seconds, int) or stale_after_seconds < 0:
             raise SourceHealthError("stale_after_seconds_must_be_nonnegative_integer")
+        observations = [
+            payload for payload in observations
+            if payload.get("source_revision") == source_revision
+        ]
         return _health_from_snapshot(
-            source, observations, as_of=now,
+            source, source_revision, observations, as_of=now,
             stale_after_seconds=stale_after_seconds,
         )
 
@@ -444,22 +456,27 @@ class PersistentSourceRegistry:
         """Return source contracts and health states from the same verified DB snapshot."""
         now = _utc(as_of_utc, "as_of_utc")
         rows = self._read_verified_rows()
-        sources: dict[str, SourceContract] = {}
+        sources: dict[str, tuple[int, SourceContract]] = {}
         observations: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             payload = json.loads(row["payload_json"])
             if row["event_type"] == "SOURCE_REVISION":
-                sources[row["subject_id"]] = _source_from_payload(payload["source"])
+                sources[row["subject_id"]] = (
+                    int(payload["revision"]), _source_from_payload(payload["source"])
+                )
             elif row["event_type"] == "HEALTH_OBSERVATION":
                 observations.setdefault(row["subject_id"], []).append(payload)
         health = {
             source_id: _health_from_snapshot(
-                source, observations.get(source_id, []), as_of=now,
+                source, revision,
+                [item for item in observations.get(source_id, [])
+                 if item.get("source_revision") == revision],
+                as_of=now,
                 stale_after_seconds=source.update_cadence_seconds * 3,
             ).state
-            for source_id, source in sorted(sources.items())
+            for source_id, (revision, source) in sorted(sources.items())
         }
-        return SourceRegistry(sources.values()), health
+        return SourceRegistry(source for _, source in sources.values()), health
 
     def health_status_map(self, *, as_of_utc: str) -> dict[str, str]:
         """Return one consistent, verified point-in-time health snapshot for GFIMAC and MIEDS."""
