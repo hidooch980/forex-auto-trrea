@@ -20,7 +20,7 @@ The journal is the persistence adapter for outputs from the Phase 2 offline serv
 5. model-risk lifecycle transitions (maximum state remains SHADOW_ONLY);
 6. provenance-first research artifacts.
 
-The `Phase3Journal.record_service_output` adapter accepts serialized results for all six Phase 2 service families (asset lifecycle, portfolio exposure, stress testing, execution cost, model risk and research library). Callers serialize the immutable service result into a finite JSON object and append it with a unique event ID and idempotency key. A repeated identical request returns the original event. Reuse of an idempotency key for different content is rejected. The control-center API now exposes authenticated, role-gated endpoints: `GET /api/mgx/readiness`, `GET /api/mgx/events` and `POST /api/mgx/service-outputs`. The write endpoint uses the existing local session and CSRF/role guard and records the local user ID as attribution. Consumers can replay the ordered event stream to rebuild read-side projections; a dedicated dashboard UI for browsing these events is not yet implemented.
+The `Phase3Journal.record_service_output` adapter accepts serialized results for all six Phase 2 service families (asset lifecycle, portfolio exposure, stress testing, execution cost, model risk and research library). Callers serialize the immutable service result into a finite JSON object and append it with a unique event ID and idempotency key. A repeated identical request returns the original event. Reuse of an idempotency key for different content is rejected. The control-center API now exposes authenticated, role-gated endpoints: `GET /api/mgx/readiness`, `GET /api/mgx/events` and `POST /api/mgx/service-outputs`. The write endpoint uses the existing local session and CSRF/role guard and records the local user ID as attribution. The control center now includes a read-only MGX ledger page showing journal readiness, chain validity, event payloads and event hashes; it never exposes a manual order action.
 
 ## Storage and security
 
@@ -50,7 +50,7 @@ GitHub Actions is the authoritative CI evidence. Passing unit tests do not estab
 
 - Integrate authenticated identity (MFA, session revocation and role/tenant enforcement).
 - Add signed, scoped, expiring owner approvals with atomic nonce/replay storage and independent risk veto.
-- Add a dedicated control-center dashboard view for the journal and connect actual Phase 2 producers directly, without bypassing authority checks.
+- Connect actual Phase 2 producers directly to the journal and build durable read-side projections, without bypassing authority checks.
 - Add protected backup/restore drills and external checkpoint anchoring.
 - Run end-to-end API/UI restart, concurrency and recovery tests.
 - Compile the EA in MetaEditor and validate in MT5 Strategy Tester and a demo account.
