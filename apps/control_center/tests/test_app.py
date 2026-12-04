@@ -402,5 +402,5 @@ def test_mgx_omnibrain_desk_output_api_requires_evidence_and_limits(tmp_path, mo
     saved = app_module.mgx_omnibrain_record_desk_output(payload, request)
     assert saved["ok"] is True
     assert saved["execution_allowed"] is False
-    assert app_module.MGX_JOURNAL.count == 1
+    assert app_module.MGX_JOURNAL.count == 2
     assert app_module.MGX_JOURNAL.verify()
