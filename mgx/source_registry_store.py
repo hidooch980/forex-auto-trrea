@@ -91,6 +91,8 @@ def _contract_from_payload(payload: dict[str, Any]) -> SourceContract:
     values = dict(payload)
     values["cost_class"] = CostClass(values["cost_class"])
     values["status"] = SourceStatus(values["status"])
+    values["data_categories"] = tuple(values["data_categories"])
+    values["coverage"] = tuple(values["coverage"])
     source = SourceContract(**values)
     source.validate()
     return source
