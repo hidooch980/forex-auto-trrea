@@ -34,6 +34,8 @@ jobs:
         run: python -m unittest mgx.tests.test_financial_intelligence_architecture -v
       - name: MGX MIEDS market intelligence and entry discovery tests
         run: python -m unittest mgx.tests.test_mieds -v
+      - name: MGX IANA session calendar and DST tests
+        run: python -m unittest mgx.tests.test_session_calendar -v
       - name: MGX Global Financial Intelligence and Market Awareness tests
         run: python -m unittest mgx.tests.test_gfimac -v
       - name: MGX instrument registry and point-in-time replay tests
