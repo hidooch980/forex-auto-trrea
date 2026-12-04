@@ -1,0 +1,469 @@
+"""MGX Market Intelligence & Entry Discovery System (MIEDS).
+
+Deterministic, provider-neutral research contracts. This module does not fetch
+market data, invent missing prices, place orders, or grant execution authority.
+Existing ingestion, quality, geometry, risk, broker and OMNIBRAIN modules remain
+the canonical domain implementations.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import Enum
+import hashlib
+import json
+import math
+from typing import Iterable, Mapping
+
+
+class MIEDSError(ValueError):
+    """Invalid MIEDS input or lifecycle transition."""
+
+
+class DataVerdict(str, Enum):
+    PASS = "PASS"
+    REVIEW = "REVIEW"
+    REJECT = "REJECT"
+    INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
+
+
+class MarketKind(str, Enum):
+    SPOT_FX = "SPOT_FX"
+    FUTURES = "FUTURES"
+    CFD = "CFD"
+    EXCHANGE_SPOT = "EXCHANGE_SPOT"
+    OTHER = "OTHER"
+
+
+class SetupState(str, Enum):
+    DISCOVERED = "DISCOVERED"
+    DATA_VALIDATED = "DATA_VALIDATED"
+    ANALYZING = "ANALYZING"
+    SETUP_FORMING = "SETUP_FORMING"
+    WAITING_FOR_TRIGGER = "WAITING_FOR_TRIGGER"
+    ENTRY_CONFIRMED = "ENTRY_CONFIRMED"
+    RISK_APPROVED = "RISK_APPROVED"
+    READY_FOR_EXECUTION = "READY_FOR_EXECUTION"
+    EXECUTED = "EXECUTED"
+    EXPIRED = "EXPIRED"
+    INVALIDATED = "INVALIDATED"
+    REJECTED = "REJECTED"
+
+
+class FinalDecision(str, Enum):
+    BUY = "BUY"
+    SELL = "SELL"
+    WAIT = "WAIT"
+    REJECT = "REJECT"
+    NO_TRADE = "NO_TRADE"
+    INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
+
+
+@dataclass(frozen=True)
+class SourceStamp:
+    source_id: str
+    source_version: str
+    generated_at_utc: str
+    received_at_utc: str
+    rights_basis: str
+    provider_market: MarketKind
+
+
+@dataclass(frozen=True)
+class QuoteObservation:
+    instrument_id: str
+    market_kind: MarketKind
+    contract_spec_id: str
+    source: SourceStamp
+    bid: float
+    ask: float
+    quality: DataVerdict
+    complete: bool = True
+
+
+@dataclass(frozen=True)
+class QuoteComparison:
+    instrument_id: str
+    comparable: bool
+    verdict: DataVerdict
+    reference_source_id: str | None
+    bid_range: tuple[float, float] | None
+    ask_range: tuple[float, float] | None
+    max_mid_deviation_bps: float | None
+    source_ids: tuple[str, ...]
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Evidence:
+    evidence_id: str
+    category: str
+    statement: str
+    source_ids: tuple[str, ...]
+    observed_at_utc: str
+    timeframe: str | None
+    verdict: DataVerdict
+    is_counter_evidence: bool = False
+
+
+@dataclass(frozen=True)
+class EntryMap:
+    side: str
+    entry_low: float
+    entry_high: float
+    ideal_entry: float
+    trigger_price: float
+    stop_loss: float
+    take_profits: tuple[float, ...]
+    transaction_cost_price: float
+    setup_expires_at_utc: str
+    risk_reward: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class OpportunityScore:
+    score: float | None
+    status: str
+    missing_dimensions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Opportunity:
+    opportunity_id: str
+    instrument_id: str
+    market_kind: MarketKind
+    direction: str
+    strategy_id: str
+    setup_type: str
+    as_of_utc: str
+    data_verdict: DataVerdict
+    entry_map: EntryMap | None
+    score: OpportunityScore
+    supporting_evidence: tuple[Evidence, ...]
+    contradictory_evidence: tuple[Evidence, ...]
+    invalidation_conditions: tuple[str, ...]
+    higher_timeframe_bias: str
+    entry_timeframe: str
+    news_risk: str
+    execution_quality: str
+    risk_gate: str
+    prop_gate: str
+
+
+@dataclass(frozen=True)
+class LifecycleEvent:
+    opportunity_id: str
+    previous_state: SetupState | None
+    new_state: SetupState
+    occurred_at_utc: str
+    reason: str
+    evidence_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CouncilSeat:
+    seat_id: str
+    mandate: str
+    independent_review: bool = False
+
+
+DATA_COLLECTOR_DOMAINS = (
+    "price", "ohlc_candles", "ticks", "spread", "volume", "sessions",
+    "economic_calendar", "central_banks", "fundamentals", "currency_strength",
+    "correlation", "volatility", "broker_feed", "historical_market_data", "news",
+)
+
+ENTRY_PATTERNS = (
+    "BREAKOUT", "BREAKOUT_RETEST", "PULLBACK", "TREND_CONTINUATION",
+    "REVERSAL", "LIQUIDITY_SWEEP_REVERSAL", "ORDER_BLOCK", "FAIR_VALUE_GAP",
+    "SUPPORT_RESISTANCE_REJECTION", "MOMENTUM", "MEAN_REVERSION",
+    "RANGE_REJECTION", "MULTI_TIMEFRAME_CONFLUENCE", "VOLATILITY_EXPANSION",
+)
+
+TIMEFRAMES = ("MN1", "W1", "D1", "H4", "H1", "M30", "M15", "M5", "M1")
+
+SUPREME_ENTRY_SEATS = tuple(
+    CouncilSeat(seat, mandate, seat in {"risk_manager", "prop_compliance", "independent_contrarian"})
+    for seat, mandate in (
+        ("market_structure", "Market structure evidence and invalidation"),
+        ("technical_analysis", "Trend, momentum and price-action evidence"),
+        ("smart_money", "Order blocks, imbalances and displacement"),
+        ("liquidity", "Liquidity pools, sweeps and reclaim evidence"),
+        ("order_flow", "Available order-flow evidence and limitations"),
+        ("fundamental", "Macro, rates and economic fundamentals"),
+        ("news_intelligence", "Verified news and event risk"),
+        ("multi_timeframe", "Time alignment and conflicting timeframe evidence"),
+        ("quantitative", "Statistical validity and uncertainty"),
+        ("volume", "Volume provenance and semantics"),
+        ("broker_execution", "Broker-specific spread, costs and execution evidence"),
+        ("strategy_specialist", "Setup rules and versioned strategy eligibility"),
+        ("risk_manager", "Portfolio/account risk veto"),
+        ("prop_compliance", "Account-specific prop rule veto"),
+        ("independent_contrarian", "Independent counter-case and dissent"),
+    )
+)
+
+_ALLOWED_TRANSITIONS = {
+    None: {SetupState.DISCOVERED},
+    SetupState.DISCOVERED: {SetupState.DATA_VALIDATED, SetupState.REJECTED, SetupState.EXPIRED},
+    SetupState.DATA_VALIDATED: {SetupState.ANALYZING, SetupState.REJECTED, SetupState.EXPIRED},
+    SetupState.ANALYZING: {SetupState.SETUP_FORMING, SetupState.WAITING_FOR_TRIGGER, SetupState.REJECTED, SetupState.EXPIRED},
+    SetupState.SETUP_FORMING: {SetupState.WAITING_FOR_TRIGGER, SetupState.INVALIDATED, SetupState.EXPIRED, SetupState.REJECTED},
+    SetupState.WAITING_FOR_TRIGGER: {SetupState.ENTRY_CONFIRMED, SetupState.INVALIDATED, SetupState.EXPIRED, SetupState.REJECTED},
+    SetupState.ENTRY_CONFIRMED: {SetupState.RISK_APPROVED, SetupState.INVALIDATED, SetupState.EXPIRED, SetupState.REJECTED},
+    SetupState.RISK_APPROVED: {SetupState.READY_FOR_EXECUTION, SetupState.INVALIDATED, SetupState.EXPIRED, SetupState.REJECTED},
+    SetupState.READY_FOR_EXECUTION: {SetupState.EXECUTED, SetupState.INVALIDATED, SetupState.EXPIRED, SetupState.REJECTED},
+    SetupState.EXECUTED: set(),
+    SetupState.EXPIRED: set(),
+    SetupState.INVALIDATED: set(),
+    SetupState.REJECTED: set(),
+}
+
+
+def _utc(value: str, field: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise MIEDSError(f"{field}_required")
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise MIEDSError(f"{field}_invalid") from exc
+    if dt.tzinfo is None or dt.utcoffset() != timezone.utc.utcoffset(dt):
+        raise MIEDSError(f"{field}_must_be_utc")
+    return dt.astimezone(timezone.utc)
+
+
+def _positive(value: float, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        raise MIEDSError(f"{field}_must_be_finite_positive")
+    return float(value)
+
+
+def validate_quote(quote: QuoteObservation, *, now_utc: str, max_age_seconds: int) -> tuple[DataVerdict, tuple[str, ...]]:
+    now = _utc(now_utc, "now_utc")
+    generated = _utc(quote.source.generated_at_utc, "generated_at_utc")
+    received = _utc(quote.source.received_at_utc, "received_at_utc")
+    reasons = []
+    if not quote.instrument_id.strip() or not quote.contract_spec_id.strip():
+        reasons.append("instrument_or_contract_identity_missing")
+    if not quote.source.source_id.strip() or not quote.source.source_version.strip():
+        reasons.append("source_identity_or_version_missing")
+    if not quote.source.rights_basis.strip():
+        reasons.append("data_rights_basis_missing")
+    if quote.source.provider_market != quote.market_kind:
+        reasons.append("provider_market_mismatch")
+    bid, ask = _positive(quote.bid, "bid"), _positive(quote.ask, "ask")
+    if ask < bid:
+        reasons.append("crossed_quote")
+    if generated > received:
+        reasons.append("receive_time_precedes_generation")
+    if received > now:
+        reasons.append("receive_timestamp_in_future")
+    age = (now - received).total_seconds()
+    if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or max_age_seconds < 0:
+        raise MIEDSError("max_age_seconds_must_be_nonnegative_integer")
+    if age > max_age_seconds:
+        reasons.append("quote_stale")
+    if quote.quality is not DataVerdict.PASS:
+        reasons.append("upstream_quality_not_pass")
+    if not quote.complete:
+        reasons.append("quote_incomplete")
+    return (DataVerdict.PASS, ()) if not reasons else (DataVerdict.REJECT, tuple(sorted(set(reasons))))
+
+
+def compare_quotes(
+    quotes: Iterable[QuoteObservation], *, reference_source_id: str,
+    now_utc: str, max_age_seconds: int, max_deviation_bps: float,
+) -> QuoteComparison:
+    rows = tuple(quotes)
+    if len(rows) < 2:
+        raise MIEDSError("at_least_two_sources_required")
+    if not reference_source_id.strip():
+        raise MIEDSError("reference_source_id_required")
+    if not math.isfinite(max_deviation_bps) or max_deviation_bps < 0:
+        raise MIEDSError("max_deviation_bps_invalid")
+    first = rows[0]
+    identity = (first.instrument_id, first.market_kind, first.contract_spec_id)
+    if any((q.instrument_id, q.market_kind, q.contract_spec_id) != identity for q in rows):
+        return QuoteComparison(first.instrument_id, False, DataVerdict.REJECT, None, None, None, None,
+                               tuple(sorted(q.source.source_id for q in rows)),
+                               ("market_or_contract_mismatch_not_comparable",))
+    reasons = []
+    for q in rows:
+        verdict, why = validate_quote(q, now_utc=now_utc, max_age_seconds=max_age_seconds)
+        if verdict is not DataVerdict.PASS:
+            reasons.extend(f"{q.source.source_id}:{item}" for item in why)
+    references = [q for q in rows if q.source.source_id == reference_source_id]
+    if len(references) != 1:
+        reasons.append("reference_source_missing_or_ambiguous")
+        reference = None
+    else:
+        reference = references[0]
+    mids = [(q.bid + q.ask) / 2 for q in rows]
+    if reference is None:
+        deviation = None
+    else:
+        ref_mid = (reference.bid + reference.ask) / 2
+        deviation = max(abs(mid - ref_mid) / ref_mid * 10000 for mid in mids)
+        if deviation > max_deviation_bps:
+            reasons.append("cross_source_price_divergence")
+    verdict = DataVerdict.PASS if not reasons else DataVerdict.REJECT
+    return QuoteComparison(first.instrument_id, True, verdict, reference_source_id if reference else None,
+                           (min(q.bid for q in rows), max(q.bid for q in rows)),
+                           (min(q.ask for q in rows), max(q.ask for q in rows)),
+                           deviation, tuple(sorted(q.source.source_id for q in rows)),
+                           tuple(sorted(set(reasons))))
+
+
+@dataclass(frozen=True)
+class PairReturn:
+    instrument_id: str
+    base_currency: str
+    quote_currency: str
+    return_fraction: float
+    source_ids: tuple[str, ...]
+    as_of_utc: str
+    data_verdict: DataVerdict
+
+
+def calculate_currency_strength(pairs: Iterable[PairReturn]) -> dict[str, float]:
+    """Cross-sectional relative strength from validated, same-horizon pair returns."""
+    rows = tuple(pairs)
+    if not rows:
+        raise MIEDSError("currency_strength_requires_pair_returns")
+    horizon = {_utc(row.as_of_utc, "as_of_utc") for row in rows}
+    if len(horizon) != 1:
+        raise MIEDSError("currency_returns_must_share_as_of_time")
+    contributions: dict[str, list[float]] = {}
+    for row in rows:
+        if row.data_verdict is not DataVerdict.PASS or not row.source_ids:
+            continue
+        if len(row.base_currency) != 3 or len(row.quote_currency) != 3 or row.base_currency == row.quote_currency:
+            raise MIEDSError("currency_codes_must_be_distinct_three_letter_codes")
+        if not math.isfinite(row.return_fraction):
+            raise MIEDSError("pair_return_must_be_finite")
+        contributions.setdefault(row.base_currency, []).append(row.return_fraction)
+        contributions.setdefault(row.quote_currency, []).append(-row.return_fraction)
+    if not contributions:
+        raise MIEDSError("no_validated_pair_returns")
+    return {currency: round(sum(values) / len(values), 10)
+            for currency, values in sorted(contributions.items())}
+
+
+def score_opportunity(components: Mapping[str, float | None]) -> OpportunityScore:
+    """Fixed transparent weights; any missing component yields no numeric score.
+
+    Weights are a baseline contract only and must be calibrated on frozen,
+    point-in-time historical data before production use.
+    """
+    weights = {
+        "regime": 10, "structure": 12, "liquidity": 10, "trigger": 14,
+        "mtf": 12, "fundamental": 8, "volume": 6, "statistics": 10,
+        "execution": 8, "risk_reward": 10,
+    }
+    missing = tuple(sorted(set(weights) - set(components)))
+    invalid = []
+    total = 0.0
+    for name, weight in weights.items():
+        value = components.get(name)
+        if value is None:
+            missing += (name,)
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
+            invalid.append(name)
+        else:
+            total += weight * float(value)
+    if invalid:
+        raise MIEDSError("invalid_score_components:" + ",".join(sorted(invalid)))
+    if missing:
+        return OpportunityScore(None, "INSUFFICIENT_DATA", tuple(sorted(set(missing))))
+    return OpportunityScore(round(total, 2), "UNVALIDATED_BASELINE", ())
+
+
+def build_entry_map(
+    *, side: str, entry_low: float, entry_high: float, ideal_entry: float,
+    trigger_price: float, stop_loss: float, take_profits: Iterable[float],
+    transaction_cost_price: float, setup_expires_at_utc: str,
+) -> EntryMap:
+    side = side.upper()
+    if side not in {"BUY", "SELL"}:
+        raise MIEDSError("side_must_be_buy_or_sell")
+    low, high, ideal = (_positive(entry_low, "entry_low"), _positive(entry_high, "entry_high"),
+                        _positive(ideal_entry, "ideal_entry"))
+    trigger, stop = _positive(trigger_price, "trigger_price"), _positive(stop_loss, "stop_loss")
+    cost = transaction_cost_price
+    if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0:
+        raise MIEDSError("transaction_cost_price_must_be_nonnegative_finite")
+    if low > high or not low <= ideal <= high:
+        raise MIEDSError("entry_zone_or_ideal_entry_invalid")
+    targets = tuple(_positive(x, "take_profit") for x in take_profits)
+    if not targets:
+        raise MIEDSError("at_least_one_take_profit_required")
+    if side == "BUY":
+        if not stop < low or trigger <= 0 or any(b <= a for a, b in zip(targets, targets[1:])) or any(x <= ideal for x in targets):
+            raise MIEDSError("buy_levels_not_directionally_consistent")
+        risk = ideal - stop + cost
+        rewards = tuple(x - ideal - cost for x in targets)
+    else:
+        if not stop > high or any(b >= a for a, b in zip(targets, targets[1:])) or any(x >= ideal for x in targets):
+            raise MIEDSError("sell_levels_not_directionally_consistent")
+        risk = stop - ideal + cost
+        rewards = tuple(ideal - x - cost for x in targets)
+    if risk <= 0 or any(reward <= 0 for reward in rewards):
+        raise MIEDSError("cost_adjusted_risk_or_reward_nonpositive")
+    expiry = _utc(setup_expires_at_utc, "setup_expires_at_utc").isoformat().replace("+00:00", "Z")
+    return EntryMap(side, low, high, ideal, trigger, stop, targets, float(cost),
+                    expiry, tuple(round(reward / risk, 4) for reward in rewards))
+
+
+def transition_setup(
+    *, opportunity_id: str, previous: SetupState | None, new: SetupState,
+    occurred_at_utc: str, reason: str, evidence_ids: Iterable[str] = (),
+) -> LifecycleEvent:
+    if not opportunity_id.strip() or not reason.strip():
+        raise MIEDSError("opportunity_id_and_transition_reason_required")
+    _utc(occurred_at_utc, "occurred_at_utc")
+    if new not in _ALLOWED_TRANSITIONS.get(previous, set()):
+        raise MIEDSError(f"invalid_lifecycle_transition:{previous}->{new}")
+    evidence = tuple(sorted(set(evidence_ids)))
+    if new in {SetupState.DATA_VALIDATED, SetupState.ENTRY_CONFIRMED, SetupState.RISK_APPROVED} and not evidence:
+        raise MIEDSError("evidence_required_for_validation_or_approval_transition")
+    return LifecycleEvent(opportunity_id, previous, new, occurred_at_utc, reason, evidence)
+
+
+def final_decision(
+    *, data_verdict: DataVerdict, score: OpportunityScore,
+    trigger_confirmed: bool, risk_gate: str, prop_gate: str,
+    material_conflict: bool, setup_expired: bool = False,
+) -> FinalDecision:
+    if data_verdict is not DataVerdict.PASS or score.status == "INSUFFICIENT_DATA":
+        return FinalDecision.INSUFFICIENT_DATA
+    if risk_gate in {"BLOCKED", "VETO"} or prop_gate in {"BLOCKED", "RULE_UNVERIFIED"}:
+        return FinalDecision.REJECT
+    if setup_expired:
+        return FinalDecision.NO_TRADE
+    if material_conflict or not trigger_confirmed or risk_gate not in {"APPROVED", "APPROVED_WITH_LIMITS"} or prop_gate not in {"APPROVED", "NOT_APPLICABLE"}:
+        return FinalDecision.WAIT
+    # MIEDS never returns BUY/SELL as an execution instruction. The directional
+    # side belongs in the Opportunity; the decision remains a review disposition.
+    return FinalDecision.WAIT
+
+
+def persist_lifecycle_event(journal, event: LifecycleEvent, *, actor_ref: str) -> object:
+    """Append lifecycle audit to the existing Phase 3 analysis_run event family."""
+    payload = {
+        "schema_version": "mieds.lifecycle.v1",
+        "opportunity_id": event.opportunity_id,
+        "previous_state": event.previous_state.value if event.previous_state else None,
+        "new_state": event.new_state.value,
+        "occurred_at_utc": event.occurred_at_utc,
+        "reason": event.reason,
+        "evidence_ids": list(event.evidence_ids),
+        "execution_allowed": False,
+    }
+    identity = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return journal.append(
+        event_id=f"mieds-{identity[:32]}", event_type="analysis_run",
+        subject_id=event.opportunity_id, actor_ref=actor_ref,
+        recorded_at_utc=event.occurred_at_utc,
+        idempotency_key=f"mieds-lifecycle:{identity}", payload=payload,
+    )
