@@ -68,6 +68,16 @@ class MIEDSDataTests(unittest.TestCase):
             self.assertEqual(verdict,DataVerdict.PASS)
             self.assertEqual(reasons,())
 
+    def test_phase3_adapter_fails_closed_when_journal_integrity_is_unverified(self):
+        class CorruptJournal:
+            def verify(self):
+                return False
+        contract=MarketFeedContract("FX:EURUSD",MarketKind.SPOT_FX,
+            "EURUSD-SPOT","v1","owner-approved-local-terminal")
+        with self.assertRaisesRegex(MIEDSError,"phase3_journal_integrity_check_failed"):
+            load_quotes_from_phase3_journal(CorruptJournal(),
+                feed_contracts={"Demo-Server:EURUSD":contract})
+
     def test_phase3_mt5_quote_adapter_skips_unmapped_feed(self):
         with tempfile.TemporaryDirectory() as tmp:
             journal=Phase3Journal(Path(tmp)/"mieds.sqlite")
