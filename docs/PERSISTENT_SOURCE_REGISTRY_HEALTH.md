@@ -28,7 +28,8 @@ A caller may append a SUCCESS or FAILURE observation with source ID, observed UT
 The API does not accept response bodies, headers, tokens, passwords, API keys, or arbitrary diagnostic blobs. Authentication method is a restricted label; failure codes are restricted to short machine-readable identifiers. actor_ref is attribution only, not authenticated identity.
 
 Health states:
-- NO_OBSERVATION: no observation exists.
+- DISABLED: source has been explicitly disabled; it never reports healthy.
+- NO_OBSERVATION: no observation exists for an enabled source.
 - RECENT_SUCCESS_REPORTED: latest observation is a recent caller-reported success.
 - FAILURE_REPORTED: latest observation is a recent caller-reported failure.
 - OBSERVATION_STALE: latest observation exceeds the threshold.
