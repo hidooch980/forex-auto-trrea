@@ -95,12 +95,14 @@ class Phase3Journal:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute(f"PRAGMA busy_timeout={int(self.timeout_seconds * 1000)}")
+        # synchronous is connection-local: set FULL on every connection,
+        # not only the one used to initialize the database.
+        conn.execute("PRAGMA synchronous=FULL")
         return conn
 
     def _initialize(self) -> None:
         with closing(self._connect()) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=FULL")
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS mgx_events (
                     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -228,27 +230,30 @@ class Phase3Journal:
         with closing(self._connect()) as conn:
             rows = conn.execute("SELECT * FROM mgx_events ORDER BY sequence").fetchall()
         for row in rows:
-            event = self._from_row(row)
-            if event.sequence != expected_sequence or event.previous_hash != previous:
+            try:
+                event = self._from_row(row)
+                if event.sequence != expected_sequence or event.previous_hash != previous:
+                    return False
+                unsigned = {
+                    "sequence": event.sequence, "event_id": event.event_id,
+                    "event_type": event.event_type, "subject_id": event.subject_id,
+                    "actor_ref": event.actor_ref, "recorded_at_utc": event.recorded_at_utc,
+                    "idempotency_key": event.idempotency_key, "request_hash": event.request_hash,
+                    "payload": event.payload, "previous_hash": event.previous_hash,
+                }
+                if _hash(unsigned) != event.event_hash:
+                    return False
+                expected_request_hash = _hash({
+                    "event_id": event.event_id, "event_type": event.event_type,
+                    "subject_id": event.subject_id, "actor_ref": event.actor_ref,
+                    "recorded_at_utc": event.recorded_at_utc, "payload": event.payload,
+                })
+                if expected_request_hash != event.request_hash:
+                    return False
+                previous = event.event_hash
+                expected_sequence += 1
+            except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                 return False
-            unsigned = {
-                "sequence": event.sequence, "event_id": event.event_id,
-                "event_type": event.event_type, "subject_id": event.subject_id,
-                "actor_ref": event.actor_ref, "recorded_at_utc": event.recorded_at_utc,
-                "idempotency_key": event.idempotency_key, "request_hash": event.request_hash,
-                "payload": event.payload, "previous_hash": event.previous_hash,
-            }
-            if _hash(unsigned) != event.event_hash:
-                return False
-            expected_request_hash = _hash({
-                "event_id": event.event_id, "event_type": event.event_type,
-                "subject_id": event.subject_id, "actor_ref": event.actor_ref,
-                "recorded_at_utc": event.recorded_at_utc, "payload": event.payload,
-            })
-            if expected_request_hash != event.request_hash:
-                return False
-            previous = event.event_hash
-            expected_sequence += 1
         return True
 
     def record_service_output(self, *, service: str, event_id: str,
@@ -276,9 +281,10 @@ class Phase3Journal:
         )
 
     def readiness(self) -> dict[str, Any]:
+        chain_valid = self.verify()
         return {
-            "local_journal": "ready",
-            "journal_chain_valid": self.verify(),
+            "local_journal": "ready" if chain_valid else "degraded",
+            "journal_chain_valid": chain_valid,
             "authentication_provider": "not_integrated",
             "signed_owner_approvals": "not_integrated",
             "remote_database": "not_configured",
