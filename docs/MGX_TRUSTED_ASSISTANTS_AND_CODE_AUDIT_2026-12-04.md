@@ -136,3 +136,13 @@ Required fix: do not advertise it as a production kill switch; future design req
 
 ## Second tranche verification
 The new trusted-assistant registry tests and the configured full Python checks both passed on commit `abf0ab9ff1769a32397aad493ed5d5ff285c14f2`. This verifies the new blueprint contract and configured CI suite only; it does not close the critical approval findings above.
+
+
+### CRIT-04 — Source artifact included the legacy live-capable EA
+File: `.github/workflows/mgx-mt5-ea.yml`, previous package step.
+The workflow previously zipped the entire `mt5/` directory, which included both the canonical `MGX_Risk_Manager.mq5` and legacy `ForexAIHybridScalper.mq5` with its opt-in live-order path. This made the downloadable artifact ambiguous and exposed an unsafe legacy alternative in the canonical package.
+Remediation committed:
+- Package allowlist now includes only `MGX_Risk_Manager.mq5`, its README, release/user docs, source test and local compile helper.
+- Legacy EA is explicitly marked as legacy and excluded from the canonical artifact.
+- Added `mt5/tests/test_release_artifact_scope.py` to prevent accidental re-inclusion.
+Status: source change committed; latest CI must pass before this remediation is considered verified.
