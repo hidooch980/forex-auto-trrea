@@ -253,9 +253,13 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.register()
         self.observe()
         stale = self.store.health("feed-a", as_of_utc="2026-12-05T00:01:00Z")
-        future = self.store.health("feed-a", as_of_utc="2026-12-04T23:59:00Z")
+        # At this historical instant the source is registered, but the
+        # observation has not yet been recorded and must not leak backward.
+        before_observation = self.store.health(
+            "feed-a", as_of_utc="2026-12-05T00:00:00.500000Z",
+        )
         self.assertEqual(stale.state, "OBSERVATION_STALE")
-        self.assertEqual(future.state, "INVALID_FUTURE_OBSERVATION")
+        self.assertEqual(before_observation.state, "NO_OBSERVATION")
 
     def test_observation_history_preserves_reported_evidence(self):
         self.register()
