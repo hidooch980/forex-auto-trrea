@@ -6,6 +6,10 @@ import unittest
 from pathlib import Path
 
 from mgx.gfimac import CostClass, SourceContract, SourceStatus
+from mgx.mieds import (
+    DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScore,
+    build_entry_map,
+)
 from mgx.source_health import ObservationOutcome
 from mgx.integrated_store import (
     IntegratedStoreError,
@@ -74,6 +78,56 @@ class IntegratedStoreTests(unittest.TestCase):
         self.assertEqual(restored_report.source_head_hash, report.source_head_hash)
         self.assertEqual(restored.sources.get("feed-a")[0], 1)
         self.assertEqual(restored.sources.observation_history("feed-a")[0].latency_ms, 50)
+
+
+    def test_unified_snapshot_and_mieds_scanner_use_store_managed_health(self):
+        entry = build_entry_map(
+            side="BUY", entry_low=1.1, entry_high=1.101,
+            ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
+            take_profits=(1.103,), transaction_cost_price=0.0001,
+            setup_expires_at_utc="2026-12-05T01:00:00Z",
+        )
+        evidence = Evidence(
+            "e-feed-a", "price", "source-backed price evidence",
+            ("feed-a",), "2026-12-05T00:00:10Z", "M5", DataVerdict.PASS,
+        )
+        candidate = Opportunity(
+            "integrated-candidate", "EURUSD", MarketKind.SPOT_FX, "BUY",
+            "strategy-v1", "BREAKOUT", "2026-12-05T00:00:10Z",
+            DataVerdict.PASS, entry,
+            OpportunityScore(85.0, "UNVALIDATED_BASELINE", ()),
+            (evidence,), (), ("close below 1.099",), "BULLISH", "M5",
+            "LOW", "GOOD", "APPROVED", "APPROVED",
+        )
+
+        registry, health = self.store.gfimac_snapshot(
+            as_of_utc="2026-12-05T00:00:30Z"
+        )
+        self.assertEqual(registry.get("feed-a").source_id, "feed-a")
+        self.assertEqual(health["feed-a"], "RECENT_SUCCESS_REPORTED")
+
+        report = self.store.scan_opportunities(
+            (candidate,), now_utc="2026-12-05T00:00:30Z",
+            trigger_confirmations={"integrated-candidate": True},
+        )
+        self.assertEqual(
+            report.best_opportunities[0].disposition,
+            "CANDIDATE_FOR_HUMAN_REVIEW",
+        )
+
+    def test_unified_mieds_adapter_rejects_caller_health_override(self):
+        with self.assertRaisesRegex(IntegratedStoreError, "store_managed"):
+            self.store.scan_opportunities(
+                (), now_utc="2026-12-05T00:00:30Z",
+                trigger_confirmations={}, source_health_state_by_id={},
+            )
+
+    def test_unified_gfimac_adapter_rejects_caller_snapshot_override(self):
+        with self.assertRaisesRegex(IntegratedStoreError, "store_managed"):
+            self.store.fuse_evidence(
+                (), as_of_utc="2026-12-05T00:00:30Z",
+                policies={}, source_health_by_id={},
+            )
 
     def test_integrated_backup_refuses_overwrite(self):
         backup = self.root / "backup.sqlite3"
