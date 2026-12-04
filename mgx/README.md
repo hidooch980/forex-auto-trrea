@@ -10,6 +10,7 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `ledger.py`: local hash-chained research event ledger; corrections append new linked events and JSONL import verifies tampering. Local files are not immutable production storage.
 - `brokers.py`: evidence-backed broker/legal-entity due diligence, weighted research scoring, stale-evidence handling, hard-stop classification and disabled MT5 handoff.
 - `execution_lab.py`: offline CSV parser and stratified execution metrics for spread, directional slippage, rejects/requotes and latency; suppresses rankings and flags insufficient samples.
+- `market_structure.py`: offline Order Block and support/resistance trendline candidates from supplied OHLCV; confirmed pivots prevent premature use, third-touch validation is explicit, and every output is research-only (never an order signal).
 - `tests/`: deterministic synthetic fixtures; no real market data.
 
 ## Governance integration contract
@@ -40,7 +41,15 @@ Live order actions are always denied by this foundation, even if a caller suppli
 - MT5 handoff always has enabled=false, all account/order permissions false, no credentials and no instrument specs until independently verified from the user's actual terminal.
 - No real broker is scored by the synthetic test fixtures.
 
-See docs/MGX_BROKER_INTELLIGENCE.md.
+## Market Structure boundaries
+
+- Order Blocks are algorithmic price-action zones, not proof of actual institutional resting orders.
+- Trendlines are geometric candidates; two pivots define a candidate and a third in-tolerance touch is separately recorded.
+- Pivots are usable only after their right-hand confirmation window closes.
+- A zone touch, mitigation, invalidation, trendline touch or break is not a standalone entry/exit instruction.
+- No data provider, chart terminal, broker or order route is connected.
+
+See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`.
 
 ## Run tests
 
@@ -57,6 +66,7 @@ python -m unittest discover -s mgx/tests -v
 3. Persist forecasts before outcomes; use append-only corrections and evaluate calibration with adequate samples.
 4. Add scenario runners using historical or clearly labeled synthetic fixtures.
 5. Select a permitted data provider only after reviewing terms, coverage, quotas and jurisdiction.
-6. Keep all agents research-only and all order permissions disabled.
+6. Extend OB/trendline tests with multi-timeframe data, gaps, session boundaries, parameter sensitivity, out-of-sample and frozen holdout evaluation.
+7. Keep all agents research-only and all order permissions disabled.
 
 No credentials, network calls, paid subscriptions, external services or live orders are used by this package.
