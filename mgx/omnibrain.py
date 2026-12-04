@@ -7,6 +7,7 @@ or execute orders. Existing departments retain their canonical ownership.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 import math
 from typing import Iterable
@@ -125,6 +126,16 @@ def validate_command_desks(desks: Iterable[CommandDesk] = COMMAND_DESKS,
     return tuple(sorted(set(errors)))
 
 
+def _valid_utc_timestamp(value: str) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None and parsed.utcoffset() == timezone.utc.utcoffset(parsed)
+
+
 def evaluate_review(assessment: ReviewAssessment) -> tuple[ReviewDisposition, tuple[str, ...]]:
     """Fail-closed review gate. It never emits a trade instruction or approval."""
     if assessment.risk_veto or assessment.critical_findings_open:
@@ -140,10 +151,10 @@ def evaluate_review(assessment: ReviewAssessment) -> tuple[ReviewDisposition, tu
         missing.append("source_ids_missing")
     if not assessment.evidence_ids:
         missing.append("evidence_ids_missing")
-    if not assessment.dataset_hash.strip():
+    if not isinstance(assessment.dataset_hash, str) or not assessment.dataset_hash.strip():
         missing.append("dataset_hash_missing")
-    if not assessment.as_of_utc.strip():
-        missing.append("as_of_utc_missing")
+    if not _valid_utc_timestamp(assessment.as_of_utc):
+        missing.append("as_of_utc_invalid_or_missing")
     if assessment.quality_status != "PASS":
         missing.append("data_quality_not_passed")
     if not assessment.independent_review_complete:
@@ -176,13 +187,20 @@ def forecast_review_metrics(*, forecast_count: int, resolved_count: int,
                             brier: float | None, benchmark_brier: float | None) -> tuple[str, ...]:
     """Return blockers/notes; performance is never inferred from a small sample."""
     flags = []
+    if (type(forecast_count) is not int or type(resolved_count) is not int
+            or forecast_count < 0 or resolved_count < 0 or resolved_count > forecast_count):
+        return ("invalid_forecast_counts",)
     if forecast_count < 30:
         flags.append("calibration_sample_below_30")
     if resolved_count != forecast_count:
         flags.append("unresolved_forecasts_present")
     if brier is None or benchmark_brier is None:
         flags.append("benchmark_or_brier_missing")
-    elif not (math.isfinite(brier) and math.isfinite(benchmark_brier) and 0 <= brier <= 1 and 0 <= benchmark_brier <= 1):
+    elif (isinstance(brier, bool) or isinstance(benchmark_brier, bool)
+          or not isinstance(brier, (int, float))
+          or not isinstance(benchmark_brier, (int, float))
+          or not (math.isfinite(brier) and math.isfinite(benchmark_brier)
+                  and 0 <= brier <= 1 and 0 <= benchmark_brier <= 1)):
         flags.append("invalid_calibration_metric")
     elif brier > benchmark_brier:
         flags.append("worse_than_baseline_calibration")
