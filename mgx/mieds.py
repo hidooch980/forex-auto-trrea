@@ -629,6 +629,7 @@ def scan_opportunities(
     max_age_seconds: int = 300, high_quality_threshold: float = 80.0,
     developing_threshold: float = 65.0, limit: int = 10,
     session_open_by_opportunity: Mapping[str, bool] | None = None,
+    source_health_state_by_id: Mapping[str, str] | None = None,
 ) -> OpportunityScanReport:
     """Rank evidence-backed candidates without producing execution instructions."""
     now = _utc(now_utc, "now_utc")
@@ -651,6 +652,14 @@ def scan_opportunities(
                 raise MIEDSError("session_status_opportunity_id_required")
             if not isinstance(is_open, bool):
                 raise MIEDSError("session_status_value_must_be_boolean")
+    if source_health_state_by_id is not None:
+        if not isinstance(source_health_state_by_id, Mapping):
+            raise MIEDSError("source_health_state_must_be_mapping")
+        for source_id, state in source_health_state_by_id.items():
+            if not isinstance(source_id, str) or not source_id.strip():
+                raise MIEDSError("source_health_source_id_required")
+            if not isinstance(state, str) or not state.strip():
+                raise MIEDSError("source_health_state_must_be_nonempty_string")
     conflicts = set(material_conflicts)
     seen = set()
     ranked = []
@@ -669,6 +678,15 @@ def scan_opportunities(
         as_of = _utc(opportunity.as_of_utc, "opportunity_as_of_utc")
         score = opportunity.score.score
         item = None
+        evidence_source_ids: set[str] = set()
+        if source_health_state_by_id is not None:
+            for evidence in opportunity.supporting_evidence + opportunity.contradictory_evidence:
+                if not isinstance(evidence, Evidence):
+                    raise MIEDSError("source_health_gate_requires_typed_evidence")
+                for source_id in evidence.source_ids:
+                    if not isinstance(source_id, str) or not source_id.strip():
+                        raise MIEDSError("source_health_evidence_source_id_required")
+                    evidence_source_ids.add(source_id)
         if as_of > now:
             item = OpportunityScanItem(oid, "REJECTED", "future_opportunity_snapshot", score)
             rejected.append(item)
@@ -692,6 +710,18 @@ def scan_opportunities(
             waiting.append(item)
         elif opportunity.risk_gate not in {"APPROVED", "APPROVED_WITH_LIMITS"} or opportunity.prop_gate not in {"APPROVED", "APPROVED_WITH_LIMITS", "NOT_APPLICABLE"}:
             item = OpportunityScanItem(oid, "WAIT", "risk_or_prop_review_pending", score)
+            waiting.append(item)
+        elif source_health_state_by_id is not None and not evidence_source_ids:
+            item = OpportunityScanItem(oid, "WAIT", "source_health_evidence_missing", score)
+            waiting.append(item)
+        elif source_health_state_by_id is not None and evidence_source_ids.difference(source_health_state_by_id):
+            item = OpportunityScanItem(oid, "WAIT", "source_health_status_missing", score)
+            waiting.append(item)
+        elif source_health_state_by_id is not None and any(
+            source_health_state_by_id[source_id] != "RECENT_SUCCESS_REPORTED"
+            for source_id in evidence_source_ids
+        ):
+            item = OpportunityScanItem(oid, "WAIT", "source_health_not_eligible", score)
             waiting.append(item)
         elif session_open_by_opportunity is not None and oid not in session_open_by_opportunity:
             item = OpportunityScanItem(oid, "WAIT", "session_status_missing", score)
