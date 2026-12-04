@@ -99,7 +99,7 @@ def test_brain_pipeline_builds_mgx_dossier_without_approval_or_reservation(tmp_p
             agent_id=name, schema_version="1.0", scope="XAUUSD",
             as_of=now.isoformat(), source_ids=[f"feed:{name}"], evidence_ids=[f"evidence:{name}"],
             dataset_id="dataset:gold-1m", department_id="D01" if name == "technical" else "D07",
-            data_quality="PASS", confidence=0.95, stance="bullish",
+            data_quality="valid", confidence=0.95, stance="bullish",
             rationale="test evidence",
         )
     payload = BrainPipelinePayload(
