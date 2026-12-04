@@ -48,8 +48,11 @@ def _validate_snapshot(path: Path) -> BackupReport:
             raise Phase3BackupError("backup hash chain verification failed")
         if journal.count != count or journal.head_hash != head:
             raise Phase3BackupError("backup metadata changed during verification")
-        with journal._connect() as checkpoint_conn:
+        checkpoint_conn = journal._connect()
+        try:
             checkpoint_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            checkpoint_conn.close()
         return BackupReport(str(path), count, head, True)
     except Phase3BackupError:
         raise
