@@ -93,6 +93,7 @@ This does **not** yet create a single coordinated backup set with the Phase 3 jo
 For deployments that need one local backup unit, use `MGXIntegratedStore(path)`. It initializes the existing Phase 3 event journal (`mgx_events`) and the persistent source-health journal (`source_events`) in the **same SQLite file** while preserving their independent append-only hash chains and APIs:
 - `store.phase3` is the Phase 3 `Phase3Journal`.
 - `store.sources` is the `PersistentSourceRegistry`.
+- `store.sources.gfimac_snapshot(as_of_utc=...)` returns the source-contract registry and health-state map from one verified SQLite read snapshot, preventing mixed-version source/health reads.
 - `store.verify()` verifies both chains.
 - `create_verified_integrated_backup(store, destination)` creates one SQLite online-backup snapshot.
 - `verify_integrated_backup(path)` checks SQLite integrity, both journal tables, all four append-only triggers and both hash chains.
@@ -106,3 +107,5 @@ The unified local file still needs a protected copy outside the device/filesyste
 ## Fail-closed decision gates
 
 GFIMAC `assess_record` and `fuse_evidence` now require a source-health state by default. Missing state is UNVERIFIED; stale state is STALE; disabled or future-dated observations are INVALID. MIEDS `scan_opportunities` likewise requires a complete point-in-time health map by default and keeps candidates in WAIT when it is absent or incomplete. The legacy bypass is explicit and opt-in only. This is code-level enforcement in these functions; the repository still needs a production caller/orchestrator that always constructs and passes the map from the unified local store.
+
+The source registry's `gfimac_snapshot(as_of_utc=...)` reads and verifies the event chain once, then builds both the current source contracts and point-in-time health states from the same SQLite snapshot. This is the preferred input to GFIMAC fusion and MIEDS scanning; do not fetch contracts and health maps in separate calls when consistency matters.
