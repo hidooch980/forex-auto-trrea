@@ -20,7 +20,7 @@ The journal is the persistence adapter for outputs from the Phase 2 offline serv
 5. model-risk lifecycle transitions (maximum state remains SHADOW_ONLY);
 6. provenance-first research artifacts.
 
-Callers serialize the immutable service result into a finite JSON object and append it with a unique event ID and idempotency key. A repeated identical request returns the original event. Reuse of an idempotency key for different content is rejected. Consumers can replay the ordered event stream to rebuild read-side projections; this phase deliberately does not claim that a complete dashboard/API projection has been wired.
+The `Phase3Journal.record_service_output` adapter accepts serialized results for all six Phase 2 service families (asset lifecycle, portfolio exposure, stress testing, execution cost, model risk and research library). Callers serialize the immutable service result into a finite JSON object and append it with a unique event ID and idempotency key. A repeated identical request returns the original event. Reuse of an idempotency key for different content is rejected. Consumers can replay the ordered event stream to rebuild read-side projections; this phase deliberately does not claim that a complete dashboard/API projection has been wired.
 
 ## Storage and security
 
