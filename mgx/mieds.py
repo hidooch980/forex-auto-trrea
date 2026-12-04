@@ -83,6 +83,23 @@ class QuoteObservation:
 
 
 @dataclass(frozen=True)
+class MarketFeedContract:
+    canonical_instrument_id: str
+    market_kind: MarketKind
+    contract_spec_id: str
+    source_version: str
+    rights_basis: str
+
+
+@dataclass(frozen=True)
+class JournalQuoteLoadResult:
+    quotes: tuple[QuoteObservation, ...]
+    rows_skipped: int
+    skip_reasons: tuple[str, ...]
+    last_sequence: int
+
+
+@dataclass(frozen=True)
 class QuoteComparison:
     instrument_id: str
     comparable: bool
@@ -237,6 +254,77 @@ def _positive(value: float, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
         raise MIEDSError(f"{field}_must_be_finite_positive")
     return float(value)
+
+
+def load_quotes_from_phase3_journal(
+    journal, *, feed_contracts: Mapping[str, MarketFeedContract],
+    after_sequence: int = 0, page_size: int = 500,
+) -> JournalQuoteLoadResult:
+    """Adapt already-ingested local MT5 quote events into explicit MIEDS contracts.
+
+    The caller must map each exact broker_server:symbol to a canonical
+    instrument and contract. Market kind, rights basis and source version are
+    never inferred from a symbol string or silently defaulted.
+    """
+    if not isinstance(after_sequence, int) or isinstance(after_sequence, bool) or after_sequence < 0:
+        raise MIEDSError("after_sequence_must_be_nonnegative_integer")
+    if not isinstance(page_size, int) or isinstance(page_size, bool) or not 1 <= page_size <= 1000:
+        raise MIEDSError("page_size_out_of_range")
+    if not feed_contracts:
+        raise MIEDSError("explicit_feed_contract_mapping_required")
+    for key, contract in feed_contracts.items():
+        if not isinstance(key, str) or not key.strip() or not isinstance(contract, MarketFeedContract):
+            raise MIEDSError("invalid_feed_contract_mapping")
+        if (not contract.canonical_instrument_id.strip()
+                or not contract.contract_spec_id.strip()
+                or not contract.source_version.strip()
+                or not contract.rights_basis.strip()
+                or not isinstance(contract.market_kind, MarketKind)):
+            raise MIEDSError("feed_contract_fields_must_be_explicit")
+    quotes = []
+    skipped = []
+    cursor = after_sequence
+    while True:
+        page = journal.list_events(after_sequence=cursor, limit=page_size)
+        if not page:
+            break
+        for event in page:
+            cursor = event.sequence
+            if event.event_type != "market_data_quote":
+                continue
+            payload = event.payload
+            key = f"{payload.get('broker_server', '')}:{payload.get('symbol', '')}"
+            contract = feed_contracts.get(key)
+            if contract is None:
+                skipped.append(f"{event.sequence}:feed_contract_mapping_missing")
+                continue
+            try:
+                if payload.get("quality") != "VALID":
+                    raise MIEDSError("ingested_quote_quality_not_valid")
+                source_id = f"{payload.get('source', '')}:{payload.get('broker_server', '')}"
+                if not source_id.strip(":"):
+                    raise MIEDSError("ingested_quote_source_missing")
+                quote = QuoteObservation(
+                    instrument_id=contract.canonical_instrument_id,
+                    market_kind=contract.market_kind,
+                    contract_spec_id=contract.contract_spec_id,
+                    source=SourceStamp(
+                        source_id=source_id,
+                        source_version=contract.source_version,
+                        generated_at_utc=payload["source_time_utc"],
+                        received_at_utc=payload["received_utc"],
+                        rights_basis=contract.rights_basis,
+                        provider_market=contract.market_kind,
+                    ),
+                    bid=payload["bid"], ask=payload["ask"],
+                    quality=DataVerdict.PASS, complete=True,
+                )
+                quotes.append(quote)
+            except (KeyError, TypeError, ValueError) as exc:
+                skipped.append(f"{event.sequence}:invalid_ingested_quote:{type(exc).__name__}")
+        if len(page) < page_size:
+            break
+    return JournalQuoteLoadResult(tuple(quotes), len(skipped), tuple(skipped), cursor)
 
 
 def validate_quote(quote: QuoteObservation, *, now_utc: str, max_age_seconds: int) -> tuple[DataVerdict, tuple[str, ...]]:
