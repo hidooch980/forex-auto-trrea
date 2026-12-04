@@ -97,6 +97,27 @@ class AccountTwinTests(unittest.TestCase):
         self.assertIn("daily_reference_missing_or_before_reset", guard.blockers)
         self.assertEqual(twin.rule_compliance_status, "BLOCKED")
 
+    def test_negative_equity_is_reported_as_critical_not_discarded(self):
+        twin, guard = evaluate_account(profile(), snapshot(equity=-100),
+            rules=rules(), evaluation_time_utc="2026-12-04T10:00:05Z")
+        self.assertIn("non_positive_equity", guard.blockers)
+        self.assertEqual(twin.account_survival_status, "CRITICAL")
+
+    def test_stale_official_rule_review_blocks(self):
+        from dataclasses import replace
+        old_rules = replace(rules(), retrieved_at_utc="2026-01-01T00:00:00Z")
+        _, guard = evaluate_account(profile(), snapshot(), rules=old_rules,
+            evaluation_time_utc="2026-12-04T10:00:05Z")
+        self.assertIn("ruleset_review_stale_or_future", guard.blockers)
+
+    def test_twin_reports_maximum_position_size_when_inputs_complete(self):
+        request = PositionSizeRequest(500, 0.01, 10000, 10, 1000)
+        twin, _ = evaluate_account(profile(), snapshot(open_stop_risk=0), rules=rules(),
+            evaluation_time_utc="2026-12-04T10:00:05Z",
+            position_size_request=request, account_risk_cap_pct=2,
+            portfolio_remaining_risk=500)
+        self.assertEqual(twin.maximum_permitted_position_size, 1.76)
+
     def test_missing_trailing_high_watermark_blocks(self):
         _, guard = evaluate_account(profile(), snapshot(high_watermark_equity=None),
             rules=rules(mode=DrawdownMode.TRAILING),
