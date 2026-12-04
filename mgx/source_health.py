@@ -6,11 +6,12 @@ credentials, schedule polling, or establish that a source is live.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 import sqlite3
@@ -18,7 +19,7 @@ from contextlib import closing
 from typing import Any
 
 from mgx.gfimac import (
-    CostClass, GFIMACError, SourceContract, SourceRegistry, SourceStatus, _canonical, _utc,
+    CostClass, SourceContract, SourceRegistry, SourceStatus, _canonical, _utc,
 )
 
 
@@ -153,8 +154,11 @@ class PersistentSourceRegistry:
         self.path = str(path)
         if self.path == ":memory:":
             raise SourceHealthError("file_backed_database_required")
-        if isinstance(timeout_seconds, bool) or timeout_seconds <= 0:
-            raise SourceHealthError("timeout_seconds_must_be_positive")
+        if (isinstance(timeout_seconds, bool)
+                or not isinstance(timeout_seconds, (int, float))
+                or not math.isfinite(float(timeout_seconds))
+                or timeout_seconds <= 0):
+            raise SourceHealthError("timeout_seconds_must_be_positive_finite_number")
         Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
         self.timeout_seconds = float(timeout_seconds)
         self._initialize()
@@ -195,6 +199,11 @@ class PersistentSourceRegistry:
                 BEFORE DELETE ON source_events
                 BEGIN SELECT RAISE(ABORT, 'source event log is append-only'); END;
             """)
+
+    @staticmethod
+    def _validate_source_id(source_id: str) -> None:
+        if not isinstance(source_id, str) or not source_id.strip() or len(source_id) > 200:
+            raise SourceHealthError("source_id_must_be_nonempty_up_to_200_chars")
 
     @staticmethod
     def _validate_meta(event_id: str, actor_ref: str, idempotency_key: str) -> None:
@@ -307,6 +316,7 @@ class PersistentSourceRegistry:
             conn.close()
 
     def get(self, source_id: str) -> tuple[int, SourceContract]:
+        self._validate_source_id(source_id)
         self._assert_integrity()
         with closing(self._connect()) as conn:
             row = conn.execute(
@@ -319,6 +329,7 @@ class PersistentSourceRegistry:
         return payload["revision"], _source_from_payload(payload["source"])
 
     def history(self, source_id: str) -> tuple[tuple[int, SourceContract], ...]:
+        self._validate_source_id(source_id)
         self._assert_integrity()
         with closing(self._connect()) as conn:
             rows = conn.execute(
@@ -351,6 +362,7 @@ class PersistentSourceRegistry:
                 error_code: str | None = None, event_id: str,
                 actor_ref: str, recorded_at_utc: str,
                 idempotency_key: str) -> None:
+        self._validate_source_id(source_id)
         self._validate_meta(event_id, actor_ref, idempotency_key)
         self._assert_integrity()
         if not isinstance(outcome, ObservationOutcome):
@@ -399,6 +411,7 @@ class PersistentSourceRegistry:
             conn.close()
 
     def observation_history(self, source_id: str) -> tuple[SourceObservation, ...]:
+        self._validate_source_id(source_id)
         self._assert_integrity()
         with closing(self._connect()) as conn:
             rows = conn.execute(
@@ -418,6 +431,7 @@ class PersistentSourceRegistry:
 
     def health(self, source_id: str, *, as_of_utc: str,
                stale_after_seconds: int | None = None) -> SourceHealth:
+        self._validate_source_id(source_id)
         now = _utc(as_of_utc, "as_of_utc")
         rows = self._read_verified_rows()
         source_payload = None
