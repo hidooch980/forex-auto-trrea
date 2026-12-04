@@ -188,7 +188,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ProviderAdapterError, "received_in_future"):
             validate_provider_batch(
                 batch(record(), received_at_utc="2026-12-05T00:00:11Z"),
-                request(), source=reviewed_source(), expected_source_revision=1,
+                request=request(), source=reviewed_source(), expected_source_revision=1,
             )
 
 
