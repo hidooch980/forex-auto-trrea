@@ -1,3 +1,5 @@
+> **Canonical architecture notice (2026-12-04):** This document preserves the detailed organizational baseline and historical design decisions. The authoritative end-to-end target is now [MGX TITAN Target Architecture v1](MGX_TITAN_TARGET_ARCHITECTURE_V1.md). Naming hierarchy: **MGX = system; TITAN = master architecture; OMNIBRAIN = central intelligence; D12 = independent oversight**. If an older section conflicts with TITAN v1, TITAN v1 governs. Existing code and capabilities must still be migrated and verified; this notice does not claim full deployment.
+
 # MGX Master Organizational Architecture — v1.0
 
 **Repository:** `hidooch980/forex-auto-trrea`  
@@ -187,3 +189,53 @@ python -m unittest discover -s mgx/tests -v
 ## Target architecture expansion
 
 The four-division organization in this document is the current research baseline. The proposed seven-institution target operating model, twelve target market halls and twenty additional cross-cutting financial controls are defined separately in [MGX Financial Market Ecosystem v2](MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md). Existing modules are preserved during transition; target taxonomy must not be confused with deployed capabilities.
+
+## 16. OMNIBRAIN cross-disciplinary think-tank overlay
+
+The OMNIBRAIN layer is defined in `docs/MGX_OMNIBRAIN_THINK_TANK.md` and implemented as deterministic registry/review contracts in `mgx/omnibrain.py`. It adds 24 cross-disciplinary command desks while preserving the four divisions, twelve departments, six halls, ten shared services and existing thought/adviser/assistant blueprints. Each desk maps to one existing primary department and optional supporting departments; no duplicate department ownership is created.
+
+OMNIBRAIN formalizes the seven-function asset council, four-sided bull/bear/critic/judge debate, twelve-stage research workflow, fail-closed review dispositions and forecast calibration. A passing review only becomes READY_FOR_HUMAN_REVIEW; it never becomes a trade instruction or execution authorization. Independent D12 veto remains unoverridable. The 24 desks are blueprints, not deployed staff or autonomous agents.
+
+---
+
+## Canonical Advanced Financial Intelligence Architecture (2026-12-04)
+
+The canonical MGX architecture incorporates the 16-engine financial-intelligence capability map defined in [MGX Advanced Financial Intelligence Architecture](MGX_ADVANCED_FINANCIAL_INTELLIGENCE_ARCHITECTURE.md). These are capability domains routed through the existing OMNIBRAIN and canonical service owners; they are not 16 duplicate runtimes, duplicate departments or claims of 16 active autonomous agents.
+
+The authoritative integration registry is `mgx/financial_intelligence_architecture.py`. Existing broker, prop-compliance, risk, portfolio, data-integrity, strategy-validation, scenario, geometry, crisis, memory and governance modules remain authoritative in their bounded domains. New work must extend these modules through versioned contracts and adapters, not create competing registries or ledgers.
+
+Canonical precedence: Data Integrity → Regime/Opportunity Research → Adversarial Research & Supreme Council → Strategy Validation → Adaptive Selection of validated versions → Portfolio/Risk & Scenario Analysis → Prop Rules (where applicable) → Independent D12 Risk/Compliance Veto → Owner Human Review. A failed upstream gate cannot be cleared downstream. D12 veto is independent and non-overridable.
+
+Every research result must retain point-in-time UTC, instrument/venue identity, source/evidence IDs, dataset hash, quality and rights status, engine/model versions, uncertainty, costs, counter-evidence, risk/prop findings and audit references. Missing or unknown critical evidence fails closed.
+
+No engine in this architecture grants order execution, changes risk limits, or autonomously promotes a model. `READY_FOR_HUMAN_REVIEW` is not trade authorization. Live actions remain disabled pending trusted identity, scoped human approval, independent review, validation and separate operational acceptance.
+
+---
+
+## MGX Market Intelligence & Entry Discovery System (MIEDS)
+
+MIEDS is the canonical evidence collection and entry-discovery layer. Its implementation and release boundaries are specified in [MGX MIEDS](MGX_MIEDS_MARKET_INTELLIGENCE_ENTRY_DISCOVERY.md), with deterministic contracts in `mgx/mieds.py`. It reuses existing data ingestion, quality, market structure, chart geometry, broker, risk, prop-compliance, OMNIBRAIN and Phase 3 journal services. It must not create parallel market feeds, geometry, risk ledgers or execution engines.
+
+MIEDS may produce a directional research opportunity and a price-level map only when the levels and transaction costs are supplied by validated, point-in-time evidence. It now includes a read-only adapter from accepted local Phase 3 MT5 quote events (requiring explicit broker-symbol/contract/rights mapping), stricter quote/MTF/currency/score gates, and a deterministic opportunity scanner that ranks only fresh candidates with confirmed triggers and passed risk/prop gates. It does not connect to a live terminal or create a continuous feed, fabricate quotes, infer unavailable contract values, or grant order authority. Missing evidence yields INSUFFICIENT_DATA / WAIT / NO_TRADE. Independent D12 and prop/risk veto precedence remains mandatory. The 15 Supreme Entry Council seats are role contracts, not deployed autonomous agents.
+
+
+---
+
+## MGX Real & Prop Account Survival Intelligence
+
+The account-protection control plane is an independent cross-cutting hard gate, not a seventeenth research engine and not a replacement for the existing portfolio-risk or prop-compliance domains. Its contract and limitations are specified in [MGX Real & Prop Account Survival Intelligence](MGX_REAL_PROP_ACCOUNT_SURVIVAL_INTELLIGENCE.md), with implementation in mgx/account_survival.py.
+
+Every account is independently registered and pinned to its own account policy/ruleset. The account Digital Twin evaluates daily and maximum drawdown, timezone/reset boundaries, equity/balance basis, floating P&L, open risk, margin, position size, correlation buckets and payout eligibility. Real accounts without an explicit risk policy and Prop accounts without a fresh, version-pinned rule contract are blocked from new risk.
+
+Precedence is absolute: MIEDS/strategy/entry councils may propose; account survival, portfolio risk and prop compliance independently evaluate; any hard stop blocks; D12 independent veto remains non-overridable; only then may a trusted human review be requested. No approval status is an execution instruction. Emergency pause of new orders is separate from any separately reviewed emergency close; automatic liquidation is disabled.
+
+Current implementation is offline and accepts caller-supplied account snapshots. It does not connect to a broker/MT5 terminal, authenticate official rule sources, or send/cancel/modify/close orders. The Phase 3 account twin journal is local. Live execution remains disabled.
+
+
+---
+
+## MGX Global Financial Intelligence & Market Awareness Center (GFIMAC)
+
+GFIMAC is the common source/data contract, freshness, quality and evidence-fusion layer for the MGX ecosystem. Its twenty canonical intelligence domains and implementation states are defined in [GFIMAC architecture](MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md), implemented as deterministic offline contracts in mgx/gfimac.py.
+
+GFIMAC does not duplicate domain ownership: MIEDS owns entry discovery; Broker Intelligence owns broker evidence; Quant owns research validation; Account Survival owns account-level protection; OMNIBRAIN owns research routing and debate; Phase 3 remains the shared audit journal. A registered domain is not a live collector or active agent. No GFIMAC output overrides risk/prop vetoes or authorizes execution.

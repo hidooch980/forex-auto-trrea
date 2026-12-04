@@ -21,7 +21,7 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 ## Repository areas
 
 - `mt5/`: standalone local MT5 Expert Advisor.
-- `mgx/`: provider-neutral asset registry, governance, research intelligence, 16-role financial advisory council foundations and the 16-seat pre-trade decision council.
+- `mgx/`: provider-neutral asset registry, governance, research intelligence and financial-control service foundations.
 - `docs/`: architecture, remediation and governance specifications.
 - `modules/` and `apps/`: retained legacy/research components under rationalization; isolated from the standalone EA release and not a hosted production service. Retired the legacy Master Brain, its live-capable EA bridge and duplicate root starter dashboard from the active branch.
 
@@ -44,6 +44,36 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
 
+## MGX Global Financial Intelligence & Market Awareness Center (GFIMAC)
+
+- [GFIMAC architecture](docs/MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md): 20 canonical intelligence domains, unified source/data contracts, category-specific freshness, quality states, conflict detection and deterministic evidence fusion.
+- Contract implementation: `mgx/gfimac.py`; dedicated tests: `mgx/tests/test_gfimac.py`.
+- Canonical instrument/venue/broker-symbol registry and deterministic point-in-time replay: `mgx/instrument_registry.py`; tests: `mgx/tests/test_instrument_registry.py`. These are offline contracts and do not invent instruments or connect providers.
+- GFIMAC is an offline evidence layer, not a connected market-data service. It reuses MIEDS, Broker Intelligence, Quant, Portfolio Risk, Account Survival, OMNIBRAIN and the Phase 3 journal as canonical domain owners.
+- Provider adapters, licensed live feeds, always-on scheduling, news/COT/options/sentiment providers and live broker connections are not included. No live execution permission is created.
+
+## MGX Market Intelligence & Entry Discovery System (MIEDS)
+
+- [MIEDS technical architecture](docs/MGX_MIEDS_MARKET_INTELLIGENCE_ENTRY_DISCOVERY.md): 15 data-collection domains, multi-source contract-aware validation, currency strength, entry mapping, evidence, scoring, lifecycle and 15 council seat contracts.
+- Research primitives: `mgx/mieds.py` (including fail-closed quote journal bridge, point-in-time MTF assessment and opportunity scanner); tests: `mgx/tests/test_mieds.py`.
+- Reuses existing MT5 quote collector/importer, data-quality, market-structure, chart-geometry, risk, prop, broker, OMNIBRAIN and Phase 3 journal modules. No second feed, geometry, risk ledger or order engine is created.
+- `load_quotes_from_phase3_journal` bridges accepted local MT5 quote journal events into MIEDS using explicit broker-symbol/contract/rights mappings; it is not a live feed or daemon.
+- Provider adapters and full regime/news/order-flow scanners are not connected by this baseline. Every MIEDS result is research-only; it cannot authorize BUY/SELL execution.
+
+## MGX Advanced Financial Intelligence Architecture
+
+- [Canonical 16-engine architecture](docs/MGX_ADVANCED_FINANCIAL_INTELLIGENCE_ARCHITECTURE.md): integration map, standard research contract, decision pipeline, independent veto precedence, prop-firm rules, adaptive learning safeguards, scenario lab and release gates.
+- Contract registry and fail-closed research gate: `mgx/financial_intelligence_architecture.py`; tests: `mgx/tests/test_financial_intelligence_architecture.py`.
+- The 16 entries are capability domains, not 16 duplicate runtimes. Existing risk, broker, prop, data-quality, portfolio, research and OMNIBRAIN modules are reused. All results remain research-only and `execution_allowed=false`.
+
+## MGX TITAN — target architecture v1
+
+- [Scalable Intelligence Network & Live FX Data](docs/MGX_TITAN_SCALABLE_INTELLIGENCE_AND_FX_DATA.md): dynamic currency/instrument councils, 36 reusable role blueprints, 11-seat instrument councils, four-role debate, ten shared councils, and a read-only local MT5 FX quote collector with data-quality and provenance gates.
+- Read-only MT5 collector source: `mt5/Experts/MGX_TITAN_FX_Collector.mq5`; local importer: `mgx/market_data_ingest.py` and CLI `python -m mgx.import_mt5_quotes`; journal event types: `market_data_quote` and `market_data_rejected`. Source-contract tests: `mt5/tests/test_titan_fx_collector_source.py`; ingestion tests: `mgx/tests/test_market_data_ingest.py`. Other Market Watch symbols are sampled latest quotes; only the attached chart symbol uses OnTick. No order functions or external provider are enabled.
+
+- [MGX TITAN Target Architecture v1](docs/MGX_TITAN_TARGET_ARCHITECTURE_V1.md): canonical end-to-end target operating model. MGX remains the system identity; TITAN is the master architecture; OMNIBRAIN is the central intelligence layer; D12 retains independent veto authority. Includes seven architecture layers, four divisions, 12 departments, six market halls, 24 specialist desks, eight intelligence engines, ten shared services, governance, data/quant/risk/security controls, migration rules and phased acceptance gates.
+- TITAN is a target specification, not a claim that every capability is deployed. Live execution remains disabled; identity/MFA, signed approvals, protected off-device backups, real data rights and MT5 runtime validation remain release gates.
+
 ## MGX organizational architecture
 
 - [MGX Master Organizational Architecture](docs/MGX_MASTER_ORGANIZATIONAL_ARCHITECTURE.md): canonical four-division command structure, 12-department ownership, independent risk/audit office, shared services, market halls, councils and structural acceptance gates.
@@ -54,10 +84,33 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - [MGX MT5 Technical Audit](docs/MGX_MT5_TECHNICAL_AUDIT.md): source-level findings and blockers; not a compile or runtime certification.
 - [MGX Broker Intelligence](docs/MGX_BROKER_INTELLIGENCE.md): due-diligence rubric, evidence hierarchy, hard stops and future EA integration contract.
 
-
 ## MGX Financial Market Ecosystem v2
 
 - [Target architecture](docs/MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md): seven institutions, twelve target market halls, twenty cross-cutting control capabilities and research/simulation-only lifecycle.
+
+## MGX Advanced Chart Geometry Engine
+- [Technical specification and release gates](docs/MGX_ADVANCED_CHART_GEOMETRY_ENGINE.md): point-in-time geometry, anti-look-ahead, scoring, breakout classification, strategy routing and explicit implementation-status register.
+- Research primitives: `mgx/chart_geometry.py`; tests: `mgx/tests/test_chart_geometry.py`. Current implementation is partial and research-only; full drawing-family coverage, chart UI and complete strategy/risk wiring remain open.
+
+## MGX OMNIBRAIN — Global Think Tank
+- Operational coordinator: mgx/omnibrain_runtime.py — evidence-envelope validation, asset-class routing, mandatory risk/security desk inclusion, idempotent research-plan persistence, desk-output intake and forecast-resolution ledger.
+- Human-operated task queue: append-only PENDING → IN_PROGRESS/BLOCKED → COMPLETED transitions; completion requires an evidence-backed output. Status counts are shown in the control-center dashboard.
+- Control-center APIs and read-only dashboard: /api/mgx/omnibrain/*; CI tests routing, evidence, forecast lifecycle and access controls.
+
+- [OMNIBRAIN operating charter](docs/MGX_OMNIBRAIN_THINK_TANK.md): 24 cross-disciplinary command desks, seven-seat asset councils, four-sided debate, 12-stage research workflow, fail-closed review gates and forecast-calibration controls.
+- Runtime contracts: `mgx/omnibrain.py`; tests: `mgx/tests/test_omnibrain.py`.
+- OMNIBRAIN reuses the canonical four divisions, 12 departments, six market halls, ten shared services and existing role blueprints. The 24 desks are not extra departments or deployed AI agents.
+- Research/simulation/shadow-only. No broker connection, paid provider, hosted runtime or live order permission is added.
+
+## MGX Phase 3 — Local Integration & Durable Audit
+
+- [Phase 3 integration](docs/MGX_PHASE3_LOCAL_INTEGRATION.md): local SQLite journal, typed Phase 2 bridge, six-family serialization tests, idempotency and explicit fail-closed readiness.
+- Runtime: `mgx/phase3_runtime.py`; verified backup/recovery: `mgx/phase3_backup.py`; typed bridge: `mgx/phase2_journal_bridge.py`; producer façade: `mgx/phase2_orchestrator.py`.
+- Tests: `mgx/tests/test_phase3_runtime.py`, `mgx/tests/test_phase2_journal_bridge.py` and `mgx/tests/test_phase2_orchestrator.py` and `mgx/tests/test_phase3_backup.py`.
+- This remains a local research persistence boundary. Existing local session/role/CSRF checks gate API writes; MFA, signed owner approvals, automatic application-wide producer rewiring, connected providers and live trading are not enabled.
+
+
+- **Real & Prop Account Survival Intelligence:** mgx/account_survival.py — account registry, version-pinned risk rules, account digital twin, daily/static/trailing drawdown, cost-aware position sizing, margin checks, payout eligibility, gross multi-account risk, emergency new-order lock, idempotent human-reviewed trade permission decisions and Phase 3 snapshot audit. Offline only; no broker connection or order execution.
 
 ## MGX Pre-Trade Financial Decision Council
 

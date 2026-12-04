@@ -101,6 +101,27 @@ class OmniBrainRuntimeTests(unittest.TestCase):
         disposition, _ = review_run(envelope=envelope, independent_review_complete=True)
         self.assertEqual(disposition, ReviewDisposition.INSUFFICIENT_EVIDENCE)
 
+    def test_desk_output_requires_persisted_run_assignment(self):
+        self.coordinator.plan_research(
+            run_id="run-assignment-guard", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:01:00Z", envelope=self.envelope,
+            requested_desk_ids=("C03",),
+        )
+        with self.assertRaisesRegex(OmniBrainValidationError,"desk_not_assigned_to_research_run"):
+            self.coordinator.record_desk_output(
+                run_id="run-assignment-guard", desk_id="C04", actor_ref="local-test",
+                recorded_at_utc="2026-12-04T10:02:00Z", output_id="unassigned-output",
+                evidence_ids=["evidence-a"], result={"finding":"must not persist"},
+                limitations=["unassigned desk"],
+            )
+        assigned=self.coordinator.record_desk_output(
+            run_id="run-assignment-guard", desk_id="C03", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:03:00Z", output_id="assigned-output",
+            evidence_ids=["evidence-a"], result={"finding":"assigned"},
+            limitations=["offline test fixture"],
+        )
+        self.assertEqual(assigned.payload["desk_id"],"C03")
+
     def test_desk_output_requires_evidence_and_limitations(self):
         self.coordinator.plan_research(
             run_id="run-1", actor_ref="local-test",
@@ -155,6 +176,34 @@ class OmniBrainRuntimeTests(unittest.TestCase):
             )
         self.assertTrue(self.journal.verify())
 
+    def test_forecast_resolution_requires_later_time_and_independent_sources(self):
+        self.coordinator.record_forecast(
+            forecast_id="f-provenance", subject_id="EURUSD", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:03:00Z", horizon="24h",
+            event_definition="provenance fixture", probability=0.6,
+            source_ids=["forecast-source"], dataset_hash="a" * 64, baseline_probability=0.5,
+        )
+        with self.assertRaises(OmniBrainValidationError):
+            self.coordinator.resolve_forecast(
+                forecast_id="f-provenance", outcome=1, actor_ref="reviewer",
+                recorded_at_utc="2026-12-04T10:02:00Z",
+                resolution_source_ids=["independent-resolution-source"],
+            )
+        with self.assertRaises(OmniBrainValidationError):
+            self.coordinator.resolve_forecast(
+                forecast_id="f-provenance", outcome=1, actor_ref="reviewer",
+                recorded_at_utc="2026-12-05T10:03:00Z",
+                resolution_source_ids=["forecast-source"],
+            )
+        with self.assertRaises(OmniBrainValidationError):
+            self.coordinator.record_forecast(
+                forecast_id="f-duplicate-sources", subject_id="EURUSD", actor_ref="local-test",
+                recorded_at_utc="2026-12-04T10:03:00Z", horizon="24h",
+                event_definition="duplicate source fixture", probability=0.6,
+                source_ids=["same-source", "same-source"],
+                dataset_hash="a" * 64, baseline_probability=0.5,
+            )
+
     def test_forecast_metrics_use_resolved_events_and_baseline(self):
         for index in range(30):
             forecast_id = f"forecast-{index}"
@@ -172,8 +221,8 @@ class OmniBrainRuntimeTests(unittest.TestCase):
             )
         metrics = self.coordinator.forecast_metrics()
         self.assertEqual(metrics["resolved_count"], 30)
-        self.assertEqual(metrics["brier"], 0.04)
-        self.assertEqual(metrics["benchmark_brier"], 0.25)
+        self.assertAlmostEqual(metrics["brier"], 0.04)
+        self.assertAlmostEqual(metrics["benchmark_brier"], 0.25)
         self.assertTrue(metrics["sample_sufficient"])
         self.assertEqual(metrics["flags"], [])
 
@@ -212,5 +261,76 @@ class OmniBrainRuntimeTests(unittest.TestCase):
         self.assertTrue(summary["journal_chain_valid"])
 
 
+    def test_desk_task_status_lifecycle_is_append_only_and_requires_output(self):
+        self.coordinator.plan_research(
+            run_id="status-run", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:01:00Z", envelope=self.envelope,
+            requested_desk_ids=("C03",),
+        )
+        with self.assertRaises(OmniBrainValidationError):
+            self.coordinator.update_desk_status(
+                run_id="status-run", desk_id="C03", status="COMPLETED",
+                transition_id="status-too-early", actor_ref="local-test",
+                recorded_at_utc="2026-12-04T10:02:00Z", note="premature",
+            )
+        started = self.coordinator.update_desk_status(
+            run_id="status-run", desk_id="C03", status="IN_PROGRESS",
+            transition_id="status-start", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:02:00Z", note="assigned to analyst",
+        )
+        retried = self.coordinator.update_desk_status(
+            run_id="status-run", desk_id="C03", status="IN_PROGRESS",
+            transition_id="status-start", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:02:00Z", note="assigned to analyst",
+        )
+        self.assertEqual(started, retried)
+        self.coordinator.record_desk_output(
+            run_id="status-run", desk_id="C03", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:03:00Z", output_id="status-output",
+            evidence_ids=["evidence-a"], result={"finding": "fixture"},
+            limitations=["offline test"],
+        )
+        completed = self.coordinator.update_desk_status(
+            run_id="status-run", desk_id="C03", status="COMPLETED",
+            transition_id="status-complete", actor_ref="local-reviewer",
+            recorded_at_utc="2026-12-04T10:04:00Z", note="output reviewed",
+        )
+        self.assertEqual(completed.payload["status"], "COMPLETED")
+        self.assertEqual(self.coordinator.dashboard_summary()["task_counts"]["COMPLETED"], 1)
+        with self.assertRaises(OmniBrainValidationError):
+            self.coordinator.update_desk_status(
+                run_id="status-run", desk_id="C03", status="IN_PROGRESS",
+                transition_id="status-reopen", actor_ref="local-test",
+                recorded_at_utc="2026-12-04T10:05:00Z", note="must remain closed",
+            )
+        self.assertTrue(self.journal.verify())
+
+
+    def test_dashboard_and_forecast_metrics_read_beyond_first_journal_page(self):
+        for index in range(1001):
+            self.journal.append(
+                event_id=f"padding-run-{index}",
+                event_type="omnibrain_run",
+                subject_id="fixture",
+                actor_ref="local-test",
+                recorded_at_utc="2026-12-04T10:00:00Z",
+                idempotency_key=f"padding-run-{index}",
+                payload={"run_id": f"padding-run-{index}", "desk_assignments": []},
+            )
+        self.coordinator.record_forecast(
+            forecast_id="after-page-one", subject_id="EURUSD", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:03:00Z", horizon="24h",
+            event_definition="pagination regression fixture", probability=0.6,
+            source_ids=["source-a"], dataset_hash="a" * 64, baseline_probability=0.5,
+        )
+        metrics = self.coordinator.forecast_metrics()
+        dashboard = self.coordinator.dashboard_summary()
+        self.assertEqual(metrics["forecast_count"], 1)
+        self.assertEqual(metrics["resolved_count"], 0)
+        self.assertEqual(dashboard["run_count"], 1001)
+        self.assertEqual(dashboard["registry"]["desk_count"], 24)
+
+
 if __name__ == "__main__":
     unittest.main()
+

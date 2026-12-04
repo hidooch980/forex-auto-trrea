@@ -10,6 +10,8 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from . import auth
+from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, IdempotencyConflict
+from mgx.omnibrain_runtime import EvidenceEnvelope, OmniBrainCoordinator, OmniBrainValidationError
 from .config import AppConfig
 from .engine import choose_regime, choose_strategy, authorize_trade
 from .i18n import catalog_for_frontend, translate
@@ -89,6 +91,56 @@ class PortfolioRiskPreviewPayload(BaseModel):
     proposed_order: RiskTradePayload
     market_data_valid: bool = True
 
+class MGXServiceOutputPayload(BaseModel):
+    service: str = Field(min_length=1, max_length=40)
+    event_id: str = Field(min_length=1, max_length=200)
+    subject_id: str = Field(min_length=1, max_length=200)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    result: dict = Field(min_length=1)
+
+class MGXOmniBrainPlanPayload(BaseModel):
+    run_id: str = Field(min_length=1, max_length=150)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    envelope: dict = Field(min_length=1)
+    requested_desk_ids: list[str] = Field(default_factory=list, max_length=24)
+
+
+class MGXOmniBrainDeskOutputPayload(BaseModel):
+    run_id: str = Field(min_length=1, max_length=150)
+    desk_id: str = Field(pattern="^C(0[1-9]|1[0-9]|2[0-4])$")
+    output_id: str = Field(min_length=1, max_length=150)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    evidence_ids: list[str] = Field(min_length=1, max_length=100)
+    result: dict = Field(min_length=1)
+    limitations: list[str] = Field(min_length=1, max_length=50)
+
+
+class MGXOmniBrainTaskStatusPayload(BaseModel):
+    transition_id: str = Field(min_length=1, max_length=150)
+    status: str = Field(pattern="^(IN_PROGRESS|BLOCKED|COMPLETED)$")
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    note: str = Field(min_length=1, max_length=500)
+
+
+class MGXOmniBrainForecastPayload(BaseModel):
+    forecast_id: str = Field(min_length=1, max_length=150)
+    subject_id: str = Field(min_length=1, max_length=200)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    horizon: str = Field(min_length=1, max_length=80)
+    event_definition: str = Field(min_length=1, max_length=500)
+    probability: float = Field(ge=0, le=1)
+    baseline_probability: float = Field(ge=0, le=1)
+    source_ids: list[str] = Field(min_length=1, max_length=50)
+    dataset_hash: str = Field(min_length=64, max_length=71)
+
+
+class MGXOmniBrainResolutionPayload(BaseModel):
+    outcome: int = Field(ge=0, le=1)
+    actor_reason: str = Field(min_length=1, max_length=300)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    resolution_source_ids: list[str] = Field(min_length=1, max_length=50)
+
 class FTMOAccountPayload(BaseModel):
     label: str = Field(min_length=1, max_length=80)
     account_number: str | None = Field(default=None, max_length=80)
@@ -125,6 +177,174 @@ _emergency_stop_active = True
 # Shared ERP risk ledger: all ERP risk APIs use this same durable store.
 ERP_LEDGER = PersistentRiskLedger(default_ledger_path())
 app.include_router(build_erp_router(require_role, ERP_LEDGER))
+
+# Local Phase 3 journal. No remote database or hosted dependency is created.
+MGX_JOURNAL_PATH = os.getenv(
+    "MGX_JOURNAL_PATH", str(Path.home() / ".mgx" / "phase3.sqlite3")
+)
+MGX_JOURNAL = Phase3Journal(MGX_JOURNAL_PATH)
+
+
+@app.get("/api/mgx/readiness")
+def mgx_readiness(request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    return MGX_JOURNAL.readiness()
+
+
+@app.get("/api/mgx/events")
+def mgx_events(request: Request, after_sequence: int = 0, limit: int = 100):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        events = MGX_JOURNAL.list_events(after_sequence=after_sequence, limit=limit)
+    except Phase3StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "events": [
+            {
+                "sequence": event.sequence, "event_id": event.event_id,
+                "event_type": event.event_type, "subject_id": event.subject_id,
+                "actor_ref": event.actor_ref, "recorded_at_utc": event.recorded_at_utc,
+                "payload": event.payload, "event_hash": event.event_hash,
+            }
+            for event in events
+        ],
+        "head_hash": MGX_JOURNAL.head_hash,
+        "chain_valid": MGX_JOURNAL.verify(),
+    }
+
+
+@app.post("/api/mgx/service-outputs")
+def mgx_record_service_output(payload: MGXServiceOutputPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        event = MGX_JOURNAL.record_service_output(
+            service=payload.service, event_id=payload.event_id,
+            subject_id=payload.subject_id, actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc,
+            idempotency_key=payload.idempotency_key, result=payload.result,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Phase3StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        if "UNIQUE constraint failed" in str(exc):
+            raise HTTPException(status_code=409, detail="Duplicate MGX event identifier.") from exc
+        raise
+    return {
+        "ok": True, "sequence": event.sequence, "event_id": event.event_id,
+        "event_type": event.event_type, "event_hash": event.event_hash,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/omnibrain/registry")
+def mgx_omnibrain_registry(request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    from mgx.omnibrain import COMMAND_DESKS, WORKFLOW_STAGES
+    return {
+        "desks": [
+            {"desk_id": d.desk_id, "name": d.name, "mandate": d.mandate,
+             "primary_department_id": d.primary_department_id,
+             "supporting_department_ids": list(d.supporting_department_ids)}
+            for d in COMMAND_DESKS
+        ],
+        "workflow_stages": [
+            {"number": number, "stage": stage, "description": description}
+            for number, stage, description in WORKFLOW_STAGES
+        ],
+        "agents_deployed": False, "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/omnibrain/dashboard")
+def mgx_omnibrain_dashboard(request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        return OmniBrainCoordinator(MGX_JOURNAL).dashboard_summary()
+    except (Phase3StoreError, OmniBrainValidationError) as exc:
+        raise HTTPException(status_code=503, detail="OMNIBRAIN journal unavailable") from exc
+
+
+@app.post("/api/mgx/omnibrain/plan")
+def mgx_omnibrain_plan(payload: MGXOmniBrainPlanPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        envelope = EvidenceEnvelope.from_mapping(payload.envelope)
+        return OmniBrainCoordinator(MGX_JOURNAL).plan_research(
+            run_id=payload.run_id, actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc, envelope=envelope,
+            requested_desk_ids=payload.requested_desk_ids,
+        )
+    except (OmniBrainValidationError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/mgx/omnibrain/outputs")
+def mgx_omnibrain_record_desk_output(payload: MGXOmniBrainDeskOutputPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        event = OmniBrainCoordinator(MGX_JOURNAL).record_desk_output(
+            run_id=payload.run_id, desk_id=payload.desk_id,
+            actor_ref=f"local-user:{actor['id']}", recorded_at_utc=payload.recorded_at_utc,
+            output_id=payload.output_id, evidence_ids=payload.evidence_ids,
+            result=payload.result, limitations=payload.limitations,
+        )
+    except (OmniBrainValidationError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "sequence": event.sequence, "event_hash": event.event_hash,
+            "execution_allowed": False}
+
+
+@app.post("/api/mgx/omnibrain/runs/{run_id}/desks/{desk_id}/status")
+def mgx_omnibrain_update_desk_status(run_id: str, desk_id: str,
+                                     payload: MGXOmniBrainTaskStatusPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        event = OmniBrainCoordinator(MGX_JOURNAL).update_desk_status(
+            run_id=run_id, desk_id=desk_id, status=payload.status,
+            transition_id=payload.transition_id,
+            actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc, note=payload.note,
+        )
+    except (OmniBrainValidationError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "sequence": event.sequence, "event_hash": event.event_hash,
+            "status": event.payload["status"], "execution_allowed": False}
+
+
+@app.post("/api/mgx/omnibrain/forecasts")
+def mgx_omnibrain_record_forecast(payload: MGXOmniBrainForecastPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        event = OmniBrainCoordinator(MGX_JOURNAL).record_forecast(
+            forecast_id=payload.forecast_id, subject_id=payload.subject_id,
+            actor_ref=f"local-user:{actor['id']}", recorded_at_utc=payload.recorded_at_utc,
+            horizon=payload.horizon, event_definition=payload.event_definition,
+            probability=payload.probability, source_ids=payload.source_ids,
+            dataset_hash=payload.dataset_hash, baseline_probability=payload.baseline_probability,
+        )
+    except (OmniBrainValidationError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "sequence": event.sequence, "event_hash": event.event_hash,
+            "execution_allowed": False}
+
+
+@app.post("/api/mgx/omnibrain/forecasts/{forecast_id}/resolve")
+def mgx_omnibrain_resolve_forecast(forecast_id: str, payload: MGXOmniBrainResolutionPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        event = OmniBrainCoordinator(MGX_JOURNAL).resolve_forecast(
+            forecast_id=forecast_id, outcome=payload.outcome,
+            actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc,
+            resolution_source_ids=payload.resolution_source_ids,
+            resolution_note=payload.actor_reason,
+        )
+    except (OmniBrainValidationError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "sequence": event.sequence, "event_hash": event.event_hash,
+            "execution_allowed": False}
 
 
 @app.get("/api/health")
@@ -620,6 +840,7 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
   <button data-page="signals" onclick="goPage('signals',this)"><span class="ico">⌁</span>سیگنال‌ها</button>
   <button data-page="news" onclick="goPage(&quot;news&quot;,this)"><span class="ico">▤</span>خبرها</button>
   <button data-page="performance" onclick="goPage(&quot;performance&quot;,this)"><span class="ico">▥</span>عملکرد و نبض بازار</button>
+  <button data-page="mgx" onclick="goPage('mgx',this)"><span class="ico">◈</span>دفتر هوشمندی MGX</button>
   <button data-page="analysis" onclick="goPage('analysis',this)"><span class="ico">◫</span>تحلیل بازار</button>
   <button data-page="simulator" onclick="goPage('simulator',this)"><span class="ico">◉</span>شبیه‌ساز</button>
   <button data-page="modules" onclick="goPage('modules',this)"><span class="ico">◇</span>ماژول‌های AI</button>
@@ -689,6 +910,33 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
   </article>
  </section>
 
+ <section id="page-mgx" class="page">
+  <div class="card">
+   <div class="section-head"><h3>دفتر هوشمندی و ممیزی MGX</h3><span class="pill" id="mgx-chain-status">در حال بررسی زنجیره</span></div>
+   <p class="eyebrow">نمای فقط‌خواندنی از خروجی سرویس‌های پژوهشی و کنترل ریسک. این دفتر سفارش معاملاتی ثبت یا اجرا نمی‌کند.</p>
+   <div class="grid" style="margin-top:0">
+    <article class="card"><div class="metric-top"><span>دفتر محلی</span><span class="metric-icon">▤</span></div><div class="metric-value" id="mgx-storage-status">—</div><div class="metric-foot">SQLite محلی</div></article>
+    <article class="card"><div class="metric-top"><span>احراز هویت سازمانی</span><span class="metric-icon">♙</span></div><div class="metric-value" id="mgx-identity-status">—</div><div class="metric-foot">MFA / IdP مستقل</div></article>
+    <article class="card"><div class="metric-top"><span>تأیید امضاشده مالک</span><span class="metric-icon">⌑</span></div><div class="metric-value" id="mgx-approval-status">—</div><div class="metric-foot">مجوز حساس و امضاشده</div></article>
+    <article class="card"><div class="metric-top"><span>اجرای زنده</span><span class="metric-icon">⛨</span></div><div class="metric-value" id="mgx-live-status">—</div><div class="metric-foot">همیشه غیرفعال</div></article>
+   </div>
+   <div class="actions" style="margin-top:14px"><button class="ghost" onclick="loadMgx()">بازخوانی دفتر</button><span class="eyebrow" id="mgx-head-hash">هش سر دفتر: —</span></div>
+   <div id="mgx-event-list" style="margin-top:14px"><div class="notice">در انتظار دریافت رویدادهای پژوهشی…</div></div>
+  </div>
+  <article class="card" style="margin-top:14px">
+   <div class="section-head"><h3>اتاق فکر مرکزی OMNIBRAIN</h3><span class="pill">پژوهش و هماهنگی</span></div>
+   <div class="grid" style="margin-top:0">
+    <article class="card"><div class="metric-top"><span>میزهای تخصصی</span></div><div class="metric-value" id="omnibrain-desk-count">—</div></article>
+    <article class="card"><div class="metric-top"><span>پرونده‌های پژوهشی ثبت‌شده</span></div><div class="metric-value" id="omnibrain-run-count">—</div></article>
+    <article class="card"><div class="metric-top"><span>خروجی‌های میزها</span></div><div class="metric-value" id="omnibrain-output-count">—</div></article>
+    <article class="card"><div class="metric-top"><span>پیش‌بینی‌های حل‌شده</span></div><div class="metric-value" id="omnibrain-forecast-status">—</div></article>
+    <article class="card"><div class="metric-top"><span>وضعیت میزهای کاری</span></div><div class="metric-value" id="omnibrain-task-status">—</div></article>
+   </div>
+   <div class="actions"><button class="ghost" onclick="loadOmniBrain()">بازخوانی OMNIBRAIN</button><span class="eyebrow" id="omnibrain-safety-status">معاملات زنده غیرفعال</span></div>
+   <div class="section-head"><h3>۲۴ میز فرماندهی تخصصی</h3><span class="eyebrow">مالکیت از دپارتمان‌های اصلی MGX</span></div>
+   <div id="omnibrain-desk-registry" class="modules"><div class="notice">در حال دریافت فهرست میزها…</div></div>
+  </article>
+ </section>
  <section id="page-analysis" class="page"><div class="card"><div class="section-head"><h3>تحلیل چندتایم‌فریمی</h3><span class="pill">در انتظار داده بازار</span></div><div class="modules"><div class="module"><b>ساختار قیمت</b><small>Market Structure</small></div><div class="module"><b>SMC / ICT</b><small>مفاهیم نقدینگی و نواحی</small></div><div class="module"><b>رژیم بازار</b><small>تشخیص روند و نوسان</small></div></div><div class="notice">تا زمان اتصال فید معتبر قیمت، هیچ تحلیل یا جهت بازار به‌عنوان نتیجه زنده ارائه نمی‌شود.</div></div></section>
  <section id="page-simulator" class="page"><div class="card"><div class="section-head"><h3>شبیه‌ساز تصمیم</h3><span class="pill">آزمایشی</span></div><p class="eyebrow">این ابزار صرفاً منطق محافظتی را در شرایط نمونه نشان می‌دهد.</p><div class="actions"><select class="field" id="symbol"><option>XAUUSD</option><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option></select><button class="primary" onclick="preview()">اجرای پیش‌نمایش</button></div><div id="preview" class="status">برای شروع، نماد را انتخاب کنید.</div></div></section>
  <section id="page-modules" class="page"><div class="card"><div class="section-head"><h3>ماژول‌های هوش مصنوعی</h3><span class="pill">نمای معماری</span></div><div class="modules"><div class="module"><b>Market Scanner</b><small>اسکن نمادها و شرایط بازار</small></div><div class="module"><b>News Guard</b><small>فیلتر رویدادهای خبری</small></div><div class="module"><b>Adaptive AI</b><small>انتخاب رژیم و استراتژی</small></div><div class="module"><b>Ensemble AI</b><small>ترکیب مدل‌های تحلیلی</small></div><div class="module"><b>Smart Exit</b><small>مدیریت خروج و اهداف</small></div><div class="module"><b>Risk Manager</b><small>کنترل سرمایه و محدودیت‌ها</small></div></div></div></section>
@@ -733,15 +981,15 @@ const originalTextNodes=new WeakMap();
 function applyLanguage(locale){activeLocale=["fa","en","ar","tr"].includes(locale)?locale:"fa";const rtl=["fa","ar"].includes(activeLocale);document.documentElement.lang=activeLocale;document.documentElement.dir=rtl?"rtl":"ltr";["language-select","login-language"].forEach(id=>{const select=document.getElementById(id);if(select)select.value=activeLocale;});const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){if(!node.parentElement||["SCRIPT","STYLE"].includes(node.parentElement.tagName))continue;if(!originalTextNodes.has(node))originalTextNodes.set(node,node.nodeValue);const original=originalTextNodes.get(node);const trimmed=original.trim();if(!trimmed)continue;const translated=t(trimmed);node.nodeValue=original.replace(trimmed,translated);}
  document.querySelectorAll("[placeholder],[title],[aria-label]").forEach(el=>{for(const attr of ["placeholder","title","aria-label"]){if(!el.hasAttribute(attr))continue;const key="i18n"+attr[0].toUpperCase()+attr.slice(1);if(!el.dataset[key])el.dataset[key]=el.getAttribute(attr);el.setAttribute(attr,t(el.dataset[key]));}});
  const title=document.getElementById("page-title");if(title&&currentPage)title.textContent=t(pageTitles[currentPage]);const crumb=document.getElementById("crumb");if(crumb&&currentPage)crumb.textContent=t(pageTitles[currentPage]);try{localStorage.setItem("forexai-locale",activeLocale);}catch(e){} }
-function setLanguage(locale){applyLanguage(locale);if(currentUser){document.getElementById("role-label").textContent=t("نقش: ")+t(currentUser.role);refreshStatus();if(currentPage==="news")loadNews();if(currentPage==="performance")loadPerformance();if(currentPage==="users")loadUsers();}}
+function setLanguage(locale){applyLanguage(locale);if(currentUser){document.getElementById("role-label").textContent=t("نقش: ")+t(currentUser.role);refreshStatus();if(currentPage==="news")loadNews();if(currentPage==="performance")loadPerformance();if(currentPage==="mgx")loadMgx();if(currentPage==="users")loadUsers();}}
 let currentPage="overview";
-const pageTitles={performance:"عملکرد و نبض بازار",news:"اخبار بازار",overview:"داشبورد معاملاتی",signals:"سیگنال‌های معاملاتی",analysis:"تحلیل بازار",simulator:"شبیه‌ساز تصمیم",modules:"ماژول‌های هوش مصنوعی",ftmo:"حساب‌های FTMO",users:"مدیریت کاربران"};
+const pageTitles={performance:"عملکرد و نبض بازار",mgx:"دفتر هوشمندی MGX",news:"اخبار بازار",overview:"داشبورد معاملاتی",signals:"سیگنال‌های معاملاتی",analysis:"تحلیل بازار",simulator:"شبیه‌ساز تصمیم",modules:"ماژول‌های هوش مصنوعی",ftmo:"حساب‌های FTMO",users:"مدیریت کاربران"};
 let csrfToken='',currentUser=null;
 async function api(path,options={}){const headers=Object.assign({"X-UI-Language":activeLocale},options.headers||{});if(options.method&&options.method!=='GET')headers['X-CSRF-Token']=csrfToken;return fetch(path,Object.assign({credentials:'same-origin'},options,{headers}));}
 async function login(){const msg=document.getElementById('login-message');try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-UI-Language':activeLocale},body:JSON.stringify({username:document.getElementById('login-user').value,password:document.getElementById('login-pass').value})});const d=await r.json();if(!r.ok)throw Error(t('ورود ناموفق بود')+(d.detail?' · '+d.detail:''));csrfToken=d.csrf_token;document.getElementById('login-pass').value='';showApp(d.user);}catch(e){msg.textContent=e.message;}}
 function showApp(user){currentUser=user;document.getElementById('login-screen').hidden=true;document.getElementById('app-shell').hidden=false;document.getElementById('account-label').textContent=user.username;document.getElementById('role-label').textContent=t('نقش: ')+t(user.role);document.getElementById('avatar').textContent=(user.username||'U').slice(0,1).toUpperCase();document.getElementById('users-nav').hidden=user.role!=='admin';refreshStatus();loadFtmoProducts();loadFtmoAccounts();if(user.role==='admin')loadUsers();}
 async function restoreSession(){try{const r=await fetch('/api/auth/me',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();csrfToken=d.csrf_token;showApp(d.user);}catch(e){}}
-function goPage(name,button){currentPage=name;if(name==='users'&&(!currentUser||currentUser.role!=='admin'))return;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(button)button.classList.add('active');if(name==='news')loadNews();if(name==='performance')loadPerformance();if(name==='ftmo'){loadFtmoProducts();loadFtmoAccounts();}document.getElementById('page-title').textContent=t(pageTitles[name]);document.getElementById('crumb').textContent=t(pageTitles[name]);}
+function goPage(name,button){currentPage=name;if(name==='users'&&(!currentUser||currentUser.role!=='admin'))return;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(button)button.classList.add('active');if(name==='news')loadNews();if(name==='performance')loadPerformance();if(name==='mgx')loadMgx();if(name==='ftmo'){loadFtmoProducts();loadFtmoAccounts();}document.getElementById('page-title').textContent=t(pageTitles[name]);document.getElementById('crumb').textContent=t(pageTitles[name]);}
 function toggleTheme(){document.documentElement.classList.toggle('light');}
 async function logout(){try{await api('/api/auth/logout',{method:'POST'});}finally{csrfToken='';location.reload();}}
 let brokerSearchTimer=null;
@@ -790,6 +1038,70 @@ async function setUserActive(id,active){try{const r=await api('/api/users/'+id+'
 async function refreshStatus(){const el=document.getElementById('status');try{const r=await fetch('/api/status',{headers:{'X-UI-Language':activeLocale}});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();el.textContent=t('توقف اضطراری: ')+(d.emergency_stop?t('فعال'):t('غیرفعال'))+' · '+t('فیلتر خبر: ')+(d.news_filter_enabled?t('روشن'):t('خاموش'))+' · MT5: '+t('متصل نیست')+' · '+t('اجرای واقعی: غیرفعال');}catch(e){el.textContent=t('وضعیت سرویس دریافت نشد: ')+e.message;}}
 async function activateStop(){const b=document.getElementById('stop'),toastEl=document.getElementById('toast');b.disabled=true;try{const r=await api('/api/emergency-stop',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);toastEl.textContent=t('قفل توقف اضطراری فعال شد.');await refreshStatus();}catch(e){toastEl.textContent=t('خطا: ')+e.message;}finally{b.disabled=false;}}
 async function preview(){const s=document.getElementById('symbol').value,el=document.getElementById('preview');try{const r=await fetch('/api/decision-preview?symbol='+encodeURIComponent(s),{headers:{'X-UI-Language':activeLocale}});const d=await r.json();if(!r.ok)throw Error(d.detail||'خطا');el.textContent=s+' · '+t('رژیم: ')+d.regime+' · '+t('استراتژی: ')+d.strategy+' · '+t('مجوز اجرا: خیر')+' · '+d.guard_reason+' · '+t('پیش‌نمایش غیرزنده');}catch(e){el.textContent=t('پیش‌نمایش در دسترس نیست: ')+e.message;}}
+async function loadMgx(){
+ const list=document.getElementById("mgx-event-list");
+ const chain=document.getElementById("mgx-chain-status");
+ loadOmniBrain();
+ try{
+  const [rr,er]=await Promise.all([api("/api/mgx/readiness"),api("/api/mgx/events?limit=100")]);
+  const readiness=await rr.json(),data=await er.json();
+  if(!rr.ok)throw Error(readiness.detail||"Readiness unavailable");
+  if(!er.ok)throw Error(data.detail||"Event journal unavailable");
+  const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value??"—";};
+  set("mgx-storage-status",readiness.local_journal==="ready"?"آماده":"غیرفعال");
+  set("mgx-identity-status",readiness.authentication_provider==="not_integrated"?"تکمیل‌نشده":"متصل");
+  set("mgx-approval-status",readiness.signed_owner_approvals==="not_integrated"?"تکمیل‌نشده":"متصل");
+  set("mgx-live-status",readiness.live_trading===false?"غیرفعال":"نامشخص");
+  set("mgx-head-hash","هش سر دفتر: "+(data.head_hash||"—"));
+  chain.textContent=data.chain_valid?"زنجیره هش معتبر":"هشدار: اعتبار زنجیره تأیید نشد";
+  list.replaceChildren();
+  if(!Array.isArray(data.events)||!data.events.length){
+   const empty=document.createElement("div");empty.className="notice";empty.textContent="هنوز رویداد پژوهشی ثبت نشده است.";list.appendChild(empty);return;
+  }
+  data.events.slice().reverse().forEach(event=>{
+   const card=document.createElement("article");card.className="card";card.style.marginBottom="10px";
+   const head=document.createElement("div");head.className="section-head";
+   const title=document.createElement("b");title.textContent=event.event_type+" · "+event.subject_id;
+   const seq=document.createElement("span");seq.className="pill";seq.textContent="#"+event.sequence;head.append(title,seq);
+   const meta=document.createElement("div");meta.className="eyebrow";meta.textContent=[event.recorded_at_utc,event.actor_ref,event.event_id].filter(Boolean).join(" · ");
+   const payload=document.createElement("pre");payload.style.whiteSpace="pre-wrap";payload.style.overflowWrap="anywhere";payload.textContent=JSON.stringify(event.payload,null,2).slice(0,2400);
+   const hash=document.createElement("small");hash.className="eyebrow";hash.textContent="SHA-256: "+event.event_hash;
+   card.append(head,meta,payload,hash);list.appendChild(card);
+  });
+ }catch(e){
+  chain.textContent="دفتر در دسترس نیست";
+  list.replaceChildren();const err=document.createElement("div");err.className="notice";err.textContent="خطا در خواندن دفتر MGX: "+e.message;list.appendChild(err);
+ }
+}
+async function loadOmniBrain(){
+ const registryEl=document.getElementById("omnibrain-desk-registry");
+ try{
+  const [sr,rr]=await Promise.all([api("/api/mgx/omnibrain/registry"),api("/api/mgx/omnibrain/dashboard")]);
+  const registry=await sr.json(),summary=await rr.json();
+  if(!sr.ok)throw Error(registry.detail||"Registry unavailable");
+  if(!rr.ok)throw Error(summary.detail||"Dashboard unavailable");
+  const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=String(value??"—");};
+  set("omnibrain-desk-count",summary.registry?.desk_count??registry.desks?.length??0);
+  set("omnibrain-run-count",summary.run_count??0);
+  set("omnibrain-output-count",summary.desk_output_count??0);
+  const fm=summary.forecast_metrics||{};
+  set("omnibrain-forecast-status",(fm.resolved_count??0)+" / "+(fm.forecast_count??0));
+  const tc=summary.task_counts||{};
+  set("omnibrain-task-status","در انتظار "+(tc.PENDING??0)+" · در حال انجام "+(tc.IN_PROGRESS??0)+" · مسدود "+(tc.BLOCKED??0)+" · تکمیل "+(tc.COMPLETED??0));
+  set("omnibrain-safety-status",summary.execution_allowed===false&&summary.live_trading===false?"معاملات و اجرای زنده غیرفعال":"وضعیت ایمنی نامشخص");
+  registryEl.replaceChildren();
+  (registry.desks||[]).forEach(d=>{
+   const card=document.createElement("article");card.className="module";
+   const name=document.createElement("b");name.textContent=d.desk_id+" · "+d.name;
+   const owner=document.createElement("small");owner.textContent="مالک اصلی: "+d.primary_department_id;
+   const mandate=document.createElement("small");mandate.textContent=d.mandate;
+   card.append(name,owner,mandate);registryEl.appendChild(card);
+  });
+ }catch(e){
+  registryEl.replaceChildren();const err=document.createElement("div");err.className="notice";
+  err.textContent="خطا در دریافت وضعیت OMNIBRAIN: "+e.message;registryEl.appendChild(err);
+ }
+}
 async function loadPerformance(){
  try{
   const r=await fetch("/api/analytics/overview",{headers:{"X-UI-Language":activeLocale}});

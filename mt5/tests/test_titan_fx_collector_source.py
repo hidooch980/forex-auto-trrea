@@ -1,0 +1,45 @@
+from pathlib import Path
+import unittest
+
+COLLECTOR = Path("mt5/Experts/MGX_TITAN_FX_Collector.mq5").read_text(encoding="utf-8")
+
+
+class TitanFXCollectorSourceTests(unittest.TestCase):
+    def test_collector_is_read_only(self):
+        for forbidden in ("OrderSend(", "CTrade", "PositionModify(", "PositionClose(",
+                          "OrderDelete(", "TRADE_ACTION_DEAL", "TRADE_ACTION_PENDING"):
+            self.assertNotIn(forbidden, COLLECTOR)
+
+    def test_captures_chart_ticks_and_market_watch_quotes(self):
+        self.assertIn("void OnTick()", COLLECTOR)
+        self.assertIn("void OnTimer()", COLLECTOR)
+        self.assertIn("SymbolsTotal(true)", COLLECTOR)
+        self.assertIn("SymbolInfoTick(symbol,tick)", COLLECTOR)
+        self.assertIn('CaptureSymbol(_Symbol,"ON_TICK")', COLLECTOR)
+        self.assertIn('"POLL_LATEST"', COLLECTOR)
+
+    def test_records_source_and_receive_timestamps_and_quote_fields(self):
+        for field in ("time_msc", "TimeGMT()", "tick.bid", "tick.ask",
+                      "tick.last", "tick.volume", "tick.volume_real",
+                      "tick.flags", "AccountInfoString(ACCOUNT_SERVER)"):
+            self.assertIn(field, COLLECTOR)
+
+    def test_fx_classification_uses_terminal_metadata(self):
+        self.assertIn("SYMBOL_TRADE_CALC_MODE", COLLECTOR)
+        self.assertIn("SYMBOL_CALC_MODE_FOREX", COLLECTOR)
+        self.assertIn("SYMBOL_CALC_MODE_FOREX_NO_LEVERAGE", COLLECTOR)
+
+    def test_csv_is_local_and_append_only(self):
+        self.assertIn('InpOutputFile="MGX/market_data/quotes.csv"', COLLECTOR)
+        self.assertIn("FILE_READ|FILE_WRITE|FILE_CSV|FILE_SHARE_READ|FILE_ANSI", COLLECTOR)
+        self.assertIn("FileSeek(g_file,0,SEEK_END)", COLLECTOR)
+        self.assertIn("FileFlush(g_file)", COLLECTOR)
+
+    def test_sampling_limit_is_explicit(self):
+        self.assertIn("InpPollMilliseconds=250", COLLECTOR)
+        self.assertIn("POLL_LATEST", COLLECTOR)
+        self.assertIn("ON_TICK", COLLECTOR)
+
+
+if __name__ == "__main__":
+    unittest.main()

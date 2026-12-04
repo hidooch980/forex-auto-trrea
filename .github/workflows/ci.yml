@@ -17,9 +17,33 @@ jobs:
       - name: Install lightweight test dependencies
         run: python -m pip install --upgrade pip pytest numpy pandas fastapi pydantic
       - name: Compile Python modules
-        run: python -m compileall -q apps modules
+        run: python -m compileall -q apps modules mgx
       - name: MGX MT5 EA source safety contracts
         run: python -m unittest discover -s mt5/tests -v
+      - name: MGX Phase 3 durable journal tests
+        run: python -m unittest mgx.tests.test_phase3_runtime -v
+      - name: MGX Phase 2 to Phase 3 typed bridge tests
+        run: python -m unittest mgx.tests.test_phase2_journal_bridge -v
+      - name: MGX Phase 2 producer orchestration integration tests
+        run: python -m unittest mgx.tests.test_phase2_orchestrator -v
+      - name: MGX Phase 3 verified backup and restore tests
+        run: python -m unittest mgx.tests.test_phase3_backup -v
+      - name: MGX Advanced Chart Geometry tests
+        run: python -m unittest mgx.tests.test_chart_geometry -v
+      - name: MGX Advanced Financial Intelligence architecture tests
+        run: python -m unittest mgx.tests.test_financial_intelligence_architecture -v
+      - name: MGX MIEDS market intelligence and entry discovery tests
+        run: python -m unittest mgx.tests.test_mieds -v
+      - name: MGX Global Financial Intelligence and Market Awareness tests
+        run: python -m unittest mgx.tests.test_gfimac -v
+      - name: MGX instrument registry and point-in-time replay tests
+        run: python -m unittest mgx.tests.test_instrument_registry -v
+      - name: MGX Real and Prop Account Survival Intelligence tests
+        run: python -m unittest mgx.tests.test_account_survival -v
+      - name: MGX OMNIBRAIN think tank tests
+        run: python -m unittest mgx.tests.test_omnibrain -v
+      - name: MGX OMNIBRAIN routing and forecast lifecycle tests
+        run: python -m unittest mgx.tests.test_omnibrain_runtime -v
       - name: MGX broker intelligence and governance tests
         run: python -m unittest discover -s mgx/tests -v
       - name: MGX pre-trade financial decision council tests

@@ -2,6 +2,16 @@
 
 **Product model:** GitHub stores source, documentation, tests and downloadable source artifacts. The Expert Advisor runs locally inside the user's MetaTrader 5 terminal. No VPS, web host, domain, remote database, API service or always-on cloud process is required.
 
+## MGX TITAN read-only FX market collector
+
+- Source: `mt5/Experts/MGX_TITAN_FX_Collector.mq5`
+- Local journal importer: `mgx/market_data_ingest.py` (explicitly invoked; not a background daemon).
+- It captures the attached chart symbol through `OnTick` and samples selected Market Watch FX symbols on a configurable timer.
+- Output: `MQL5/Files/MGX/market_data/quotes.csv`.
+- It is read-only and contains no order placement or position-management functions.
+- Timer sampling of other symbols can miss intermediate ticks; those records are explicitly labelled `POLL_LATEST`, not a complete tick tape. Attach per-symbol event-driven instances for complete OnTick capture where needed.
+- MetaEditor compilation and a local terminal test are still required; CI source-contract checks are not a compile.
+
 ## Main deliverable
 
 - EA source: `mt5/Experts/MGX_Risk_Manager.mq5`
