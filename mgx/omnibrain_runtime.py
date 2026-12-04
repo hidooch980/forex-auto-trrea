@@ -162,7 +162,7 @@ class OmniBrainCoordinator:
         if not envelope.fact_interpretation_separated:
             quality_flags.append("fact_interpretation_not_separated")
         if len(envelope.source_ids) < 2:
-            quality_flags.append("independent_source_count_below_two")
+            quality_flags.append("source_count_below_two")
         plan = {
             "run_id": run_id,
             "subject_id": envelope.subject_id,
@@ -204,6 +204,13 @@ class OmniBrainCoordinator:
         run_id = _required_text(run_id, "run_id")
         if desk_id not in self._desks:
             raise OmniBrainValidationError("unknown_desk_id")
+        plans = [event for event in self._all_events()
+                 if event.event_type == "omnibrain_run" and event.payload.get("run_id") == run_id]
+        if len(plans) != 1:
+            raise OmniBrainValidationError("research_run_not_found_or_ambiguous")
+        assigned = {item["desk_id"] for item in plans[0].payload.get("desk_assignments", [])}
+        if desk_id not in assigned:
+            raise OmniBrainValidationError("desk_not_assigned_to_research_run")
         if not isinstance(result, dict) or not result:
             raise OmniBrainValidationError("desk_result_must_be_nonempty_object")
         evidence = tuple(_required_text(x, "evidence_id", 160) for x in evidence_ids)
