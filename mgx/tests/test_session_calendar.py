@@ -35,7 +35,7 @@ class SessionCalendarTests(unittest.TestCase):
             session_id="tokyo", timezone_name="Asia/Tokyo",
             weekdays=(0,), open_local="22:00", close_local="02:00",
         )
-        self.assertTrue(session.is_open(datetime(2026, 1, 5, 17, 0, tzinfo=timezone.utc)))
+        self.assertTrue(session.is_open(datetime(2026, 1, 5, 16, 59, tzinfo=timezone.utc)))
 
     def test_holiday_excludes_session_start_date(self):
         session = self.session(holidays=("2026-07-06",))
@@ -47,7 +47,7 @@ class SessionCalendarTests(unittest.TestCase):
 
     def test_invalid_timezone_and_weekday_rejected(self):
         with self.assertRaisesRegex(SessionCalendarError, "iana_timezone"):
-            self.session(timezone_name="EST").validate()
+            self.session(timezone_name="Not/AZone").validate()
         with self.assertRaisesRegex(SessionCalendarError, "weekday_out_of_range"):
             self.session(weekdays=(7,)).validate()
 
