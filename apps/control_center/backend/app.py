@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from . import auth
+from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, IdempotencyConflict
 from .config import AppConfig
 from .engine import choose_regime, choose_strategy, authorize_trade
 from .i18n import catalog_for_frontend, translate
@@ -89,6 +90,14 @@ class PortfolioRiskPreviewPayload(BaseModel):
     proposed_order: RiskTradePayload
     market_data_valid: bool = True
 
+class MGXServiceOutputPayload(BaseModel):
+    service: str = Field(min_length=1, max_length=40)
+    event_id: str = Field(min_length=1, max_length=200)
+    subject_id: str = Field(min_length=1, max_length=200)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    result: dict = Field(min_length=1)
+
 class FTMOAccountPayload(BaseModel):
     label: str = Field(min_length=1, max_length=80)
     account_number: str | None = Field(default=None, max_length=80)
@@ -125,6 +134,65 @@ _emergency_stop_active = True
 # Shared ERP risk ledger: all ERP risk APIs use this same durable store.
 ERP_LEDGER = PersistentRiskLedger(default_ledger_path())
 app.include_router(build_erp_router(require_role, ERP_LEDGER))
+
+# Local Phase 3 journal. No remote database or hosted dependency is created.
+MGX_JOURNAL_PATH = os.getenv(
+    "MGX_JOURNAL_PATH", str(Path.home() / ".mgx" / "phase3.sqlite3")
+)
+MGX_JOURNAL = Phase3Journal(MGX_JOURNAL_PATH)
+
+
+@app.get("/api/mgx/readiness")
+def mgx_readiness(request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    return MGX_JOURNAL.readiness()
+
+
+@app.get("/api/mgx/events")
+def mgx_events(request: Request, after_sequence: int = 0, limit: int = 100):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        events = MGX_JOURNAL.list_events(after_sequence=after_sequence, limit=limit)
+    except Phase3StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "events": [
+            {
+                "sequence": event.sequence, "event_id": event.event_id,
+                "event_type": event.event_type, "subject_id": event.subject_id,
+                "actor_ref": event.actor_ref, "recorded_at_utc": event.recorded_at_utc,
+                "payload": event.payload, "event_hash": event.event_hash,
+            }
+            for event in events
+        ],
+        "head_hash": MGX_JOURNAL.head_hash,
+        "chain_valid": MGX_JOURNAL.verify(),
+    }
+
+
+@app.post("/api/mgx/service-outputs")
+def mgx_record_service_output(payload: MGXServiceOutputPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        event = MGX_JOURNAL.record_service_output(
+            service=payload.service, event_id=payload.event_id,
+            subject_id=payload.subject_id, actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc,
+            idempotency_key=payload.idempotency_key, result=payload.result,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Phase3StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        if "UNIQUE constraint failed" in str(exc):
+            raise HTTPException(status_code=409, detail="Duplicate MGX event identifier.") from exc
+        raise
+    return {
+        "ok": True, "sequence": event.sequence, "event_id": event.event_id,
+        "event_type": event.event_type, "event_hash": event.event_hash,
+        "execution_allowed": False,
+    }
 
 
 @app.get("/api/health")
