@@ -280,41 +280,61 @@ class MGXLocalStore:
         )
 
     def load_provider_records(
-        self, *, after_sequence: int = 0, limit: int = 100,
+        self, *, after_sequence: int = 0, page_size: int = 500,
     ):
-        """Replay validated provider records for the latest registered source revisions."""
+        """Replay current-revision provider records across all journal pages."""
         from mgx.gfimac import DataRecord, DataStatus
 
+        if not self.journal.verify():
+            raise ValueError("phase3_journal_integrity_failed")
         records = []
-        for event in self.list_provider_batches(after_sequence=after_sequence, limit=limit):
-            payload = event.payload
-            source_id = payload.get("source_id")
-            try:
-                current_revision, _ = self.sources.get(source_id)
-            except (TypeError, ValueError):
-                continue
-            if payload.get("source_revision") != current_revision:
-                continue
-            for raw in payload.get("records", []):
-                if not isinstance(raw, dict):
-                    raise ValueError("persisted_provider_record_malformed")
-                item = dict(raw)
-                try:
-                    item["quality_status"] = DataStatus(item["quality_status"])
-                    record = DataRecord(**item)
-                    record.validate()
-                except (KeyError, TypeError, ValueError) as exc:
-                    raise ValueError("persisted_provider_record_invalid") from exc
-                records.append(record)
+        current_revisions: dict[str, int] = {}
+        cursor = after_sequence
+        while True:
+            page = self.journal.list_events(after_sequence=cursor, limit=page_size)
+            if not page:
+                break
+            for event in page:
+                cursor = event.sequence
+                if event.event_type != "market_data_batch":
+                    continue
+                payload = event.payload
+                source_id = payload.get("source_id")
+                if not isinstance(source_id, str) or not source_id:
+                    raise ValueError("persisted_provider_source_id_invalid")
+                if source_id not in current_revisions:
+                    try:
+                        current_revisions[source_id] = self.sources.get(source_id)[0]
+                    except (TypeError, ValueError):
+                        current_revisions[source_id] = -1
+                if payload.get("source_revision") != current_revisions[source_id]:
+                    continue
+                raw_records = payload.get("records")
+                if not isinstance(raw_records, list):
+                    raise ValueError("persisted_provider_records_malformed")
+                for raw in raw_records:
+                    if not isinstance(raw, dict):
+                        raise ValueError("persisted_provider_record_malformed")
+                    item = dict(raw)
+                    try:
+                        item["quality_status"] = DataStatus(item["quality_status"])
+                        record = DataRecord(**item)
+                        record.validate()
+                    except (KeyError, TypeError, ValueError) as exc:
+                        raise ValueError("persisted_provider_record_invalid") from exc
+                    records.append(record)
         return tuple(records)
 
     def fuse_persisted_gfimac_evidence(
-        self, *, policies, as_of_utc: str, **kwargs,
+        self, *, policies, as_of_utc: str, after_sequence: int = 0,
+        page_size: int = 500, **kwargs,
     ):
-        """Replay eligible current-revision records through strict GFIMAC health gates."""
+        """Replay provider records through strict GFIMAC source-health gates."""
         return self.fuse_gfimac_evidence(
-            self.load_provider_records(), policies=policies,
-            as_of_utc=as_of_utc, **kwargs,
+            self.load_provider_records(
+                after_sequence=after_sequence, page_size=page_size,
+            ),
+            policies=policies, as_of_utc=as_of_utc, **kwargs,
         )
 
     def fuse_gfimac_evidence(self, records, *, policies, as_of_utc: str, **kwargs):
