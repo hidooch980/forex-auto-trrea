@@ -118,6 +118,12 @@ class AccountTwinTests(unittest.TestCase):
             portfolio_remaining_risk=500)
         self.assertEqual(twin.maximum_permitted_position_size, 1.76)
 
+    def test_trailing_high_watermark_below_current_value_blocks(self):
+        _, guard = evaluate_account(profile(), snapshot(high_watermark_equity=9600),
+            rules=rules(mode=DrawdownMode.TRAILING),
+            evaluation_time_utc="2026-12-04T10:00:05Z")
+        self.assertIn("trailing_high_watermark_below_current_value", guard.blockers)
+
     def test_missing_trailing_high_watermark_blocks(self):
         _, guard = evaluate_account(profile(), snapshot(high_watermark_equity=None),
             rules=rules(mode=DrawdownMode.TRAILING),
@@ -249,6 +255,13 @@ class PermissionGatewayTests(unittest.TestCase):
             rules_verified=True)
         self.assertEqual(decision.status, PermissionStatus.APPROVED)
         self.assertTrue(decision.requires_human_approval)
+
+    def test_zero_permitted_volume_is_blocked_not_approved_with_limits(self):
+        decision = self.gateway.evaluate(self.proposal, profile=self.profile,
+            snapshot=self.snapshot, guard=self.guard, maximum_volume=0,
+            rules_verified=True)
+        self.assertEqual(decision.status, PermissionStatus.BLOCKED)
+        self.assertEqual(decision.reason, "no_permissible_position_size")
 
     def test_emergency_lock_blocks_new_order(self):
         self.gateway.set_emergency_lock("acct-1", enabled=True)
