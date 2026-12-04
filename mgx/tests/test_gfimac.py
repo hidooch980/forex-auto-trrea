@@ -246,6 +246,14 @@ class GFIMACTests(unittest.TestCase):
                 source_registry=SourceRegistry([source()]), source_health_by_id={"src-a": None},
             )
 
+    def test_source_health_gate_is_opt_in_for_legacy_callers(self):
+        result = fuse_evidence(
+            [record()], policies={"spot_quote": self.policy}, as_of_utc=self.now,
+            source_registry=SourceRegistry([source()]),
+            source_health_by_id={"src-a": "FAILURE_REPORTED"},
+        )
+        self.assertEqual(result.status, "VALID")
+
 
 if __name__ == "__main__":
     unittest.main()
