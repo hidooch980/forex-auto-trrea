@@ -75,6 +75,18 @@ class GFIMACTests(unittest.TestCase):
         self.assertEqual(stale.status, "INSUFFICIENT_DATA")
         self.assertEqual(healthy.accepted_record_ids, ("r1",))
 
+    def test_failed_or_future_source_observation_is_invalid(self):
+        registry = SourceRegistry([source()])
+        for state in ("FAILURE_REPORTED", "INVALID_FUTURE_OBSERVATION", "DISABLED"):
+            with self.subTest(state=state):
+                result = fuse_evidence(
+                    [record()], policies={"spot_quote": self.policy},
+                    as_of_utc=self.now, source_registry=registry,
+                    source_health_by_id={"src-a": state},
+                )
+                self.assertEqual(result.status, "INSUFFICIENT_DATA")
+                self.assertEqual(result.rejected_record_ids, ("r1",))
+
     def test_fusion_health_bypass_requires_explicit_opt_out(self):
         registry = SourceRegistry([source()])
         result = fuse_evidence(
