@@ -126,6 +126,16 @@ class OmniBrainCoordinator:
         self.journal = journal
         self._desks = {desk.desk_id: desk for desk in COMMAND_DESKS}
 
+    def _all_events(self) -> tuple[StoredEvent, ...]:
+        events = []
+        cursor = 0
+        while True:
+            page = self.journal.list_events(after_sequence=cursor, limit=1000)
+            events.extend(page)
+            if len(page) < 1000:
+                return tuple(events)
+            cursor = page[-1].sequence
+
     def plan_research(self, *, run_id: str, actor_ref: str, recorded_at_utc: str,
                       envelope: EvidenceEnvelope,
                       requested_desk_ids: Iterable[str] = ()) -> dict[str, Any]:
@@ -240,7 +250,7 @@ class OmniBrainCoordinator:
         forecast_id = _required_text(forecast_id, "forecast_id", 150)
         if type(outcome) is not int or outcome not in (0, 1):
             raise OmniBrainValidationError("outcome_must_be_binary_integer")
-        events = self.journal.list_events(limit=1000)
+        events = self._all_events()
         forecasts = [e for e in events if e.event_type == "omnibrain_forecast"
                      and e.payload.get("forecast_id") == forecast_id]
         if len(forecasts) != 1:
