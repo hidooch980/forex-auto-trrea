@@ -80,8 +80,9 @@ class Phase3Journal:
 
     def __init__(self, path: str | Path, *, timeout_seconds: float = 10.0):
         self.path = str(path)
-        if self.path != ":memory:":
-            Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+        if self.path == ":memory:":
+            raise Phase3StoreError("use a file-backed SQLite journal so connections share durable state")
+        Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
         if timeout_seconds <= 0:
             raise Phase3StoreError("timeout_seconds must be positive")
         self.timeout_seconds = float(timeout_seconds)
@@ -97,9 +98,8 @@ class Phase3Journal:
 
     def _initialize(self) -> None:
         with self._connect() as conn:
-            if self.path != ":memory:":
-                conn.execute("PRAGMA journal_mode=WAL")
-                conn.execute("PRAGMA synchronous=FULL")
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=FULL")
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS mgx_events (
                     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -159,9 +159,11 @@ class Phase3Journal:
             raise Phase3StoreError("payload must be an object")
         timestamp = _utc(recorded_at_utc)
         payload_json = _canonical(payload).decode("utf-8")
+        normalized_payload = json.loads(payload_json)
         request_hash = _hash({
-            "event_type": event_type, "subject_id": subject_id,
-            "actor_ref": actor_ref, "recorded_at_utc": timestamp, "payload": payload,
+            "event_id": event_id, "event_type": event_type, "subject_id": subject_id,
+            "actor_ref": actor_ref, "recorded_at_utc": timestamp,
+            "payload": normalized_payload,
         })
         conn = self._connect()
         try:
@@ -186,7 +188,7 @@ class Phase3Journal:
                 "sequence": sequence, "event_id": event_id, "event_type": event_type,
                 "subject_id": subject_id, "actor_ref": actor_ref,
                 "recorded_at_utc": timestamp, "idempotency_key": idempotency_key,
-                "request_hash": request_hash, "payload": payload,
+                "request_hash": request_hash, "payload": normalized_payload,
                 "previous_hash": previous_hash,
             }
             event_hash = _hash(unsigned)
@@ -238,15 +240,39 @@ class Phase3Journal:
             if _hash(unsigned) != event.event_hash:
                 return False
             expected_request_hash = _hash({
-                "event_type": event.event_type, "subject_id": event.subject_id,
-                "actor_ref": event.actor_ref, "recorded_at_utc": event.recorded_at_utc,
-                "payload": event.payload,
+                "event_id": event.event_id, "event_type": event.event_type,
+                "subject_id": event.subject_id, "actor_ref": event.actor_ref,
+                "recorded_at_utc": event.recorded_at_utc, "payload": event.payload,
             })
             if expected_request_hash != event.request_hash:
                 return False
             previous = event.event_hash
             expected_sequence += 1
         return True
+
+    def record_service_output(self, *, service: str, event_id: str,
+                              subject_id: str, actor_ref: str,
+                              recorded_at_utc: str, idempotency_key: str,
+                              result: dict[str, Any]) -> StoredEvent:
+        """Persist a serialized output from one of the six Phase 2 services."""
+        service_events = {
+            "asset_lifecycle": "asset_transition",
+            "portfolio_exposure": "portfolio_snapshot",
+            "stress_testing": "stress_test",
+            "execution_cost": "execution_cost_estimate",
+            "model_risk": "model_risk_transition",
+            "research_library": "research_artifact",
+        }
+        if service not in service_events:
+            raise Phase3StoreError("unknown Phase 2 service")
+        if not isinstance(result, dict) or not result:
+            raise Phase3StoreError("service result must be a non-empty object")
+        return self.append(
+            event_id=event_id, event_type=service_events[service],
+            subject_id=subject_id, actor_ref=actor_ref,
+            recorded_at_utc=recorded_at_utc, idempotency_key=idempotency_key,
+            payload={"service": service, "service_result": result},
+        )
 
     def readiness(self) -> dict[str, Any]:
         return {
