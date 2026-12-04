@@ -230,3 +230,12 @@ Every account is independently registered and pinned to its own account policy/r
 Precedence is absolute: MIEDS/strategy/entry councils may propose; account survival, portfolio risk and prop compliance independently evaluate; any hard stop blocks; D12 independent veto remains non-overridable; only then may a trusted human review be requested. No approval status is an execution instruction. Emergency pause of new orders is separate from any separately reviewed emergency close; automatic liquidation is disabled.
 
 Current implementation is offline and accepts caller-supplied account snapshots. It does not connect to a broker/MT5 terminal, authenticate official rule sources, or send/cancel/modify/close orders. The Phase 3 account twin journal is local. Live execution remains disabled.
+
+
+---
+
+## MGX Global Financial Intelligence & Market Awareness Center (GFIMAC)
+
+GFIMAC is the common source/data contract, freshness, quality and evidence-fusion layer for the MGX ecosystem. Its twenty canonical intelligence domains and implementation states are defined in [GFIMAC architecture](MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md), implemented as deterministic offline contracts in mgx/gfimac.py.
+
+GFIMAC does not duplicate domain ownership: MIEDS owns entry discovery; Broker Intelligence owns broker evidence; Quant owns research validation; Account Survival owns account-level protection; OMNIBRAIN owns research routing and debate; Phase 3 remains the shared audit journal. A registered domain is not a live collector or active agent. No GFIMAC output overrides risk/prop vetoes or authorizes execution.
