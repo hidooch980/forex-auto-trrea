@@ -8,6 +8,10 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Iterable
 
+from mgx.departments import DEPARTMENTS
+from mgx.organization import COMMAND_ROLES, SHARED_SERVICES
+from mgx.financial_market_ecosystem import CONTROL_CAPABILITIES
+
 
 class GovernanceRole(str, Enum):
     OWNER = "OWNER"
@@ -182,4 +186,49 @@ def validate_control_plane(capabilities: Iterable[Capability] = CAPABILITIES) ->
            (GovernanceAction.REVIEW_RESEARCH, GovernanceAction.VETO_OR_SUSPEND,
             GovernanceAction.APPROVE_SENSITIVE, GovernanceAction.LIVE_ORDER)):
         errors.append("ai_assistant_has_forbidden_authority")
+    return tuple(sorted(set(errors)))
+
+
+# Explicit ownership bridge to the already-existing canonical registries.
+ACCOUNTABLE_OWNER_MAP = {
+    "PORTFOLIO_RISK": ("D10", "S07"),
+    "WORLD_INTELLIGENCE": ("D07", "S03"),
+    "INDEPENDENT_RISK_AUDIT": ("D12",),
+    "LIQUIDITY_EXECUTION": ("D04",),
+    "ASSET_REGISTRY": ("S01",),
+    "EVIDENCE_LEDGER": ("S09",),
+    "STRATEGY_VALIDATION": ("D11", "S06"),
+    "QUANT_RESEARCH": ("D02", "S05"),
+    "ARIAN_PRIME_COORDINATION": ("ARIAN_PRIME",),
+    "OPERATIONAL_RESILIENCE": ("S10",),
+    "MODEL_VALIDATION": ("D12",),
+    "DATA_QUALITY": ("D03", "S02"),
+    "BROKER_INTELLIGENCE": ("D09", "S08"),
+}
+
+
+def validate_governance_integration() -> tuple[str, ...]:
+    """Cross-check capability ownership and control IDs against canonical registries."""
+    errors = list(validate_control_plane())
+    department_ids = {row.department_id for row in DEPARTMENTS}
+    service_ids = {row[0] for row in SHARED_SERVICES}
+    command_role_ids = {row[0] for row in COMMAND_ROLES}
+    control_ids = {row[0] for row in CONTROL_CAPABILITIES}
+    if set(ACCOUNTABLE_OWNER_MAP) != {row.accountable_owner for row in CAPABILITIES}:
+        errors.append("accountable_owner_map_incomplete_or_unused")
+    for capability in CAPABILITIES:
+        mapped = ACCOUNTABLE_OWNER_MAP.get(capability.accountable_owner, ())
+        if not mapped:
+            errors.append(f"{capability.capability_id}:accountable_owner_unmapped")
+        for owner_id in mapped:
+            if owner_id not in department_ids | service_ids | command_role_ids:
+                errors.append(f"{capability.capability_id}:unknown_canonical_owner:{owner_id}")
+        unknown_controls = set(capability.mapped_domains) - control_ids
+        if unknown_controls:
+            errors.append(f"{capability.capability_id}:unknown_control_domains:{','.join(sorted(unknown_controls))}")
+    if ACCOUNTABLE_OWNER_MAP["INDEPENDENT_RISK_AUDIT"] != ("D12",):
+        errors.append("independent_audit_must_map_only_to_d12")
+    if "D12" in {owner for key, owners in ACCOUNTABLE_OWNER_MAP.items()
+                  if key != "INDEPENDENT_RISK_AUDIT" for owner in owners}:
+        errors.append("d12_must_not_be_subordinate_or_shared")
     return tuple(sorted(set(errors)))
