@@ -234,6 +234,25 @@ class ProviderAdapterContractTests(unittest.TestCase):
             )
             self.assertEqual(accepted.status, "VALID")
 
+    def test_provider_record_replay_paginates_all_journal_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXLocalStore(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                reviewed_source(), event_id="register", actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:00Z",
+                idempotency_key="register-idem",
+            )
+            store.ingest_provider_batch(
+                batch(record("r1")), request=request(), actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:09Z",
+            )
+            store.ingest_provider_batch(
+                batch(record("r2", value=1.1001)), request=request(),
+                actor_ref="test-operator", recorded_at_utc="2026-12-05T00:00:10Z",
+            )
+            replayed = store.load_provider_records(page_size=1)
+            self.assertEqual([item.record_id for item in replayed], ["r1", "r2"])
+
     def test_partial_or_invalid_batch_is_never_persisted(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXLocalStore(Path(tmp) / "mgx.sqlite3")
