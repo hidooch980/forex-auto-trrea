@@ -87,6 +87,45 @@ class MIEDSDataTests(unittest.TestCase):
                     evaluation_time_utc="2026-12-04T10:01:00Z",
                     required_timeframes=("M5",))
 
+    def test_invalid_pair_does_not_pollute_valid_currency_horizon(self):
+        rows=(
+            PairReturn("EURUSD","EUR","USD",0.01,("a",),"2026-12-04T10:00:00Z",DataVerdict.PASS),
+            PairReturn("GBPUSD","GBP","USD",0.02,("b",),"2026-12-04T11:00:00Z",DataVerdict.REJECT),
+        )
+        scores=calculate_currency_strength(rows)
+        self.assertEqual(scores,{"EUR":0.01,"USD":-0.01})
+
+    def test_multi_timeframe_rejects_unknown_required_timeframe(self):
+        with self.assertRaises(MIEDSError):
+            assess_multi_timeframe((),instrument_id="EURUSD",
+                evaluation_time_utc="2026-12-04T10:01:00Z",required_timeframes=("H2",))
+
+    def test_multi_timeframe_rejects_duplicate_source_ids(self):
+        row=TimeframeObservation("EURUSD","M5","BULLISH","2026-12-04T10:00:00Z","E",("S","S"),True)
+        with self.assertRaises(MIEDSError):
+            assess_multi_timeframe((row,),instrument_id="EURUSD",
+                evaluation_time_utc="2026-12-04T10:01:00Z",required_timeframes=("M5",))
+
+    def test_quote_comparison_rejects_duplicate_source(self):
+        q=quote("feed-a",1.1,1.1002)
+        with self.assertRaises(MIEDSError):
+            compare_quotes((q,q),reference_source_id="feed-a",
+                now_utc="2026-12-04T10:00:02Z",max_age_seconds=5,max_deviation_bps=2)
+
+    def test_unverified_prop_rules_have_explicit_disposition(self):
+        score=OpportunityScore(99,"UNVALIDATED_BASELINE",())
+        result=final_decision(data_verdict=DataVerdict.PASS,score=score,
+            trigger_confirmed=True,risk_gate="APPROVED",prop_gate="RULE_UNVERIFIED",
+            material_conflict=False)
+        self.assertEqual(result,FinalDecision.RULE_UNVERIFIED)
+
+    def test_rejected_market_data_is_not_reported_as_missing(self):
+        score=OpportunityScore(99,"UNVALIDATED_BASELINE",())
+        result=final_decision(data_verdict=DataVerdict.REJECT,score=score,
+            trigger_confirmed=True,risk_gate="APPROVED",prop_gate="APPROVED",
+            material_conflict=False)
+        self.assertEqual(result,FinalDecision.REJECT)
+
     def test_currency_strength_rejects_mixed_horizons(self):
         rows=(
             PairReturn("EURUSD","EUR","USD",0.01,("a",),"2026-12-04T10:00:00Z",DataVerdict.PASS),
