@@ -204,7 +204,9 @@ class AccountSnapshot:
         if not isinstance(self.account_id, str) or not self.account_id.strip():
             raise AccountGuardError("snapshot_account_id_required")
         _utc(self.as_of_utc, "snapshot_as_of_utc")
-        for name in ("balance", "equity", "used_margin", "open_stop_risk"):
+        for name in ("balance", "equity"):
+            _number(name, getattr(self, name), minimum=-float("inf"))
+        for name in ("used_margin", "open_stop_risk"):
             _number(name, getattr(self, name), minimum=0)
         _number("floating_pnl", self.floating_pnl, minimum=-float("inf"))
         for name in ("daily_reference_balance", "daily_reference_equity", "high_watermark_balance", "high_watermark_equity", "best_day_profit", "total_profit"):
@@ -366,6 +368,7 @@ def evaluate_account(
     positions: Iterable[PositionRisk] = (),
     max_snapshot_age_seconds: int = 30,
     evaluation_time_utc: str | None = None,
+    max_rules_age_days: int = 90,
     position_size_request: PositionSizeRequest | None = None,
     account_risk_cap_pct: float | None = None,
     portfolio_remaining_risk: float | None = None,
@@ -382,6 +385,8 @@ def evaluate_account(
         raise AccountGuardError("real_account_policy_type_invalid")
     if rules is not None:
         rules.validate()
+        if isinstance(max_rules_age_days, bool) or not isinstance(max_rules_age_days, int) or max_rules_age_days < 0:
+            raise AccountGuardError("max_rules_age_days_invalid")
         if rules.firm.casefold() != profile.broker_or_firm.casefold():
             raise AccountGuardError("ruleset_account_firm_mismatch")
         if profile.ruleset_id != rules.ruleset_id:
@@ -390,6 +395,9 @@ def evaluate_account(
             return _blocked_twin(profile, snapshot, "account_timezone_reset_mismatch")
         if _utc(snapshot.as_of_utc, "snapshot_as_of_utc") < _utc(rules.effective_from_utc, "rules_effective_from_utc"):
             return _blocked_twin(profile, snapshot, "ruleset_not_yet_effective")
+        rules_age = (_utc(snapshot.as_of_utc, "snapshot_as_of_utc") - _utc(rules.retrieved_at_utc, "rules_retrieved_at_utc")).total_seconds()
+        if rules_age < 0 or rules_age > max_rules_age_days * 86400:
+            return _blocked_twin(profile, snapshot, "ruleset_review_stale_or_future")
     now = _utc(snapshot.as_of_utc, "snapshot_as_of_utc")
     if isinstance(max_snapshot_age_seconds, bool) or not isinstance(max_snapshot_age_seconds, int) or max_snapshot_age_seconds < 0:
         raise AccountGuardError("max_snapshot_age_seconds_invalid")
@@ -570,6 +578,18 @@ class TradePermissionGateway:
     ) -> PermissionDecision:
         if not isinstance(proposal, TradeProposal):
             raise AccountGuardError("trade_proposal_required")
+        profile.validate()
+        snapshot.validate()
+        if not isinstance(rules_verified, bool):
+            raise AccountGuardError("rules_verified_must_be_boolean")
+        for name in ("stop_distance_price", "value_per_price_per_lot", "margin_per_lot"):
+            _number(name, getattr(proposal, name), positive=True)
+        for name in ("transaction_cost_per_lot", "commission_per_lot", "swap_per_lot", "spread_cost_per_lot", "slippage_cost_per_lot"):
+            _number(name, getattr(proposal, name), minimum=0)
+        if not isinstance(proposal.trigger_confirmed, bool) or not isinstance(proposal.source_data_valid, bool):
+            raise AccountGuardError("proposal_validation_flags_must_be_boolean")
+        if not isinstance(proposal.correlation_group, str) or not proposal.correlation_group.strip():
+            raise AccountGuardError("proposal_correlation_group_required")
         payload = {
             "order_id": proposal.order_id, "account_id": proposal.account_id,
             "instrument_id": proposal.instrument_id, "side": proposal.side,
