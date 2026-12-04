@@ -114,3 +114,12 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - `financial_market_ecosystem.py`: seven-institution target blueprint, twelve-hall taxonomy and twenty cross-cutting control domains.
 - `tests/test_financial_market_ecosystem.py`: structural contract tests. This is target architecture, not deployed market infrastructure.
 - Full charter: `docs/MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md`.
+
+
+## Governance & Financial Intelligence Control Plane — Phase 1
+
+- `governance_control_plane.py`: 14 cross-cutting capability blueprints covering global risk, world intelligence, forensics, liquidity, asset lifecycle, research library, scenario simulation, strategy competition, executive intelligence, recovery, model risk, data provenance, counterparty intelligence and portfolio command.
+- Enforces role-scoped research capabilities, coordinator/veto separation, AI non-approval/non-execution, fail-closed sensitive actions, veto priority, evidence and data-quality gates, and distinct proposer/reviewer/approver/executor identities.
+- `tests/test_governance_control_plane.py`: deterministic policy and separation-of-duties tests.
+- Charter: `docs/MGX_GOVERNANCE_FINANCIAL_INTELLIGENCE_CONTROL_PLANE.md`.
+- These are structural service contracts only. Identity authentication, signed approval tokens, API/worker/UI/EA integration, protected production storage, real data providers and live execution remain unimplemented. Live orders and sensitive actions remain denied.
