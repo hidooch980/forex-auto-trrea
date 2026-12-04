@@ -157,3 +157,6 @@ GitHub Actions is authoritative CI evidence for the exact branch head. Passing u
 - Add external protected backups and independent checkpoint anchoring.
 - Run concurrency, restart, recovery and authorization-boundary tests.
 - Keep PR draft until exact-head CI, code review and owner acceptance. Do not merge automatically.
+
+
+Task lifecycle added to the coordinator: every routed desk starts as PENDING; authenticated operators may move it to IN_PROGRESS or BLOCKED, then back from BLOCKED to IN_PROGRESS. COMPLETED requires a persisted evidence-backed desk output. Invalid transitions and attempts to reopen completed work are rejected. Each transition is append-only, idempotent by transition ID and reflected in dashboard task counts. This is a human-operated research work queue; it does not claim that autonomous desk agents are running.
