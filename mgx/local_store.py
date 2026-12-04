@@ -279,6 +279,44 @@ class MGXLocalStore:
             if event.event_type == "market_data_batch"
         )
 
+    def load_provider_records(
+        self, *, after_sequence: int = 0, limit: int = 100,
+    ):
+        """Replay validated provider records for the latest registered source revisions."""
+        from mgx.gfimac import DataRecord, DataStatus
+
+        records = []
+        for event in self.list_provider_batches(after_sequence=after_sequence, limit=limit):
+            payload = event.payload
+            source_id = payload.get("source_id")
+            try:
+                current_revision, _ = self.sources.get(source_id)
+            except (TypeError, ValueError):
+                continue
+            if payload.get("source_revision") != current_revision:
+                continue
+            for raw in payload.get("records", []):
+                if not isinstance(raw, dict):
+                    raise ValueError("persisted_provider_record_malformed")
+                item = dict(raw)
+                try:
+                    item["quality_status"] = DataStatus(item["quality_status"])
+                    record = DataRecord(**item)
+                    record.validate()
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError("persisted_provider_record_invalid") from exc
+                records.append(record)
+        return tuple(records)
+
+    def fuse_persisted_gfimac_evidence(
+        self, *, policies, as_of_utc: str, **kwargs,
+    ):
+        """Replay eligible current-revision records through strict GFIMAC health gates."""
+        return self.fuse_gfimac_evidence(
+            self.load_provider_records(), policies=policies,
+            as_of_utc=as_of_utc, **kwargs,
+        )
+
     def fuse_gfimac_evidence(self, records, *, policies, as_of_utc: str, **kwargs):
         """Strict application path: GFIMAC evidence fusion always requires source health."""
         reserved = {"source_registry", "source_health_by_id", "require_source_health"}
