@@ -2,6 +2,12 @@
 
 This package provides provider-neutral asset metadata validation, fail-closed research governance contracts, forecast scoring utilities, a crisis-scenario catalogue and an evidence-based broker due-diligence engine. Broker assessment consumes supplied evidence only; it is not a broker data feed, account connector or trading service.
 
+## Canonical MGX organization
+
+- `organization.py`: single organizational registry for four divisions, 12-department primary ownership, independent D12 oversight, 10 shared services, six market halls, seven asset-council functions and four debate seats. Structural contract only; no staff or autonomous agent fleet is implied.
+- `tests/test_organization.py`: cross-checks the canonical registry against departments, halls, thought-role blueprints and assistant blueprints.
+- Master charter: `docs/MGX_MASTER_ORGANIZATIONAL_ARCHITECTURE.md`.
+
 ## Modules
 
 - `registry.py`: canonical Forex/Crypto instrument metadata validation and eligible top-N snapshot checks.
@@ -98,3 +104,6 @@ Financial advisory governance and legacy retirement plan: `docs/MGX_FINANCIAL_AD
 ## Critical approval boundary remediation
 
 See `docs/MGX_CRITICAL_APPROVAL_BOUNDARY_REMEDIATION_2026-12-04.md`. Caller-supplied approval booleans and self-asserted reviewer roles can no longer produce owner-gated authorization or an APPROVED registry state. Production identity/authentication and end-to-end boundary integration remain outstanding.
+
+
+Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
