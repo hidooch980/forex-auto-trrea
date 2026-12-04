@@ -77,6 +77,24 @@ class SessionCalendarTests(unittest.TestCase):
         session = self.session(open_fold=1)
         self.assertTrue(session.is_open(datetime(2026, 7, 6, 14, 0, tzinfo=timezone.utc)))
 
+    def test_fold_boolean_is_rejected(self):
+        with self.assertRaisesRegex(SessionCalendarError, "dst_fold_must_be_none_zero_or_one"):
+            self.session(open_fold=True).validate()
+
+    def test_definition_types_and_strict_holiday_format_are_validated(self):
+        with self.assertRaisesRegex(SessionCalendarError, "session_id_and_version_required"):
+            self.session(session_id=None).validate()
+        with self.assertRaisesRegex(SessionCalendarError, "weekdays_must_be_nonempty_tuple"):
+            self.session(weekdays=[0, 1, 2, 3, 4]).validate()
+        with self.assertRaisesRegex(SessionCalendarError, "holiday_must_use_yyyy_mm_dd"):
+            self.session(holidays=("20260706",)).validate()
+
+    def test_evaluator_rejects_non_definition_and_non_datetime(self):
+        with self.assertRaisesRegex(SessionCalendarError, "definitions_must_be_session_definitions"):
+            evaluate_sessions([object()], datetime(2026, 7, 6, 14, 0, tzinfo=timezone.utc))
+        with self.assertRaisesRegex(SessionCalendarError, "timezone_aware"):
+            evaluate_sessions([], "2026-07-06T14:00:00Z")
+
     def test_snapshot_is_deterministic_and_rejects_duplicate_ids(self):
         at = datetime(2026, 7, 6, 14, 0, tzinfo=timezone.utc)
         definition = self.session()
