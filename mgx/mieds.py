@@ -169,6 +169,24 @@ class Opportunity:
 
 
 @dataclass(frozen=True)
+class OpportunityScanItem:
+    opportunity_id: str
+    disposition: str
+    reason: str
+    score: float | None
+
+
+@dataclass(frozen=True)
+class OpportunityScanReport:
+    best_opportunities: tuple[OpportunityScanItem, ...]
+    high_quality_setups: tuple[OpportunityScanItem, ...]
+    developing_setups: tuple[OpportunityScanItem, ...]
+    waiting_for_confirmation: tuple[OpportunityScanItem, ...]
+    rejected_opportunities: tuple[OpportunityScanItem, ...]
+    no_trade_candidates: tuple[OpportunityScanItem, ...]
+
+
+@dataclass(frozen=True)
 class LifecycleEvent:
     opportunity_id: str
     previous_state: SetupState | None
@@ -599,6 +617,95 @@ def build_entry_map(
     expiry = _utc(setup_expires_at_utc, "setup_expires_at_utc").isoformat().replace("+00:00", "Z")
     return EntryMap(side, low, high, ideal, trigger, stop, targets, float(cost),
                     expiry, tuple(round(reward / risk, 4) for reward in rewards))
+
+
+def scan_opportunities(
+    opportunities: Iterable[Opportunity], *, now_utc: str,
+    trigger_confirmations: Mapping[str, bool],
+    material_conflicts: Iterable[str] = (),
+    max_age_seconds: int = 300, high_quality_threshold: float = 80.0,
+    developing_threshold: float = 65.0, limit: int = 10,
+) -> OpportunityScanReport:
+    """Rank evidence-backed candidates without producing execution instructions."""
+    now = _utc(now_utc, "now_utc")
+    if (isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int)
+            or max_age_seconds < 0):
+        raise MIEDSError("max_age_seconds_must_be_nonnegative_integer")
+    for value, name in ((high_quality_threshold, "high_quality_threshold"),
+                        (developing_threshold, "developing_threshold")):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 100:
+            raise MIEDSError(f"{name}_must_be_between_0_and_100")
+    if developing_threshold > high_quality_threshold:
+        raise MIEDSError("developing_threshold_cannot_exceed_high_quality_threshold")
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise MIEDSError("limit_must_be_positive_integer")
+    conflicts = set(material_conflicts)
+    seen = set()
+    ranked = []
+    waiting = []
+    rejected = []
+    no_trade = []
+    developing = []
+    high = []
+    for opportunity in opportunities:
+        if not isinstance(opportunity, Opportunity):
+            raise MIEDSError("scanner_accepts_only_opportunity_records")
+        oid = opportunity.opportunity_id
+        if not isinstance(oid, str) or not oid.strip() or oid in seen:
+            raise MIEDSError("opportunity_ids_must_be_nonempty_and_unique")
+        seen.add(oid)
+        as_of = _utc(opportunity.as_of_utc, "opportunity_as_of_utc")
+        score = opportunity.score.score
+        item = None
+        if as_of > now:
+            item = OpportunityScanItem(oid, "REJECTED", "future_opportunity_snapshot", score)
+            rejected.append(item)
+        elif (now - as_of).total_seconds() > max_age_seconds:
+            item = OpportunityScanItem(oid, "WAIT", "opportunity_snapshot_stale", score)
+            waiting.append(item)
+        elif opportunity.data_verdict is DataVerdict.REJECT:
+            item = OpportunityScanItem(oid, "REJECTED", "market_data_rejected", score)
+            rejected.append(item)
+        elif opportunity.data_verdict is not DataVerdict.PASS or opportunity.entry_map is None:
+            item = OpportunityScanItem(oid, "WAIT", "validated_data_or_entry_map_missing", score)
+            waiting.append(item)
+        elif _utc(opportunity.entry_map.setup_expires_at_utc, "setup_expiry") <= now:
+            item = OpportunityScanItem(oid, "NO_TRADE", "setup_expired", score)
+            no_trade.append(item)
+        elif opportunity.risk_gate in {"BLOCKED", "VETO"} or opportunity.prop_gate == "BLOCKED":
+            item = OpportunityScanItem(oid, "REJECTED", "risk_or_prop_veto", score)
+            rejected.append(item)
+        elif opportunity.prop_gate == "RULE_UNVERIFIED":
+            item = OpportunityScanItem(oid, "WAIT", "prop_rules_unverified", score)
+            waiting.append(item)
+        elif opportunity.risk_gate not in {"APPROVED", "APPROVED_WITH_LIMITS"} or opportunity.prop_gate not in {"APPROVED", "APPROVED_WITH_LIMITS", "NOT_APPLICABLE"}:
+            item = OpportunityScanItem(oid, "WAIT", "risk_or_prop_review_pending", score)
+            waiting.append(item)
+        elif oid in conflicts:
+            item = OpportunityScanItem(oid, "WAIT", "material_evidence_conflict", score)
+            waiting.append(item)
+        elif trigger_confirmations.get(oid) is not True:
+            item = OpportunityScanItem(oid, "WAIT", "entry_trigger_not_confirmed", score)
+            waiting.append(item)
+        elif (opportunity.score.status != "UNVALIDATED_BASELINE"
+                or score is None or isinstance(score, bool)
+                or not isinstance(score, (int, float)) or not math.isfinite(score)
+                or not 0 <= score <= 100):
+            item = OpportunityScanItem(oid, "WAIT", "opportunity_score_unavailable_or_invalid", score)
+            waiting.append(item)
+        else:
+            item = OpportunityScanItem(oid, "CANDIDATE_FOR_HUMAN_REVIEW", "all_scanner_gates_passed", float(score))
+            ranked.append(item)
+            if score >= high_quality_threshold:
+                high.append(item)
+            elif score >= developing_threshold:
+                developing.append(item)
+    order = lambda row: (-float(row.score if row.score is not None else -1), row.opportunity_id)
+    ranked.sort(key=order)
+    high.sort(key=order)
+    developing.sort(key=order)
+    return OpportunityScanReport(tuple(ranked[:limit]), tuple(high), tuple(developing),
+                                 tuple(waiting), tuple(rejected), tuple(no_trade))
 
 
 def transition_setup(
