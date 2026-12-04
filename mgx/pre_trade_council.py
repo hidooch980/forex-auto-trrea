@@ -141,6 +141,15 @@ def _valid_probability(value: float) -> bool:
     )
 
 
+def _valid_percentage(value: float) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and isfinite(value)
+        and value > 0.0
+    )
+
+
 def validate_proposal(proposal: TradeProposal) -> tuple[str, ...]:
     errors: list[str] = []
     required = (
@@ -158,15 +167,10 @@ def validate_proposal(proposal: TradeProposal) -> tuple[str, ...]:
         errors.append("market_data_quality_not_pass")
     if not proposal.source_ids or not proposal.evidence_ids:
         errors.append("proposal_sources_or_evidence_missing")
-    for value in (proposal.proposed_risk_pct, proposal.policy_max_risk_pct):
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
-            errors.append("invalid_risk_percentage")
-            break
-    else:
-        if proposal.proposed_risk_pct <= 0 or proposal.policy_max_risk_pct <= 0:
-            errors.append("risk_percentage_must_be_positive")
-        elif proposal.proposed_risk_pct > proposal.policy_max_risk_pct:
-            errors.append("proposed_risk_exceeds_policy_maximum")
+    if not _valid_percentage(proposal.proposed_risk_pct) or not _valid_percentage(proposal.policy_max_risk_pct):
+        errors.append("invalid_risk_percentage")
+    elif proposal.proposed_risk_pct > proposal.policy_max_risk_pct:
+        errors.append("proposed_risk_exceeds_policy_maximum")
     return tuple(sorted(set(errors)))
 
 
@@ -228,10 +232,8 @@ def validate_risk_review(
     if not review.evidence_ids:
         errors.append("risk_review_evidence_missing")
     if (
-        not _valid_probability(review.proposed_risk_pct)
-        or not _valid_probability(review.approved_max_risk_pct)
-        or review.proposed_risk_pct <= 0
-        or review.approved_max_risk_pct <= 0
+        not _valid_percentage(review.proposed_risk_pct)
+        or not _valid_percentage(review.approved_max_risk_pct)
     ):
         errors.append("risk_review_limits_invalid")
     elif review.proposed_risk_pct > review.approved_max_risk_pct:
@@ -277,7 +279,10 @@ def evaluate_pre_trade_council(
         "independent_risk_review_missing", "independent_risk_review_blocked",
         "independent_risk_hard_flag", "risk_review_limit_exceeded",
         "risk_review_proposal_mismatch", "risk_reviewer_must_be_independent_of_council",
-        "risk_reviewer_must_be_independent_of_proposer",
+        "risk_reviewer_must_be_independent_of_proposer", "risk_review_limits_invalid",
+        "risk_review_timestamp_invalid", "risk_review_decision_invalid",
+        "risk_review_evidence_missing", "risk_review_precedes_proposal_snapshot",
+        "proposed_risk_exceeds_policy_maximum",
     }
     if any(reason in risk_blockers for reason in reasons):
         status, disposition = CouncilStatus.BLOCKED_BY_RISK, "BLOCKED_BY_INDEPENDENT_RISK"
@@ -326,6 +331,6 @@ def brier_score(probability: float, realized_outcome: int) -> float:
     """Score a pre-registered binary forecast; lower is better."""
     if not _valid_probability(probability):
         raise ValueError("probability must be finite and between 0 and 1")
-    if isinstance(realized_outcome, bool) or realized_outcome not in (0, 1):
+    if isinstance(realized_outcome, bool) or not isinstance(realized_outcome, int) or realized_outcome not in (0, 1):
         raise ValueError("realized_outcome must be integer 0 or 1")
     return (float(probability) - realized_outcome) ** 2
