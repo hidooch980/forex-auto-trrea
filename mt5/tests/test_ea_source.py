@@ -1,0 +1,114 @@
+from pathlib import Path
+import re
+import unittest
+
+EA = Path("mt5/Experts/MGX_Risk_Manager.mq5").read_text(encoding="utf-8")
+
+
+class ExpertAdvisorSourceTests(unittest.TestCase):
+    def test_new_entries_disabled_by_default(self):
+        self.assertIn("input bool               InpStartEnabled=false", EA)
+        self.assertIn("input bool               InpAllowNewEntries=false", EA)
+
+    def test_risk_limits_and_sizing_controls_exist(self):
+        for token in (
+            "InpRiskPercent", "InpMaxDailyLossPercent",
+            "InpMaxEquityDrawdownPercent", "InpMaxAggregateOpenRiskPercent",
+            "InpMaxTotalPositions", "InpMaxPositionsPerSymbol",
+            "InpMaxTradesPerDay", "InpMaxSpreadPoints",
+            "InpMinFreeMarginPercent",
+        ):
+            self.assertIn(token, EA)
+
+    def test_reward_risk_identifier_is_consistent(self):
+        self.assertIn("input double             InpRewardRiskRatio=2.0;", EA)
+        self.assertIn("InpRewardRiskRatio<=0.0", EA)
+        self.assertNotRegex(EA, r"\bInpRewardRisk\b")
+
+    def test_daily_risk_state_is_shared_by_account_and_magic(self):
+        self.assertIn('return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);', EA)
+        self.assertNotIn('"_"+_Symbol+"_"+suffix', EA)
+
+    def test_daily_trade_counter_is_magic_scoped_across_symbols(self):
+        self.assertIn("int CountTodayEntries()", EA)
+        self.assertIn("DEAL_MAGIC", EA)
+        self.assertNotIn('HistoryDealGetString(deal,DEAL_SYMBOL)!=_Symbol', EA)
+        self.assertIn("return(-1); // Fail closed when account history is unavailable", EA)
+
+    def test_shared_pause_and_permissions_fail_closed(self):
+        for token in (
+            'GlobalVariableSet(pauseKey,1.0)',
+            'GlobalVariableGet(pauseKey)>0.5',
+            'GlobalVariableGet(pauseKey)<0.5',
+            '!InpStartEnabled',
+            '!InpAllowNewEntries',
+            'TERMINAL_CONNECTED',
+            'TERMINAL_TRADE_ALLOWED',
+            'MQL_TRADE_ALLOWED',
+            'ACCOUNT_TRADE_ALLOWED',
+        ):
+            self.assertIn(token, EA)
+
+    def test_aggregate_open_risk_includes_proposed_order(self):
+        self.assertIn("bool AggregateOpenRiskAllowed(double additionalRiskCash)", EA)
+        self.assertIn("OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit)", EA)
+        self.assertIn("AggregateOpenRiskAllowed(MathMax(0.0,-projectedProfit))", EA)
+        self.assertIn("if(stopPrice<=0.0)", EA)
+
+    def test_initial_risk_is_persisted_by_position_identifier(self):
+        self.assertIn("POSITION_IDENTIFIER", EA)
+        self.assertIn("PositionRiskKey(identifier)", EA)
+        self.assertIn("GlobalVariableSet(riskKey", EA)
+        self.assertIn("double rMultiple=profitDistance/risk;", EA)
+
+    def test_duplicate_bar_intent_and_cross_chart_mutex(self):
+        for token in (
+            'DUPLICATE_SUPPRESSED',
+            'GlobalVariableSetOnCondition(lockKey,now,current)',
+            'GlobalVariableSet(intentKey,(double)TimeCurrent())',
+            'SymbolStateKey("LAST_BAR")',
+            'ENTRY_LOCK',
+        ):
+            self.assertIn(token, EA)
+
+    def test_local_audit_and_broker_constraints(self):
+        for token in (
+            "MGX_Audit_", "TRADE_TRANSACTION_DEAL_ADD",
+            "SYMBOL_TRADE_FREEZE_LEVEL", "SYMBOL_TRADE_TICK_SIZE",
+            "TRADE_RETCODE_DONE_PARTIAL", "ORDER_INTENT",
+            "ORDER_REJECTED", "SL_MODIFIED",
+        ):
+            self.assertIn(token, EA)
+
+    def test_position_close_requires_timed_second_confirmation(self):
+        self.assertIn('CONFIRM CLOSE (10s)', EA)
+        self.assertIn('CLOSE_CONFIRM_REQUIRED', EA)
+        self.assertIn('TimeLocal()+10', EA)
+        self.assertIn('Confirmed close of this Magic Number positions', EA)
+
+    def test_no_martingale_grid_or_remote_runtime(self):
+        self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
+        self.assertNotRegex(EA.lower(), r"https?://|webrequest\s*\(|socketcreate\s*\(")
+
+    def test_position_scope_uses_symbol_and_magic(self):
+        self.assertIn("POSITION_SYMBOL", EA)
+        self.assertIn("POSITION_MAGIC", EA)
+        self.assertIn("InpManageOnlyThisMagic", EA)
+
+    def test_break_even_trailing_and_close_controls_exist(self):
+        for token in ("InpUseBreakEven", "InpUseTrailingStop",
+                      "PositionModify", "PositionClose"):
+            self.assertIn(token, EA)
+
+    def test_broker_partial_fills_are_not_misclassified_as_rejections(self):
+        self.assertIn("TRADE_RETCODE_DONE_PARTIAL", EA)
+
+    def test_no_unintended_undeclared_reward_risk_identifier(self):
+        declared = set(re.findall(r"\binput\s+\w+\s+(Inp\w+)\s*=", EA))
+        used = set(re.findall(r"\b(Inp\w+)\b", EA))
+        self.assertIn("InpRewardRiskRatio", declared)
+        self.assertNotIn("InpRewardRisk", used)
+
+
+if __name__ == "__main__":
+    unittest.main()

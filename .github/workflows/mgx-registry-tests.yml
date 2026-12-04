@@ -1,0 +1,30 @@
+name: MGX Registry Tests
+
+on:
+  pull_request:
+    paths:
+      - "mgx/**"
+      - "docs/MGX_REBUILD_AND_REMEDIATION.md"
+      - ".github/workflows/mgx-registry-tests.yml"
+  push:
+    branches:
+      - "mgx/global-market-councils-v1"
+    paths:
+      - "mgx/**"
+      - ".github/workflows/mgx-registry-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  registry-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run deterministic registry tests
+        run: python -m unittest discover -s mgx/tests -v

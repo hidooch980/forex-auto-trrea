@@ -1,149 +1,93 @@
-# MT5 Expert Advisor — Forex AI Hybrid Scalper
+# MGX MetaTrader 5 Expert Advisor — GitHub-only, local terminal
 
-## Status
+**Product model:** GitHub stores source, documentation, tests and downloadable source artifacts. The Expert Advisor runs locally inside the user's MetaTrader 5 terminal. No VPS, web host, domain, remote database, API service or always-on cloud process is required.
 
-The first MT5 execution shell is implemented in `Experts/ForexAIHybridScalper.mq5`.
-It is deliberately **disabled by default**. It is not yet connected directly to the
-Python Master Brain and must not be treated as a production-ready trading system.
+## Main deliverable
 
-## Safety defaults
+- EA source: `mt5/Experts/MGX_Risk_Manager.mq5`
+- Persian user guide: `mt5/docs/USER_GUIDE_FA.md`
+- Source-contract tests: `mt5/tests/test_ea_source.py`
+- GitHub Actions source workflow: `.github/workflows/mgx-mt5-ea.yml`
+- Local MetaEditor build helper: `mt5/scripts/compile_local.ps1`
+- Offline Strategy Arena: `mt5/strategy_arena.py` with deterministic tests and CSV input contract.
+- Broker Intelligence foundation: `mgx/brokers.py`; due-diligence output is documented in docs/MGX_BROKER_INTELLIGENCE.md and is not yet consumed by the EA.
 
-- `InpEnableLiveTrading = false`: no order is sent unless the operator explicitly enables it.
-- Hard maximum risk is 0.25% of equity per FX trade, regardless of a larger input value.
-- XAU symbols (symbol name contains `XAU`) are hard-capped at 0.10%, even if
-  `InpXauRiskCapPct` is configured higher.
-- Daily equity loss ceiling is hard-capped at 1.00%. The starting equity baseline
-  is shared by all EA charts for the same account and broker-server date, rather
-  than being reset separately for each symbol.
-- One open position per symbol and magic number.
-- A fresh, approved brain signal, confidence threshold, stop distance, spread check,
-  terminal permission, free-margin check and valid broker stop distances are required.
-- Position size is calculated with `OrderCalcProfit`; volume is rounded down.
-  If the broker minimum lot would exceed the risk budget, the trade is skipped.
-- Emergency stop: terminal Global Variable `FAI.GLOBAL.EMERGENCY_STOP = 1`.
+## Implemented source features
 
-These are software guardrails, not a guarantee against slippage, gaps, rejected orders,
-broker execution differences, or losses.
+- EMA crossover + RSI confirmation using completed candles.
+- ATR-based SL/TP, risk-percent or fixed-lot sizing, broker volume-step normalization.
+- Daily equity loss and peak drawdown guards.
+- Same-terminal account + Magic Number shared state across chart symbols: total-position cap, daily entry cap, aggregate open SL risk and projected risk of a new order.
+- Spread, session, free-margin and symbol trade-mode filters.
+- Tick-size price normalization and stops/freeze-level checks against current quote sides.
+- Atomic cross-chart entry mutex, persistent processed-bar timestamp and per-bar request-intent guard.
+- Initial risk stored by position identifier for stable R-multiple break-even/trailing calculations.
+- Break-even and ATR trailing-stop management.
+- Shared pause switch for chart instances using the same account + Magic Number in one terminal.
+- Two-click, 10-second confirmation before closing this EA's positions on the current chart symbol.
+- Local CSV audit events for order intent/result, deals, risk locks, pause changes and SL modifications.
+- Offline Strategy Arena to compare normalized closed-trade CSVs using net expectancy, R multiples, profit factor, drawdown and tail-loss metrics; it is research-only and cannot promote or execute strategies.
 
-## Signal bridge contract
+## Important boundaries
 
-A trusted bridge must publish the following **terminal Global Variables** for the chart symbol.
-The EA only reads these values; it does not fabricate an AI signal.
+- New entries are disabled by default using two independent inputs; the shared pause starts closed.
+- Account-wide controls apply only inside one MT5 terminal, for one account login and one Magic Number. They exclude manual trades, other Magic Numbers, other terminals/devices and other MT5 installations.
+- The aggregate open-risk ceiling is calculated from existing stop-losses and the proposed new order with `OrderCalcProfit`. If a matching-Magic position has no SL or conversion fails, new entries are blocked.
+- Daily loss/drawdown lock blocks new entries; it does not automatically liquidate existing positions.
+- Persistent per-bar intent and mutex reduce duplicate submissions but do not replace broker reconciliation after an ambiguous response.
+- Local Global Variables and CSV logs are not cryptographically immutable or cross-device synchronized.
+- The close button acts only on this EA's Magic Number on the current chart symbol.
+- No remote AI, news/calendar provider, sentiment feed, external market-data API or cloud signal bridge is connected. Broker Intelligence is a separate research module; it does not connect an account or alter EA execution.
+- EMA/RSI/ATR is a transparent baseline, not evidence of a validated edge or profitability.
+- No compiled `.ex5` is claimed until MetaEditor actually compiles the exact source.
 
-| Variable | Value |
-|---|---|
-| `FAI.<SYMBOL>.ACTION` | `1` = BUY, `-1` = SELL, `0` = no signal |
-| `FAI.<SYMBOL>.CONFIDENCE` | number from 0.0 to 1.0 |
-| `FAI.<SYMBOL>.SL_POINTS` | positive stop-loss distance in symbol points |
-| `FAI.<SYMBOL>.TIMESTAMP` | signal Unix timestamp in broker/server time basis |
-| `FAI.<SYMBOL>.APPROVED` | `1` only after Master Brain and risk gate approval |
-| `FAI.GLOBAL.EMERGENCY_STOP` | `1` blocks new entries; `0` or absent does not block |
+## Install and compile
 
-Example for EURUSD:
-- `FAI.EURUSD.ACTION = 1`
-- `FAI.EURUSD.CONFIDENCE = 0.78`
-- `FAI.EURUSD.SL_POINTS = 180`
-- `FAI.EURUSD.TIMESTAMP = <current server Unix timestamp>`
-- `FAI.EURUSD.APPROVED = 1`
+1. Install desktop MetaTrader 5 and open **File → Open Data Folder**.
+2. Copy `mt5/Experts/MGX_Risk_Manager.mq5` into `MQL5/Experts/`.
+3. Open MetaEditor, open the file and press **F7**.
+4. Alternatively, from the repository root run:
 
-**Important:** these values are an interface contract only. A Python-to-terminal publisher,
-signal authentication, stale/replay protection across restarts, and end-to-end integration
-tests still need to be implemented. Do not manually publish test signals on a live account.
-
-## Authenticated Python-to-MT5 bridge
-
-The EA now reads a signed, atomically replaced signal file from MT5's shared
-**Common\\Files** directory. It no longer consumes directional signals from
-terminal Global Variables. The emergency-stop latch remains a terminal Global
-Variable: `FAI.GLOBAL.EMERGENCY_STOP = 1`.
-
-1. Generate a random secret of at least 32 UTF-8 bytes and keep it private.
-   Set the same value in the EA input `InpBridgeSecret` and the Python
-   publisher's secret source. Do not commit the secret to GitHub.
-2. Set `common_files_dir` to the absolute MT5 Common\\Files directory
-   (usually under the user's MetaQuotes roaming data directory).
-3. After upstream data and specialist agents have produced a decision, pass
-   that exact `BrainDecision` to `publish_decision()`. The bridge publisher
-   does not invent signals or fetch prices.
-
-Example:
-
-```python
-import os
-from modules.master_brain.signal_bridge import publish_decision
-
-# decision = evaluate_market(validated_market_context, specialist_signals)
-publish_decision(
-    decision,
-    common_files_dir=r"C:\\Users\\<USER>\\AppData\\Roaming\\MetaQuotes\\Terminal\\Common\\Files",
-    secret=os.environ["FOREXAI_BRIDGE_SECRET"],
-    sl_points=validated_stop_distance_points,
-)
+```powershell
+powershell -ExecutionPolicy Bypass -File mt5/scripts/compile_local.ps1 -MetaEditorPath "C:\Path\To\metaeditor64.exe"
 ```
 
-The publisher writes `ForexAI_Bridge/<SYMBOL>.signal` using a temporary file
-and atomic replacement. Each message carries a SHA-256 HMAC, UTC Unix timestamp,
-random nonce, approval flag and stop distance. The EA verifies the HMAC, symbol,
-approval, freshness and stop distance before considering a directional signal.
-A HOLD decision is also published and overwrites the prior signal. Python and
-MT5 must run on the same computer and use the same Common\\Files directory.
+5. The helper checks the MetaEditor log for zero errors, copies the generated EX5 to `dist/`, and writes a SHA-256 build manifest. Review all compiler warnings and retain the log.
+6. In MT5 refresh Navigator and attach the EA to a demo chart.
+7. Keep `InpStartEnabled=false` and `InpAllowNewEntries=false` during initial testing.
 
-**Security boundary:** protect the Common\\Files directory and the EA inputs.
-Anyone who can read the EA's configured secret and write the shared bridge
-folder can impersonate the publisher. Use a unique secret per terminal/account
-and rotate it if exposed. This local file bridge is not a remote/cloud transport.
+The PowerShell helper has not been executed in this environment. It requires a local Windows desktop installation of MetaEditor. MT5 mobile cannot compile MQL5 source.
 
-This transport only carries decisions that an upstream caller already created.
-It does not provide live price feeds, economic-calendar validation, agent
-generation, automatic stop-distance calculation, or order execution validation.
-Live trading remains disabled by default. Verify the publisher and EA together
-on a demo terminal before enabling anything.
+## Offline Strategy Arena
 
-## Trade journal (CSV)
+Use the standard-library Python module with a normalized closed-trade CSV (net PnL after commission/swap/fees, initial cash risk and timezone-aware exit timestamp):
 
-The EA records deal events belonging to its configured magic number through
-`OnTradeTransaction`. Both opening and closing deal records are written to
-`MQL5/Files/ForexAI_TradeJournal.csv` (or the filename set in
-`InpJournalFile`). The journal includes server time, deal and position IDs,
-symbol, deal type/entry type, volume, price, profit, commission, swap, fee,
-net result, account balance/equity, magic number and broker comment.
+```bash
+python mt5/strategy_arena.py path/to/closed_trades.csv --starting-equity 10000 --min-sample 30
+```
 
-- The file is append-only from the EA; it is not uploaded or sent anywhere.
-- Open it from MT5: File → Open Data Folder → MQL5 → Files.
-- Net result per deal is profit + commission + swap + fee. A round trip can
-  contain separate entry and exit rows; analyze by position ID for trade-level totals.
-- Broker accounting conventions can vary. Verify commissions and fees against the account history.
-- This is an execution journal, not a complete strategy-decision journal: signal rationale,
-  agent votes, news context and screenshots are not yet included.
-- Keep a backup before editing or clearing the CSV.
+See [Strategy Arena specification](docs/STRATEGY_ARENA.md). Results below the sample threshold are marked insufficient; all results remain research-only.
 
-## ثبت دلیل خروج و ضرر
+## Verification status
 
-در هر ردیف ژورنال، ستون‌های `deal_reason` و `loss_reason` اضافه شده‌اند.
-برای خروج زیان‌ده، دسته‌بندی ماشینی شامل این موارد است:
+GitHub Actions runs deterministic Python source-contract tests and packages a source ZIP. This does **not** compile MQL5 or validate broker execution. The EA source-validation workflow passed on commit `a91ae2235727aaf3a057e6e2a83d59740db383e7`, including Strategy Arena unit tests. Project-wide Python checks are tracked separately.
 
-- `STOP_LOSS_TRIGGERED`: خروج با فعال‌شدن حدضرر
-- `MARGIN_STOP_OUT`: بسته‌شدن اجباری به علت سطح مارجین
-- `MANUAL_CLOSE_AT_LOSS`: بستن دستی از ترمینال، موبایل یا وب با زیان
-- `EA_CLOSED_AT_LOSS`: بسته‌شدن زیان‌ده توسط اکسپرت
-- `LOSS_OTHER_OR_UNATTRIBUTED`: زیان با علت اجرایی نامشخص یا سایر علت‌ها
+Still required:
+- MetaEditor compile with zero errors and reviewed warnings.
+- Strategy Tester runs with realistic spread, commission, swap and slippage assumptions.
+- Demo tests for netting/hedging, partial fills, ambiguous responses, restarts, disconnections, daily rollover, broker stop/freeze rules and cross-chart concurrency.
+- Independent security/risk review.
 
-همچنین زمینه ورود شامل confidence، جهت سیگنال، فاصله حدضرر و اسپرد لحظه ورود
-با شناسه موقعیت نگهداری می‌شود و هنگام ثبت خروج به ژورنال افزوده می‌شود.
-اگر این داده‌ها از قبل در ترمینال موجود نباشند مقدار `-1` یا `NA` ثبت می‌شود.
+## Safety rules
 
-**محدودیت مهم:** این ستون‌ها علت اجرایی خروج را مشخص می‌کنند، نه علت بنیادی اشتباه بودن تحلیل.
-برای تشخیص مواردی مانند ورود دیرهنگام، خبر ناگهانی، ضعف روند، واگرایی یا خطای عامل AI،
-باید snapshot تحلیل و اخبار در لحظه ورود نیز از پل Python به MT5 ارسال و ذخیره شود.
-در خروج‌های جزئی نیز هر ردیف یک deal جداگانه است؛ برای نتیجه کل موقعیت از `position_id`
-و جمع خالص همه ردیف‌های آن استفاده کنید.
+- No martingale, grid, averaging-down or recovery multiplier.
+- Live trading remains off until every release gate passes and the owner explicitly approves.
+- Broker fills, commissions, swaps, gaps, slippage and execution policies can differ from backtest assumptions.
+- Use a demo account first. No EA guarantees returns.
 
-## Install in MetaTrader 5
+See [the product completion plan](../../docs/MGX_MT5_PRODUCT_COMPLETION_PLAN.md), [the technical audit](../../docs/MGX_MT5_TECHNICAL_AUDIT.md), [the release gates](docs/RELEASE_GATES.md) and [the Persian user guide](docs/USER_GUIDE_FA.md).
 
-1. Open MetaTrader 5 → File → Open Data Folder.
-2. Copy `ForexAIHybridScalper.mq5` into `MQL5/Experts/`.
-3. Open it in MetaEditor and compile.
-4. Attach it to a demo chart and keep `InpEnableLiveTrading=false`.
-5. Validate the signal bridge and risk sizing on a demo account before considering any live use.
 
-Compilation and broker-specific demo validation have not been run from this repository workflow.
+## Legacy source warning
+
+`Experts/ForexAIHybridScalper.mq5` is a legacy AI-bridge EA and is not the canonical MGX Risk Manager release. It contains an opt-in live-order path and is not included in the MGX source artifact. Do not enable `InpEnableLiveTrading` or use this legacy EA for live trading. The supported source artifact contains only `Experts/MGX_Risk_Manager.mq5` and its matching guide, tests and local compile helper.

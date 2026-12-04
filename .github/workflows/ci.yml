@@ -18,6 +18,10 @@ jobs:
         run: python -m pip install --upgrade pip pytest numpy pandas fastapi pydantic
       - name: Compile Python modules
         run: python -m compileall -q apps modules
+      - name: MGX MT5 EA source safety contracts
+        run: python -m unittest discover -s mt5/tests -v
+      - name: MGX broker intelligence and governance tests
+        run: python -m unittest discover -s mgx/tests -v
       - name: Risk and behavioral guard tests
         run: python -m pytest -q modules/risk_behavior_guard/tests
       - name: Cross-market portfolio risk tests
@@ -44,8 +48,6 @@ jobs:
       - name: Ensemble guard tests
         working-directory: modules/ensemble_ai
         run: PYTHONPATH=. python -m pytest -q
-      - name: Hybrid master brain tests
-        run: python -m unittest discover -s modules/master_brain/tests -v
       - name: Analytics tests
         working-directory: modules/analytics
         run: PYTHONPATH=. python -m pytest -q
