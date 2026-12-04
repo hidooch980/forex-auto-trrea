@@ -25,14 +25,17 @@ def _parse_time(value: str) -> time:
     return parsed
 
 
-def _local_boundary(day: date, clock: time, zone: ZoneInfo, fold: int) -> datetime:
+def _local_boundary(day: date, clock: time, zone: ZoneInfo, fold: int | None) -> datetime:
     naive = datetime.combine(day, clock)
     candidate0 = naive.replace(tzinfo=zone, fold=0)
     candidate1 = naive.replace(tzinfo=zone, fold=1)
     ambiguous = candidate0.utcoffset() != candidate1.utcoffset()
-    aware = naive.replace(tzinfo=zone, fold=fold if ambiguous else 0)
+    if ambiguous and fold is None:
+        raise SessionCalendarError("session_boundary_ambiguous_or_nonexistent_for_dst")
+    selected_fold = fold if ambiguous else 0
+    aware = naive.replace(tzinfo=zone, fold=selected_fold)
     round_trip = aware.astimezone(timezone.utc).astimezone(zone)
-    if round_trip.replace(tzinfo=None) != naive or (ambiguous and round_trip.fold != fold):
+    if round_trip.replace(tzinfo=None) != naive or (ambiguous and round_trip.fold != selected_fold):
         raise SessionCalendarError("session_boundary_ambiguous_or_nonexistent_for_dst")
     return aware.astimezone(timezone.utc)
 
@@ -46,8 +49,8 @@ class SessionDefinition:
     close_local: str
     version: str
     holidays: tuple[str, ...] = ()
-    open_fold: int = 0
-    close_fold: int = 0
+    open_fold: int | None = None
+    close_fold: int | None = None
 
     def validate(self) -> None:
         if not self.session_id.strip() or not self.version.strip():
@@ -60,8 +63,8 @@ class SessionDefinition:
             raise SessionCalendarError("weekdays_must_be_nonempty_and_unique")
         if any(isinstance(day, bool) or not isinstance(day, int) or day not in range(7) for day in self.weekdays):
             raise SessionCalendarError("weekday_out_of_range")
-        if self.open_fold not in (0, 1) or self.close_fold not in (0, 1):
-            raise SessionCalendarError("dst_fold_must_be_zero_or_one")
+        if self.open_fold not in (None, 0, 1) or self.close_fold not in (None, 0, 1):
+            raise SessionCalendarError("dst_fold_must_be_none_zero_or_one")
         opening, closing = _parse_time(self.open_local), _parse_time(self.close_local)
         try:
             holiday_dates = tuple(date.fromisoformat(item) for item in self.holidays)
