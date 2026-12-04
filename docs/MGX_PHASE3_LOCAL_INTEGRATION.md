@@ -6,9 +6,11 @@ Phase 3 adds a local, offline persistence boundary for research and risk-service
 
 Implementation:
 - `mgx/phase3_runtime.py`: SQLite WAL journal, atomic append transactions, bounded pagination, canonical JSON, SHA-256 hash chaining, request idempotency, append-only SQL triggers and readiness reporting.
+- `mgx/phase3_backup.py`: consistent SQLite snapshot backups, integrity/trigger/hash-chain verification, and restore to a new path only; existing files are never overwritten.
 - `mgx/phase2_journal_bridge.py`: typed adapter for actual immutable Phase 2 dataclass results. It normalizes enums/tuples into strict JSON and rejects arbitrary objects and non-finite values.
 - `mgx/phase2_orchestrator.py`: explicit façade that invokes all six existing Phase 2 producer families and journals each actual typed return value.
 - `mgx/tests/test_phase3_runtime.py`: persistence, restart, idempotency, validation, tamper-resistance and fail-closed tests.
+- `mgx/tests/test_phase3_backup.py`: backup/restore round-trip, tamper rejection and no-overwrite protections.
 - `mgx/tests/test_phase2_journal_bridge.py`: all six Phase 2 result families, enum/tuple serialization, idempotency and rejection tests.
 - `mgx/tests/test_phase2_orchestrator.py`: end-to-end producer-to-journal coverage for all six Phase 2 families, idempotent retry, fail-closed invalid input and recovery after a simulated journal outage without recomputing the domain result.
 - `actor_ref` is audit attribution only. It is not authenticated identity and cannot approve an action.
@@ -48,6 +50,7 @@ Authentication and signed approvals remain `not_integrated`; remote DB and marke
 Run:
 ```bash
 python -m unittest mgx.tests.test_phase3_runtime -v
+python -m unittest mgx.tests.test_phase3_backup -v
 python -m unittest mgx.tests.test_phase2_journal_bridge -v
 python -m unittest mgx.tests.test_phase2_orchestrator -v
 python -m unittest discover -s mgx/tests -v
@@ -60,6 +63,6 @@ GitHub Actions is authoritative CI evidence. Passing unit tests do not establish
 - Route each independent application/service call site through the orchestrator and add recovery handling for the non-atomic domain-operation/journal boundary.
 - Add authenticated identity (MFA, session revocation and role/tenant enforcement).
 - Add signed, scoped, expiring owner approvals with atomic nonce/replay storage and independent risk veto.
-- Add protected backup/restore drills and external checkpoint anchoring.
+- Run scheduled protected backup/restore drills and add external checkpoint anchoring. The local verified snapshot/restore primitives are implemented; off-device protection and operational drills remain outstanding.
 - Run end-to-end API/UI restart, concurrency and recovery tests.
 - Compile the EA in MetaEditor and validate in MT5 Strategy Tester and a demo account.
