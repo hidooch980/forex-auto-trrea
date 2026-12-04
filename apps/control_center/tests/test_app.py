@@ -261,3 +261,15 @@ def test_mgx_phase3_api_rejects_unknown_service_and_idempotency_conflict(tmp_pat
     except app_module.HTTPException as exc:
         assert exc.status_code == 400
 
+
+
+def test_mgx_phase3_dashboard_exposes_read_only_ledger_and_clear_gaps():
+    html = app_module.dashboard()
+    assert 'data-page="mgx"' in html
+    assert 'id="page-mgx"' in html
+    assert 'id="mgx-chain-status"' in html
+    assert 'id="mgx-event-list"' in html
+    assert "loadMgx" in html
+    assert "/api/mgx/readiness" in html
+    assert "/api/mgx/events?limit=100" in html
+    assert "MFA / IdP مستقل" in html
