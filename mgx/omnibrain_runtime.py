@@ -233,7 +233,8 @@ class OmniBrainCoordinator:
         )
 
     def resolve_forecast(self, *, forecast_id: str, outcome: int, actor_ref: str,
-                         recorded_at_utc: str, resolution_source_ids: Iterable[str]) -> StoredEvent:
+                         recorded_at_utc: str, resolution_source_ids: Iterable[str],
+                         resolution_note: str = "independently reviewed") -> StoredEvent:
         if type(outcome) is not int or outcome not in (0, 1):
             raise OmniBrainValidationError("outcome_must_be_binary_integer")
         events = self.journal.list_events(limit=1000)
@@ -256,6 +257,7 @@ class OmniBrainCoordinator:
             idempotency_key=f"omnibrain-resolution:{forecast_id}",
             payload={"forecast_id": forecast_id, "outcome": outcome,
                      "resolution_source_ids": list(sources),
+                     "resolution_note": _required_text(resolution_note, "resolution_note", 300),
                      "forecast_probability": original.payload["probability"],
                      "baseline_probability": original.payload["baseline_probability"],
                      "forecast_event_hash": original.event_hash},
