@@ -8,7 +8,7 @@ import shutil
 import sqlite3
 import tempfile
 
-from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, StoredEvent
+from mgx.phase3_runtime import Phase3Journal, Phase3StoreError
 
 
 class Phase3BackupError(ValueError):
@@ -48,6 +48,8 @@ def _validate_snapshot(path: Path) -> BackupReport:
             raise Phase3BackupError("backup hash chain verification failed")
         if journal.count != count or journal.head_hash != head:
             raise Phase3BackupError("backup metadata changed during verification")
+        with journal._connect() as checkpoint_conn:
+            checkpoint_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return BackupReport(str(path), count, head, True)
     except Phase3BackupError:
         raise
@@ -72,8 +74,13 @@ def create_verified_backup(journal: Phase3Journal, destination: str | Path) -> B
     os.close(fd)
     temp = Path(temp_name)
     try:
-        with journal._connect() as source_conn, sqlite3.connect(temp) as backup_conn:
+        source_conn = journal._connect()
+        backup_conn = sqlite3.connect(temp)
+        try:
             source_conn.backup(backup_conn)
+        finally:
+            backup_conn.close()
+            source_conn.close()
         with temp.open("rb") as stream:
             os.fsync(stream.fileno())
         report = _validate_snapshot(temp)
