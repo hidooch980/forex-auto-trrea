@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import unittest
+from dataclasses import replace
+
+from mgx.gfimac import (
+    CostClass, DataRecord, DataStatus, DomainState, FreshnessPolicy,
+    GFIMACError, SourceContract, SourceRegistry, SourceStatus, DOMAINS,
+    assess_record, fuse_evidence, validate_domain_registry,
+)
+
+
+def source(source_id="src-a", *, status=SourceStatus.REVIEWED):
+    return SourceContract(
+        source_id=source_id, provider_name="Example Provider",
+        source_type="market_data", official_url="https://example.com/data",
+        data_categories=("spot_quote",), terms_reference="https://example.com/terms",
+        cost_class=CostClass.FREE, rate_limit_reference="published quota",
+        coverage=("EURUSD",), auth_method="none", update_cadence_seconds=1,
+        status=status, reviewed_at_utc="2026-12-04T09:00:00Z" if status in (SourceStatus.REVIEWED, SourceStatus.CONNECTED) else None,
+        connected_at_utc="2026-12-04T09:01:00Z" if status is SourceStatus.CONNECTED else None,
+    )
+
+
+def record(record_id="r1", source_id="src-a", value=1.1, **kwargs):
+    values = dict(
+        record_id=record_id, source_id=source_id, source_version="v1",
+        symbol="EURUSD", asset_class="FX", category="spot_quote",
+        event_time_utc="2026-12-04T09:59:58Z",
+        receive_time_utc="2026-12-04T09:59:59Z",
+        processing_time_utc="2026-12-04T10:00:00Z",
+        timezone_name="UTC", value=value, unit="price",
+        quality_status=DataStatus.VALID, confidence_metadata={"method": "direct"},
+        version="1", market_scope="BROKER_A_SPOT", rights_basis="public_terms",
+    )
+    values.update(kwargs)
+    return DataRecord(**values)
+
+
+class GFIMACTests(unittest.TestCase):
+    def setUp(self):
+        self.policy = FreshnessPolicy("spot_quote", 10)
+        self.now = "2026-12-04T10:00:00Z"
+
+    def test_exactly_twenty_unique_domains_and_no_false_active_provider_claim(self):
+        validate_domain_registry()
+        self.assertEqual(len(DOMAINS), 20)
+        self.assertEqual(len({d.domain_id for d in DOMAINS}), 20)
+        self.assertTrue(any(d.state is DomainState.CONTRACT_ONLY for d in DOMAINS))
+
+    def test_source_registry_rejects_duplicate_ids_and_non_https_official_url(self):
+        registry = SourceRegistry([source()])
+        with self.assertRaisesRegex(GFIMACError, "already_registered"):
+            registry.register(source())
+        with self.assertRaisesRegex(GFIMACError, "must_be_https"):
+            replace(source(), official_url="http://example.com").validate()
+
+    def test_reviewed_source_assessment_passes(self):
+        status = assess_record(record(), policy=self.policy, as_of_utc=self.now, source=source())
+        self.assertEqual(status, DataStatus.VALID)
+
+    def test_unverified_source_and_unknown_cost_are_not_valid(self):
+        unreviewed = source(status=SourceStatus.REGISTERED_UNVERIFIED)
+        self.assertEqual(assess_record(record(), policy=self.policy, as_of_utc=self.now, source=unreviewed), DataStatus.UNVERIFIED)
+        paid_unknown = replace(source(), cost_class=CostClass.UNKNOWN)
+        self.assertEqual(assess_record(record(), policy=self.policy, as_of_utc=self.now, source=paid_unknown), DataStatus.UNVERIFIED)
+
+    def test_disabled_source_and_category_mismatch_rejected(self):
+        disabled = replace(source(), status=SourceStatus.DISABLED, reviewed_at_utc=None)
+        self.assertEqual(assess_record(record(), policy=self.policy, as_of_utc=self.now, source=disabled), DataStatus.INVALID)
+        mismatch = replace(source(), data_categories=("news",))
+        self.assertEqual(assess_record(record(), policy=self.policy, as_of_utc=self.now, source=mismatch), DataStatus.INVALID)
+
+    def test_stale_and_future_records_rejected(self):
+        stale = record(event_time_utc="2026-12-04T09:00:00Z", receive_time_utc="2026-12-04T09:00:01Z", processing_time_utc="2026-12-04T10:00:00Z")
+        future = record(event_time_utc="2026-12-04T10:01:00Z", receive_time_utc="2026-12-04T10:01:01Z", processing_time_utc="2026-12-04T10:01:02Z")
+        self.assertEqual(assess_record(stale, policy=self.policy, as_of_utc=self.now), DataStatus.STALE)
+        self.assertEqual(assess_record(future, policy=self.policy, as_of_utc=self.now), DataStatus.INVALID)
+
+    def test_timestamp_order_and_nonfinite_values_rejected(self):
+        with self.assertRaisesRegex(GFIMACError, "event_time_after_receive"):
+            replace(record(), event_time_utc="2026-12-04T10:00:01Z").validate()
+        with self.assertRaises(GFIMACError):
+            replace(record(), value=float("nan")).validate()
+
+    def test_fusion_detects_conflicting_same_market_records(self):
+        registry = SourceRegistry([source("src-a"), source("src-b")])
+        result = fuse_evidence(
+            [record("a", "src-a", 1.1000), record("b", "src-b", 1.1050)],
+            policies={"spot_quote": self.policy}, as_of_utc=self.now,
+            source_registry=registry, conflict_tolerance={"spot_quote": 0.001},
+        )
+        self.assertEqual(result.status, "CONFLICTED")
+        self.assertFalse(result.accepted_record_ids)
+        self.assertEqual(set(result.rejected_record_ids), {"a", "b"})
+        self.assertEqual(result.conflicts[0].disposition, "WAIT_REVIEW_REQUIRED")
+
+    def test_unlike_market_scopes_are_not_compared_as_conflicts(self):
+        result = fuse_evidence(
+            [record("a", value=1.1, market_scope="BROKER_A_SPOT"),
+             record("b", source_id="src-b", value=1.2, market_scope="BROKER_B_CFD")],
+            policies={"spot_quote": self.policy}, as_of_utc=self.now,
+        )
+        self.assertEqual(result.status, "VALID")
+        self.assertEqual(set(result.accepted_record_ids), {"a", "b"})
+
+    def test_duplicate_record_ids_are_rejected(self):
+        row = record()
+        result = fuse_evidence([row, row], policies={"spot_quote": self.policy}, as_of_utc=self.now)
+        self.assertEqual(result.accepted_record_ids, ("r1",))
+        self.assertEqual(result.rejected_record_ids, ("r1",))
+
+    def test_missing_policy_is_rejected(self):
+        result = fuse_evidence([record()], policies={}, as_of_utc=self.now)
+        self.assertEqual(result.status, "INSUFFICIENT_DATA")
+        self.assertEqual(result.rejected_record_ids, ("r1",))
+
+    def test_fusion_hash_is_deterministic_and_input_order_independent(self):
+        rows = [record("a", value=1.1), record("b", source_id="src-b", value=1.1)]
+        kwargs = dict(policies={"spot_quote": self.policy}, as_of_utc=self.now)
+        first = fuse_evidence(rows, **kwargs)
+        second = fuse_evidence(list(reversed(rows)), **kwargs)
+        self.assertEqual(first.evidence_hash, second.evidence_hash)
+
+    def test_warning_is_visible_without_claiming_clean_data(self):
+        warning = replace(record(), quality_status=DataStatus.VALID_WITH_WARNING)
+        result = fuse_evidence([warning], policies={"spot_quote": self.policy}, as_of_utc=self.now)
+        self.assertEqual(result.status, "VALID_WITH_WARNINGS")
+        self.assertEqual(result.warning_record_ids, ("r1",))
+
+
+if __name__ == "__main__":
+    unittest.main()
