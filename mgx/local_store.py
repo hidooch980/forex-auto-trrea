@@ -162,6 +162,35 @@ class MGXLocalStore:
             shutil.rmtree(temp, ignore_errors=True)
             raise
 
+    def fuse_gfimac_evidence(self, records, *, policies, as_of_utc: str, **kwargs):
+        """Strict application path: GFIMAC evidence fusion always requires source health."""
+        reserved = {"source_registry", "source_health_by_id", "require_source_health"}
+        if reserved.intersection(kwargs):
+            raise ValueError("source_health_gate_arguments_are_managed_by_local_store")
+        from mgx.gfimac import fuse_evidence
+
+        return fuse_evidence(
+            records, policies=policies, as_of_utc=as_of_utc,
+            source_registry=self.sources.to_gfimac_registry(),
+            source_health_by_id=self.sources.health_status_map(as_of_utc=as_of_utc),
+            require_source_health=True, **kwargs,
+        )
+
+    def scan_mieds_opportunities(
+        self, opportunities, *, now_utc: str, trigger_confirmations, **kwargs,
+    ):
+        """Strict application path: MIEDS opportunity scanning always requires source health."""
+        if "source_health_state_by_id" in kwargs:
+            raise ValueError("source_health_gate_arguments_are_managed_by_local_store")
+        from mgx.mieds import scan_opportunities
+
+        return scan_opportunities(
+            opportunities, now_utc=now_utc,
+            trigger_confirmations=trigger_confirmations,
+            source_health_state_by_id=self.sources.health_status_map(as_of_utc=now_utc),
+            **kwargs,
+        )
+
     @classmethod
     def verify_backup(cls, backup_path: str | Path) -> BackupReport:
         return cls._verify_bundle(backup_path)
