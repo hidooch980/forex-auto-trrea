@@ -36,3 +36,5 @@ Use `MGXLocalStore(path)` as the composition root. It opens both ledgers against
 ## GFIMAC source-health gate
 
 The persistent registry provides `to_gfimac_registry()` and `health_status_map(as_of_utc=...)`. GFIMAC evidence fusion accepts `source_health_by_id` and `require_source_health=True`. With the gate enabled, only `RECENT_SUCCESS_REPORTED` passes; absent, unreviewed, stale, failed, disabled, future-dated, or unsupported states cannot be treated as healthy. The gate remains opt-in for legacy compatibility, so production callers must explicitly enable it. MIEDS has its separate optional `source_health_state_by_id` gate; omission remains a legacy path and is not proof of health.
+
+The preferred application entry points are `MGXLocalStore.fuse_gfimac_evidence(...)` and `MGXLocalStore.scan_mieds_opportunities(...)`. These methods construct the current registry/health snapshot themselves and force the corresponding health gate on. Callers cannot override the gate arguments through keyword options. Legacy low-level functions remain available for compatibility and are not the preferred production path.
