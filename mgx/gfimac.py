@@ -16,6 +16,7 @@ import json
 import math
 from typing import Iterable, Mapping
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 class GFIMACError(ValueError):
@@ -112,9 +113,12 @@ class SourceContract:
             if not isinstance(value, str) or not value.strip():
                 raise GFIMACError(f"{name}_required")
         parsed = urlparse(self.official_url)
-        if parsed.scheme != "https" or not parsed.netloc:
-            raise GFIMACError("official_url_must_be_https")
-        if not self.data_categories or not self.coverage:
+        if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+            raise GFIMACError("official_url_must_be_https_without_embedded_credentials")
+        if not isinstance(self.cost_class, CostClass) or not isinstance(self.status, SourceStatus):
+            raise GFIMACError("source_cost_and_status_must_use_supported_enums")
+        if (not self.data_categories or not self.coverage
+                or any(not isinstance(item, str) or not item.strip() for item in self.data_categories + self.coverage)):
             raise GFIMACError("source_categories_and_coverage_required")
         if isinstance(self.update_cadence_seconds, bool) or not isinstance(self.update_cadence_seconds, int) or self.update_cadence_seconds <= 0:
             raise GFIMACError("update_cadence_seconds_must_be_positive_integer")
@@ -135,7 +139,7 @@ class FreshnessPolicy:
     future_tolerance_seconds: int = 0
 
     def validate(self) -> None:
-        if not self.category.strip():
+        if not isinstance(self.category, str) or not self.category.strip():
             raise GFIMACError("freshness_category_required")
         for name in ("max_age_seconds", "future_tolerance_seconds"):
             value = getattr(self, name)
@@ -168,6 +172,12 @@ class DataRecord:
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise GFIMACError(f"{name}_required")
+        if not isinstance(self.quality_status, DataStatus):
+            raise GFIMACError("quality_status_must_use_supported_enum")
+        try:
+            ZoneInfo(self.timezone_name)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise GFIMACError("timezone_name_must_be_valid_iana_zone") from exc
         for name in ("event_time_utc", "receive_time_utc", "processing_time_utc"):
             _utc(getattr(self, name), name)
         if _utc(self.event_time_utc, "event_time_utc") > _utc(self.receive_time_utc, "receive_time_utc"):
@@ -321,6 +331,11 @@ def fuse_evidence(
     conflicts: list[EvidenceConflict] = []
     conflict_ids: set[str] = set()
     tolerances = conflict_tolerance or {}
+    for category, tolerance in tolerances.items():
+        if (not isinstance(category, str) or not category.strip()
+                or isinstance(tolerance, bool) or not isinstance(tolerance, (int, float))
+                or not math.isfinite(float(tolerance)) or tolerance < 0):
+            raise GFIMACError("conflict_tolerance_invalid")
     for key, group in groups.items():
         values = [row.value for row in group]
         divergent = False
