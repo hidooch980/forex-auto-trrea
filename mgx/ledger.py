@@ -97,7 +97,10 @@ class IntelligenceLedger:
             raise LedgerValidationError("unsupported event_type")
         if not isinstance(subject_id, str) or not subject_id.strip():
             raise LedgerValidationError("subject_id is required")
-        _utc(recorded_at_utc)
+        try:
+            _utc(recorded_at_utc)
+        except ValueError as exc:
+            raise LedgerValidationError(str(exc)) from exc
         if not isinstance(payload, dict):
             raise LedgerValidationError("payload must be an object")
         try:
