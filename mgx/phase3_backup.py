@@ -1,0 +1,132 @@
+"""Verified offline backup and non-destructive restore helpers for the MGX journal."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import tempfile
+
+from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, StoredEvent
+
+
+class Phase3BackupError(ValueError):
+    """Raised when a journal backup cannot be safely created or restored."""
+
+
+@dataclass(frozen=True)
+class BackupReport:
+    path: str
+    event_count: int
+    head_hash: str
+    chain_valid: bool
+
+
+def _validate_snapshot(path: Path) -> BackupReport:
+    if not path.is_file():
+        raise Phase3BackupError("backup file does not exist")
+    try:
+        with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as conn:
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            if integrity != "ok":
+                raise Phase3BackupError("SQLite integrity check failed")
+            triggers = {
+                row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                ).fetchall()
+            }
+            if not {"mgx_events_no_update", "mgx_events_no_delete"}.issubset(triggers):
+                raise Phase3BackupError("backup is missing append-only journal triggers")
+            count = int(conn.execute("SELECT COUNT(*) FROM mgx_events").fetchone()[0])
+            row = conn.execute(
+                "SELECT event_hash FROM mgx_events ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+            head = row[0] if row else "0" * 64
+        journal = Phase3Journal(path)
+        if not journal.verify():
+            raise Phase3BackupError("backup hash chain verification failed")
+        if journal.count != count or journal.head_hash != head:
+            raise Phase3BackupError("backup metadata changed during verification")
+        return BackupReport(str(path), count, head, True)
+    except Phase3BackupError:
+        raise
+    except (sqlite3.Error, Phase3StoreError, OSError, ValueError) as exc:
+        raise Phase3BackupError("backup is unreadable or invalid") from exc
+
+
+def create_verified_backup(journal: Phase3Journal, destination: str | Path) -> BackupReport:
+    """Create a consistent SQLite snapshot; refuse to overwrite an existing backup."""
+    if not isinstance(journal, Phase3Journal):
+        raise TypeError("journal must be a Phase3Journal")
+    source = Path(journal.path).expanduser().resolve()
+    target = Path(destination).expanduser().resolve()
+    if source == target:
+        raise Phase3BackupError("backup destination must differ from the live journal")
+    if target.exists():
+        raise Phase3BackupError("backup destination already exists; refusing overwrite")
+    if not source.is_file():
+        raise Phase3BackupError("live journal file does not exist")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    os.close(fd)
+    temp = Path(temp_name)
+    try:
+        with journal._connect() as source_conn, sqlite3.connect(temp) as backup_conn:
+            source_conn.backup(backup_conn)
+        with temp.open("rb") as stream:
+            os.fsync(stream.fileno())
+        report = _validate_snapshot(temp)
+        if report.event_count != journal.count or report.head_hash != journal.head_hash:
+            raise Phase3BackupError("backup snapshot does not match the live journal head")
+        os.replace(temp, target)
+        try:
+            directory_fd = os.open(target.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            pass
+        return BackupReport(str(target), report.event_count, report.head_hash, True)
+    except Exception:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def verify_backup(path: str | Path) -> BackupReport:
+    """Verify SQLite integrity, append-only triggers and the complete event chain."""
+    return _validate_snapshot(Path(path).expanduser().resolve())
+
+
+def restore_verified_backup(backup_path: str | Path, destination: str | Path) -> BackupReport:
+    """Restore to a new file only; never overwrite an existing journal."""
+    source = Path(backup_path).expanduser().resolve()
+    target = Path(destination).expanduser().resolve()
+    if source == target:
+        raise Phase3BackupError("restore destination must differ from backup")
+    if target.exists():
+        raise Phase3BackupError("restore destination already exists; refusing overwrite")
+    verified = verify_backup(source)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".restore", dir=target.parent)
+    os.close(fd)
+    temp = Path(temp_name)
+    try:
+        shutil.copyfile(source, temp)
+        with temp.open("rb") as stream:
+            os.fsync(stream.fileno())
+        restored = _validate_snapshot(temp)
+        if (restored.event_count, restored.head_hash) != (verified.event_count, verified.head_hash):
+            raise Phase3BackupError("restored journal does not match verified backup")
+        os.replace(temp, target)
+        return BackupReport(str(target), restored.event_count, restored.head_hash, True)
+    except Exception:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
