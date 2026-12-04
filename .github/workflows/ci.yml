@@ -32,6 +32,8 @@ jobs:
         run: python -m unittest mgx.tests.test_chart_geometry -v
       - name: MGX Advanced Financial Intelligence architecture tests
         run: python -m unittest mgx.tests.test_financial_intelligence_architecture -v
+      - name: MGX MIEDS market intelligence and entry discovery tests
+        run: python -m unittest mgx.tests.test_mieds -v
       - name: MGX OMNIBRAIN think tank tests
         run: python -m unittest mgx.tests.test_omnibrain -v
       - name: MGX OMNIBRAIN routing and forecast lifecycle tests

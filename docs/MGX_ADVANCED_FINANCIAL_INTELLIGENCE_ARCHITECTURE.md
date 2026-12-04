@@ -14,7 +14,7 @@ MGX shall have one canonical financial-intelligence pipeline and one registry of
 | PROP | Prop Firm Intelligence | Prop Compliance | FTMO compliance, behavior guard | Partial; general rule packs missing |
 | SUPREME | Supreme Financial Council | OMNIBRAIN | OMNIBRAIN; PR #16 pre-trade council candidate | Partial; PR #16 remains separate Draft |
 | REGIME | Market Regime Detection | Quant Research | analysis units, analytics | Partial; calibrated regime model missing |
-| OPPORTUNITY | Global Opportunity Scanner | World Intelligence | asset registry, market halls, OMNIBRAIN routing | Not implemented as scanner |
+| OPPORTUNITY | Global Opportunity Scanner | World Intelligence | MIEDS deterministic scanner, asset registry, market halls, OMNIBRAIN routing | Partial; candidate ranking and hard stops exist, but universe scheduling, live source orchestration and validated scores are missing |
 | SELECTOR | Adaptive Strategy Selector | Strategy Validation | execution lab, model-risk lifecycle, ensemble modules | Not implemented as governed selector |
 | MONTECARLO | Monte Carlo & Scenario Lab | Scenario War Room | deterministic Phase 2 scenario engine | Partial; stochastic Monte Carlo missing |
 | BROKER | Broker Intelligence | Broker Intelligence | mgx/brokers.py, execution lab, broker directory | Partial; supplied-evidence only |
@@ -109,3 +109,9 @@ Incident classes include corrupted market data, journal-chain failure, risk/prop
 
 ## Current limitations (explicit)
 No live market feed, broker/account connection, authenticated owner approval service, trusted identity provider, full 16-engine runtime, complete Monte Carlo, universal prop-firm rules database, production opportunity scanner, governed adaptive model training, operational crisis orchestration or live order execution is added by this architecture baseline. PR #16 is an independent Draft candidate and must be reviewed/integrated separately. CI tests prove code contracts only, not profitability, live data availability or production readiness.
+
+## MIEDS integration boundary
+
+MIEDS (`mgx/mieds.py`) is the canonical market-intelligence and entry-discovery consumer layer. It consumes validated market observations, existing market-structure and chart-geometry findings, regime/fundamental/volume evidence when available, and existing broker/risk/prop reviews. It does not duplicate any of those engines. See [MIEDS specification](MGX_MIEDS_MARKET_INTELLIGENCE_ENTRY_DISCOVERY.md).
+
+MIEDS opportunity scoring is a transparent unvalidated baseline until walk-forward and frozen out-of-sample calibration. Its current final-decision helper never emits BUY/SELL instructions; it returns research dispositions only. Price levels and cost inputs must be supplied from validated evidence, never generated to fill missing data. Supreme Entry Council seats are blueprints, not active autonomous agents.

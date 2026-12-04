@@ -209,3 +209,11 @@ Canonical precedence: Data Integrity → Regime/Opportunity Research → Adversa
 Every research result must retain point-in-time UTC, instrument/venue identity, source/evidence IDs, dataset hash, quality and rights status, engine/model versions, uncertainty, costs, counter-evidence, risk/prop findings and audit references. Missing or unknown critical evidence fails closed.
 
 No engine in this architecture grants order execution, changes risk limits, or autonomously promotes a model. `READY_FOR_HUMAN_REVIEW` is not trade authorization. Live actions remain disabled pending trusted identity, scoped human approval, independent review, validation and separate operational acceptance.
+
+---
+
+## MGX Market Intelligence & Entry Discovery System (MIEDS)
+
+MIEDS is the canonical evidence collection and entry-discovery layer. Its implementation and release boundaries are specified in [MGX MIEDS](MGX_MIEDS_MARKET_INTELLIGENCE_ENTRY_DISCOVERY.md), with deterministic contracts in `mgx/mieds.py`. It reuses existing data ingestion, quality, market structure, chart geometry, broker, risk, prop-compliance, OMNIBRAIN and Phase 3 journal services. It must not create parallel market feeds, geometry, risk ledgers or execution engines.
+
+MIEDS may produce a directional research opportunity and a price-level map only when the levels and transaction costs are supplied by validated, point-in-time evidence. It now includes a read-only adapter from accepted local Phase 3 MT5 quote events (requiring explicit broker-symbol/contract/rights mapping), stricter quote/MTF/currency/score gates, and a deterministic opportunity scanner that ranks only fresh candidates with confirmed triggers and passed risk/prop gates. It does not connect to a live terminal or create a continuous feed, fabricate quotes, infer unavailable contract values, or grant order authority. Missing evidence yields INSUFFICIENT_DATA / WAIT / NO_TRADE. Independent D12 and prop/risk veto precedence remains mandatory. The 15 Supreme Entry Council seats are role contracts, not deployed autonomous agents.

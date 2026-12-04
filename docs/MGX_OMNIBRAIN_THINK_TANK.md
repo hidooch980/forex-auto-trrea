@@ -160,3 +160,28 @@ GitHub Actions is authoritative CI evidence for the exact branch head. Passing u
 
 
 Task lifecycle added to the coordinator: every routed desk starts as PENDING; authenticated operators may move it to IN_PROGRESS or BLOCKED, then back from BLOCKED to IN_PROGRESS. COMPLETED requires a persisted evidence-backed desk output. Invalid transitions and attempts to reopen completed work are rejected. Each transition is append-only, idempotent by transition ID and reflected in dashboard task counts. This is a human-operated research work queue; it does not claim that autonomous desk agents are running.
+
+
+## 11. Operational coordinator and control-center integration
+
+The operational layer is in `mgx/omnibrain_runtime.py`:
+- `EvidenceEnvelope` rejects missing/invalid provenance, non-UTC timestamps, unsupported asset classes, invalid dataset hashes, missing license basis and incomplete fact/interpretation separation.
+- `OmniBrainCoordinator.plan_research` routes by asset class or explicit desk IDs, and always adds quantitative, portfolio-risk and security coverage (C11/C18/C23). Plans are idempotently persisted in the Phase 3 hash-chain journal.
+- Desk outputs are accepted only with evidence IDs and explicit limitations.
+- Forecasts are timestamped before outcomes; resolution is a separate append-only event with source references. Duplicate resolution is rejected.
+- Brier score and baseline Brier are computed from resolved records. Samples below 30 are flagged as insufficient for a calibration claim.
+- `review_run` applies fail-closed review rules and cannot authorize an order.
+
+Control-center APIs:
+- `GET /api/mgx/omnibrain/registry`
+- `GET /api/mgx/omnibrain/dashboard`
+- `POST /api/mgx/omnibrain/plan`
+- `POST /api/mgx/omnibrain/outputs`
+- `POST /api/mgx/omnibrain/forecasts`
+- `POST /api/mgx/omnibrain/forecasts/{forecast_id}/resolve`
+
+The dashboard reads the registry and journal counts. Write endpoints require an authenticated analyst/trader/admin session; viewer access is read-only. The session actor reference is attribution only, not a separately verified enterprise identity. The system does not autonomously create desk analyses or run LLM agents. A routed plan is a persisted work plan, not completed research.
+
+Additional test commands:
+`python -m unittest mgx.tests.test_omnibrain_runtime -v`
+`cd apps/control_center && PYTHONPATH=. python -m pytest -q tests`

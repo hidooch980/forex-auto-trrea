@@ -101,6 +101,27 @@ class OmniBrainRuntimeTests(unittest.TestCase):
         disposition, _ = review_run(envelope=envelope, independent_review_complete=True)
         self.assertEqual(disposition, ReviewDisposition.INSUFFICIENT_EVIDENCE)
 
+    def test_desk_output_requires_persisted_run_assignment(self):
+        self.coordinator.plan_research(
+            run_id="run-assignment-guard", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:01:00Z", envelope=self.envelope,
+            requested_desk_ids=("C03",),
+        )
+        with self.assertRaisesRegex(OmniBrainValidationError,"desk_not_assigned_to_research_run"):
+            self.coordinator.record_desk_output(
+                run_id="run-assignment-guard", desk_id="C04", actor_ref="local-test",
+                recorded_at_utc="2026-12-04T10:02:00Z", output_id="unassigned-output",
+                evidence_ids=["evidence-a"], result={"finding":"must not persist"},
+                limitations=["unassigned desk"],
+            )
+        assigned=self.coordinator.record_desk_output(
+            run_id="run-assignment-guard", desk_id="C03", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:03:00Z", output_id="assigned-output",
+            evidence_ids=["evidence-a"], result={"finding":"assigned"},
+            limitations=["offline test fixture"],
+        )
+        self.assertEqual(assigned.payload["desk_id"],"C03")
+
     def test_desk_output_requires_evidence_and_limitations(self):
         self.coordinator.plan_research(
             run_id="run-1", actor_ref="local-test",
