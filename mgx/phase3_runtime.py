@@ -8,6 +8,7 @@ not proof of identity or approval.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -97,7 +98,7 @@ class Phase3Journal:
         return conn
 
     def _initialize(self) -> None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=FULL")
             conn.executescript("""
@@ -135,12 +136,12 @@ class Phase3Journal:
 
     @property
     def count(self) -> int:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             return int(conn.execute("SELECT COUNT(*) FROM mgx_events").fetchone()[0])
 
     @property
     def head_hash(self) -> str:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             row = conn.execute(
                 "SELECT event_hash FROM mgx_events ORDER BY sequence DESC LIMIT 1"
             ).fetchone()
@@ -214,7 +215,7 @@ class Phase3Journal:
             raise Phase3StoreError("after_sequence must be nonnegative")
         if isinstance(limit, bool) or not 1 <= limit <= 1000:
             raise Phase3StoreError("limit must be between 1 and 1000")
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT * FROM mgx_events WHERE sequence>? ORDER BY sequence LIMIT ?",
                 (after_sequence, limit),
@@ -224,7 +225,7 @@ class Phase3Journal:
     def verify(self) -> bool:
         previous = GENESIS_HASH
         expected_sequence = 1
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             rows = conn.execute("SELECT * FROM mgx_events ORDER BY sequence").fetchall()
         for row in rows:
             event = self._from_row(row)
