@@ -34,7 +34,7 @@ class AgentEvidencePayload(BaseModel):
     evidence_ids: list[str] = Field(min_length=1, max_length=30)
     dataset_id: str = Field(min_length=1, max_length=120)
     department_id: str = Field(pattern="^D(0[1-9]|1[0-2])$")
-    data_quality: str = Field(pattern="^PASS$")
+    data_quality: str = Field(pattern="^valid$")
     confidence: float = Field(ge=0, le=1)
     stance: str = Field(pattern="^(bullish|bearish|neutral|unavailable)$")
     rationale: str = Field(min_length=1, max_length=1000)
@@ -179,7 +179,7 @@ def build_erp_router(require_role: Callable, ledger: PersistentRiskLedger) -> AP
                     source_ids=tuple(item["source_ids"]),
                     dataset_id=item["dataset_id"],
                     as_of_utc=validated.as_of.astimezone(timezone.utc).isoformat(),
-                    quality_status=item["data_quality"],
+                    quality_status="PASS",
                     limitations=tuple(item.get("limitations", ())),
                 ))
             pipeline.stage(run_id, "FUSE", "evidence_validated", f"{len(packets)} evidence packets and {quality.rows} bars validated")
