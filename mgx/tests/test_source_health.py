@@ -52,6 +52,10 @@ class PersistentSourceRegistryTests(unittest.TestCase):
             idempotency_key=kwargs.get("idempotency_key", "health-idem"),
         )
 
+    def test_verified_gfimac_registry_adapter_returns_latest_source(self):
+        self.register()
+        self.assertEqual(self.store.to_gfimac_registry().get("feed-a"), source())
+
     def test_revision_persists_across_reopen(self):
         self.assertEqual(self.register(), 1)
         reopened = PersistentSourceRegistry(self.path)
@@ -134,7 +138,7 @@ class PersistentSourceRegistryTests(unittest.TestCase):
     def test_health_states_provide_one_snapshot_for_mieds(self):
         self.register()
         self.observe()
-        states = self.store.health_states(as_of_utc="2026-12-05T00:00:05Z")
+        states = self.store.health_status_map(as_of_utc="2026-12-05T00:00:05Z")
         self.assertEqual(states, {"feed-a": "RECENT_SUCCESS_REPORTED"})
 
     def test_recent_success_is_reported_not_claimed_live(self):
