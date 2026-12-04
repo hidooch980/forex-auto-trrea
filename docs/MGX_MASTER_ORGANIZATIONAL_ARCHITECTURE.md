@@ -1,3 +1,5 @@
+> **Canonical architecture notice (2026-12-04):** This document preserves the detailed organizational baseline and historical design decisions. The authoritative end-to-end target is now [MGX TITAN Target Architecture v1](MGX_TITAN_TARGET_ARCHITECTURE_V1.md). Naming hierarchy: **MGX = system; TITAN = master architecture; OMNIBRAIN = central intelligence; D12 = independent oversight**. If an older section conflicts with TITAN v1, TITAN v1 governs. Existing code and capabilities must still be migrated and verified; this notice does not claim full deployment.
+
 # MGX Master Organizational Architecture — v1.0
 
 **Repository:** `hidooch980/forex-auto-trrea`  
