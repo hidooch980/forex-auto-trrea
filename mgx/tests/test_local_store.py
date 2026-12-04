@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from dataclasses import replace
 from pathlib import Path
 
@@ -91,6 +92,36 @@ class MGXLocalStoreTests(unittest.TestCase):
             conn.close()
         with self.assertRaises(Phase3BackupError):
             MGXLocalStore.verify_backup(backup)
+
+    def test_strict_gfimac_entry_point_always_enforces_source_health(self):
+        with patch("mgx.gfimac.fuse_evidence", return_value="fused") as fuse:
+            result = self.store.fuse_gfimac_evidence(
+                (), policies={}, as_of_utc="2026-12-05T00:00:00Z",
+            )
+        self.assertEqual(result, "fused")
+        self.assertIs(fuse.call_args.kwargs["require_source_health"], True)
+        self.assertEqual(fuse.call_args.kwargs["source_health_by_id"], {})
+        self.assertIsNotNone(fuse.call_args.kwargs["source_registry"])
+
+    def test_strict_mieds_entry_point_always_enforces_source_health(self):
+        with patch("mgx.mieds.scan_opportunities", return_value="scanned") as scan:
+            result = self.store.scan_mieds_opportunities(
+                (), now_utc="2026-12-05T00:00:00Z", trigger_confirmations={},
+            )
+        self.assertEqual(result, "scanned")
+        self.assertEqual(scan.call_args.kwargs["source_health_state_by_id"], {})
+
+    def test_strict_entry_points_reject_health_gate_override(self):
+        with self.assertRaisesRegex(ValueError, "managed_by_local_store"):
+            self.store.fuse_gfimac_evidence(
+                (), policies={}, as_of_utc="2026-12-05T00:00:00Z",
+                require_source_health=False,
+            )
+        with self.assertRaisesRegex(ValueError, "managed_by_local_store"):
+            self.store.scan_mieds_opportunities(
+                (), now_utc="2026-12-05T00:00:00Z", trigger_confirmations={},
+                source_health_state_by_id={},
+            )
 
     def test_backup_of_phase3_only_database_remains_supported(self):
         from mgx.phase3_runtime import Phase3Journal
