@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from . import auth
 from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, IdempotencyConflict
+from mgx.omnibrain_runtime import EvidenceEnvelope, OmniBrainCoordinator, OmniBrainValidationError
 from .config import AppConfig
 from .engine import choose_regime, choose_strategy, authorize_trade
 from .i18n import catalog_for_frontend, translate
@@ -97,6 +98,31 @@ class MGXServiceOutputPayload(BaseModel):
     recorded_at_utc: str = Field(min_length=1, max_length=40)
     idempotency_key: str = Field(min_length=1, max_length=200)
     result: dict = Field(min_length=1)
+
+class MGXOmniBrainPlanPayload(BaseModel):
+    run_id: str = Field(min_length=1, max_length=150)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    envelope: dict = Field(min_length=1)
+    requested_desk_ids: list[str] = Field(default_factory=list, max_length=24)
+
+
+class MGXOmniBrainForecastPayload(BaseModel):
+    forecast_id: str = Field(min_length=1, max_length=150)
+    subject_id: str = Field(min_length=1, max_length=200)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    horizon: str = Field(min_length=1, max_length=80)
+    event_definition: str = Field(min_length=1, max_length=500)
+    probability: float = Field(ge=0, le=1)
+    baseline_probability: float = Field(ge=0, le=1)
+    source_ids: list[str] = Field(min_length=1, max_length=50)
+    dataset_hash: str = Field(min_length=64, max_length=71)
+
+
+class MGXOmniBrainResolutionPayload(BaseModel):
+    outcome: int = Field(ge=0, le=1)
+    actor_reason: str = Field(min_length=1, max_length=300)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    resolution_source_ids: list[str] = Field(min_length=1, max_length=50)
 
 class FTMOAccountPayload(BaseModel):
     label: str = Field(min_length=1, max_length=80)
@@ -193,6 +219,81 @@ def mgx_record_service_output(payload: MGXServiceOutputPayload, request: Request
         "event_type": event.event_type, "event_hash": event.event_hash,
         "execution_allowed": False,
     }
+
+
+@app.get("/api/mgx/omnibrain/registry")
+def mgx_omnibrain_registry(request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    from mgx.omnibrain import COMMAND_DESKS, WORKFLOW_STAGES
+    return {
+        "desks": [
+            {"desk_id": d.desk_id, "name": d.name, "mandate": d.mandate,
+             "primary_department_id": d.primary_department_id,
+             "supporting_department_ids": list(d.supporting_department_ids)}
+            for d in COMMAND_DESKS
+        ],
+        "workflow_stages": [
+            {"number": number, "stage": stage, "description": description}
+            for number, stage, description in WORKFLOW_STAGES
+        ],
+        "agents_deployed": False, "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/omnibrain/dashboard")
+def mgx_omnibrain_dashboard(request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        return OmniBrainCoordinator(MGX_JOURNAL).dashboard_summary()
+    except (Phase3StoreError, OmniBrainValidationError) as exc:
+        raise HTTPException(status_code=503, detail="OMNIBRAIN journal unavailable") from exc
+
+
+@app.post("/api/mgx/omnibrain/plan")
+def mgx_omnibrain_plan(payload: MGXOmniBrainPlanPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        envelope = EvidenceEnvelope.from_mapping(payload.envelope)
+        return OmniBrainCoordinator(MGX_JOURNAL).plan_research(
+            run_id=payload.run_id, actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc, envelope=envelope,
+            requested_desk_ids=payload.requested_desk_ids,
+        )
+    except (OmniBrainValidationError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/mgx/omnibrain/forecasts")
+def mgx_omnibrain_record_forecast(payload: MGXOmniBrainForecastPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        event = OmniBrainCoordinator(MGX_JOURNAL).record_forecast(
+            forecast_id=payload.forecast_id, subject_id=payload.subject_id,
+            actor_ref=f"local-user:{actor['id']}", recorded_at_utc=payload.recorded_at_utc,
+            horizon=payload.horizon, event_definition=payload.event_definition,
+            probability=payload.probability, source_ids=payload.source_ids,
+            dataset_hash=payload.dataset_hash, baseline_probability=payload.baseline_probability,
+        )
+    except (OmniBrainValidationError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "sequence": event.sequence, "event_hash": event.event_hash,
+            "execution_allowed": False}
+
+
+@app.post("/api/mgx/omnibrain/forecasts/{forecast_id}/resolve")
+def mgx_omnibrain_resolve_forecast(forecast_id: str, payload: MGXOmniBrainResolutionPayload, request: Request):
+    actor = require_role(request, "admin", "trader", "analyst")
+    try:
+        event = OmniBrainCoordinator(MGX_JOURNAL).resolve_forecast(
+            forecast_id=forecast_id, outcome=payload.outcome,
+            actor_ref=f"local-user:{actor['id']}:{payload.actor_reason}",
+            recorded_at_utc=payload.recorded_at_utc,
+            resolution_source_ids=payload.resolution_source_ids,
+        )
+    except (OmniBrainValidationError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "sequence": event.sequence, "event_hash": event.event_hash,
+            "execution_allowed": False}
 
 
 @app.get("/api/health")
