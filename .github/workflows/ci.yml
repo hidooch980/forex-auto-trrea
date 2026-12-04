@@ -24,6 +24,8 @@ jobs:
         run: python -m unittest mgx.tests.test_phase3_runtime -v
       - name: MGX Phase 2 to Phase 3 typed bridge tests
         run: python -m unittest mgx.tests.test_phase2_journal_bridge -v
+      - name: MGX Phase 2 producer orchestration integration tests
+        run: python -m unittest mgx.tests.test_phase2_orchestrator -v
       - name: MGX broker intelligence and governance tests
         run: python -m unittest discover -s mgx/tests -v
       - name: Risk and behavioral guard tests
