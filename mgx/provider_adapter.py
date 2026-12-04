@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Mapping, Protocol, Sequence
+import re
+from typing import Mapping, Protocol
 
 from mgx.gfimac import DataRecord, DataStatus, SourceContract, SourceStatus, _utc
 
@@ -82,6 +83,12 @@ class ReadOnlyProviderAdapter(Protocol):
         ...
 
 
+def _safe_label(value: str, field: str) -> None:
+    if (not isinstance(value, str) or not value.strip() or len(value) > 128
+            or re.fullmatch(r"[A-Za-z0-9._:/-]+", value) is None):
+        raise ProviderAdapterError(f"{field}_must_be_a_nonsecret_identifier")
+
+
 def _utc_datetime(value: str, field: str) -> datetime:
     return _utc(value, field)
 
@@ -95,17 +102,24 @@ def validate_provider_batch(
     A batch is promotion-eligible only when complete and every record passes.
     The report never asserts that an adapter actually contacted a network.
     """
+    if not isinstance(request, ProviderRequest):
+        raise ProviderAdapterError("provider_request_type_required")
+    if not isinstance(source, SourceContract):
+        raise ProviderAdapterError("source_contract_type_required")
+    if not isinstance(batch, ProviderBatch):
+        raise ProviderAdapterError("provider_batch_type_required")
     request.validate()
     source.validate()
     if source.status is not SourceStatus.REVIEWED:
         raise ProviderAdapterError("source_must_be_reviewed_before_provider_batch")
-    if not isinstance(batch, ProviderBatch):
-        raise ProviderAdapterError("provider_batch_type_required")
+    if (isinstance(expected_source_revision, bool)
+            or not isinstance(expected_source_revision, int)
+            or expected_source_revision < 1):
+        raise ProviderAdapterError("expected_source_revision_must_be_positive_integer")
     for name in ("request_id", "source_id", "adapter_id", "adapter_version",
                  "source_version", "rights_basis"):
         value = getattr(batch, name)
-        if not isinstance(value, str) or not value.strip():
-            raise ProviderAdapterError(f"batch_{name}_required")
+        _safe_label(value, f"batch_{name}")
     if batch.request_id != request.request_id:
         raise ProviderAdapterError("provider_request_id_mismatch")
     if batch.source_id != source.source_id:
@@ -115,7 +129,7 @@ def validate_provider_batch(
             or batch.source_revision < 1
             or batch.source_revision != expected_source_revision):
         raise ProviderAdapterError("provider_source_revision_mismatch")
-    if batch.rights_basis.strip().upper() in {"", "UNVERIFIED", "UNKNOWN"}:
+    if batch.rights_basis.strip().upper() in {"UNVERIFIED", "UNKNOWN"}:
         raise ProviderAdapterError("provider_rights_basis_unverified")
     if not isinstance(batch.complete, bool):
         raise ProviderAdapterError("provider_batch_complete_must_be_boolean")
