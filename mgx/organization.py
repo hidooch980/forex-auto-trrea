@@ -150,8 +150,11 @@ def validate_organization(divisions: Iterable[Division] = DIVISIONS,
             errors.append(f"{division.division_id.value}:unknown_department")
     if len(SHARED_SERVICES) != 10 or len({x[0] for x in SHARED_SERVICES}) != 10:
         errors.append("shared_service_registry_invalid")
+    supplied_halls = set(hall_ids)
     if len(MARKET_HALL_IDS) != 6 or len(set(MARKET_HALL_IDS)) != 6:
         errors.append("six_market_halls_required")
+    if supplied_halls != set(MARKET_HALL_IDS):
+        errors.append("market_hall_registry_mismatch")
     if len(ASSET_COUNCIL_SEATS) != 7 or len(set(ASSET_COUNCIL_SEATS)) != 7:
         errors.append("seven_distinct_asset_council_functions_required")
     if len(DEBATE_SEATS) != 4 or len(set(DEBATE_SEATS)) != 4:
