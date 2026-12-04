@@ -269,6 +269,10 @@ class PositionSizeRequest:
     value_per_price_per_lot: float
     transaction_cost_per_lot: float
     margin_per_lot: float
+    commission_per_lot: float = 0.0
+    swap_per_lot: float = 0.0
+    spread_cost_per_lot: float = 0.0
+    slippage_cost_per_lot: float = 0.0
     volume_step: float = 0.01
     minimum_volume: float = 0.01
     maximum_volume: float = 100.0
@@ -279,6 +283,8 @@ class PositionSizeRequest:
         _number("value_per_price_per_lot", self.value_per_price_per_lot, positive=True)
         _number("transaction_cost_per_lot", self.transaction_cost_per_lot, minimum=0)
         _number("margin_per_lot", self.margin_per_lot, positive=True)
+        for name in ("commission_per_lot", "swap_per_lot", "spread_cost_per_lot", "slippage_cost_per_lot"):
+            _number(name, getattr(self, name), minimum=0)
         _number("volume_step", self.volume_step, positive=True)
         _number("minimum_volume", self.minimum_volume, positive=True)
         _number("maximum_volume", self.maximum_volume, positive=True)
@@ -375,6 +381,8 @@ def evaluate_account(
             raise AccountGuardError("ruleset_account_firm_mismatch")
         if profile.ruleset_id != rules.ruleset_id:
             return _blocked_twin(profile, snapshot, "ruleset_version_not_pinned_to_account")
+        if profile.timezone_name != rules.timezone_name or profile.daily_reset_local != rules.daily_reset_local:
+            return _blocked_twin(profile, snapshot, "account_timezone_reset_mismatch")
         if _utc(snapshot.as_of_utc, "snapshot_as_of_utc") < _utc(rules.effective_from_utc, "rules_effective_from_utc"):
             return _blocked_twin(profile, snapshot, "ruleset_not_yet_effective")
     now = _utc(snapshot.as_of_utc, "snapshot_as_of_utc")
@@ -482,7 +490,9 @@ def calculate_position_size(
     if guard.maximum_drawdown_remaining is not None:
         remaining_caps.append(guard.maximum_drawdown_remaining)
     remaining = min(remaining_caps) - guard.open_risk
-    risk_per_lot = request.stop_distance_price * request.value_per_price_per_lot + request.transaction_cost_per_lot
+    total_cost_per_lot = (request.transaction_cost_per_lot + request.commission_per_lot
+        + request.swap_per_lot + request.spread_cost_per_lot + request.slippage_cost_per_lot)
+    risk_per_lot = request.stop_distance_price * request.value_per_price_per_lot + total_cost_per_lot
     if risk_per_lot <= 0:
         raise AccountGuardError("risk_per_lot_must_be_positive")
     risk_lots = max(0.0, remaining) / risk_per_lot
@@ -506,6 +516,10 @@ class TradeProposal:
     transaction_cost_per_lot: float
     margin_per_lot: float
     correlation_group: str
+    commission_per_lot: float = 0.0
+    swap_per_lot: float = 0.0
+    spread_cost_per_lot: float = 0.0
+    slippage_cost_per_lot: float = 0.0
     trigger_confirmed: bool
     source_data_valid: bool
 
@@ -550,6 +564,10 @@ class TradePermissionGateway:
             "transaction_cost_per_lot": proposal.transaction_cost_per_lot,
             "margin_per_lot": proposal.margin_per_lot,
             "correlation_group": proposal.correlation_group,
+            "commission_per_lot": proposal.commission_per_lot,
+            "swap_per_lot": proposal.swap_per_lot,
+            "spread_cost_per_lot": proposal.spread_cost_per_lot,
+            "slippage_cost_per_lot": proposal.slippage_cost_per_lot,
             "trigger_confirmed": proposal.trigger_confirmed,
             "source_data_valid": proposal.source_data_valid,
         }
@@ -632,3 +650,25 @@ def emergency_protection_state(*, pause_new_orders: bool, emergency_close_review
         "emergency_close_reviewed": emergency_close_reviewed,
         "automatic_liquidation_enabled": False,
     }
+
+
+def persist_account_twin(
+    journal: object, twin: AccountTwin, *, actor_ref: str,
+    recorded_at_utc: str, event_id: str, idempotency_key: str,
+):
+    """Persist an immutable account snapshot into the local Phase 3 journal."""
+    from dataclasses import asdict
+    from mgx.phase3_runtime import Phase3Journal
+    if not isinstance(journal, Phase3Journal):
+        raise AccountGuardError("phase3_journal_required")
+    if not isinstance(twin, AccountTwin):
+        raise AccountGuardError("account_twin_required")
+    payload = asdict(twin)
+    payload["correlation_exposure"] = [list(row) for row in twin.correlation_exposure]
+    payload["blockers"] = list(twin.blockers)
+    return journal.append(
+        event_id=event_id, event_type="account_twin_snapshot",
+        subject_id=twin.account_id, actor_ref=actor_ref,
+        recorded_at_utc=recorded_at_utc, idempotency_key=idempotency_key,
+        payload=payload,
+    )
