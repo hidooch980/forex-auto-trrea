@@ -339,7 +339,9 @@ class OmniBrainCoordinator:
             raise OmniBrainValidationError("forecast_already_resolved") from exc
 
     def forecast_metrics(self) -> dict[str, Any]:
-        events = self.journal.list_events(limit=1000)
+        # Use the paginated reader: a fixed first-page read silently undercounts
+        # forecasts once the append-only journal grows beyond 1,000 events.
+        events = self._all_events()
         forecasts = {e.payload["forecast_id"]: e for e in events if e.event_type == "omnibrain_forecast"}
         resolutions = {e.payload["forecast_id"]: e for e in events if e.event_type == "omnibrain_forecast_resolution"}
         resolved = [(forecasts[k], resolutions[k]) for k in forecasts.keys() & resolutions.keys()]
@@ -361,7 +363,8 @@ class OmniBrainCoordinator:
                 "flags": flags, "sample_sufficient": len(resolved) >= 30}
 
     def dashboard_summary(self) -> dict[str, Any]:
-        events = self.journal.list_events(limit=1000)
+        # Dashboard totals must cover the complete journal, not only page one.
+        events = self._all_events()
         runs = [e for e in events if e.event_type == "omnibrain_run"]
         outputs = [e for e in events if e.event_type == "omnibrain_desk_output"]
         status_events = [e for e in events if e.event_type == "omnibrain_task_status"]
