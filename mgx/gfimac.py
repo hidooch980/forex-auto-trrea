@@ -235,7 +235,10 @@ class SourceRegistry:
         return tuple(self._sources[key] for key in sorted(self._sources))
 
 
-def assess_record(record: DataRecord, *, policy: FreshnessPolicy, as_of_utc: str, source: SourceContract | None = None) -> DataStatus:
+def assess_record(record: DataRecord, *, policy: FreshnessPolicy, as_of_utc: str,
+                  source: SourceContract | None = None,
+                  source_health_state: str | None = None,
+                  require_source_health: bool = False) -> DataStatus:
     record.validate()
     policy.validate()
     now = _utc(as_of_utc, "as_of_utc")
@@ -243,6 +246,13 @@ def assess_record(record: DataRecord, *, policy: FreshnessPolicy, as_of_utc: str
     age = (now - event).total_seconds()
     if age < -policy.future_tolerance_seconds:
         return DataStatus.INVALID
+    if require_source_health:
+        if source_health_state == "OBSERVATION_STALE":
+            return DataStatus.STALE
+        if source_health_state in ("DISABLED", "INVALID_FUTURE_OBSERVATION", "FAILURE_REPORTED"):
+            return DataStatus.INVALID
+        if source_health_state != "RECENT_SUCCESS_REPORTED":
+            return DataStatus.UNVERIFIED
     if source is None:
         return DataStatus.UNVERIFIED
     if source is not None:
@@ -291,6 +301,8 @@ def fuse_evidence(
     source_registry: SourceRegistry | None = None,
     conflict_tolerance: Mapping[str, float] | None = None,
     time_tolerance_seconds: Mapping[str, int] | None = None,
+    source_health_by_id: Mapping[str, str] | None = None,
+    require_source_health: bool = False,
 ) -> FusionResult:
     """Assess and group comparable evidence; never average unlike contracts.
 
@@ -301,6 +313,20 @@ def fuse_evidence(
     cross-source contradiction. Numeric values use a relative category
     tolerance; non-numeric values must match.
     """
+    if not isinstance(require_source_health, bool):
+        raise GFIMACError("require_source_health_must_be_boolean")
+    allowed_health_states = {
+        "RECENT_SUCCESS_REPORTED", "OBSERVATION_STALE", "FAILURE_REPORTED",
+        "DISABLED", "INVALID_FUTURE_OBSERVATION", "SOURCE_UNREVIEWED", "NO_OBSERVATION",
+    }
+    if source_health_by_id is not None and (
+        not isinstance(source_health_by_id, Mapping) or any(
+            not isinstance(key, str) or not key.strip()
+            or not isinstance(value, str) or value not in allowed_health_states
+            for key, value in source_health_by_id.items()
+        )
+    ):
+        raise GFIMACError("source_health_by_id_must_map_source_ids_to_supported_states")
     rows = tuple(records)
     counts: dict[str, int] = {}
     for row in rows:
@@ -324,7 +350,12 @@ def fuse_evidence(
             except GFIMACError:
                 status = DataStatus.UNVERIFIED
             else:
-                status = assess_record(row, policy=policy, as_of_utc=as_of_utc, source=source)
+                health_state = source_health_by_id.get(row.source_id) if source_health_by_id is not None else None
+                status = assess_record(
+                    row, policy=policy, as_of_utc=as_of_utc, source=source,
+                    source_health_state=health_state,
+                    require_source_health=require_source_health,
+                )
         assessed.append((row, status))
         if status in (DataStatus.INVALID, DataStatus.STALE, DataStatus.INCOMPLETE, DataStatus.UNVERIFIED, DataStatus.CONFLICTED):
             rejected.append(row.record_id)
