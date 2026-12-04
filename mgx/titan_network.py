@@ -98,6 +98,8 @@ def build_research_network(
     symbols or assumes that a broker lists an instrument.
     """
     currency_ids = tuple(sorted({_canonical_id(x) for x in currencies}))
+    if any(not re.fullmatch(r"[A-Z]{3}", currency) for currency in currency_ids):
+        raise ValueError("currency_ids_must_be_three_letter_codes")
     instrument_rows = tuple(sorted({
         (_canonical_id(instrument_id), _canonical_id(asset_class))
         for instrument_id, asset_class in instruments
@@ -134,10 +136,11 @@ def network_capacity_summary(assignments: Iterable[CouncilAssignment]) -> dict[s
         "shared_councils": shared_count,
         "total_council_assignments": council_count,
         "instrument_council_seats": len(INSTRUMENT_COUNCIL_SEATS),
+        "council_seat_slots": council_count * len(INSTRUMENT_COUNCIL_SEATS),
         "debate_roles_per_run": len(DEBATE_ROLES),
         "potential_role_slots": (
             len(AGENT_ROLE_BLUEPRINTS)
             + council_count * len(INSTRUMENT_COUNCIL_SEATS)
-            + council_count * len(DEBATE_ROLES)
+            + len(DEBATE_ROLES)
         ),
     }
