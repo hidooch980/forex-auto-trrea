@@ -36,6 +36,40 @@ class MarketStructureTests(unittest.TestCase):
         self.assertTrue(all(x["is_trade_signal"] is False for x in result))
         self.assertTrue(all(x["status"] in {"invalidated","mitigated","unmitigated"} for x in result))
 
+
+    def test_order_block_lifecycle_is_bounded_by_as_of_cutoff(self):
+        rows = make_rows(
+            [10,12,15,13,12,17,16,13],
+            [8,9,10,9,8,9,10,7],
+            [9,11,12,12,11,10,14,8],
+            [9.5,11.5,14,11,9,16,15,7.5],
+        )
+        historical = detect_order_blocks(
+            rows, pivot_left=1, pivot_right=1, lookback=3, as_of_index=5
+        )
+        candidate = next(
+            item for item in historical
+            if item["kind"] == "bullish" and item["displacement_index"] == 5
+        )
+        self.assertEqual(candidate["status"], "unmitigated")
+        self.assertEqual(candidate["as_of_index"], 5)
+        self.assertEqual(candidate["as_of_timestamp_utc"], rows[5].timestamp_utc)
+
+        latest = detect_order_blocks(rows, pivot_left=1, pivot_right=1, lookback=3)
+        latest_candidate = next(
+            item for item in latest
+            if item["kind"] == "bullish" and item["displacement_index"] == 5
+        )
+        self.assertEqual(latest_candidate["status"], "invalidated")
+        self.assertEqual(latest_candidate["as_of_index"], len(rows)-1)
+
+    def test_order_block_rejects_invalid_as_of_index(self):
+        rows = make_rows([10,11,15,12,11,10],[8,9,10,9,8,7])
+        with self.assertRaises(MarketStructureError):
+            detect_order_blocks(rows, as_of_index=999)
+        with self.assertRaises(MarketStructureError):
+            detect_order_blocks(rows, as_of_index=True)
+
     def test_tolerance_is_bounded(self):
         rows = make_rows([10,11,12,13,14],[8,9,10,11,12])
         with self.assertRaises(MarketStructureError): detect_trendlines(rows,tolerance_fraction=0.5)
