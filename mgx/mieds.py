@@ -675,12 +675,6 @@ def scan_opportunities(
         elif (now - as_of).total_seconds() > max_age_seconds:
             item = OpportunityScanItem(oid, "WAIT", "opportunity_snapshot_stale", score)
             waiting.append(item)
-        elif session_open_by_opportunity is not None and oid not in session_open_by_opportunity:
-            item = OpportunityScanItem(oid, "WAIT", "session_status_missing", score)
-            waiting.append(item)
-        elif session_open_by_opportunity is not None and session_open_by_opportunity[oid] is False:
-            item = OpportunityScanItem(oid, "WAIT", "outside_configured_trading_session", score)
-            waiting.append(item)
         elif opportunity.data_verdict is DataVerdict.REJECT:
             item = OpportunityScanItem(oid, "REJECTED", "market_data_rejected", score)
             rejected.append(item)
@@ -698,6 +692,12 @@ def scan_opportunities(
             waiting.append(item)
         elif opportunity.risk_gate not in {"APPROVED", "APPROVED_WITH_LIMITS"} or opportunity.prop_gate not in {"APPROVED", "APPROVED_WITH_LIMITS", "NOT_APPLICABLE"}:
             item = OpportunityScanItem(oid, "WAIT", "risk_or_prop_review_pending", score)
+            waiting.append(item)
+        elif session_open_by_opportunity is not None and oid not in session_open_by_opportunity:
+            item = OpportunityScanItem(oid, "WAIT", "session_status_missing", score)
+            waiting.append(item)
+        elif session_open_by_opportunity is not None and session_open_by_opportunity[oid] is False:
+            item = OpportunityScanItem(oid, "WAIT", "outside_configured_trading_session", score)
             waiting.append(item)
         elif oid in conflicts:
             item = OpportunityScanItem(oid, "WAIT", "material_evidence_conflict", score)
