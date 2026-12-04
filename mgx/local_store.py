@@ -61,15 +61,15 @@ class MGXLocalStore:
         finally:
             backup_conn.close()
             source_conn.close()
-        snapshot = PersistentSourceRegistry(destination)
-        if not snapshot.verify():
-            raise ValueError("source_registry_backup_chain_invalid")
         with sqlite3.connect(destination) as conn:
             triggers = {row[0] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger'"
             )}
-            if not {"source_events_no_update", "source_events_no_delete"}.issubset(triggers):
-                raise ValueError("source_registry_backup_missing_append_only_triggers")
+        if not {"source_events_no_update", "source_events_no_delete"}.issubset(triggers):
+            raise ValueError("source_registry_backup_missing_append_only_triggers")
+        snapshot = PersistentSourceRegistry(destination)
+        if not snapshot.verify():
+            raise ValueError("source_registry_backup_chain_invalid")
         return snapshot.event_count, snapshot.head_hash
 
     @classmethod
@@ -87,15 +87,15 @@ class MGXLocalStore:
             raise ValueError("mgx_backup_bundle_version_unsupported")
 
         phase3 = verify_phase3_backup(phase3_path)
-        source = PersistentSourceRegistry(source_path)
-        if not source.verify():
-            raise ValueError("source_registry_backup_chain_invalid")
         with sqlite3.connect(source_path) as conn:
             triggers = {row[0] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger'"
             )}
         if not {"source_events_no_update", "source_events_no_delete"}.issubset(triggers):
             raise ValueError("source_registry_backup_missing_append_only_triggers")
+        source = PersistentSourceRegistry(source_path)
+        if not source.verify():
+            raise ValueError("source_registry_backup_chain_invalid")
 
         expected = manifest.get("ledgers", {})
         if expected.get("phase3") != {
