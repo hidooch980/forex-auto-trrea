@@ -153,6 +153,37 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.assertEqual(status.latency_ms, 125)
         self.assertEqual(status.observation_count, 1)
 
+    def test_source_revision_invalidates_previous_health_observations(self):
+        self.register()
+        self.observe()
+        self.assertEqual(
+            self.store.health("feed-a", as_of_utc="2026-12-05T00:00:05Z").state,
+            "RECENT_SUCCESS_REPORTED",
+        )
+        self.store.revise(
+            replace(source(), provider_name="Updated Provider"),
+            expected_revision=1, event_id="rev-after-health",
+            actor_ref="operator", recorded_at_utc="2026-12-05T00:00:06Z",
+            idempotency_key="rev-after-health",
+        )
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:07Z")
+        self.assertEqual(status.source_revision, 2)
+        self.assertEqual(status.state, "NO_OBSERVATION")
+        self.store.observe(
+            source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+            observed_at_utc="2026-12-05T00:00:08Z", latency_ms=60,
+            event_id="health-rev-2", actor_ref="operator",
+            recorded_at_utc="2026-12-05T00:00:09Z",
+            idempotency_key="health-rev-2",
+        )
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:10Z")
+        self.assertEqual(status.state, "RECENT_SUCCESS_REPORTED")
+        self.assertEqual(status.observation_count, 1)
+        self.assertEqual(
+            [item.source_revision for item in self.store.observation_history("feed-a")],
+            [1, 2],
+        )
+
     def test_latest_recorded_failure_supersedes_delayed_older_success(self):
         self.register()
         self.observe(
