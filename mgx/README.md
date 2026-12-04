@@ -16,6 +16,8 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `departments.py`: governed registry of 12 specialist departments, separation-of-duties roles, dependencies and fail-closed readiness. Operating-model contract, not deployed agents.
 - `market_halls.py`: six research halls, immutable job envelope, quality/provenance-aware routing, per-hall capacity decisions and stable instrument sharding. No queue or worker fleet is connected.
 - `think_tank.py`: MGX Central Brain coordination contract, 16 specialist thought-role blueprints, evidence-packet schema, conflict handling and fail-closed dossier synthesis. Roles are not deployed AI agents; synthesis never authorizes trades.
+- `memory_graph.py`: typed research-memory nodes/edges, provenance validation, correction-link checks and cycle-safe ancestry tracing. Contract only; no graph database or automated memory service.
+- `councils.py`: asset-council lifecycle, seven-function composition and independent reviewer/veto identity separation. Contract only; no councils are staffed or activated.
 - `tests/`: deterministic synthetic fixtures; no real market data.
 
 ## Governance integration contract
@@ -54,7 +56,7 @@ Live order actions are always denied by this foundation, even if a caller suppli
 - A zone touch, mitigation, invalidation, trendline touch or break is not a standalone entry/exit instruction.
 - No data provider, chart terminal, broker or order route is connected.
 
-See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.md`, `docs/MGX_DATA_QUALITY_GATES.md`, `docs/MGX_12_DEPARTMENT_OPERATING_MODEL.md`, `docs/MGX_SCALABLE_MARKET_HALLS.md`, `docs/MGX_CENTRAL_BRAIN.md` and `docs/MGX_THINK_TANK_AUDIT_2026-12-04.md`.
+See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.md`, `docs/MGX_DATA_QUALITY_GATES.md`, `docs/MGX_12_DEPARTMENT_OPERATING_MODEL.md`, `docs/MGX_SCALABLE_MARKET_HALLS.md`, `docs/MGX_CENTRAL_BRAIN.md`, `docs/MGX_MEMORY_AND_COUNCILS.md` and `docs/MGX_THINK_TANK_AUDIT_2026-12-04.md`.
 
 ## Run tests
 
@@ -77,5 +79,7 @@ python -m unittest discover -s mgx/tests -v
 9. Integrate the 12-department operating model into real application workflows only after role identity, audit logging and bypass tests exist.
 10. Implement durable queues, idempotent workers, per-hall quotas, observability and load tests only after runtime, cost and data-source approvals.
 11. Integrate Central Brain synthesis with authenticated role identities, protected dossier persistence, immutable ledger anchoring and end-to-end veto/bypass tests before production use.
+12. Connect the memory graph to the protected event ledger only after source identity, content-hash anchoring, retention and restore policies are implemented.
+13. Provision council identities and activate research councils only after separation-of-duties, reviewer independence and lifecycle audit tests pass.
 
 No credentials, network calls, paid subscriptions, external services or live orders are used by this package.
