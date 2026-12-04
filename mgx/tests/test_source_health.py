@@ -149,6 +149,25 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.assertEqual(status.latency_ms, 125)
         self.assertEqual(status.observation_count, 1)
 
+    def test_latest_recorded_failure_supersedes_delayed_older_success(self):
+        self.register()
+        self.observe(
+            event_id="success-first", idempotency_key="success-first",
+            observed_at_utc="2026-12-05T00:00:02Z",
+            recorded_at_utc="2026-12-05T00:00:03Z",
+        )
+        self.observe(
+            outcome=ObservationOutcome.FAILURE, latency_ms=None,
+            error_code="HTTP_503", event_id="failure-later",
+            idempotency_key="failure-later",
+            observed_at_utc="2026-12-05T00:00:01Z",
+            recorded_at_utc="2026-12-05T00:00:04Z",
+        )
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:05Z")
+        self.assertEqual(status.state, "FAILURE_REPORTED")
+        self.assertEqual(status.latest_outcome, "FAILURE")
+        self.assertEqual(status.failure_count, 1)
+
     def test_failure_is_visible_and_counted(self):
         self.register()
         self.observe(outcome=ObservationOutcome.FAILURE, latency_ms=None, error_code="HTTP_503")
