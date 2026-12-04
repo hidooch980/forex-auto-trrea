@@ -69,14 +69,14 @@ class DecisionEvidenceRegistryTests(unittest.TestCase):
                 reviewer_identity_id="reviewer-1",reviewer_role="INDEPENDENT_REVIEWER",
                 outcome=DecisionState.APPROVED,rationale="approve",reviewed_at_utc=NOW)
 
-    def test_approval_is_record_not_execution_permission(self):
+    def test_self_asserted_owner_role_cannot_approve(self):
         self.decision()
-        self.registry.review_decision(review_id="r1",decision_id="d1",
-            reviewer_identity_id="owner-final",reviewer_role="OWNER_FINAL_REVIEW",
-            outcome=DecisionState.APPROVED,rationale="approved for research plan only",
-            reviewed_at_utc=NOW)
-        self.assertEqual(self.registry.decisions[0].state,DecisionState.APPROVED)
-        self.assertTrue(self.registry.verify())
+        with self.assertRaisesRegex(DecisionRegistryError, "authenticated_owner_workflow"):
+            self.registry.review_decision(review_id="r1",decision_id="d1",
+                reviewer_identity_id="owner-final",reviewer_role="OWNER_FINAL_REVIEW",
+                outcome=DecisionState.APPROVED,rationale="claimed owner approval",
+                reviewed_at_utc=NOW)
+        self.assertEqual(self.registry.decisions[0].state,DecisionState.PROPOSED)
 
     def test_rebuild_from_ledger(self):
         self.decision()
@@ -89,15 +89,15 @@ class DecisionEvidenceRegistryTests(unittest.TestCase):
         rebuilt=DecisionEvidenceRegistry(self.registry.ledger)
         self.assertEqual({e.evidence_id for e in rebuilt.evidence_records},{"ev1","ev2"})
 
-    def test_review_state_survives_ledger_replay(self):
+    def test_nonterminal_review_state_survives_ledger_replay(self):
         self.decision()
         self.registry.review_decision(review_id="r-replay",decision_id="d1",
-            reviewer_identity_id="owner-final",reviewer_role="OWNER_FINAL_REVIEW",
-            outcome=DecisionState.APPROVED,rationale="approved for research-only use",
+            reviewer_identity_id="reviewer-2",reviewer_role="INDEPENDENT_REVIEWER",
+            outcome=DecisionState.NEEDS_MORE_EVIDENCE,rationale="more evidence required",
             reviewed_at_utc=NOW)
         rebuilt=DecisionEvidenceRegistry(self.registry.ledger)
         self.assertEqual(rebuilt.decisions[0].decision_id,"d1")
-        self.assertEqual(rebuilt.decisions[0].state,DecisionState.APPROVED)
+        self.assertEqual(rebuilt.decisions[0].state,DecisionState.NEEDS_MORE_EVIDENCE)
         self.assertEqual(rebuilt.decisions[0].latest_review_event_id,"r-replay")
 
     def test_terminal_decision_cannot_be_reviewed_again(self):
