@@ -872,6 +872,18 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
    <div class="actions" style="margin-top:14px"><button class="ghost" onclick="loadMgx()">بازخوانی دفتر</button><span class="eyebrow" id="mgx-head-hash">هش سر دفتر: —</span></div>
    <div id="mgx-event-list" style="margin-top:14px"><div class="notice">در انتظار دریافت رویدادهای پژوهشی…</div></div>
   </div>
+  <article class="card" style="margin-top:14px">
+   <div class="section-head"><h3>اتاق فکر مرکزی OMNIBRAIN</h3><span class="pill">پژوهش و هماهنگی</span></div>
+   <div class="grid" style="margin-top:0">
+    <article class="card"><div class="metric-top"><span>میزهای تخصصی</span></div><div class="metric-value" id="omnibrain-desk-count">—</div></article>
+    <article class="card"><div class="metric-top"><span>پرونده‌های پژوهشی ثبت‌شده</span></div><div class="metric-value" id="omnibrain-run-count">—</div></article>
+    <article class="card"><div class="metric-top"><span>خروجی‌های میزها</span></div><div class="metric-value" id="omnibrain-output-count">—</div></article>
+    <article class="card"><div class="metric-top"><span>پیش‌بینی‌های حل‌شده</span></div><div class="metric-value" id="omnibrain-forecast-status">—</div></article>
+   </div>
+   <div class="actions"><button class="ghost" onclick="loadOmniBrain()">بازخوانی OMNIBRAIN</button><span class="eyebrow" id="omnibrain-safety-status">معاملات زنده غیرفعال</span></div>
+   <div class="section-head"><h3>۲۴ میز فرماندهی تخصصی</h3><span class="eyebrow">مالکیت از دپارتمان‌های اصلی MGX</span></div>
+   <div id="omnibrain-desk-registry" class="modules"><div class="notice">در حال دریافت فهرست میزها…</div></div>
+  </article>
  </section>
  <section id="page-analysis" class="page"><div class="card"><div class="section-head"><h3>تحلیل چندتایم‌فریمی</h3><span class="pill">در انتظار داده بازار</span></div><div class="modules"><div class="module"><b>ساختار قیمت</b><small>Market Structure</small></div><div class="module"><b>SMC / ICT</b><small>مفاهیم نقدینگی و نواحی</small></div><div class="module"><b>رژیم بازار</b><small>تشخیص روند و نوسان</small></div></div><div class="notice">تا زمان اتصال فید معتبر قیمت، هیچ تحلیل یا جهت بازار به‌عنوان نتیجه زنده ارائه نمی‌شود.</div></div></section>
  <section id="page-simulator" class="page"><div class="card"><div class="section-head"><h3>شبیه‌ساز تصمیم</h3><span class="pill">آزمایشی</span></div><p class="eyebrow">این ابزار صرفاً منطق محافظتی را در شرایط نمونه نشان می‌دهد.</p><div class="actions"><select class="field" id="symbol"><option>XAUUSD</option><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option></select><button class="primary" onclick="preview()">اجرای پیش‌نمایش</button></div><div id="preview" class="status">برای شروع، نماد را انتخاب کنید.</div></div></section>
@@ -1007,6 +1019,34 @@ async function loadMgx(){
   chain.textContent="دفتر در دسترس نیست";
   list.replaceChildren();const err=document.createElement("div");err.className="notice";err.textContent="خطا در خواندن دفتر MGX: "+e.message;list.appendChild(err);
  }
+}
+async function loadOmniBrain(){
+ const registryEl=document.getElementById("omnibrain-desk-registry");
+ try{
+  const [sr,rr]=await Promise.all([api("/api/mgx/omnibrain/registry"),api("/api/mgx/omnibrain/dashboard")]);
+  const registry=await sr.json(),summary=await rr.json();
+  if(!sr.ok)throw Error(registry.detail||"Registry unavailable");
+  if(!rr.ok)throw Error(summary.detail||"Dashboard unavailable");
+  const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=String(value??"—");};
+  set("omnibrain-desk-count",summary.registry?.desk_count??registry.desks?.length??0);
+  set("omnibrain-run-count",summary.run_count??0);
+  set("omnibrain-output-count",summary.desk_output_count??0);
+  const fm=summary.forecast_metrics||{};
+  set("omnibrain-forecast-status",(fm.resolved_count??0)+" / "+(fm.forecast_count??0));
+  set("omnibrain-safety-status",summary.execution_allowed===false&&summary.live_trading===false?"معاملات و اجرای زنده غیرفعال":"وضعیت ایمنی نامشخص");
+  registryEl.replaceChildren();
+  (registry.desks||[]).forEach(d=>{
+   const card=document.createElement("article");card.className="module";
+   const name=document.createElement("b");name.textContent=d.desk_id+" · "+d.name;
+   const owner=document.createElement("small");owner.textContent="مالک اصلی: "+d.primary_department_id;
+   const mandate=document.createElement("small");mandate.textContent=d.mandate;
+   card.append(name,owner,mandate);registryEl.appendChild(card);
+  });
+ }catch(e){
+  registryEl.replaceChildren();const err=document.createElement("div");err.className="notice";
+  err.textContent="خطا در دریافت وضعیت OMNIBRAIN: "+e.message;registryEl.appendChild(err);
+ }
+ loadOmniBrain();
 }
 async function loadPerformance(){
  try{
