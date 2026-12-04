@@ -46,6 +46,40 @@ class MGXIntegratedStore:
     def verify(self) -> bool:
         return self.phase3.verify() and self.sources.verify()
 
+    def gfimac_snapshot(self, *, as_of_utc: str):
+        """Return source contracts and health states from one verified point-in-time snapshot."""
+        return self.sources.gfimac_snapshot(as_of_utc=as_of_utc)
+
+    def fuse_evidence(self, records, *, as_of_utc: str, **options):
+        """Run GFIMAC fusion with the registry and health map from one snapshot.
+
+        Snapshot inputs are owned by this store and cannot be overridden by
+        caller-supplied registries or health maps.
+        """
+        forbidden = {"source_registry", "source_health_by_id", "require_source_health"}
+        if forbidden.intersection(options):
+            raise IntegratedStoreError("gfimac_snapshot_inputs_are_store_managed")
+        from mgx.gfimac import fuse_evidence
+
+        registry, health = self.gfimac_snapshot(as_of_utc=as_of_utc)
+        return fuse_evidence(
+            records, as_of_utc=as_of_utc, source_registry=registry,
+            source_health_by_id=health, require_source_health=True, **options,
+        )
+
+    def scan_opportunities(self, opportunities, *, now_utc: str, **options):
+        """Run MIEDS with the source-health map from one verified point-in-time snapshot."""
+        forbidden = {"source_health_state_by_id", "require_source_health"}
+        if forbidden.intersection(options):
+            raise IntegratedStoreError("mieds_source_health_inputs_are_store_managed")
+        from mgx.mieds import scan_opportunities
+
+        _, health = self.gfimac_snapshot(as_of_utc=now_utc)
+        return scan_opportunities(
+            opportunities, now_utc=now_utc, source_health_state_by_id=health,
+            require_source_health=True, **options,
+        )
+
 
 def _report(path: Path) -> IntegratedBackupReport:
     if not path.is_file():
