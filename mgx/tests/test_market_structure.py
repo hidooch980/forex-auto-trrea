@@ -40,4 +40,17 @@ class MarketStructureTests(unittest.TestCase):
         rows = make_rows([10,11,12,13,14],[8,9,10,11,12])
         with self.assertRaises(MarketStructureError): detect_trendlines(rows,tolerance_fraction=0.5)
 
+    def test_order_block_requires_fresh_break_of_confirmed_swing(self):
+        rows = make_rows(
+            [10,12,15,13,12,17,16],
+            [8,9,10,9,8,9,10],
+            [9,11,12,12,11,10,14],
+            [9.5,11.5,14,11,9,16,15],
+        )
+        result = detect_order_blocks(rows,pivot_left=1,pivot_right=1,lookback=3)
+        bullish = [x for x in result if x["kind"] == "bullish" and x["displacement_index"] == 5]
+        self.assertEqual(len(bullish), 1)
+        self.assertEqual(bullish[0]["origin_index"], 4)
+        self.assertFalse(bullish[0]["is_trade_signal"])
+
 if __name__ == "__main__": unittest.main()
