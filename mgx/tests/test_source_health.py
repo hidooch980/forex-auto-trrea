@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from pathlib import Path
+
+from mgx.gfimac import CostClass, SourceContract, SourceStatus
+from mgx.source_health import (
+    ObservationOutcome, PersistentSourceRegistry, SourceHealthError,
+)
+
+
+def source(source_id="feed-a", *, cadence=10, status=SourceStatus.REVIEWED):
+    return SourceContract(
+        source_id=source_id, provider_name="Example Data",
+        source_type="market_data", official_url="https://example.test/data",
+        data_categories=("spot_quote",), terms_reference="https://example.test/terms",
+        cost_class=CostClass.FREE, rate_limit_reference="published quota",
+        coverage=("EURUSD",), auth_method="none",
+        update_cadence_seconds=cadence, status=status,
+        reviewed_at_utc="2026-12-05T00:00:00Z" if status is SourceStatus.REVIEWED else None,
+    )
+
+
+class PersistentSourceRegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "sources.sqlite3"
+        self.store = PersistentSourceRegistry(self.path)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def register(self, src=None, **kwargs):
+        return self.store.register(
+            src or source(), event_id=kwargs.get("event_id", "register-1"),
+            actor_ref="local-operator", recorded_at_utc="2026-12-05T00:00:00Z",
+            idempotency_key=kwargs.get("idempotency_key", "register-idem"),
+        )
+
+    def observe(self, *, outcome=ObservationOutcome.SUCCESS, **kwargs):
+        return self.store.observe(
+            source_id="feed-a", outcome=outcome,
+            observed_at_utc=kwargs.get("observed_at_utc", "2026-12-05T00:00:01Z"),
+            latency_ms=kwargs.get("latency_ms", 125),
+            error_code=kwargs.get("error_code"),
+            event_id=kwargs.get("event_id", "health-1"), actor_ref="local-operator",
+            recorded_at_utc=kwargs.get("recorded_at_utc", "2026-12-05T00:00:02Z"),
+            idempotency_key=kwargs.get("idempotency_key", "health-idem"),
+        )
+
+    def test_revision_persists_across_reopen(self):
+        self.assertEqual(self.register(), 1)
+        reopened = PersistentSourceRegistry(self.path)
+        revision, restored = reopened.get("feed-a")
+        self.assertEqual(revision, 1)
+        self.assertEqual(restored, source())
+        self.assertTrue(reopened.verify())
+
+    def test_revision_compare_and_swap_rejects_stale_writer(self):
+        self.register()
+        with self.assertRaisesRegex(SourceHealthError, "revision_conflict"):
+            self.store.revise(
+                replace(source(), provider_name="Changed"), expected_revision=0,
+                event_id="rev-2", actor_ref="operator",
+                recorded_at_utc="2026-12-05T00:01:00Z", idempotency_key="rev-idem",
+            )
+
+    def test_revision_retry_is_idempotent(self):
+        self.assertEqual(self.register(), 1)
+        self.assertEqual(self.register(), 1)
+        self.assertEqual(self.store.get("feed-a")[0], 1)
+
+    def test_concurrent_revision_writers_have_single_winner(self):
+        self.register()
+        def attempt(index):
+            try:
+                return self.store.revise(
+                    replace(source(), provider_name=f"Writer {index}"),
+                    expected_revision=1, event_id=f"rev-{index}", actor_ref="operator",
+                    recorded_at_utc="2026-12-05T00:02:00Z",
+                    idempotency_key=f"rev-idem-{index}",
+                )
+            except SourceHealthError:
+                return "conflict"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(attempt, (1, 2)))
+        self.assertEqual(sorted(map(str, outcomes)), ["2", "conflict"])
+        self.assertEqual(self.store.get("feed-a")[0], 2)
+
+    def test_connected_status_is_rejected_without_real_adapter(self):
+        connected = replace(
+            source(status=SourceStatus.REVIEWED),
+            status=SourceStatus.CONNECTED, connected_at_utc="2026-12-05T00:00:00Z",
+        )
+        with self.assertRaisesRegex(SourceHealthError, "cannot_be_asserted"):
+            self.register(connected)
+
+    def test_snapshot_is_sorted_and_returns_latest_revisions(self):
+        self.register()
+        self.store.register(
+            source("feed-b"), event_id="register-b", actor_ref="operator",
+            recorded_at_utc="2026-12-05T00:00:00Z", idempotency_key="idem-b",
+        )
+        self.assertEqual([item[1].source_id for item in self.store.snapshot()], ["feed-a", "feed-b"])
+
+    def test_health_without_observation_is_not_healthy(self):
+        self.register()
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:10Z")
+        self.assertEqual(status.state, "NO_OBSERVATION")
+        self.assertEqual(status.observation_count, 0)
+
+    def test_recent_success_is_reported_not_claimed_live(self):
+        self.register()
+        self.observe()
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:05Z")
+        self.assertEqual(status.state, "RECENT_SUCCESS_REPORTED")
+        self.assertEqual(status.latency_ms, 125)
+        self.assertEqual(status.observation_count, 1)
+
+    def test_failure_is_visible_and_counted(self):
+        self.register()
+        self.observe(outcome=ObservationOutcome.FAILURE, latency_ms=None, error_code="HTTP_503")
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:05Z")
+        self.assertEqual(status.state, "FAILURE_REPORTED")
+        self.assertEqual(status.failure_count, 1)
+
+    def test_stale_and_future_observations_fail_closed(self):
+        self.register()
+        self.observe()
+        stale = self.store.health("feed-a", as_of_utc="2026-12-05T00:01:00Z")
+        future = self.store.health("feed-a", as_of_utc="2026-12-04T23:59:00Z")
+        self.assertEqual(stale.state, "OBSERVATION_STALE")
+        self.assertEqual(future.state, "INVALID_FUTURE_OBSERVATION")
+
+    def test_observation_retry_is_idempotent(self):
+        self.register()
+        self.observe()
+        self.observe()
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:05Z")
+        self.assertEqual(status.observation_count, 1)
+
+    def test_observation_requires_registered_source_and_valid_latency(self):
+        with self.assertRaisesRegex(SourceHealthError, "not_registered"):
+            self.observe()
+        self.register()
+        with self.assertRaisesRegex(SourceHealthError, "nonnegative_integer"):
+            self.store.observe(
+                source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+                observed_at_utc="2026-12-05T00:00:01Z", latency_ms=True,
+                event_id="bad", actor_ref="operator",
+                recorded_at_utc="2026-12-05T00:00:02Z", idempotency_key="bad-idem",
+            )
+
+    def test_observation_cannot_be_future_dated_or_success_without_latency(self):
+        self.register()
+        with self.assertRaisesRegex(SourceHealthError, "after_record_time"):
+            self.observe(observed_at_utc="2026-12-05T00:00:03Z")
+        with self.assertRaisesRegex(SourceHealthError, "requires_latency"):
+            self.store.observe(
+                source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+                observed_at_utc="2026-12-05T00:00:01Z", latency_ms=None,
+                event_id="no-latency", actor_ref="operator",
+                recorded_at_utc="2026-12-05T00:00:02Z", idempotency_key="no-latency-idem",
+            )
+
+    def test_update_delete_blocked_and_chain_verifies(self):
+        self.register()
+        conn = sqlite3.connect(self.path)
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("UPDATE source_events SET subject_id='tampered' WHERE sequence=1")
+        conn.rollback()
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("DELETE FROM source_events WHERE sequence=1")
+        conn.rollback()
+        conn.close()
+        self.assertTrue(self.store.verify())
+
+    def test_hash_chain_detects_privileged_tampering(self):
+        self.register()
+        conn = sqlite3.connect(self.path)
+        conn.execute("DROP TRIGGER source_events_no_update")
+        conn.execute("UPDATE source_events SET payload_json='{}' WHERE sequence=1")
+        conn.commit()
+        conn.close()
+        self.assertFalse(self.store.verify())
+
+    def test_memory_database_is_rejected(self):
+        with self.assertRaisesRegex(SourceHealthError, "file_backed"):
+            PersistentSourceRegistry(":memory:")
+
+
+if __name__ == "__main__":
+    unittest.main()
