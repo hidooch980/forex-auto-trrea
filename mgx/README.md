@@ -20,6 +20,7 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `councils.py`: asset-council lifecycle, seven-function composition and independent reviewer/veto identity separation. Contract only; no councils are staffed or activated.
 - `decision_registry.py`: typed evidence capture, decision records, counter-evidence, assumptions, invalidation conditions and independent review events over the existing hash-chained ledger. Replay indexes use unique event IDs; approval is an audit record, never execution permission.
 - `authority.py`: least-privilege role/action policy for research, review, veto, audit and operations. Owner-gated actions require trusted explicit approval; live orders are always denied.
+- `trusted_assistants.py`: 16 specialist assistant blueprints with explicit read/write scopes, evidence requirements, prohibitions, independent veto separation and no approval/execution rights.
 - `tests/`: deterministic synthetic fixtures; no real market data.
 
 ## Governance integration contract
@@ -58,7 +59,7 @@ Live order actions are always denied by this foundation, even if a caller suppli
 - A zone touch, mitigation, invalidation, trendline touch or break is not a standalone entry/exit instruction.
 - No data provider, chart terminal, broker or order route is connected.
 
-See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.md`, `docs/MGX_DATA_QUALITY_GATES.md`, `docs/MGX_12_DEPARTMENT_OPERATING_MODEL.md`, `docs/MGX_SCALABLE_MARKET_HALLS.md`, `docs/MGX_CENTRAL_BRAIN.md`, `docs/MGX_MEMORY_AND_COUNCILS.md`, `docs/MGX_DECISION_EVIDENCE_REGISTRY.md`, `docs/MGX_AUTHORITY_POLICY.md` and `docs/MGX_THINK_TANK_AUDIT_2026-12-04.md`.
+See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.md`, `docs/MGX_DATA_QUALITY_GATES.md`, `docs/MGX_12_DEPARTMENT_OPERATING_MODEL.md`, `docs/MGX_SCALABLE_MARKET_HALLS.md`, `docs/MGX_CENTRAL_BRAIN.md`, `docs/MGX_MEMORY_AND_COUNCILS.md`, `docs/MGX_DECISION_EVIDENCE_REGISTRY.md`, `docs/MGX_AUTHORITY_POLICY.md`, `docs/MGX_TRUSTED_ASSISTANTS_AND_CODE_AUDIT_2026-12-04.md` and `docs/MGX_THINK_TANK_AUDIT_2026-12-04.md`.
 
 ## Run tests
 
@@ -85,5 +86,6 @@ python -m unittest discover -s mgx/tests -v
 13. Provision council identities and activate research councils only after separation-of-duties, reviewer independence and lifecycle audit tests pass.
 14. Connect decision/evidence registry to authenticated source storage, signed actor identity and independently anchored ledger checkpoints before production use.
 15. Integrate `authority.py` at every API, worker, dashboard and export boundary; add authenticated principal mapping, deny-by-default integration tests and cross-role bypass tests before production use.
+16. Validate `trusted_assistants.py` in CI; provision no agent runtime until each identity, tool scope, secret boundary and audit path is verified.
 
 No credentials, network calls, paid subscriptions, external services or live orders are used by this package.
