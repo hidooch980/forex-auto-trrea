@@ -7,6 +7,7 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `registry.py`: canonical Forex/Crypto instrument metadata validation and eligible top-N snapshot checks.
 - `governance.py`: action-scoped approval evidence, expiry checks, trusted-verifier requirement and unconditional live-order denial.
 - `intelligence.py`: binary Brier score, forecast-record validation and a crisis scenario catalogue.
+- `ledger.py`: local hash-chained research event ledger; corrections append new linked events and JSONL import verifies tampering. Local files are not immutable production storage.
 - `brokers.py`: evidence-backed broker/legal-entity due diligence, weighted research scoring, stale-evidence handling, hard-stop classification and disabled MT5 handoff.
 - `tests/`: deterministic synthetic fixtures; no real market data.
 
