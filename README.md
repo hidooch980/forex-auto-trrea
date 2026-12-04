@@ -23,7 +23,7 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 - `mt5/`: standalone local MT5 Expert Advisor.
 - `mgx/`: provider-neutral asset registry, governance, research intelligence and financial-control service foundations.
 - `docs/`: architecture, remediation and governance specifications.
-- `modules/` and `apps/`: retained legacy/research components under rationalization; isolated from the standalone EA release and not a hosted production service.
+- `modules/` and `apps/`: retained legacy/research components under rationalization; isolated from the standalone EA release and not a hosted production service. Retired the legacy Master Brain, its live-capable EA bridge and duplicate root starter dashboard from the active branch.
 
 ## GitHub-only workflow
 
@@ -111,3 +111,15 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 
 
 - **Real & Prop Account Survival Intelligence:** mgx/account_survival.py — account registry, version-pinned risk rules, account digital twin, daily/static/trailing drawdown, cost-aware position sizing, margin checks, payout eligibility, gross multi-account risk, emergency new-order lock, idempotent human-reviewed trade permission decisions and Phase 3 snapshot audit. Offline only; no broker connection or order execution.
+
+## MGX Pre-Trade Financial Decision Council
+
+`mgx/pre_trade_council.py` implements a deterministic, evidence-bound decision workflow for each candidate trade. It requires sixteen distinct specialist opinions, point-in-time sources, disclosed conflicts, a separate independent risk review and at least 12/16 aligned votes with minimum supporting confidence. The four outcomes are READY_FOR_HUMAN_REVIEW, WAIT, NO_TRADE and BLOCKED_BY_RISK. A risk veto cannot be overruled.
+
+Every result keeps `human_approval_required=true` and `execution_allowed=false`. The module is research-only: it does not instantiate sixteen live agents, fetch market/news data, authenticate real identities, persist an immutable ledger, connect to a broker or place orders. The Brier helper supports evaluation of pre-registered forecasts; it is not proof of profitability. See [the council specification](docs/MGX_PRE_TRADE_FINANCIAL_DECISION_COUNCIL_V1.md).
+
+Run the dedicated tests with:
+
+```bash
+python -m unittest mgx.tests.test_pre_trade_council -v
+```
