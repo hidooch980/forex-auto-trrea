@@ -33,7 +33,8 @@ claim that an account is safe in production.
 
 - Monetary values are denominated in the account base currency.
 - Daily loss uses the rule-defined basis. Equity basis includes floating P&L as represented by the supplied equity; balance basis does not.
-- Daily reference timestamp must be at or after the latest reset instant computed with IANA timezone data and the exact local reset time.
+- Daily reference timestamp must be at or after the latest reset instant computed with IANA timezone data and the exact local reset time. DST gaps and ambiguous repeated local reset times fail closed rather than guessing an offset.
+- Account rules must have been reviewed within the configured freshness window (90 days by default); stale or future-dated rule reviews block.
 - Static maximum drawdown anchors to initial account balance. Trailing maximum drawdown anchors to the configured balance/equity high-watermark.
 - Percentage limits use the relevant reference/anchor value. Amount limits use the configured absolute amount.
 - Open risk is the greater of the account snapshot aggregate and the sum of supplied position stop-risk records, preventing accidental undercount from a partial list.
@@ -58,7 +59,7 @@ A permission decision is not an order. Even APPROVED requires human review and a
 
 Run: python -m unittest mgx.tests.test_account_survival -v
 
-Coverage includes immutable account/rule registration, timezone and reset validation, static/trailing and percentage drawdown, balance/equity basis, missing/stale/future snapshots, connection loss, position sizing, transaction cost components, margin caps, duplicate order idempotency, emergency lock, payout conditions, multi-account aggregation and Phase 3 snapshot persistence.
+Coverage includes immutable account/rule registration, timezone and reset validation, DST gap/fold rejection, static/trailing and percentage drawdown, balance/equity basis, missing/stale/future snapshots, stale rule review, connection loss, position sizing, transaction cost components, margin caps, duplicate order idempotency, emergency lock, payout conditions, multi-account aggregation and Phase 3 snapshot persistence.
 
 ## Release gates still open
 
