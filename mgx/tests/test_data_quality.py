@@ -51,6 +51,13 @@ class DataQualityTests(unittest.TestCase):
         with self.assertRaises(MarketStructureError):
             diagnose_candle_quality(rows, expected_interval_seconds=0)
 
+    def test_boolean_and_non_finite_parameters_are_rejected(self):
+        rows = make_rows([0, 60, 120, 180, 240])
+        with self.assertRaises(MarketStructureError):
+            diagnose_candle_quality(rows, expected_interval_seconds=True)
+        with self.assertRaises(MarketStructureError):
+            diagnose_candle_quality(rows, expected_interval_seconds=60, outlier_range_multiple=float("nan"))
+
     def test_short_interval_is_reported(self):
         rows = make_rows([0, 60, 90, 150, 210])
         result = diagnose_candle_quality(rows, expected_interval_seconds=60)
