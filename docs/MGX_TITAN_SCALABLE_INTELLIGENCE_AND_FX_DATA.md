@@ -87,8 +87,9 @@ The first implementation path is a read-only MQL5 collector attached to the user
 
 - The terminal collector is a read-only edge adapter.
 - A local importer validates the CSV schema, timestamp, symbol mapping, numeric bounds, duplicates and freshness.
-- Valid observations become typed market-data events in the Phase 3 journal.
-- Invalid observations are quarantined with reason codes; never silently repaired.
+- Valid observations become typed `market_data_quote` events in the Phase 3 journal through `mgx/market_data_ingest.py`.
+- Invalid observations become `market_data_rejected` events with reason codes when a trustworthy receive timestamp exists; rows without a usable UTC receive timestamp are reported to the caller and not misrepresented as accepted data.
+- Import is bounded and checkpointed with idempotent row hashes; it is an explicit local process, not an always-running daemon.
 - OMNIBRAIN creates a frozen research snapshot and routes the same snapshot to the relevant councils.
 - The control center reports source health and lag; it does not invent a fallback quote.
 
