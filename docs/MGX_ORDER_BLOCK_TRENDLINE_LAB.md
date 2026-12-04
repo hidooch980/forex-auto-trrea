@@ -26,3 +26,7 @@ Every analysis should carry instrument/venue, timeframe, OHLC source and dataset
 - No live or pending order is generated; output is explicitly marked as not a trade signal.
 - Synthetic unit tests validate deterministic logic only, not profitability or market validity.
 - Before strategy use: add multi-symbol/timeframe fixtures, gap/session handling, sensitivity analysis, walk-forward and frozen holdout tests, spread/slippage/commission/swap costs and independent review.
+
+
+## Historical look-ahead control
+`detect_order_blocks` accepts an inclusive `as_of_index`. Candidate discovery and mitigation/invalidation lifecycle checks are limited to candles available through that index. The default is the latest available candle. Historical simulations must call the function with the simulated decision-time cutoff; using the full dataset default for earlier decisions is look-ahead leakage. Each result records its cutoff index and timestamp. This reduces one known leakage path but does not certify the full backtest as look-ahead-free.
