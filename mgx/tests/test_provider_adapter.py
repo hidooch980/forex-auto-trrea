@@ -6,9 +6,10 @@ from pathlib import Path
 from dataclasses import replace
 
 from mgx.gfimac import (
-    CostClass, DataRecord, DataStatus, SourceContract, SourceStatus,
+    CostClass, DataRecord, DataStatus, FreshnessPolicy, SourceContract, SourceStatus,
 )
 from mgx.local_store import MGXLocalStore
+from mgx.source_health import ObservationOutcome
 from mgx.provider_adapter import (
     ProviderAdapterError, ProviderBatch, ProviderRequest, validate_provider_batch,
 )
@@ -173,6 +174,116 @@ class ProviderAdapterContractTests(unittest.TestCase):
                 store.validate_provider_batch(
                     batch(record(), source_revision=2), request=request(),
                 )
+
+    def test_validated_batch_is_persisted_idempotently_without_claiming_source_health(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXLocalStore(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                reviewed_source(), event_id="register", actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:00Z",
+                idempotency_key="register-idem",
+            )
+            first = store.ingest_provider_batch(
+                batch(record()), request=request(), actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:09Z",
+            )
+            second = store.ingest_provider_batch(
+                batch(record()), request=request(), actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:09Z",
+            )
+            self.assertTrue(first.persisted)
+            self.assertTrue(first.validation.promotion_eligible)
+            self.assertEqual(first.event.event_type, "market_data_batch")
+            self.assertEqual(first.event.sequence, second.event.sequence)
+            self.assertEqual(store.journal.count, 1)
+            self.assertEqual(len(store.list_provider_batches()), 1)
+            self.assertEqual(
+                store.sources.health("feed-a", as_of_utc="2026-12-05T00:00:10Z").state,
+                "NO_OBSERVATION",
+            )
+
+    def test_persisted_provider_records_replay_through_strict_gfimac_health_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXLocalStore(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                reviewed_source(), event_id="register", actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:00Z",
+                idempotency_key="register-idem",
+            )
+            store.ingest_provider_batch(
+                batch(record()), request=request(), actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:09Z",
+            )
+            loaded = store.load_provider_records()
+            self.assertEqual(len(loaded), 1)
+            policies = {"spot_quote": FreshnessPolicy("spot_quote", 30)}
+            blocked = store.fuse_persisted_gfimac_evidence(
+                policies=policies, as_of_utc="2026-12-05T00:00:10Z",
+            )
+            self.assertEqual(blocked.status, "INSUFFICIENT_DATA")
+
+            store.sources.observe(
+                source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+                observed_at_utc="2026-12-05T00:00:09Z", latency_ms=50,
+                event_id="health", actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:09Z",
+                idempotency_key="health-idem",
+            )
+            accepted = store.fuse_persisted_gfimac_evidence(
+                policies=policies, as_of_utc="2026-12-05T00:00:10Z",
+            )
+            self.assertEqual(accepted.status, "VALID")
+
+    def test_provider_record_replay_paginates_all_journal_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXLocalStore(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                reviewed_source(), event_id="register", actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:00Z",
+                idempotency_key="register-idem",
+            )
+            store.ingest_provider_batch(
+                batch(record("r1")), request=request(), actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:09Z",
+            )
+            store.ingest_provider_batch(
+                batch(record("r2", value=1.1001)), request=request(),
+                actor_ref="test-operator", recorded_at_utc="2026-12-05T00:00:10Z",
+            )
+            replayed = store.load_provider_records(page_size=1)
+            self.assertEqual([item.record_id for item in replayed], ["r1", "r2"])
+
+    def test_partial_or_invalid_batch_is_never_persisted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXLocalStore(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                reviewed_source(), event_id="register", actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:00Z",
+                idempotency_key="register-idem",
+            )
+            result = store.ingest_provider_batch(
+                batch(record(), complete=False), request=request(),
+                actor_ref="test-operator", recorded_at_utc="2026-12-05T00:00:09Z",
+            )
+            self.assertFalse(result.persisted)
+            self.assertIsNone(result.event)
+            self.assertEqual(result.validation.disposition, "PARTIAL")
+            self.assertEqual(store.journal.count, 0)
+
+    def test_provider_batch_cannot_be_journaled_before_its_receive_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXLocalStore(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                reviewed_source(), event_id="register", actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:00Z",
+                idempotency_key="register-idem",
+            )
+            with self.assertRaisesRegex(ValueError, "record_time_before"):
+                store.ingest_provider_batch(
+                    batch(record()), request=request(), actor_ref="test-operator",
+                    recorded_at_utc="2026-12-05T00:00:07Z",
+                )
+            self.assertEqual(store.journal.count, 0)
 
     def test_adapter_identifiers_cannot_carry_freeform_secret_text(self):
         with self.assertRaisesRegex(ProviderAdapterError, "nonsecret_identifier"):

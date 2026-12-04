@@ -127,3 +127,5 @@ python -m unittest mgx.tests.test_pre_trade_council -v
 ```
 
 - Read-only provider normalization contract and deterministic batch validator: `mgx/provider_adapter.py`; tests: `mgx/tests/test_provider_adapter.py`. Contract-only; no provider network calls or live feeds.
+
+- Validated provider batches can be appended idempotently to the Phase 3 journal and replayed through strict GFIMAC source-health gating via `MGXLocalStore.ingest_provider_batch`, `load_provider_records`, and `fuse_persisted_gfimac_evidence`.
