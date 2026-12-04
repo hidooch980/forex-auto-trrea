@@ -430,6 +430,19 @@ class PersistentSourceRegistry:
             for _, source in self.snapshot()
         }
 
+    @property
+    def event_count(self) -> int:
+        with closing(self._connect()) as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM source_events").fetchone()[0])
+
+    @property
+    def head_hash(self) -> str:
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT event_hash FROM source_events ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+        return row["event_hash"] if row else GENESIS_HASH
+
     def verify(self) -> bool:
         previous = GENESIS_HASH
         expected = 1
