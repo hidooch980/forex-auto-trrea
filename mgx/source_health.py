@@ -440,8 +440,8 @@ class PersistentSourceRegistry:
         """Build the existing in-memory GFIMAC registry from verified latest revisions."""
         return SourceRegistry(source for _, source in self.snapshot())
 
-    def health_status_map(self, *, as_of_utc: str) -> dict[str, str]:
-        """Return one consistent, verified point-in-time health snapshot for GFIMAC and MIEDS."""
+    def gfimac_snapshot(self, *, as_of_utc: str) -> tuple[SourceRegistry, dict[str, str]]:
+        """Return source contracts and health states from the same verified DB snapshot."""
         now = _utc(as_of_utc, "as_of_utc")
         rows = self._read_verified_rows()
         sources: dict[str, SourceContract] = {}
@@ -452,24 +452,18 @@ class PersistentSourceRegistry:
                 sources[row["subject_id"]] = _source_from_payload(payload["source"])
             elif row["event_type"] == "HEALTH_OBSERVATION":
                 observations.setdefault(row["subject_id"], []).append(payload)
-        return {
+        health = {
             source_id: _health_from_snapshot(
                 source, observations.get(source_id, []), as_of=now,
                 stale_after_seconds=source.update_cadence_seconds * 3,
             ).state
             for source_id, source in sorted(sources.items())
         }
-
-    def to_gfimac_registry(self) -> SourceRegistry:
-        """Build the existing in-memory GFIMAC registry from verified latest revisions."""
-        return SourceRegistry(source for _, source in self.snapshot())
+        return SourceRegistry(sources.values()), health
 
     def health_status_map(self, *, as_of_utc: str) -> dict[str, str]:
-        """Return point-in-time caller-reported health states for GFIMAC and MIEDS."""
-        return {
-            source.source_id: self.health(source.source_id, as_of_utc=as_of_utc).state
-            for _, source in self.snapshot()
-        }
+        """Return one consistent, verified point-in-time health snapshot for GFIMAC and MIEDS."""
+        return self.gfimac_snapshot(as_of_utc=as_of_utc)[1]
 
     @property
     def event_count(self) -> int:
