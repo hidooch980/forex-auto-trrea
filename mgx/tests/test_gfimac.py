@@ -48,6 +48,12 @@ class GFIMACTests(unittest.TestCase):
         self.assertEqual(len({d.domain_id for d in DOMAINS}), 20)
         self.assertTrue(any(d.state is DomainState.CONTRACT_ONLY for d in DOMAINS))
 
+    def test_sessions_domain_points_to_dst_safe_calendar_without_claiming_live_feed(self):
+        sessions = next(domain for domain in DOMAINS if domain.domain_id == "SESSIONS")
+        self.assertEqual(sessions.state, DomainState.PARTIAL)
+        self.assertIn("mgx/session_calendar.py", sessions.existing_modules)
+        self.assertIn("ambiguous_dst_boundary_without_explicit_fold", sessions.hard_stops)
+
     def test_source_registry_rejects_duplicate_ids_and_non_https_official_url(self):
         registry = SourceRegistry([source()])
         with self.assertRaisesRegex(GFIMACError, "already_registered"):
