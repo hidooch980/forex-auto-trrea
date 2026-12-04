@@ -5,6 +5,7 @@
 ## MGX TITAN read-only FX market collector
 
 - Source: `mt5/Experts/MGX_TITAN_FX_Collector.mq5`
+- Local journal importer: `mgx/market_data_ingest.py` (explicitly invoked; not a background daemon).
 - It captures the attached chart symbol through `OnTick` and samples selected Market Watch FX symbols on a configurable timer.
 - Output: `MQL5/Files/MGX/market_data/quotes.csv`.
 - It is read-only and contains no order placement or position-management functions.
