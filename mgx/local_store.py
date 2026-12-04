@@ -170,6 +170,22 @@ class MGXLocalStore:
             shutil.rmtree(temp, ignore_errors=True)
             raise
 
+    def validate_provider_batch(self, batch, *, request):
+        """Validate a batch against the exact latest persistent source revision."""
+        from mgx.provider_adapter import (
+            ProviderAdapterError, ProviderBatch, validate_provider_batch,
+        )
+
+        if not isinstance(batch, ProviderBatch):
+            raise ProviderAdapterError("provider_batch_type_required")
+        if not isinstance(batch.source_id, str) or not batch.source_id.strip():
+            raise ProviderAdapterError("batch_source_id_required")
+        revision, source = self.sources.get(batch.source_id)
+        return validate_provider_batch(
+            batch, request=request, source=source,
+            expected_source_revision=revision,
+        )
+
     def fuse_gfimac_evidence(self, records, *, policies, as_of_utc: str, **kwargs):
         """Strict application path: GFIMAC evidence fusion always requires source health."""
         reserved = {"source_registry", "source_health_by_id", "require_source_health"}
