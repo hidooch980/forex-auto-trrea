@@ -98,6 +98,11 @@ For deployments that need one local backup unit, use `MGXIntegratedStore(path)`.
 - `verify_integrated_backup(path)` checks SQLite integrity, both journal tables, all four append-only triggers and both hash chains.
 - `restore_verified_integrated_backup(backup, new_path)` restores both journals together and refuses overwrite.
 
-The two journals remain logically separate and each append is its own transaction; this does not create a cross-domain transaction between a Phase 3 event and a source-registry event. Existing callers that instantiate the two stores with different file paths remain separate and must use separate backups. The unified mode is an explicit integration path, not proof that every current application caller has migrated to it.
+The two journals remain logically separate and each append is its own transaction; this does not create a cross-domain transaction between a Phase 3 event and a source-registry event. GFIMAC `fuse_evidence` also requires a health snapshot by default and rejects source records without a `RECENT_SUCCESS_REPORTED` state. The only bypass is an explicit `require_source_health=False` opt-out intended for legacy fixtures, not production. Existing callers that instantiate the two stores with different file paths remain separate and must use separate backups. The unified mode is an explicit integration path, not proof that every current application caller has migrated to it.
 
 The unified local file still needs a protected copy outside the device/filesystem, retention controls, scheduled backup operations, restore drills and independently anchored checkpoints. GitHub source control is not a suitable repository for live market records, credentials or runtime database backups.
+
+
+## Fail-closed decision gates
+
+GFIMAC `assess_record` and `fuse_evidence` now require a source-health state by default. Missing state is UNVERIFIED; stale state is STALE; disabled or future-dated observations are INVALID. MIEDS `scan_opportunities` likewise requires a complete point-in-time health map by default and keeps candidates in WAIT when it is absent or incomplete. The legacy bypass is explicit and opt-in only. This is code-level enforcement in these functions; the repository still needs a production caller/orchestrator that always constructs and passes the map from the unified local store.
