@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from dataclasses import replace
 
 from mgx.gfimac import (
     CostClass, DataRecord, DataStatus, SourceContract, SourceStatus,
 )
+from mgx.local_store import MGXLocalStore
 from mgx.provider_adapter import (
     ProviderAdapterError, ProviderBatch, ProviderRequest, validate_provider_batch,
 )
@@ -151,6 +154,30 @@ class ProviderAdapterContractTests(unittest.TestCase):
         self.assertEqual(report.disposition, "PARTIAL")
         self.assertEqual(report.accepted_record_ids, ("r1",))
         self.assertEqual(report.rejected_records, (("r1", "duplicate_record_id"),))
+
+    def test_local_store_uses_exact_persistent_source_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXLocalStore(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                reviewed_source(), event_id="register", actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:00Z",
+                idempotency_key="register-idem",
+            )
+            report = store.validate_provider_batch(batch(record()), request=request())
+            self.assertTrue(report.promotion_eligible)
+            self.assertEqual(report.source_revision, 1)
+            with self.assertRaisesRegex(ProviderAdapterError, "revision_mismatch"):
+                store.validate_provider_batch(
+                    batch(record(), source_revision=2), request=request(),
+                )
+
+    def test_adapter_identifiers_cannot_carry_freeform_secret_text(self):
+        with self.assertRaisesRegex(ProviderAdapterError, "nonsecret_identifier"):
+            validate_provider_batch(
+                batch(record(), adapter_id="Bearer secret-token"),
+                request=request(), source=reviewed_source(),
+                expected_source_revision=1,
+            )
 
     def test_invalid_request_and_batch_envelopes_fail_closed(self):
         with self.assertRaisesRegex(ProviderAdapterError, "max_age_seconds"):
