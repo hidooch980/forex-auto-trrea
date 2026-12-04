@@ -280,3 +280,14 @@ This document is the GFIMAC master charter. Module docstrings, README summaries 
 Current GFIMAC baseline is an offline source/data/evidence contract implementation with a 20-domain registry, deterministic freshness and evidence-fusion primitives, tests and documentation. It does not connect 20 collectors or any global provider. News, calendar, COT, options, sentiment, geopolitical and exchange-volume feeds are not connected. Session engine, full cross-market analytics, rolling correlation, full SMC/order flow, scheduled global scanner, live council agents, provider health monitoring and persistent runtime are not certified complete. Live broker/MT5 connection and live execution are disabled.
 
 The next step is to strengthen shared data/identity contracts and deterministic historical replay, then implement only approved, lawful adapters with measurable test evidence. Prefer NO_TRADE or INSUFFICIENT_DATA over fabricated completeness.
+
+
+## P1 data foundation — instrument registry and historical replay increment
+
+The implementation in `mgx/instrument_registry.py` adds a canonical instrument contract with explicit asset class, instrument type, venue, market scope, broker symbol, currency mapping, price increment, pip size, contract/lot specifications, quote unit, IANA venue timezone, session-calendar ID, contract version and status. Duplicate canonical IDs and duplicate venue/market/broker-symbol mappings fail closed. Unknown mappings are never guessed. Decimal specifications are validated as finite positive values. No default live symbol universe is asserted.
+
+The same module adds deterministic point-in-time replay. A record is eligible only when its event, receive and processing timestamps are all at or before the requested replay time. Eligible records are sorted deterministically and passed through the existing GFIMAC source, freshness and evidence-fusion contracts. Replay output contains eligible record IDs, evidence status and stable evidence/snapshot hashes. This prevents future and late-arriving data leakage in the replay contract.
+
+CI adds a dedicated suite for registry uniqueness, mapping resolution, contract validation, stable snapshots, late-arrival/future exclusion and deterministic replay. These tests use synthetic fixtures only; they do not prove historical market-data coverage or a profitable strategy.
+
+**Boundary:** this increment is source implementation pending exact-head CI. It is not a connected instrument master, official broker specification catalogue, historical database, scheduled pipeline, live data adapter or production replay service. Provider rights and actual contract specifications must be reviewed before a real instrument/source is registered.
