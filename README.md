@@ -66,6 +66,10 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 
 - [Target architecture](docs/MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md): seven institutions, twelve target market halls, twenty cross-cutting control capabilities and research/simulation-only lifecycle.
 
+## MGX Advanced Chart Geometry Engine
+- [Technical specification and release gates](docs/MGX_ADVANCED_CHART_GEOMETRY_ENGINE.md): point-in-time geometry, anti-look-ahead, scoring, breakout classification, strategy routing and explicit implementation-status register.
+- Research primitives: `mgx/chart_geometry.py`; tests: `mgx/tests/test_chart_geometry.py`. Current implementation is partial and research-only; full drawing-family coverage, chart UI and complete strategy/risk wiring remain open.
+
 ## MGX OMNIBRAIN — Global Think Tank
 - Operational coordinator: mgx/omnibrain_runtime.py — evidence-envelope validation, asset-class routing, mandatory risk/security desk inclusion, idempotent research-plan persistence, desk-output intake and forecast-resolution ledger.
 - Human-operated task queue: append-only PENDING → IN_PROGRESS/BLOCKED → COMPLETED transitions; completion requires an evidence-backed output. Status counts are shown in the control-center dashboard.
