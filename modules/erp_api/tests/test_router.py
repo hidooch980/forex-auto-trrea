@@ -128,7 +128,7 @@ def test_brain_pipeline_quarantines_stale_or_bad_market_data(tmp_path, monkeypat
         agent_id="technical", schema_version="1.0", scope="XAUUSD",
         as_of=now.isoformat(), source_ids=["feed:technical"], evidence_ids=["evidence:technical"],
         dataset_id="dataset:gold-1m", department_id="D01",
-        data_quality="PASS", confidence=0.9, stance="bullish", rationale="test",
+        data_quality="valid", confidence=0.9, stance="bullish", rationale="test",
     )
     payload = BrainPipelinePayload(
         symbol="XAUUSD",
