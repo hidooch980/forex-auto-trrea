@@ -6,7 +6,7 @@
 ## 1. Mission and boundaries
 MIEDS is the market-evidence collection, normalization, opportunity discovery and entry-mapping layer. It is not a second broker feed, indicator stack, geometry engine, risk engine, news provider or execution engine. It consumes verified data and existing MGX domain services, assembles a point-in-time opportunity dossier, and routes the dossier for independent review.
 
-The MIEDS Python module implements provider-neutral contracts and deterministic primitives. It does not connect to a paid feed, web socket, broker account, MetaTrader terminal or economic calendar. An adapter may only be called implemented after its actual provider, rights, symbol coverage, timestamps, failure behavior and tests are documented.
+The MIEDS Python module implements provider-neutral contracts and deterministic primitives. It does not connect directly to a paid feed, web socket, broker account, MetaTrader terminal or economic calendar. A read-only adapter now consumes already-ingested `market_data_quote` events from the local Phase 3 journal (`load_quotes_from_phase3_journal`). It requires an explicit mapping for exact broker-server:symbol, canonical instrument, market kind, contract specification, source version and data-rights basis. This is a local journal bridge, not a live MT5 connection or continuous collector. An adapter may only be called implemented after its actual provider, rights, symbol coverage, timestamps, failure behavior and tests are documented.
 
 ## 2. Canonical reuse map
 | MIEDS domain | Existing MGX authority | MIEDS responsibility |
@@ -36,6 +36,9 @@ Every provider adapter must populate:
 - explicit data semantics (especially OTC tick volume versus exchange volume).
 
 A missing rights basis, stale timestamp, future timestamp, invalid quote or incomplete record cannot pass the quality gate. Rejected observations are retained as diagnostics, not silently repaired.
+
+### 3A. Local MT5 journal bridge
+The existing read-only MT5 collector and explicit CSV importer remain the only first-stage edge path. MIEDS now exposes `load_quotes_from_phase3_journal` to consume their accepted `market_data_quote` events. It does not read raw CSV or connect to a terminal. Every exact `broker_server:symbol` must be mapped by the caller to a canonical instrument, market kind, contract specification, source version and rights basis. Unmapped rows are skipped with an auditable reason. The bridge does not turn sampled timer quotes into a complete tick tape and does not claim a consolidated FX market.
 
 ## 4. Multi-source comparison
 Quotes are comparable only when canonical instrument, market kind and contract specification match. SPOT_FX, FUTURES, CFD and exchange-traded spot are not interchangeable. The reference source is configured by instrument/market and evidence policy; it is never selected by whichever quote looks most favorable. MIEDS reports bid/ask ranges, maximum mid-price deviation in basis points, source IDs and rejection reasons. A comparison is not a consolidated global FX price: OTC providers can legitimately differ.
