@@ -62,3 +62,8 @@ A privileged filesystem/database owner can still replace the database and recomp
 7. End-to-end MIEDS/GFIMAC freshness enforcement and historical replay without lookahead.
 
 Until those items are separately implemented and verified, the capability remains local/offline and non-production.
+
+
+## GFIMAC integration
+
+`PersistentSourceRegistry.to_gfimac_registry()` returns the latest verified source contracts through the existing GFIMAC registry. `health_status_map(as_of_utc=...)` returns caller-reported point-in-time states for evidence fusion. A caller must explicitly set `require_source_health=True` in GFIMAC fusion to require a recent success observation; missing, stale, failed, disabled or future observations cannot pass that gate. The default remains backward-compatible, so production call sites still need explicit enforcement.
