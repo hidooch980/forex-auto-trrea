@@ -133,7 +133,7 @@ class DecisionEvidenceRegistry:
                     assumptions=tuple(payload["assumptions"]),
                     alternatives_considered=tuple(payload["alternatives_considered"]),
                     invalidation_conditions=tuple(payload["invalidation_conditions"]),
-                    state=DecisionState.PROPOSED)
+                    state=DecisionState(payload.get("initial_state", DecisionState.PROPOSED.value)))
             elif kind == "review":
                 review = DecisionReview(
                     review_id=event.event_id, decision_id=payload["decision_id"],
