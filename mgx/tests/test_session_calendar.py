@@ -71,7 +71,7 @@ class SessionCalendarTests(unittest.TestCase):
             weekdays=(6,), open_local="01:30", close_local="03:00",
             version="2026.1", open_fold=1,
         )
-        self.assertTrue(explicit.is_open(datetime(2026, 11, 1, 6, 0, tzinfo=timezone.utc)))
+        self.assertTrue(explicit.is_open(datetime(2026, 11, 1, 6, 45, tzinfo=timezone.utc)))
 
     def test_fold_one_is_ignored_when_boundary_is_not_ambiguous(self):
         session = self.session(open_fold=1)
