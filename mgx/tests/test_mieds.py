@@ -11,6 +11,8 @@ from mgx.mieds import (
 )
 from mgx.phase3_runtime import Phase3Journal
 from mgx.market_data_ingest import ingest_mt5_csv
+from mgx.gfimac import CostClass, SourceContract, SourceStatus
+from mgx.source_health import ObservationOutcome, PersistentSourceRegistry
 
 
 def quote(source, bid, ask, *, market=MarketKind.SPOT_FX, contract="EURUSD.SPOT"):
@@ -307,6 +309,39 @@ class MIEDSEntryTests(unittest.TestCase):
             },
         )
         self.assertEqual(unhealthy.waiting_for_confirmation[0].reason, "source_health_not_eligible")
+
+    def test_source_registry_snapshot_integrates_with_mieds_scanner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = PersistentSourceRegistry(Path(tmp) / "sources.sqlite")
+            contract = SourceContract(
+                source_id="feed-a", provider_name="Reviewed Fixture",
+                source_type="market_data", official_url="https://example.test/data",
+                data_categories=("spot_quote",), terms_reference="https://example.test/terms",
+                cost_class=CostClass.FREE, rate_limit_reference="published quota",
+                coverage=("EURUSD",), auth_method="none", update_cadence_seconds=60,
+                status=SourceStatus.REVIEWED, reviewed_at_utc="2026-12-04T10:00:00Z",
+            )
+            registry.register(
+                contract, event_id="register-feed-a", actor_ref="test",
+                recorded_at_utc="2026-12-04T10:00:00Z",
+                idempotency_key="register-feed-a",
+            )
+            registry.observe(
+                source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+                observed_at_utc="2026-12-04T10:00:30Z", latency_ms=80,
+                event_id="health-feed-a", actor_ref="test",
+                recorded_at_utc="2026-12-04T10:00:31Z",
+                idempotency_key="health-feed-a",
+            )
+            candidate = self.make_opportunity("integrated", sources=("feed-a",))
+            report = scan_opportunities(
+                (candidate,), now_utc="2026-12-04T10:01:00Z",
+                trigger_confirmations={"integrated": True},
+                source_health_state_by_id=registry.health_states(
+                    as_of_utc="2026-12-04T10:01:00Z",
+                ),
+            )
+            self.assertEqual(report.best_opportunities[0].disposition, "CANDIDATE_FOR_HUMAN_REVIEW")
 
     def test_scanner_source_health_gate_allows_only_recent_success_reported(self):
         candidate = self.make_opportunity("source-gated", sources=("feed-a",))
