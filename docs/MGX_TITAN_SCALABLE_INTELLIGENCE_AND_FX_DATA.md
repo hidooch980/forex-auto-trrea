@@ -93,7 +93,7 @@ The first implementation path is a read-only MQL5 collector attached to the user
 - OMNIBRAIN creates a frozen research snapshot and routes the same snapshot to the relevant councils.
 - The control center reports source health and lag; it does not invent a fallback quote.
 
-The importer must be an explicit local process. GitHub Actions is not a continuous market-data daemon and should only run tests/builds.
+The importer is an explicit local CLI: `python -m mgx.import_mt5_quotes --csv <collector.csv> --journal <mgx.sqlite> --after-line <checkpoint>`. It prints the next data-row checkpoint; the caller must persist that checkpoint and schedule/invoke the command locally if repeated ingestion is desired. GitHub Actions is not a continuous market-data daemon and should only run tests/builds.
 
 ### 2.4 Optional external providers
 Provider adapters may be designed behind the same contract, but must remain disabled until the Owner explicitly approves provider, plan, licensing, privacy, credentials and any cost. A provider's “real-time” label does not guarantee every tick or a consolidated FX market.
