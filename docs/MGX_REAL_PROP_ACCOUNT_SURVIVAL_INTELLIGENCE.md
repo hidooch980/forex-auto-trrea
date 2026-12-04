@@ -71,3 +71,8 @@ Coverage includes immutable account/rule registration, timezone and reset valida
 - Signed identity, authenticated owner approvals, separately authenticated veto role, protected off-device audit backups.
 - MetaTrader compile, terminal-connected device tests, demo-account tests and same-build artifact verification.
 - Any broker execution adapter requires separate review and explicit owner approval. Live trading remains disabled.
+
+
+## GFIMAC data dependency
+
+Account Survival may consume broker/account telemetry only after source, timestamp, quality, market/account scope and provenance are validated under [GFIMAC](MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md). GFIMAC quality does not itself prove broker connectivity or account identity. Missing, stale, unverified or conflicted critical account inputs remain hard stops. Account-specific rules and the Account Survival gateway retain final authority.
