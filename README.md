@@ -125,3 +125,5 @@ Run the dedicated tests with:
 ```bash
 python -m unittest mgx.tests.test_pre_trade_council -v
 ```
+
+- Read-only provider normalization contract and deterministic batch validator: `mgx/provider_adapter.py`; tests: `mgx/tests/test_provider_adapter.py`. Contract-only; no provider network calls or live feeds.
