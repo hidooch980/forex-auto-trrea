@@ -18,7 +18,7 @@ from contextlib import closing
 from typing import Any
 
 from mgx.gfimac import (
-    CostClass, GFIMACError, SourceContract, SourceStatus, _canonical, _utc,
+    CostClass, GFIMACError, SourceContract, SourceRegistry, SourceStatus, _canonical, _utc,
 )
 
 
@@ -104,7 +104,7 @@ def _source_from_payload(payload: dict[str, Any]) -> SourceContract:
         reviewed_at_utc=payload["reviewed_at_utc"],
         connected_at_utc=None,
     )
-    source.validate()
+    _source_payload(source)
     return source
 
 
@@ -419,8 +419,12 @@ class PersistentSourceRegistry:
             sum(1 for p in payloads if p["outcome"] == ObservationOutcome.FAILURE.value),
         )
 
-    def health_states(self, *, as_of_utc: str) -> dict[str, str]:
-        """Return one point-in-time state per registered source for MIEDS callers."""
+    def to_gfimac_registry(self) -> SourceRegistry:
+        """Build the existing in-memory GFIMAC registry from verified latest revisions."""
+        return SourceRegistry(source for _, source in self.snapshot())
+
+    def health_status_map(self, *, as_of_utc: str) -> dict[str, str]:
+        """Return point-in-time caller-reported health states for GFIMAC and MIEDS."""
         return {
             source.source_id: self.health(source.source_id, as_of_utc=as_of_utc).state
             for _, source in self.snapshot()
