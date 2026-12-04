@@ -155,3 +155,13 @@ The following redundant/unsafe source files were removed from the active branch 
 - Root `app.py`, `config.py`, `engine.py`, and `guards.py`, which formed a duplicate static starter dashboard and had no canonical EA dependency.
 
 The CI workflow no longer runs the retired Master Brain tests. The removed source remains available in Git commit history for recovery; it is not part of the active branch tree. This is not deletion from the repository's entire Git history.
+
+
+## ERP integration migration after legacy Master Brain retirement
+The first post-removal CI run exposed a real dependency: `modules/erp_api/router.py` imported the retired `modules.master_brain.engine`. Rather than restore the unsafe legacy module, the ERP research pipeline was migrated to `mgx.think_tank`:
+- Agent evidence now requires explicit evidence IDs, source IDs, dataset ID, department ID and PASS quality state.
+- Pipeline produces a provenance-bound MGX research dossier, not BUY/SELL approval.
+- Risk reservation is no longer created automatically from model output.
+- Output explicitly states `HUMAN_REVIEW_ONLY`, `execution_allowed=false` and `risk_reservation=null`.
+- ERP tests were updated to verify the new fail-closed behavior.
+This migration is under fresh CI verification; do not treat it as passed until the latest workflow completes.
