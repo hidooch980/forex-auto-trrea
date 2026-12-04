@@ -366,6 +366,9 @@ def evaluate_account(
     positions: Iterable[PositionRisk] = (),
     max_snapshot_age_seconds: int = 30,
     evaluation_time_utc: str | None = None,
+    position_size_request: PositionSizeRequest | None = None,
+    account_risk_cap_pct: float | None = None,
+    portfolio_remaining_risk: float | None = None,
 ) -> tuple[AccountTwin, GuardResult]:
     profile.validate()
     snapshot.validate()
@@ -448,14 +451,24 @@ def evaluate_account(
         blockers.append("non_positive_equity")
     compliance = "BLOCKED" if blockers else ("PASS" if profile.account_type is AccountType.REAL else "PASS_VERIFIED_RULESET")
     survival = "CRITICAL" if blockers else ("WARNING" if margin_level_pct is not None and margin_level_pct < profile.margin_call_level_pct * 1.5 else "HEALTHY")
+    guard = GuardResult(daily_remaining, max_remaining, daily_used, max_used,
+        available_margin, margin_level_pct, open_risk, corr, compliance, tuple(sorted(set(blockers))))
+    max_position_size = None
+    if position_size_request is not None:
+        if account_risk_cap_pct is None or portfolio_remaining_risk is None:
+            raise AccountGuardError("position_size_requires_account_and_portfolio_risk_caps")
+        max_position_size = calculate_position_size(
+            profile, snapshot, guard, position_size_request,
+            account_risk_cap_pct=account_risk_cap_pct,
+            portfolio_remaining_risk=portfolio_remaining_risk,
+        )
     twin = AccountTwin(
         profile.account_id, snapshot.as_of_utc, snapshot.equity, snapshot.balance,
         snapshot.floating_pnl, daily_remaining, max_remaining, open_risk,
-        available_margin, None, snapshot.consecutive_losses, corr,
+        available_margin, max_position_size, snapshot.consecutive_losses, corr,
         compliance, "NOT_ASSESSED", survival, tuple(sorted(set(blockers))),
     )
-    return twin, GuardResult(daily_remaining, max_remaining, daily_used, max_used,
-        available_margin, margin_level_pct, open_risk, corr, compliance, tuple(sorted(set(blockers))))
+    return twin, guard
 
 
 def _blocked_twin(profile: AccountProfile, snapshot: AccountSnapshot, reason: str) -> tuple[AccountTwin, GuardResult]:
