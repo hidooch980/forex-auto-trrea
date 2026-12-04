@@ -353,10 +353,25 @@ def _latest_reset_utc(now: datetime, timezone_name: str, reset_local: str) -> da
     zone = ZoneInfo(timezone_name)
     local_now = now.astimezone(zone)
     reset = time.fromisoformat(reset_local)
-    candidate = datetime.combine(local_now.date(), reset, tzinfo=zone)
+
+    def resolve(day):
+        naive = datetime.combine(day, reset)
+        candidates = [naive.replace(tzinfo=zone, fold=fold) for fold in (0, 1)]
+        valid = [
+            candidate for candidate in candidates
+            if candidate.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) == naive
+        ]
+        if not valid:
+            raise AccountGuardError("daily_reset_local_time_nonexistent_due_to_dst")
+        offsets = {candidate.utcoffset() for candidate in valid}
+        if len(offsets) > 1:
+            raise AccountGuardError("daily_reset_local_time_ambiguous_due_to_dst")
+        return valid[0]
+
+    candidate = resolve(local_now.date())
     if local_now < candidate:
         from datetime import timedelta
-        candidate -= timedelta(days=1)
+        candidate = resolve(local_now.date() - timedelta(days=1))
     return candidate.astimezone(timezone.utc)
 
 
@@ -425,8 +440,14 @@ def evaluate_account(
         if age < 0 or age > max_snapshot_age_seconds:
             blockers.append("snapshot_stale_or_future")
     if rules is not None:
-        reset_at = _latest_reset_utc(now, rules.timezone_name, rules.daily_reset_local)
-        if snapshot.daily_reference_at_utc is None or _utc(snapshot.daily_reference_at_utc, "daily_reference_at_utc") < reset_at:
+        try:
+            reset_at = _latest_reset_utc(now, rules.timezone_name, rules.daily_reset_local)
+        except AccountGuardError:
+            reset_at = None
+            blockers.append("daily_reset_dst_ambiguous_or_nonexistent")
+        if reset_at is None:
+            pass
+        elif snapshot.daily_reference_at_utc is None or _utc(snapshot.daily_reference_at_utc, "daily_reference_at_utc") < reset_at:
             blockers.append("daily_reference_missing_or_before_reset")
         else:
             reference = snapshot.daily_reference_equity if rules.daily_basis is MeasurementBasis.EQUITY else snapshot.daily_reference_balance
