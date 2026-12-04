@@ -9,6 +9,7 @@ import sqlite3
 import tempfile
 
 from mgx.phase3_runtime import Phase3Journal, Phase3StoreError
+from mgx.source_health import PersistentSourceRegistry, SourceHealthError
 
 
 class Phase3BackupError(ValueError):
@@ -21,6 +22,35 @@ class BackupReport:
     event_count: int
     head_hash: str
     chain_valid: bool
+    source_event_count: int = 0
+    source_head_hash: str | None = None
+    source_chain_valid: bool | None = None
+
+
+def _source_registry_metadata(path: Path) -> tuple[int, str] | None:
+    """Verify the optional co-resident source registry without creating its schema."""
+    with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_events'"
+        ).fetchone()
+        if not exists:
+            return None
+        triggers = {
+            row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            ).fetchall()
+        }
+        if not {"source_events_no_update", "source_events_no_delete"}.issubset(triggers):
+            raise Phase3BackupError("source registry is missing append-only triggers")
+        count = int(conn.execute("SELECT COUNT(*) FROM source_events").fetchone()[0])
+        row = conn.execute(
+            "SELECT event_hash FROM source_events ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        head = row[0] if row else "0" * 64
+    registry = PersistentSourceRegistry(path)
+    if not registry.verify():
+        raise Phase3BackupError("source registry hash chain verification failed")
+    return count, head
 
 
 def _validate_snapshot(path: Path) -> BackupReport:
@@ -48,12 +78,18 @@ def _validate_snapshot(path: Path) -> BackupReport:
             raise Phase3BackupError("backup hash chain verification failed")
         if journal.count != count or journal.head_hash != head:
             raise Phase3BackupError("backup metadata changed during verification")
+        source_meta = _source_registry_metadata(path)
         checkpoint_conn = journal._connect()
         try:
             checkpoint_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             checkpoint_conn.close()
-        return BackupReport(str(path), count, head, True)
+        return BackupReport(
+            str(path), count, head, True,
+            source_meta[0] if source_meta else 0,
+            source_meta[1] if source_meta else None,
+            True if source_meta else None,
+        )
     except Phase3BackupError:
         raise
     except (sqlite3.Error, Phase3StoreError, OSError, ValueError) as exc:
@@ -89,6 +125,11 @@ def create_verified_backup(journal: Phase3Journal, destination: str | Path) -> B
         report = _validate_snapshot(temp)
         if report.event_count != journal.count or report.head_hash != journal.head_hash:
             raise Phase3BackupError("backup snapshot does not match the live journal head")
+        live_source_meta = _source_registry_metadata(source)
+        if (report.source_event_count, report.source_head_hash) != (
+            live_source_meta if live_source_meta else (0, None)
+        ):
+            raise Phase3BackupError("backup snapshot does not match the live source registry head")
         os.replace(temp, target)
         try:
             directory_fd = os.open(target.parent, os.O_RDONLY)
@@ -132,6 +173,10 @@ def restore_verified_backup(backup_path: str | Path, destination: str | Path) ->
         restored = _validate_snapshot(temp)
         if (restored.event_count, restored.head_hash) != (verified.event_count, verified.head_hash):
             raise Phase3BackupError("restored journal does not match verified backup")
+        if (restored.source_event_count, restored.source_head_hash) != (
+            verified.source_event_count, verified.source_head_hash
+        ):
+            raise Phase3BackupError("restored source registry does not match verified backup")
         os.replace(temp, target)
         return BackupReport(str(target), restored.event_count, restored.head_hash, True)
     except Exception:
