@@ -56,6 +56,14 @@ class AnalysisUnitTests(unittest.TestCase):
         result=multi_timeframe_unit({"H1":rows(drift=1),"H4":rows(drift=-1)},period=10)
         self.assertEqual(result.status,"conflicted")
 
+    def test_analysis_parameters_must_be_integers(self):
+        with self.assertRaises(MarketStructureError):
+            volatility_unit(rows(), period=2.5)
+        with self.assertRaises(MarketStructureError):
+            regime_unit(rows(), period=True)
+        with self.assertRaises(MarketStructureError):
+            volume_unit(rows(), baseline=2.5)
+
     def test_suite_returns_independent_units(self):
         result=run_analysis_suite(rows(30),period=10,volume_baseline=10,liquidity_lookback=10)
         self.assertEqual(len(result),5)
