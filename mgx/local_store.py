@@ -172,8 +172,14 @@ class MGXLocalStore:
 
     def validate_provider_batch(self, batch, *, request):
         """Validate a batch against the exact latest persistent source revision."""
-        from mgx.provider_adapter import validate_provider_batch
+        from mgx.provider_adapter import (
+            ProviderAdapterError, ProviderBatch, validate_provider_batch,
+        )
 
+        if not isinstance(batch, ProviderBatch):
+            raise ProviderAdapterError("provider_batch_type_required")
+        if not isinstance(batch.source_id, str) or not batch.source_id.strip():
+            raise ProviderAdapterError("batch_source_id_required")
         revision, source = self.sources.get(batch.source_id)
         return validate_provider_batch(
             batch, request=request, source=source,
