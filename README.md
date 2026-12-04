@@ -44,6 +44,12 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
 
+## MGX Advanced Financial Intelligence Architecture
+
+- [Canonical 16-engine architecture](docs/MGX_ADVANCED_FINANCIAL_INTELLIGENCE_ARCHITECTURE.md): integration map, standard research contract, decision pipeline, independent veto precedence, prop-firm rules, adaptive learning safeguards, scenario lab and release gates.
+- Contract registry and fail-closed research gate: `mgx/financial_intelligence_architecture.py`; tests: `mgx/tests/test_financial_intelligence_architecture.py`.
+- The 16 entries are capability domains, not 16 duplicate runtimes. Existing risk, broker, prop, data-quality, portfolio, research and OMNIBRAIN modules are reused. All results remain research-only and `execution_allowed=false`.
+
 ## MGX TITAN — target architecture v1
 
 - [Scalable Intelligence Network & Live FX Data](docs/MGX_TITAN_SCALABLE_INTELLIGENCE_AND_FX_DATA.md): dynamic currency/instrument councils, 36 reusable role blueprints, 11-seat instrument councils, four-role debate, ten shared councils, and a read-only local MT5 FX quote collector with data-quality and provenance gates.
