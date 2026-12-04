@@ -265,16 +265,19 @@ class MIEDSEntryTests(unittest.TestCase):
         open_candidate = self.make_opportunity("open")
         closed_candidate = self.make_opportunity("closed")
         missing_candidate = self.make_opportunity("missing")
+        veto_candidate = self.make_opportunity("veto", risk="VETO")
         report = scan_opportunities(
-            (open_candidate, closed_candidate, missing_candidate),
+            (open_candidate, closed_candidate, missing_candidate, veto_candidate),
             now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"open": True, "closed": True, "missing": True},
-            session_open_by_opportunity={"open": True, "closed": False},
+            session_open_by_opportunity={"open": True, "closed": False, "veto": False},
         )
         self.assertEqual([x.opportunity_id for x in report.best_opportunities], ["open"])
         reasons = {x.opportunity_id: x.reason for x in report.waiting_for_confirmation}
         self.assertEqual(reasons["closed"], "outside_configured_trading_session")
         self.assertEqual(reasons["missing"], "session_status_missing")
+        self.assertEqual(report.rejected_opportunities[0].opportunity_id, "veto")
+        self.assertEqual(report.rejected_opportunities[0].reason, "risk_or_prop_veto")
 
     def test_scanner_session_gate_rejects_non_boolean_values(self):
         with self.assertRaisesRegex(MIEDSError, "session_status_value_must_be_boolean"):
