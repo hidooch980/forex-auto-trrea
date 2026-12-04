@@ -9,11 +9,13 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import Enum
+import hashlib
+import json
 import re
 from typing import Any
 
-from mgx.gfimac import CostClass, GFIMACError, SourceContract, SourceStatus, _utc
-from mgx.phase3_runtime import Phase3Journal, Phase3StoreError
+from mgx.gfimac import CostClass, SourceContract, SourceStatus, _utc
+from mgx.phase3_runtime import Phase3Journal
 
 
 class SourceRegistryStoreError(ValueError):
@@ -81,6 +83,14 @@ class SourceHealth:
 
 def _contract_payload(source: SourceContract) -> dict[str, Any]:
     source.validate()
+    if not isinstance(source.source_id, str) or len(source.source_id) > 160:
+        raise SourceRegistryStoreError("source_id_must_be_nonempty_up_to_160_chars")
+    if source.status is SourceStatus.CONNECTED:
+        raise SourceRegistryStoreError("connected_status_requires_verified_provider_adapter")
+    if source.auth_method.strip().lower() not in {
+        "none", "api_key", "oauth2", "mtls", "signed_request", "other", "unknown",
+    }:
+        raise SourceRegistryStoreError("auth_method_must_be_a_nonsecret_method_label")
     payload = asdict(source)
     payload["cost_class"] = source.cost_class.value
     payload["status"] = source.status.value
@@ -89,6 +99,8 @@ def _contract_payload(source: SourceContract) -> dict[str, Any]:
 
 def _contract_from_payload(payload: dict[str, Any]) -> SourceContract:
     values = dict(payload)
+    values["data_categories"] = tuple(values["data_categories"])
+    values["coverage"] = tuple(values["coverage"])
     values["cost_class"] = CostClass(values["cost_class"])
     values["status"] = SourceStatus(values["status"])
     values["data_categories"] = tuple(values["data_categories"])
@@ -96,6 +108,11 @@ def _contract_from_payload(payload: dict[str, Any]) -> SourceContract:
     source = SourceContract(**values)
     source.validate()
     return source
+
+
+def _stable_event_key(namespace: str, *parts: str) -> str:
+    material = json.dumps(list(parts), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return f"{namespace}:{hashlib.sha256(material).hexdigest()}"
 
 
 class PersistentSourceRegistry:
@@ -179,11 +196,12 @@ class PersistentSourceRegistry:
     def _append_revision(self, source: SourceContract, *, revision: int,
                          previous_revision: int, event_type: str,
                          actor_ref: str, recorded_at_utc: str) -> SourceRevision:
-        event = self.journal.append(
-            event_id=f"source-registry:{source.source_id}:revision:{revision}",
+        revision_key = _stable_event_key("source-registry", source.source_id, str(revision))
+        self.journal.append(
+            event_id=revision_key,
             event_type=event_type, subject_id=source.source_id,
             actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
-            idempotency_key=f"source-registry:{source.source_id}:revision:{revision}",
+            idempotency_key=revision_key,
             payload={"revision": revision, "previous_revision": previous_revision,
                      "contract": _contract_payload(source)},
         )
@@ -208,12 +226,15 @@ class PersistentSourceRegistry:
     def observe(self, observation: HealthObservation, *, actor_ref: str) -> HealthObservation:
         observation.validate()
         self.get(observation.source_id)
+        observation_key = _stable_event_key(
+            "source-health", observation.source_id, observation.observation_id,
+        )
         self.journal.append(
-            event_id=f"source-health:{observation.source_id}:{observation.observation_id}",
+            event_id=observation_key,
             event_type="source_health_observation",
             subject_id=observation.source_id, actor_ref=actor_ref,
             recorded_at_utc=observation.observed_at_utc,
-            idempotency_key=f"source-health:{observation.source_id}:{observation.observation_id}",
+            idempotency_key=observation_key,
             payload=asdict(observation),
         )
         return observation
