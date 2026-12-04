@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
+import sqlite3
 from typing import Any, Iterable
 
 from mgx.omnibrain import (
@@ -128,11 +129,12 @@ class OmniBrainCoordinator:
     def plan_research(self, *, run_id: str, actor_ref: str, recorded_at_utc: str,
                       envelope: EvidenceEnvelope,
                       requested_desk_ids: Iterable[str] = ()) -> dict[str, Any]:
-        run_id = _required_text(run_id, "run_id")
+        run_id = _required_text(run_id, "run_id", 150)
         actor_ref = _required_text(actor_ref, "actor_ref")
         recorded_at_utc = _utc(recorded_at_utc)
         if not isinstance(envelope, EvidenceEnvelope):
             raise OmniBrainValidationError("validated_evidence_envelope_required")
+        envelope = EvidenceEnvelope.from_mapping(envelope.to_dict())
         requested = tuple(requested_desk_ids)
         if requested:
             if len(requested) != len(set(requested)) or any(x not in self._desks for x in requested):
@@ -235,6 +237,7 @@ class OmniBrainCoordinator:
     def resolve_forecast(self, *, forecast_id: str, outcome: int, actor_ref: str,
                          recorded_at_utc: str, resolution_source_ids: Iterable[str],
                          resolution_note: str = "independently reviewed") -> StoredEvent:
+        forecast_id = _required_text(forecast_id, "forecast_id", 150)
         if type(outcome) is not int or outcome not in (0, 1):
             raise OmniBrainValidationError("outcome_must_be_binary_integer")
         events = self.journal.list_events(limit=1000)
@@ -249,19 +252,22 @@ class OmniBrainCoordinator:
         if not sources:
             raise OmniBrainValidationError("resolution_requires_source_ids")
         original = forecasts[0]
-        return self.journal.append(
-            event_id=f"omnibrain-resolution:{forecast_id}",
-            event_type="omnibrain_forecast_resolution", subject_id=original.subject_id,
-            actor_ref=_required_text(actor_ref, "actor_ref"),
-            recorded_at_utc=_utc(recorded_at_utc),
-            idempotency_key=f"omnibrain-resolution:{forecast_id}",
-            payload={"forecast_id": forecast_id, "outcome": outcome,
-                     "resolution_source_ids": list(sources),
-                     "resolution_note": _required_text(resolution_note, "resolution_note", 300),
-                     "forecast_probability": original.payload["probability"],
-                     "baseline_probability": original.payload["baseline_probability"],
-                     "forecast_event_hash": original.event_hash},
-        )
+        try:
+            return self.journal.append(
+                event_id=f"omnibrain-resolution:{forecast_id}",
+                event_type="omnibrain_forecast_resolution", subject_id=original.subject_id,
+                actor_ref=_required_text(actor_ref, "actor_ref"),
+                recorded_at_utc=_utc(recorded_at_utc),
+                idempotency_key=f"omnibrain-resolution:{forecast_id}",
+                payload={"forecast_id": forecast_id, "outcome": outcome,
+                         "resolution_source_ids": list(sources),
+                         "resolution_note": _required_text(resolution_note, "resolution_note", 300),
+                         "forecast_probability": original.payload["probability"],
+                         "baseline_probability": original.payload["baseline_probability"],
+                         "forecast_event_hash": original.event_hash},
+            )
+        except sqlite3.IntegrityError as exc:
+            raise OmniBrainValidationError("forecast_already_resolved") from exc
 
     def forecast_metrics(self) -> dict[str, Any]:
         events = self.journal.list_events(limit=1000)
@@ -305,6 +311,7 @@ def review_run(*, envelope: EvidenceEnvelope, independent_review_complete: bool,
                strategy_validation_required: bool = False,
                out_of_sample_pass: bool = False,
                cost_model_complete: bool = False) -> tuple[ReviewDisposition, tuple[str, ...]]:
+    envelope = EvidenceEnvelope.from_mapping(envelope.to_dict())
     assessment = ReviewAssessment(
         source_ids=envelope.source_ids, evidence_ids=envelope.evidence_ids,
         dataset_hash=envelope.dataset_hash, as_of_utc=envelope.as_of_utc,
