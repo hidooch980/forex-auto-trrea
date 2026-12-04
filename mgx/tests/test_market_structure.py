@@ -1,0 +1,43 @@
+import unittest
+from mgx.market_structure import Candle, MarketStructureError, confirmed_pivots, detect_order_blocks, detect_trendlines, validate_candles
+
+def make_rows(highs, lows, opens=None, closes=None):
+    opens = opens or [(h+l)/2 for h,l in zip(highs,lows)]
+    closes = closes or opens
+    return [Candle(f"2026-01-01T00:{i:02d}:00Z",o,h,l,c,100)
+            for i,(h,l,o,c) in enumerate(zip(highs,lows,opens,closes))]
+
+class MarketStructureTests(unittest.TestCase):
+    def test_pivot_confirmation_waits_for_right_window(self):
+        rows = make_rows([10,11,15,12,11,10],[8,9,10,9,8,7])
+        peak = next(p for p in confirmed_pivots(rows,left=1,right=2) if p.kind=="high")
+        self.assertEqual((peak.index,peak.confirmed_index),(2,4))
+
+    def test_trendline_candidates_never_become_trade_signals(self):
+        rows = make_rows([11,12,11,13,12,14,13,15],[8,7,8,8,9,9,10,10])
+        lines = detect_trendlines(rows,left=1,right=1,tolerance_fraction=0.03)
+        self.assertTrue(all(x["is_trade_signal"] is False for x in lines))
+        self.assertTrue(all("validated_by_third_touch" in x for x in lines))
+
+    def test_invalid_ohlc_rejected(self):
+        rows = make_rows([10,11,12,13,14],[8,9,10,11,12])
+        rows[2] = Candle(rows[2].timestamp_utc,10,9,8,10,1)
+        with self.assertRaises(MarketStructureError): validate_candles(rows)
+
+    def test_naive_timestamp_rejected(self):
+        rows = make_rows([10,11,12,13,14],[8,9,10,11,12])
+        rows[0] = Candle("2026-01-01T00:00:00",9,10,8,9,1)
+        with self.assertRaises(MarketStructureError): validate_candles(rows)
+
+    def test_order_block_output_is_research_only(self):
+        rows = make_rows([10,11,15,12,11,10,16,15,14],[8,9,10,9,8,7,11,10,9],
+                         [9,10,11,11,10,9,12,14,13],[9.5,10.5,14,10,9,8,15,13,12])
+        result = detect_order_blocks(rows,pivot_left=1,pivot_right=1,lookback=5)
+        self.assertTrue(all(x["is_trade_signal"] is False for x in result))
+        self.assertTrue(all(x["status"] in {"invalidated","mitigated","unmitigated"} for x in result))
+
+    def test_tolerance_is_bounded(self):
+        rows = make_rows([10,11,12,13,14],[8,9,10,11,12])
+        with self.assertRaises(MarketStructureError): detect_trendlines(rows,tolerance_fraction=0.5)
+
+if __name__ == "__main__": unittest.main()
