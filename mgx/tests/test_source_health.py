@@ -125,6 +125,12 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.assertEqual(status.state, "NO_OBSERVATION")
         self.assertEqual(status.observation_count, 0)
 
+    def test_unreviewed_source_never_becomes_health_eligible(self):
+        self.register(source(status=SourceStatus.REGISTERED_UNVERIFIED))
+        self.observe()
+        status = self.store.health("feed-a", as_of_utc="2026-12-05T00:00:05Z")
+        self.assertEqual(status.state, "SOURCE_UNREVIEWED")
+
     def test_recent_success_is_reported_not_claimed_live(self):
         self.register()
         self.observe()
