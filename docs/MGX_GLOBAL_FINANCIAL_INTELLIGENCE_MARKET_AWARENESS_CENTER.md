@@ -59,7 +59,7 @@ FreshnessPolicy is category-specific. There is deliberately no universal "live" 
 
 Supported states: VALID, VALID_WITH_WARNING, STALE, INCOMPLETE, CONFLICTED, INVALID and UNVERIFIED.
 
-assess_record checks timestamp order, freshness, source/category match, disabled/unreviewed source and rights/cost uncertainty.
+assess_record checks timestamp order, freshness, source/category match, disabled/unreviewed source and rights/cost uncertainty. A source contract is mandatory for a record to pass; calling the assessor without a registered/reviewed source returns UNVERIFIED.
 
 fuse_evidence:
 - rejects missing policy, stale, future, incomplete, conflicted, invalid and unverified evidence;
@@ -88,7 +88,7 @@ GitHub Actions runs deterministic tests and can package offline artifacts. It is
 
 ## Acceptance and tests
 
-Dedicated tests cover the 20-domain registry, source validation, reviewed/unreviewed/disabled states, cost uncertainty, timestamp ordering, freshness, future data, finite JSON, source/category mismatch, duplicate IDs, market-scope separation, conflict detection, deterministic hashes and warning propagation.
+Dedicated tests cover the 20-domain registry, source validation, reviewed/unreviewed/disabled states, cost uncertainty, timestamp ordering, freshness, future data, finite JSON, source/category mismatch, duplicate IDs, explicit market scope, market-scope separation, cross-source time alignment, same-source time-series movement, conflict detection, deterministic hashes and warning propagation.
 
 ## Known gaps / next phases
 
