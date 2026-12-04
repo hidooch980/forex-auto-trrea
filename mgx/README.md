@@ -28,6 +28,8 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `authority.py`: least-privilege role/action policy for research, review, veto, audit and operations. Owner-gated actions fail closed until an authenticated approval adapter is integrated; generic research approval and live orders are denied.
 - `trusted_assistants.py`: 16 specialist assistant blueprints with explicit read/write scopes, evidence requirements, prohibitions, independent veto separation and no approval/execution rights.
 - `financial_advisory.py`: 16-role financial advisory council blueprint covering financial planning, IPS, asset allocation, macro/FX, equities, rates, commodities, digital assets, portfolio risk, tax/regulatory context, suitability and governance. It is research-only and cannot approve or execute.
+- `governance_control_plane.py`: 14 capability blueprints, role-scoped research authority, independent veto and canonical owner/control-domain synchronization.
+- `phase2_services.py`: offline asset lifecycle, gross portfolio exposure, deterministic stress scenarios, execution-cost estimation, model-risk lifecycle and provenance-first research library.
 - `tests/`: deterministic synthetic fixtures; no real market data.
 
 ## Governance integration contract
@@ -97,24 +99,19 @@ python -m unittest discover -s mgx/tests -v
 
 No credentials, network calls, paid subscriptions, external services or live orders are used by this package.
 
-
 Financial advisory governance and legacy retirement plan: `docs/MGX_FINANCIAL_ADVISORY_AND_LEGACY_RATIONALIZATION.md`.
-
 
 ## Critical approval boundary remediation
 
 See `docs/MGX_CRITICAL_APPROVAL_BOUNDARY_REMEDIATION_2026-12-04.md`. Caller-supplied approval booleans and self-asserted reviewer roles can no longer produce owner-gated authorization or an APPROVED registry state. Production identity/authentication and end-to-end boundary integration remain outstanding.
 
-
 Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
-
 
 ## Financial Market Ecosystem v2
 
 - `financial_market_ecosystem.py`: seven-institution target blueprint, twelve-hall taxonomy and twenty cross-cutting control domains.
 - `tests/test_financial_market_ecosystem.py`: structural contract tests. This is target architecture, not deployed market infrastructure.
 - Full charter: `docs/MGX_FINANCIAL_MARKET_ECOSYSTEM_V2.md`.
-
 
 ## Governance & Financial Intelligence Control Plane — Phase 1
 
@@ -123,3 +120,11 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - `tests/test_governance_control_plane.py`: deterministic policy and separation-of-duties tests.
 - Charter: `docs/MGX_GOVERNANCE_FINANCIAL_INTELLIGENCE_CONTROL_PLANE.md`.
 - These are structural service contracts only. Identity authentication, signed approval tokens, API/worker/UI/EA integration, protected production storage, real data providers and live execution remain unimplemented. Live orders and sensitive actions remain denied.
+
+
+## Phase 2 — Offline Financial Intelligence Services
+
+- `phase2_services.py`: asset lifecycle state machine with hash-chained transitions and three activation gates; gross portfolio exposure aggregation; deterministic scenario shocks; transparent spread/commission/slippage/impact estimates; model-risk lifecycle with independent review and shadow-only ceiling; append-only provenance-first research catalogue.
+- `tests/test_phase2_services.py`: regression tests for lifecycle safety, gross exposure, scenario arithmetic, execution-cost math, model validation and research provenance.
+- Charter: `docs/MGX_PHASE2_OFFLINE_FINANCIAL_INTELLIGENCE_SERVICES.md`.
+- All services are deterministic and offline. No external market feed, broker, account, hosted database, payment, custody, settlement, order route or live model is enabled. Production persistence, authenticated identities, source adapters and end-to-end UI/API/EA integration remain separate gates.

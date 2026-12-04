@@ -2,7 +2,7 @@
 
 ## Release classification
 Current target: GitHub-only source package + local MetaTrader 5 Expert Advisor.
-Current evidence level: source implemented; latest EA source and Strategy Arena tests are committed. The MGX MT5 EA Source Validation workflow passed on commit `a91ae2235727aaf3a057e6e2a83d59740db383e7`; project-wide Python checks passed on current branch head 5e552ab5398c6f170b39244855c48c4077b019ef. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
+Current evidence level: source implemented; latest EA source and Strategy Arena tests are committed. The MGX MT5 EA Source Validation workflow passed on commit `f29a3c3b001f8f051fe291dac68494cc098f64f3`; project-wide Python checks and the MGX registry tests also passed on the same commit. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
 
 ## Gate matrix
 
@@ -16,11 +16,6 @@ Current evidence level: source implemented; latest EA source and Strategy Arena 
 | G5 Independent risk/security review | Review of sizing, account-wide caps, order states and recovery | Not run |
 | G6 Release packaging | Exact source revision, checksum, release notes; EX5 only if compiler evidence exists | Source ZIP only |
 | G7 Live enablement | Explicit owner approval after G0-G6 and broker-specific checks | Disabled |
-
-## Broker Intelligence module
-- Provider-neutral due-diligence engine and synthetic unit tests added in mgx/brokers.py.
-- Current scope: supplied evidence validation, criterion-specific source types, weighted score + coverage, stale-evidence handling, hard-stop states and a disabled MT5 handoff contract.
-- No live broker dossiers, account connections, real broker ranking or EA integration are claimed.
 
 ## Additional research module
 - Offline Strategy Arena accepts normalized closed-trade CSV, calculates net expectancy/R, profit factor, realized drawdown and tail R, and always remains research-only. Synthetic unit tests are included. It does not execute trades or auto-promote a strategy.
