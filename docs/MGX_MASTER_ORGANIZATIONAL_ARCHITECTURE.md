@@ -217,3 +217,16 @@ No engine in this architecture grants order execution, changes risk limits, or a
 MIEDS is the canonical evidence collection and entry-discovery layer. Its implementation and release boundaries are specified in [MGX MIEDS](MGX_MIEDS_MARKET_INTELLIGENCE_ENTRY_DISCOVERY.md), with deterministic contracts in `mgx/mieds.py`. It reuses existing data ingestion, quality, market structure, chart geometry, broker, risk, prop-compliance, OMNIBRAIN and Phase 3 journal services. It must not create parallel market feeds, geometry, risk ledgers or execution engines.
 
 MIEDS may produce a directional research opportunity and a price-level map only when the levels and transaction costs are supplied by validated, point-in-time evidence. It now includes a read-only adapter from accepted local Phase 3 MT5 quote events (requiring explicit broker-symbol/contract/rights mapping), stricter quote/MTF/currency/score gates, and a deterministic opportunity scanner that ranks only fresh candidates with confirmed triggers and passed risk/prop gates. It does not connect to a live terminal or create a continuous feed, fabricate quotes, infer unavailable contract values, or grant order authority. Missing evidence yields INSUFFICIENT_DATA / WAIT / NO_TRADE. Independent D12 and prop/risk veto precedence remains mandatory. The 15 Supreme Entry Council seats are role contracts, not deployed autonomous agents.
+
+
+---
+
+## MGX Real & Prop Account Survival Intelligence
+
+The account-protection control plane is an independent cross-cutting hard gate, not a seventeenth research engine and not a replacement for the existing portfolio-risk or prop-compliance domains. Its contract and limitations are specified in [MGX Real & Prop Account Survival Intelligence](MGX_REAL_PROP_ACCOUNT_SURVIVAL_INTELLIGENCE.md), with implementation in mgx/account_survival.py.
+
+Every account is independently registered and pinned to its own account policy/ruleset. The account Digital Twin evaluates daily and maximum drawdown, timezone/reset boundaries, equity/balance basis, floating P&L, open risk, margin, position size, correlation buckets and payout eligibility. Real accounts without an explicit risk policy and Prop accounts without a fresh, version-pinned rule contract are blocked from new risk.
+
+Precedence is absolute: MIEDS/strategy/entry councils may propose; account survival, portfolio risk and prop compliance independently evaluate; any hard stop blocks; D12 independent veto remains non-overridable; only then may a trusted human review be requested. No approval status is an execution instruction. Emergency pause of new orders is separate from any separately reviewed emergency close; automatic liquidation is disabled.
+
+Current implementation is offline and accepts caller-supplied account snapshots. It does not connect to a broker/MT5 terminal, authenticate official rule sources, or send/cancel/modify/close orders. The Phase 3 account twin journal is local. Live execution remains disabled.
