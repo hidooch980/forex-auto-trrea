@@ -62,14 +62,19 @@ class MGXLocalStore:
             backup_conn.close()
             source_conn.close()
         with sqlite3.connect(destination) as conn:
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
             triggers = {row[0] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger'"
             )}
+        if integrity != "ok":
+            raise ValueError("source_registry_backup_sqlite_integrity_failed")
         if not {"source_events_no_update", "source_events_no_delete"}.issubset(triggers):
             raise ValueError("source_registry_backup_missing_append_only_triggers")
         snapshot = PersistentSourceRegistry(destination)
         if not snapshot.verify():
             raise ValueError("source_registry_backup_chain_invalid")
+        with Path(destination).open("rb") as stream:
+            os.fsync(stream.fileno())
         return snapshot.event_count, snapshot.head_hash
 
     @classmethod
@@ -88,9 +93,12 @@ class MGXLocalStore:
 
         phase3 = verify_phase3_backup(phase3_path)
         with sqlite3.connect(source_path) as conn:
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
             triggers = {row[0] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger'"
             )}
+        if integrity != "ok":
+            raise ValueError("source_registry_backup_sqlite_integrity_failed")
         if not {"source_events_no_update", "source_events_no_delete"}.issubset(triggers):
             raise ValueError("source_registry_backup_missing_append_only_triggers")
         source = PersistentSourceRegistry(source_path)
@@ -219,7 +227,12 @@ class MGXLocalStore:
             target.unlink(missing_ok=True)
             source_target.unlink(missing_ok=True)
             raise
-        restored = cls(target)
-        if not restored.verify().valid:
-            raise ValueError("restored_local_store_integrity_failed")
-        return restored, report
+        try:
+            restored = cls(target)
+            if not restored.verify().valid:
+                raise ValueError("restored_local_store_integrity_failed")
+            return restored, report
+        except Exception:
+            target.unlink(missing_ok=True)
+            source_target.unlink(missing_ok=True)
+            raise
