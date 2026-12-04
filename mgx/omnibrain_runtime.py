@@ -181,7 +181,7 @@ class OmniBrainCoordinator:
                  "supporting_department_ids": list(d.supporting_department_ids),
                  "required_evidence": list(d.evidence_contract),
                  "deliverables": list(d.deliverables),
-                 "hard_stops": list(d.hard_stops)}
+                 "hard_stops": list(d.hard_stops), "status": "PENDING"}
                 for d in ordered
             ],
             "mandatory_review_roles": ["independent_critic", "risk_veto_officer", "human_owner"],
@@ -226,6 +226,58 @@ class OmniBrainCoordinator:
             payload={"run_id": run_id, "desk_id": desk_id,
                      "evidence_ids": list(evidence), "result": result,
                      "limitations": list(limits), "execution_allowed": False},
+        )
+
+    def update_desk_status(self, *, run_id: str, desk_id: str, status: str,
+                           transition_id: str, actor_ref: str, recorded_at_utc: str,
+                           note: str) -> StoredEvent:
+        run_id = _required_text(run_id, "run_id", 150)
+        transition_id = _required_text(transition_id, "transition_id", 150)
+        status = _required_text(status, "status", 20).upper()
+        note = _required_text(note, "note", 500)
+        actor_ref = _required_text(actor_ref, "actor_ref")
+        recorded_at_utc = _utc(recorded_at_utc)
+        if status not in {"IN_PROGRESS", "BLOCKED", "COMPLETED"}:
+            raise OmniBrainValidationError("unsupported_desk_status")
+        if desk_id not in self._desks:
+            raise OmniBrainValidationError("unknown_desk_id")
+        events = self._all_events()
+        existing_transition = [e for e in events if e.event_id == f"omnibrain-status:{transition_id}"]
+        if existing_transition:
+            event = existing_transition[0]
+            expected = {"run_id": run_id, "desk_id": desk_id, "status": status, "note": note}
+            if event.payload != expected:
+                raise OmniBrainValidationError("transition_id_reused_with_different_request")
+            return event
+        plans = [e for e in events if e.event_type == "omnibrain_run"
+                 and e.payload.get("run_id") == run_id]
+        if len(plans) != 1:
+            raise OmniBrainValidationError("research_run_not_found_or_ambiguous")
+        assignments = {item["desk_id"] for item in plans[0].payload.get("desk_assignments", [])}
+        if desk_id not in assignments:
+            raise OmniBrainValidationError("desk_not_assigned_to_research_run")
+        history = [e for e in events if e.event_type == "omnibrain_task_status"
+                   and e.payload.get("run_id") == run_id and e.payload.get("desk_id") == desk_id]
+        current = history[-1].payload["status"] if history else "PENDING"
+        allowed = {
+            "PENDING": {"IN_PROGRESS", "BLOCKED"},
+            "IN_PROGRESS": {"COMPLETED", "BLOCKED"},
+            "BLOCKED": {"IN_PROGRESS"},
+            "COMPLETED": set(),
+        }
+        if status not in allowed[current]:
+            raise OmniBrainValidationError(f"invalid_status_transition:{current}_to_{status}")
+        if status == "COMPLETED" and not any(
+            e.event_type == "omnibrain_desk_output" and e.payload.get("run_id") == run_id
+            and e.payload.get("desk_id") == desk_id for e in events
+        ):
+            raise OmniBrainValidationError("desk_output_required_before_completion")
+        return self.journal.append(
+            event_id=f"omnibrain-status:{transition_id}",
+            event_type="omnibrain_task_status", subject_id=run_id,
+            actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
+            idempotency_key=f"omnibrain-status:{transition_id}",
+            payload={"run_id": run_id, "desk_id": desk_id, "status": status, "note": note},
         )
 
     def record_forecast(self, *, forecast_id: str, subject_id: str, actor_ref: str,
@@ -312,9 +364,20 @@ class OmniBrainCoordinator:
         events = self.journal.list_events(limit=1000)
         runs = [e for e in events if e.event_type == "omnibrain_run"]
         outputs = [e for e in events if e.event_type == "omnibrain_desk_output"]
+        status_events = [e for e in events if e.event_type == "omnibrain_task_status"]
+        latest_status = {}
+        for event in status_events:
+            latest_status[(event.payload["run_id"], event.payload["desk_id"])] = event.payload["status"]
+        task_counts = {"PENDING": 0, "IN_PROGRESS": 0, "BLOCKED": 0, "COMPLETED": 0}
+        for plan in runs:
+            for assignment in plan.payload.get("desk_assignments", []):
+                key = (plan.payload["run_id"], assignment["desk_id"])
+                state = latest_status.get(key, "PENDING")
+                task_counts[state] = task_counts.get(state, 0) + 1
         return {
             "registry": {"desk_count": len(COMMAND_DESKS), "desk_ids": [d.desk_id for d in COMMAND_DESKS]},
             "run_count": len(runs), "desk_output_count": len(outputs),
+            "task_counts": task_counts,
             "forecast_metrics": self.forecast_metrics(),
             "journal_chain_valid": self.journal.verify(),
             "agents_deployed": False, "market_data_connected": False,
