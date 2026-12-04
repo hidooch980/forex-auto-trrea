@@ -146,6 +146,22 @@ class MIEDSDataTests(unittest.TestCase):
             compare_quotes((q,q),reference_source_id="feed-a",
                 now_utc="2026-12-04T10:00:02Z",max_age_seconds=5,max_deviation_bps=2)
 
+    def test_invalid_or_unvalidated_score_fails_closed(self):
+        for score in (OpportunityScore(None,"UNVALIDATED_BASELINE",()),
+                      OpportunityScore(101,"UNVALIDATED_BASELINE",()),
+                      OpportunityScore(99,"CALIBRATED",())):
+            result=final_decision(data_verdict=DataVerdict.PASS,score=score,
+                trigger_confirmed=True,risk_gate="APPROVED",prop_gate="APPROVED",
+                material_conflict=False)
+            self.assertEqual(result,FinalDecision.INSUFFICIENT_DATA)
+
+    def test_risk_veto_precedes_unverified_prop_rule(self):
+        score=OpportunityScore(99,"UNVALIDATED_BASELINE",())
+        result=final_decision(data_verdict=DataVerdict.PASS,score=score,
+            trigger_confirmed=True,risk_gate="VETO",prop_gate="RULE_UNVERIFIED",
+            material_conflict=False)
+        self.assertEqual(result,FinalDecision.REJECT)
+
     def test_unverified_prop_rules_have_explicit_disposition(self):
         score=OpportunityScore(99,"UNVALIDATED_BASELINE",())
         result=final_decision(data_verdict=DataVerdict.PASS,score=score,
