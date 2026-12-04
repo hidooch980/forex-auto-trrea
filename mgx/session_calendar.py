@@ -53,33 +53,43 @@ class SessionDefinition:
     close_fold: int | None = None
 
     def validate(self) -> None:
-        if not self.session_id.strip() or not self.version.strip():
+        if (not isinstance(self.session_id, str) or not self.session_id.strip()
+                or not isinstance(self.version, str) or not self.version.strip()):
             raise SessionCalendarError("session_id_and_version_required")
+        if not isinstance(self.timezone_name, str) or not self.timezone_name.strip():
+            raise SessionCalendarError("iana_timezone_required")
         try:
             zone = ZoneInfo(self.timezone_name)
-        except (ZoneInfoNotFoundError, TypeError) as exc:
+        except (ZoneInfoNotFoundError, TypeError, ValueError) as exc:
             raise SessionCalendarError("iana_timezone_required") from exc
-        if not self.weekdays or len(set(self.weekdays)) != len(self.weekdays):
+        if not isinstance(self.weekdays, tuple) or not self.weekdays:
+            raise SessionCalendarError("weekdays_must_be_nonempty_tuple")
+        if len(set(self.weekdays)) != len(self.weekdays):
             raise SessionCalendarError("weekdays_must_be_nonempty_and_unique")
         if any(isinstance(day, bool) or not isinstance(day, int) or day not in range(7) for day in self.weekdays):
             raise SessionCalendarError("weekday_out_of_range")
-        if self.open_fold not in (None, 0, 1) or self.close_fold not in (None, 0, 1):
+        if (isinstance(self.open_fold, bool) or isinstance(self.close_fold, bool)
+                or self.open_fold not in (None, 0, 1)
+                or self.close_fold not in (None, 0, 1)):
             raise SessionCalendarError("dst_fold_must_be_none_zero_or_one")
         opening, closing = _parse_time(self.open_local), _parse_time(self.close_local)
+        if not isinstance(self.holidays, tuple):
+            raise SessionCalendarError("holidays_must_be_tuple")
         try:
             holiday_dates = tuple(date.fromisoformat(item) for item in self.holidays)
         except (TypeError, ValueError) as exc:
             raise SessionCalendarError("holiday_must_be_iso_date") from exc
+        if any(not isinstance(item, str) or date.fromisoformat(item).isoformat() != item
+               for item in self.holidays):
+            raise SessionCalendarError("holiday_must_use_yyyy_mm_dd")
         if len(set(holiday_dates)) != len(holiday_dates):
             raise SessionCalendarError("duplicate_holiday")
-        # Validate representative ordinary dates; DST boundaries are checked
-        # at evaluation time for the actual calendar date.
-        _local_boundary(date(2026, 1, 5), opening, zone, self.open_fold)
-        _local_boundary(date(2026, 1, 5), closing, zone, self.close_fold)
+        # DST boundary validity is date-specific and is checked only when
+        # evaluating an actual scheduled session date.
 
     def is_open(self, as_of: datetime) -> bool:
         self.validate()
-        if as_of.tzinfo is None or as_of.utcoffset() is None:
+        if not isinstance(as_of, datetime) or as_of.tzinfo is None or as_of.utcoffset() is None:
             raise SessionCalendarError("as_of_must_be_timezone_aware")
         zone = ZoneInfo(self.timezone_name)
         instant = as_of.astimezone(timezone.utc)
@@ -107,13 +117,16 @@ class SessionSnapshot:
 
 
 def evaluate_sessions(definitions: Iterable[SessionDefinition], as_of: datetime) -> SessionSnapshot:
-    if as_of.tzinfo is None or as_of.utcoffset() is None:
+    if not isinstance(as_of, datetime) or as_of.tzinfo is None or as_of.utcoffset() is None:
         raise SessionCalendarError("as_of_must_be_timezone_aware")
     instant = as_of.astimezone(timezone.utc)
     opened = []
     versions = []
     seen = set()
     for definition in definitions:
+        if not isinstance(definition, SessionDefinition):
+            raise SessionCalendarError("definitions_must_be_session_definitions")
+        definition.validate()
         if definition.session_id in seen:
             raise SessionCalendarError("duplicate_session_id")
         seen.add(definition.session_id)
