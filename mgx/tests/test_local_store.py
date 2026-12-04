@@ -93,6 +93,25 @@ class MGXLocalStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing_append_only_triggers"):
             MGXLocalStore.verify_backup(backup)
 
+    def test_backup_verification_rejects_source_hash_chain_tampering(self):
+        self.populate()
+        backup = self.root / "chain-tampered-backup"
+        self.store.create_backup(backup)
+        conn = sqlite3.connect(backup / "source_registry.sqlite3")
+        try:
+            conn.execute("DROP TRIGGER source_events_no_update")
+            conn.execute("UPDATE source_events SET payload_json='{}' WHERE sequence=1")
+            conn.execute("""
+                CREATE TRIGGER source_events_no_update
+                BEFORE UPDATE ON source_events
+                BEGIN SELECT RAISE(ABORT, 'source event log is append-only'); END
+            """)
+            conn.commit()
+        finally:
+            conn.close()
+        with self.assertRaisesRegex(ValueError, "source_registry_backup_chain_invalid"):
+            MGXLocalStore.verify_backup(backup)
+
     def test_strict_gfimac_entry_point_always_enforces_source_health(self):
         with patch("mgx.gfimac.fuse_evidence", return_value="fused") as fuse:
             result = self.store.fuse_gfimac_evidence(
