@@ -115,3 +115,10 @@ No live market feed, broker/account connection, authenticated owner approval ser
 MIEDS (`mgx/mieds.py`) is the canonical market-intelligence and entry-discovery consumer layer. It consumes validated market observations, existing market-structure and chart-geometry findings, regime/fundamental/volume evidence when available, and existing broker/risk/prop reviews. It does not duplicate any of those engines. See [MIEDS specification](MGX_MIEDS_MARKET_INTELLIGENCE_ENTRY_DISCOVERY.md).
 
 MIEDS opportunity scoring is a transparent unvalidated baseline until walk-forward and frozen out-of-sample calibration. Its current final-decision helper never emits BUY/SELL instructions; it returns research dispositions only. Price levels and cost inputs must be supplied from validated evidence, never generated to fill missing data. Supreme Entry Council seats are blueprints, not active autonomous agents.
+
+
+## Account survival hard-gate integration
+
+MGX Real & Prop Account Survival Intelligence is a separate cross-cutting control plane, not an additional item in the 16-engine research registry. MIEDS and all strategy engines are proposal sources only. Account-level daily/max drawdown, margin, exposure, account-specific risk policy, prop rules and emergency lock are evaluated independently before a human review can be requested. Details and current release limits are specified in [MGX Real & Prop Account Survival Intelligence](MGX_REAL_PROP_ACCOUNT_SURVIVAL_INTELLIGENCE.md).
+
+The offline implementation is in mgx/account_survival.py and persists account twin snapshots to the existing Phase 3 journal. It does not add a broker connection or order path. An account decision marked APPROVED is still human-review-only and never authorizes execution.
