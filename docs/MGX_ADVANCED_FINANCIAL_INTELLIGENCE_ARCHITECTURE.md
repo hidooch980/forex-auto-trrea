@@ -14,7 +14,7 @@ MGX shall have one canonical financial-intelligence pipeline and one registry of
 | PROP | Prop Firm Intelligence | Prop Compliance | FTMO compliance, behavior guard | Partial; general rule packs missing |
 | SUPREME | Supreme Financial Council | OMNIBRAIN | OMNIBRAIN; PR #16 pre-trade council candidate | Partial; PR #16 remains separate Draft |
 | REGIME | Market Regime Detection | Quant Research | analysis units, analytics | Partial; calibrated regime model missing |
-| OPPORTUNITY | Global Opportunity Scanner | World Intelligence | asset registry, market halls, OMNIBRAIN routing | Not implemented as scanner |
+| OPPORTUNITY | Global Opportunity Scanner | World Intelligence | MIEDS deterministic scanner, asset registry, market halls, OMNIBRAIN routing | Partial; candidate ranking and hard stops exist, but universe scheduling, live source orchestration and validated scores are missing |
 | SELECTOR | Adaptive Strategy Selector | Strategy Validation | execution lab, model-risk lifecycle, ensemble modules | Not implemented as governed selector |
 | MONTECARLO | Monte Carlo & Scenario Lab | Scenario War Room | deterministic Phase 2 scenario engine | Partial; stochastic Monte Carlo missing |
 | BROKER | Broker Intelligence | Broker Intelligence | mgx/brokers.py, execution lab, broker directory | Partial; supplied-evidence only |
