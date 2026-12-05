@@ -149,6 +149,59 @@ class ResearchPipelineTests(unittest.TestCase):
         self.assertTrue(result.human_approval_required)
         self.assertFalse(result.execution_allowed)
 
+    def test_strategy_and_council_gates_must_be_explicitly_enabled(self):
+        report = evaluate_research_pipeline(
+            scan(), (opportunity(),),
+            fusion_by_opportunity_id={"opp-1": fusion()},
+            research_packets_by_opportunity_id={"opp-1": packet()},
+        )
+        self.assertEqual(
+            report.evaluations[0].gate_result.disposition,
+            ResearchDisposition.INSUFFICIENT_DATA,
+        )
+        self.assertIn(
+            "strategy_validation_gate_not_enabled",
+            report.evaluations[0].gate_result.reasons,
+        )
+
+    def test_missing_strategy_report_fails_closed_when_required(self):
+        report = evaluate_research_pipeline(
+            scan(), (opportunity(),),
+            fusion_by_opportunity_id={"opp-1": fusion()},
+            research_packets_by_opportunity_id={"opp-1": packet()},
+            require_strategy_validation=True,
+            strategy_validation_reports={},
+            require_pre_trade_council=True,
+            pre_trade_council_envelopes={"opp-1": council_envelope()},
+        )
+        self.assertEqual(
+            report.evaluations[0].gate_result.disposition,
+            ResearchDisposition.INSUFFICIENT_DATA,
+        )
+        self.assertIn(
+            "strategy_validation_report_missing",
+            report.evaluations[0].gate_result.reasons,
+        )
+
+    def test_missing_council_report_fails_closed_when_required(self):
+        report = evaluate_research_pipeline(
+            scan(), (opportunity(),),
+            fusion_by_opportunity_id={"opp-1": fusion()},
+            research_packets_by_opportunity_id={"opp-1": packet()},
+            require_strategy_validation=True,
+            strategy_validation_reports={"opp-1": strategy_validation_report()},
+            require_pre_trade_council=True,
+            pre_trade_council_envelopes={},
+        )
+        self.assertEqual(
+            report.evaluations[0].gate_result.disposition,
+            ResearchDisposition.INSUFFICIENT_DATA,
+        )
+        self.assertIn(
+            "pre_trade_council_envelope_missing",
+            report.evaluations[0].gate_result.reasons,
+        )
+
     def test_missing_fusion_fails_closed(self):
         result = self.evaluate(research_packet=packet())
         self.assertEqual(result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
