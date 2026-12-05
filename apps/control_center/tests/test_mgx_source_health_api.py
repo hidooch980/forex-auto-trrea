@@ -17,14 +17,23 @@ def make_request(role: str, method: str = "GET", monkeypatch=None):
         "a-long-test-password-2026", account_role,
     )
     token, csrf, _ = auth.create_session(user["id"])
-    if role == "admin":
-        if monkeypatch is None:
-            raise AssertionError("admin test request requires isolated auth override")
-        monkeypatch.setattr(
-            auth, "get_session",
-            lambda supplied: ({"id": user["id"], "username": user["username"], "role": "admin"}, csrf)
-            if supplied == token else None,
-        )
+    if monkeypatch is not None:
+        if not hasattr(monkeypatch, "_mgx_admin_sessions"):
+            original_get_session = auth.get_session
+            admin_sessions = {}
+            def get_test_session(supplied):
+                if supplied in admin_sessions:
+                    return admin_sessions[supplied]
+                return original_get_session(supplied)
+            monkeypatch.setattr(auth, "get_session", get_test_session)
+            monkeypatch._mgx_admin_sessions = admin_sessions
+        if role == "admin":
+            monkeypatch._mgx_admin_sessions[token] = {
+                "user": {"id": user["id"], "username": user["username"], "role": "admin"},
+                "csrf": csrf,
+            }
+    elif role == "admin":
+        raise AssertionError("admin test request requires isolated auth override")
     return type("Request", (), {
         "cookies": {"forex_session": token},
         "headers": {"x-csrf-token": csrf},
