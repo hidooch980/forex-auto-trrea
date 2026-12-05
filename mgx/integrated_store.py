@@ -152,7 +152,7 @@ class MGXIntegratedStore:
         )
         from mgx.research_pipeline import ResearchPipelineReport
         from mgx.strategy_validation import (
-            StrategyValidationReport,
+            StrategyValidationReport, ValidationDisposition,
             assert_no_execution_authority as assert_no_strategy_execution_authority,
             verify_strategy_validation_report,
         )
@@ -186,6 +186,9 @@ class MGXIntegratedStore:
                     raise IntegratedStoreError("pre_trade_council_envelope_integrity_invalid")
 
             if item.gate_result.disposition is ResearchDisposition.READY_FOR_HUMAN_REVIEW:
+                if (strategy is not None
+                        and strategy.disposition is not ValidationDisposition.PASS_FOR_HUMAN_REVIEW):
+                    raise IntegratedStoreError("ready_research_strategy_validation_not_passed")
                 if strategy is None or council is None:
                     raise IntegratedStoreError("ready_research_requires_strategy_and_council_reports")
                 if (council.proposal.proposal_id != item.opportunity_id

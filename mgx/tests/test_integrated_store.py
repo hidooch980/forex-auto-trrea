@@ -4,6 +4,7 @@ import sqlite3
 from dataclasses import replace
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from mgx.financial_intelligence_architecture import (
@@ -15,6 +16,7 @@ from mgx.mieds import (
     build_entry_map,
 )
 from mgx.source_health import ObservationOutcome
+from mgx.strategy_validation import StrategyValidationReport, ValidationDisposition
 from mgx.integrated_store import (
     IntegratedStoreError,
     MGXIntegratedStore,
@@ -243,6 +245,35 @@ class IntegratedStoreTests(unittest.TestCase):
                 event_id="forged-ready-run",
                 idempotency_key="forged-ready-run",
             )
+
+        failed_strategy = StrategyValidationReport(
+            strategy_id="strategy-v1",
+            strategy_version_hash="d" * 64,
+            instrument_id="EURUSD",
+            as_of_utc="2026-12-05T00:00:10Z",
+            disposition=ValidationDisposition.REJECT,
+            reasons=("holdout_validation_failed",),
+            fold_count=1,
+            out_of_sample_metrics=(),
+            frozen_holdout_metrics=None,
+            dataset_ids=("dataset-1",),
+            source_ids=("feed-a",),
+            evidence_ids=("e-feed-a",),
+            dataset_manifest_hash="e" * 64,
+            report_hash="f" * 64,
+        )
+        failed_item = replace(item, strategy_validation=failed_strategy)
+        forged_failed_strategy = replace(report, evaluations=(failed_item,))
+        with patch("mgx.strategy_validation.verify_strategy_validation_report", return_value=True):
+            with self.assertRaisesRegex(
+                IntegratedStoreError, "ready_research_strategy_validation_not_passed",
+            ):
+                self.store.persist_research_pipeline_report(
+                    forged_failed_strategy, actor_ref="test-operator",
+                    recorded_at_utc="2026-12-05T00:00:32Z",
+                    event_id="forged-failed-strategy-run",
+                    idempotency_key="forged-failed-strategy-run",
+                )
 
     def test_integrated_research_pipeline_rejects_caller_health_override(self):
         with self.assertRaisesRegex(IntegratedStoreError, "store_managed"):
