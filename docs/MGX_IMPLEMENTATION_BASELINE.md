@@ -93,3 +93,12 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - General research callers may still use the non-account pipeline; this is not account approval. The account context is caller-supplied, not fetched from a broker or independently authenticated.
 - `TradePermissionGateway` is not invoked because no typed trade proposal exists in this research stage. No position size is authorized and no order path is added. Every result remains human-review-only and execution-disabled.
 - Focused integration tests cover healthy context, missing context, drawdown veto, stale snapshot, malformed provenance, backward compatibility and the IntegratedStore strict entrypoint.
+
+
+## Account decision audit persistence (PR38)
+
+- `MGXIntegratedStore.persist_account_research_report()` stores the complete account-aware research outcome as one append-only `account_guard_decision` event in the canonical Phase 3 journal.
+- Payload includes research disposition/reasons, human approval and execution flags, account ID when known, account source/evidence IDs, dataset hash, Account Twin and GuardResult.
+- One report is one atomic journal append; caller-supplied event/idempotency IDs provide replay protection. The integrated journal is verified before and after persistence.
+- Fail-closed results with missing or malformed account evidence are persisted with explicit null/empty fields, not silently omitted. General research reports without Account Survival evaluation are rejected by this persistence API.
+- `actor_ref` is attribution only. The SQLite hash chain and append-only triggers are locally tamper-evident, not independently anchored or immutable against a privileged filesystem owner. External protected backup, signed identity and independent hash anchoring remain open.
