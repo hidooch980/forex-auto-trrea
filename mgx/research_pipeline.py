@@ -65,6 +65,27 @@ class AccountTradeRequest:
         self.sizing.validate()
         if self.proposal.account_id != profile.account_id:
             raise AccountGuardError("account_trade_request_identity_mismatch")
+        if (not isinstance(self.proposal.order_id, str) or not self.proposal.order_id.strip()
+                or not isinstance(self.proposal.instrument_id, str) or not self.proposal.instrument_id.strip()
+                or self.proposal.side not in {"BUY", "SELL"}
+                or not isinstance(self.proposal.correlation_group, str)
+                or not self.proposal.correlation_group.strip()):
+            raise AccountGuardError("account_trade_proposal_identity_invalid")
+        if not isinstance(self.proposal.trigger_confirmed, bool) or not isinstance(self.proposal.source_data_valid, bool):
+            raise AccountGuardError("account_trade_proposal_flags_invalid")
+        for name in ("requested_volume", "stop_distance_price", "value_per_price_per_lot", "margin_per_lot"):
+            value = getattr(self.proposal, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value <= 0:
+                raise AccountGuardError(f"account_trade_{name}_invalid")
+        for name in ("transaction_cost_per_lot", "commission_per_lot", "swap_per_lot",
+                     "spread_cost_per_lot", "slippage_cost_per_lot"):
+            value = getattr(self.proposal, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
+                raise AccountGuardError(f"account_trade_{name}_invalid")
+        volume_steps = self.proposal.requested_volume / self.sizing.volume_step
+        if (self.proposal.requested_volume < self.sizing.minimum_volume
+                or not math.isclose(volume_steps, round(volume_steps), rel_tol=1e-9, abs_tol=1e-9)):
+            raise AccountGuardError("account_trade_volume_below_minimum_or_off_step")
         if not isinstance(self.account_risk_cap_pct, (int, float)) or isinstance(self.account_risk_cap_pct, bool) or not math.isfinite(float(self.account_risk_cap_pct)) or not 0 < self.account_risk_cap_pct <= 100:
             raise AccountGuardError("account_risk_cap_pct_invalid")
         if not isinstance(self.portfolio_remaining_risk, (int, float)) or isinstance(self.portfolio_remaining_risk, bool) or not math.isfinite(float(self.portfolio_remaining_risk)) or self.portfolio_remaining_risk < 0:
