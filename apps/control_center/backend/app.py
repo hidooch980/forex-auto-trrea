@@ -267,14 +267,14 @@ def mgx_sources(request: Request):
 def mgx_source_health(request: Request, as_of_utc: str):
     require_role(request, "admin", "trader", "analyst", "viewer")
     try:
-        _, states = MGX_STORE.gfimac_snapshot(as_of_utc=as_of_utc)
-        details = {
-            source.source_id: {
-                "state": MGX_STORE.sources.health(source.source_id, as_of_utc=as_of_utc).state,
-                "source_revision": MGX_STORE.sources.health(source.source_id, as_of_utc=as_of_utc).source_revision,
+        registry, states = MGX_STORE.gfimac_snapshot(as_of_utc=as_of_utc)
+        details = {}
+        for _, source in registry.snapshot():
+            status = MGX_STORE.sources.health(source.source_id, as_of_utc=as_of_utc)
+            details[source.source_id] = {
+                "state": status.state,
+                "source_revision": status.source_revision,
             }
-            for _, source in MGX_STORE.sources.snapshot()
-        }
     except (SourceHealthError, GFIMACError, ValueError) as exc:
         raise HTTPException(status_code=400, detail="Invalid as-of timestamp or source registry state.") from exc
     return {
