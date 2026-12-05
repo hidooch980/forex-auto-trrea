@@ -121,6 +121,16 @@ class StrategyValidationTests(unittest.TestCase):
         self.assertEqual(first.report_hash, second.report_hash)
         self.assertEqual(first.dataset_manifest_hash, second.dataset_manifest_hash)
 
+    def test_aggregate_cost_overflow_is_rejected(self):
+        bad = replace(trade("oos-1", 4), spread_cost=1e308,
+                      commission_cost=1e308, swap_cost=1e308)
+        bad_fold = WalkForwardFold(
+            "fold-1", (trade("train-1", 1), trade("train-2", 2)),
+            (trade("validation-1", 3),), (bad, trade("oos-2", 5)),
+        )
+        with self.assertRaisesRegex(StrategyValidationError, "overflow"):
+            validate(folds=(bad_fold,))
+
     def test_future_exit_after_validation_asof_is_rejected(self):
         with self.assertRaisesRegex(StrategyValidationError, "validation_as_of_precedes_dataset_data"):
             validate(as_of_utc="2026-01-06T10:30:00Z")
