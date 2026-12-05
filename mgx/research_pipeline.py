@@ -93,12 +93,27 @@ def evaluate_research_pipeline(
             result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "research_packet_missing")
         else:
             evidence = opportunity.supporting_evidence + opportunity.contradictory_evidence
+            evidence_shape_valid = all(
+                isinstance(row.evidence_id, str) and row.evidence_id.strip()
+                and isinstance(row.source_ids, tuple)
+                and all(isinstance(source_id, str) and source_id.strip() for source_id in row.source_ids)
+                for row in evidence
+            )
             expected_sources = tuple(sorted({
                 source_id for row in evidence for source_id in row.source_ids
-            }))
-            expected_evidence = tuple(sorted({row.evidence_id for row in evidence}))
+            })) if evidence_shape_valid else ()
+            expected_evidence = tuple(sorted({row.evidence_id for row in evidence})) if evidence_shape_valid else ()
+            packet_sources_valid = (
+                isinstance(packet.source_ids, tuple)
+                and all(isinstance(value, str) and value.strip() for value in packet.source_ids)
+            )
+            packet_evidence_valid = (
+                isinstance(packet.evidence_ids, tuple)
+                and all(isinstance(value, str) and value.strip() for value in packet.evidence_ids)
+            )
             packet_identity_matches = (
-                packet.instrument_id == opportunity.instrument_id
+                evidence_shape_valid and packet_sources_valid and packet_evidence_valid
+                and packet.instrument_id == opportunity.instrument_id
                 and packet.timeframe == opportunity.entry_timeframe
                 and packet.as_of_utc == opportunity.as_of_utc
                 and tuple(sorted(set(packet.source_ids))) == expected_sources
