@@ -27,7 +27,7 @@ def build(**overrides):
 
 class StructuralHypothesisTests(unittest.TestCase):
     def test_confirmed_structure_produces_research_hypothesis_only(self):
-        report = build()
+        report = build(as_of_index=5)
         candidates = [x for x in report.hypotheses if x.displacement_time_utc == rows()[5].timestamp_utc]
         self.assertEqual(len(candidates), 1)
         candidate = candidates[0]
