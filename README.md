@@ -103,6 +103,10 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - OMNIBRAIN reuses the canonical four divisions, 12 departments, six market halls, ten shared services and existing role blueprints. The 24 desks are not extra departments or deployed AI agents.
 - Research/simulation/shadow-only. No broker connection, paid provider, hosted runtime or live order permission is added.
 
+## MGX implementation baseline
+
+- [Canonical implementation and integration map](docs/MGX_IMPLEMENTATION_BASELINE.md): source-of-truth component map, safety invariants, CI/runtime boundaries, PR reconciliation and remaining external dependencies.
+
 ## MGX Phase 3 — Local Integration & Durable Audit
 
 - [Phase 3 integration](docs/MGX_PHASE3_LOCAL_INTEGRATION.md): local SQLite journal, typed Phase 2 bridge, six-family serialization tests, idempotency and explicit fail-closed readiness.

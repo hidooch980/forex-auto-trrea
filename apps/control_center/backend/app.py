@@ -11,6 +11,9 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from . import auth
 from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, IdempotencyConflict
+from mgx.integrated_store import MGXIntegratedStore, IntegratedStoreError
+from mgx.gfimac import CostClass, SourceContract, SourceStatus, GFIMACError
+from mgx.source_health import ObservationOutcome, SourceHealthError
 from mgx.omnibrain_runtime import EvidenceEnvelope, OmniBrainCoordinator, OmniBrainValidationError
 from .config import AppConfig
 from .engine import choose_regime, choose_strategy, authorize_trade
@@ -90,6 +93,36 @@ class PortfolioRiskPreviewPayload(BaseModel):
     positions: list[RiskPositionPayload] = Field(default_factory=list, max_length=500)
     proposed_order: RiskTradePayload
     market_data_valid: bool = True
+
+class MGXSourcePayload(BaseModel):
+    source_id: str = Field(min_length=1, max_length=200)
+    provider_name: str = Field(min_length=1, max_length=200)
+    source_type: str = Field(min_length=1, max_length=80)
+    official_url: str = Field(min_length=1, max_length=1000)
+    data_categories: list[str] = Field(min_length=1, max_length=30)
+    terms_reference: str = Field(min_length=1, max_length=1000)
+    cost_class: str = Field(pattern="^(FREE|PAID|UNKNOWN)$")
+    rate_limit_reference: str = Field(min_length=1, max_length=300)
+    coverage: list[str] = Field(min_length=1, max_length=100)
+    auth_method: str = Field(min_length=1, max_length=80)
+    update_cadence_seconds: int = Field(gt=0, le=31536000)
+    status: str = Field(default="REGISTERED_UNVERIFIED", pattern="^(REGISTERED_UNVERIFIED|REVIEWED|DISABLED)$")
+    reviewed_at_utc: str | None = Field(default=None, max_length=40)
+    expected_revision: int = Field(default=0, ge=0)
+    event_id: str = Field(min_length=1, max_length=200)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+
+
+class MGXSourceObservationPayload(BaseModel):
+    outcome: str = Field(pattern="^(SUCCESS|FAILURE)$")
+    observed_at_utc: str = Field(min_length=1, max_length=40)
+    latency_ms: int | None = Field(default=None, ge=0)
+    error_code: str | None = Field(default=None, max_length=80)
+    event_id: str = Field(min_length=1, max_length=200)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+
 
 class MGXServiceOutputPayload(BaseModel):
     service: str = Field(min_length=1, max_length=40)
@@ -182,7 +215,144 @@ app.include_router(build_erp_router(require_role, ERP_LEDGER))
 MGX_JOURNAL_PATH = os.getenv(
     "MGX_JOURNAL_PATH", str(Path.home() / ".mgx" / "phase3.sqlite3")
 )
-MGX_JOURNAL = Phase3Journal(MGX_JOURNAL_PATH)
+MGX_STORE = MGXIntegratedStore(MGX_JOURNAL_PATH)
+MGX_JOURNAL = MGX_STORE.phase3
+
+
+@app.get("/api/mgx/integrity")
+def mgx_integrity(request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        valid = MGX_STORE.verify()
+    except (IntegratedStoreError, SourceHealthError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=503, detail="MGX journal integrity verification failed.") from exc
+    return {
+        "integrity_valid": valid,
+        "phase3_event_count": MGX_STORE.phase3.count,
+        "source_event_count": MGX_STORE.sources.event_count,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/sources")
+def mgx_sources(request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        rows = MGX_STORE.sources.snapshot()
+    except SourceHealthError as exc:
+        raise HTTPException(status_code=503, detail="MGX source registry is unavailable or invalid.") from exc
+    return {
+        "sources": [
+            {
+                "revision": revision, "source_id": source.source_id,
+                "provider_name": source.provider_name, "source_type": source.source_type,
+                "official_url": source.official_url,
+                "data_categories": list(source.data_categories),
+                "terms_reference": source.terms_reference,
+                "cost_class": source.cost_class.value,
+                "rate_limit_reference": source.rate_limit_reference,
+                "coverage": list(source.coverage), "auth_method": source.auth_method,
+                "update_cadence_seconds": source.update_cadence_seconds,
+                "status": source.status.value,
+                "reviewed_at_utc": source.reviewed_at_utc,
+            }
+            for revision, source in rows
+        ],
+        "connected_provider_count": 0,
+        "live_data_available": False,
+    }
+
+
+@app.get("/api/mgx/source-health")
+def mgx_source_health(request: Request, as_of_utc: str):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        registry, states = MGX_STORE.gfimac_snapshot(as_of_utc=as_of_utc)
+        # Build the response exclusively from the same verified snapshot;
+        # do not issue per-source reads that could race a concurrent revision.
+        details = {
+            source.source_id: {"state": states[source.source_id]}
+            for source in registry.snapshot()
+        }
+    except (SourceHealthError, GFIMACError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid as-of timestamp or source registry state.") from exc
+    return {
+        "as_of_utc": as_of_utc, "health": details,
+        "health_states": states, "provider_checks_are_automatic": False,
+    }
+
+
+@app.post("/api/mgx/sources")
+def mgx_register_source(payload: MGXSourcePayload, request: Request):
+    actor = require_role(request, "admin")
+    try:
+        source = SourceContract(
+            source_id=payload.source_id, provider_name=payload.provider_name,
+            source_type=payload.source_type, official_url=payload.official_url,
+            data_categories=tuple(payload.data_categories),
+            terms_reference=payload.terms_reference,
+            cost_class=CostClass(payload.cost_class),
+            rate_limit_reference=payload.rate_limit_reference,
+            coverage=tuple(payload.coverage), auth_method=payload.auth_method,
+            update_cadence_seconds=payload.update_cadence_seconds,
+            status=SourceStatus(payload.status),
+            reviewed_at_utc=payload.reviewed_at_utc,
+        )
+        source.validate()
+        revision = MGX_STORE.sources.register(
+            source, expected_revision=payload.expected_revision,
+            event_id=payload.event_id, actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc,
+            idempotency_key=payload.idempotency_key,
+        )
+    except (SourceHealthError, GFIMACError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "ok": True, "source_id": source.source_id, "revision": revision,
+        "provider_connected": False, "execution_allowed": False,
+    }
+
+
+@app.post("/api/mgx/sources/{source_id}/observations")
+def mgx_record_source_observation(
+    source_id: str, payload: MGXSourceObservationPayload, request: Request
+):
+    actor = require_role(request, "admin")
+    try:
+        MGX_STORE.sources.observe(
+            source_id=source_id, outcome=ObservationOutcome(payload.outcome),
+            observed_at_utc=payload.observed_at_utc,
+            latency_ms=payload.latency_ms, error_code=payload.error_code,
+            event_id=payload.event_id, actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc,
+            idempotency_key=payload.idempotency_key,
+        )
+    except (SourceHealthError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "ok": True, "source_id": source_id,
+        "observation_recorded": True,
+        "provider_checked_by_server": False,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/sources/{source_id}/history")
+def mgx_source_history(source_id: str, request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        history = MGX_STORE.sources.history(source_id)
+    except SourceHealthError as exc:
+        raise HTTPException(status_code=404, detail="Source not found or registry invalid.") from exc
+    return {
+        "source_id": source_id,
+        "revisions": [
+            {"revision": revision, "provider_name": source.provider_name,
+             "official_url": source.official_url, "status": source.status.value,
+             "reviewed_at_utc": source.reviewed_at_utc}
+            for revision, source in history
+        ],
+    }
 
 
 @app.get("/api/mgx/readiness")

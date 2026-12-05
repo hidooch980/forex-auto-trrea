@@ -113,3 +113,18 @@ GFIMAC `assess_record` and `fuse_evidence` now require a source-health state by 
 The source registry's `gfimac_snapshot(as_of_utc=...)` reads and verifies the event chain once, then builds both the current source contracts and point-in-time health states from the same SQLite snapshot. This is the preferred input to GFIMAC fusion and MIEDS scanning; do not fetch contracts and health maps in separate calls when consistency matters.
 
 Source-health observations are bound to the exact source-contract revision current when the observation is recorded. Revising a source invalidates the eligibility of prior observations for the new revision until a fresh observation is recorded. Delayed older observations cannot mask a later recorded failure; event sequence, not the observation timestamp alone, determines the latest reported state.
+
+
+## Local control-center API adapter (offline/operator-reported only)
+
+The control center now composes Phase 3 and source-health persistence through one `MGXIntegratedStore` at `MGX_JOURNAL_PATH` (or the existing default local path). The legacy `MGX_JOURNAL` reference remains an alias to `MGX_STORE.phase3` so existing Phase 3 endpoints keep their behavior.
+
+Authenticated API surface:
+- `GET /api/mgx/integrity`: verifies both append-only chains and reports event counts.
+- `GET /api/mgx/sources`: lists versioned source contracts; always reports zero connected providers.
+- `GET /api/mgx/source-health?as_of_utc=...`: returns a point-in-time registry/health view.
+- `GET /api/mgx/sources/{source_id}/history`: reads source revision history.
+- `POST /api/mgx/sources`: admin-only source registration/revision with compare-and-swap and idempotency.
+- `POST /api/mgx/sources/{source_id}/observations`: admin-only caller-reported success/failure observations.
+
+The API rejects a `CONNECTED` source status because no provider adapter exists. A manually recorded SUCCESS is explicitly reported as caller-supplied evidence; it is not an HTTP probe, feed connection, or proof of market-data freshness. Credentials are not accepted or stored. The API does not expose a BUY/SELL endpoint and every response keeps `execution_allowed=false` where applicable. These routes provide a guarded local management interface, not a live provider runtime.
