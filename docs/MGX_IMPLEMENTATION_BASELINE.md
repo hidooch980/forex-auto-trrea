@@ -205,3 +205,15 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - This is a technical hypothesis generator, not a complete MIEDS opportunity builder, strategy backtest, trade signal, or autonomous agent. Human review remains mandatory and execution remains disabled.
 - Only confirmed swing breaks are covered. FVG, Fibonacci, Gann, VWAP, order flow, volume profile, news, fundamentals and multi-timeframe confluence remain unimplemented.
 - No live provider, scheduler, UI, broker, account connection or order path is added.
+
+
+
+## Persisted technical research pipeline (PR52 candidate)
+
+- `mgx/technical_research_pipeline.py` connects `MGXIntegratedStore.load_provider_records` → point-in-time `build_persisted_evidence_snapshot` → store-owned GFIMAC source-health/fusion → confirmed swing-break hypothesis generation.
+- Non-ready snapshots return their explicit BLOCKED/INSUFFICIENT_DATA/WAIT disposition with no hypotheses; only clean GFIMAC-accepted OHLC evidence reaches structure analysis.
+- MIEDS conversion requires the exact generated hypothesis object and an analyst-authored Opportunity draft. Instrument, direction, setup type, opportunity ID, timeframe and invalidation condition must match exactly.
+- The analyst must provide an explicit entry map, trigger state, all generated supporting record IDs, counter-evidence record IDs and an explicit `counter_evidence_reviewed=True` attestation. Evidence is rebuilt only from the same persisted snapshot.
+- Reviewer reference is attribution only, not authenticated identity. The MIEDS session/source-health scan result is not financial/account approval; downstream canonical research, Account Survival, prop, strategy, independent council and human gates remain mandatory.
+- Optional persistence appends the existing idempotent DISCOVERED lifecycle event. No order, signal authorization or live execution is created.
+- No live provider, scheduler, broker, account connector, UI or authenticated reviewer is added.
