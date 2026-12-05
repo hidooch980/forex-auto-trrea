@@ -48,7 +48,7 @@ def _utc(value: str, field: str) -> datetime:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
         raise OpportunityAssemblyError(f"{field}_invalid") from exc
-    if parsed.tzinfo is None or parsed.utcoffset().total_seconds() != 0:
+    if parsed.tzinfo is None or parsed.utcoffset() is None or parsed.utcoffset().total_seconds() != 0:
         raise OpportunityAssemblyError(f"{field}_must_be_utc")
     return parsed
 
