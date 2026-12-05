@@ -129,3 +129,12 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - `ResearchPacket.pre_trade_council_hash` binds the research packet to the council envelope. Missing, modified, mismatched, WAIT, NO_TRADE or risk-blocked council outcomes cannot reach human-review readiness.
 - The complete envelope (proposal, 16 opinions, independent risk review, result and report hash) is stored with the account and strategy validation audit.
 - Identity fields are caller-supplied strings, not authenticated human identities. Role opinions are supplied outputs, not proof of active AI agents. Hashing provides integrity linkage, not a digital signature. Execution remains disabled.
+
+
+## Account sizing and pre-trade permission (PR42)
+
+- Strict account-aware research now requires `AccountTradeRequest` with the canonical Account Survival `TradeProposal`, `PositionSizeRequest`, explicit account risk cap, remaining portfolio risk and emergency-lock state.
+- Position sizing uses the existing Account Twin and GuardResult; the trade proposal is cross-checked against the sizing request for stop distance, value per price, transaction costs, margin and individual costs.
+- The existing `TradePermissionGateway` returns APPROVED, APPROVED_WITH_LIMITS, WAIT, BLOCKED, EMERGENCY_LOCK, RULE_UNVERIFIED or INSUFFICIENT_DATA. Only the first two continue, and even then the final research state remains human-review-only.
+- Maximum permitted volume and the permission decision are persisted in the account audit event. No order is sent.
+- Gateway idempotency is in-memory per evaluation only; emergency-lock state is caller supplied, not a global synchronized kill switch. No live broker account connection or execution adapter exists.
