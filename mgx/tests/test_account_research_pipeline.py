@@ -568,7 +568,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
     def test_account_research_report_persists_atomically_and_idempotently(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
-            register_account_source(store)
+            register_all_account_sources(store)
             with patch.object(store, "scan_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
@@ -619,7 +619,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
     def test_fail_closed_missing_account_evidence_is_still_auditable(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
-            register_account_source(store)
+            register_all_account_sources(store)
             with patch.object(store, "scan_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
