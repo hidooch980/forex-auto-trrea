@@ -252,6 +252,8 @@ def validate_strategy(
     if policy.trials_tested > 1:
         reasons.append("multiple_testing_correction_not_implemented")
 
+    if any(not isinstance(fold, WalkForwardFold) for fold in fold_rows):
+        raise StrategyValidationError("walk_forward_fold_type_invalid")
     fold_ids = [fold.fold_id for fold in fold_rows]
     if any(not isinstance(value, str) or not value.strip() for value in fold_ids) or len(fold_ids) != len(set(fold_ids)):
         raise StrategyValidationError("fold_ids_missing_or_duplicate")
@@ -260,19 +262,19 @@ def validate_strategy(
     all_rows: list[StrategyTradeResult] = list(holdout_rows)
     previous_oos_end = None
     for fold in fold_rows:
-        if not isinstance(fold, WalkForwardFold):
-            raise StrategyValidationError("walk_forward_fold_type_invalid")
+        segments_valid = True
         for segment_name, segment in (
             ("training", fold.training), ("validation", fold.validation),
             ("out_of_sample", fold.out_of_sample),
         ):
             if not isinstance(segment, tuple) or not segment:
                 reasons.append(f"{fold.fold_id}:{segment_name}_segment_missing")
+                segments_valid = False
                 continue
             for row in segment:
                 _validate_trade(row, strategy_id=strategy_id,
                                 instrument_id=instrument_id, base_currency=policy.base_currency)
-        if not fold.training or not fold.validation or not fold.out_of_sample:
+        if not segments_valid:
             continue
         train_ids = {row.trade_id for row in fold.training}
         validation_ids = {row.trade_id for row in fold.validation}
@@ -314,8 +316,8 @@ def validate_strategy(
     for row in holdout_rows:
         _validate_trade(row, strategy_id=strategy_id,
                         instrument_id=instrument_id, base_currency=policy.base_currency)
-    if holdout_rows and max(_utc(row.exit_time_utc, "exit_time_utc") for row in holdout_rows) > as_of:
-        raise StrategyValidationError("validation_as_of_precedes_holdout_data")
+    if all_rows and max(_utc(row.exit_time_utc, "exit_time_utc") for row in all_rows) > as_of:
+        raise StrategyValidationError("validation_as_of_precedes_dataset_data")
     if len(holdout_rows) < policy.minimum_holdout_trades:
         reasons.append("frozen_holdout_sample_below_policy")
 
