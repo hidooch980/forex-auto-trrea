@@ -94,6 +94,26 @@ class MGXIntegratedStore:
         """Return one atomic source contract, health and revision snapshot."""
         return self.sources.gfimac_snapshot_details(as_of_utc=as_of_utc)
 
+    def evaluate_research_pipeline(
+        self, opportunities, *, now_utc: str, trigger_confirmations,
+        fusion_by_opportunity_id, research_packets_by_opportunity_id,
+        **scan_options,
+    ):
+        """Run store-gated MIEDS discovery and the canonical human-review gate."""
+        from mgx.research_pipeline import evaluate_research_pipeline
+
+        rows = tuple(opportunities)
+        scan_report = self.scan_opportunities(
+            rows, now_utc=now_utc,
+            trigger_confirmations=trigger_confirmations,
+            **scan_options,
+        )
+        return evaluate_research_pipeline(
+            scan_report, rows,
+            fusion_by_opportunity_id=fusion_by_opportunity_id,
+            research_packets_by_opportunity_id=research_packets_by_opportunity_id,
+        )
+
     def validate_provider_batch(self, batch, *, request):
         """Validate a normalized batch against the exact registered source revision."""
         from mgx.provider_adapter import (
