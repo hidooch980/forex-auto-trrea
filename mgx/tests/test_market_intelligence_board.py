@@ -94,6 +94,8 @@ class MarketIntelligenceBoardTests(unittest.TestCase):
         self.assertTrue(brief.support_levels or brief.resistance_levels)
         self.assertFalse(brief.execution_allowed)
         self.assertTrue(brief.human_review_required)
+        self.assertIsNotNone(brief.indicators)
+        self.assertFalse(brief.indicators.is_trade_signal)
         for level in brief.support_levels + brief.resistance_levels:
             self.assertFalse(level.is_trade_signal)
 
