@@ -253,6 +253,46 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertTrue(store.verify())
 
 
+    def test_strategy_validation_report_is_required_and_hash_pinned(self):
+        missing = evaluate_research_pipeline(
+            scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+            research_packets_by_opportunity_id={"opp-account-1": packet()},
+            account_risk_contexts={"opp-account-1": account_context()},
+            require_account_context=True, strategy_validation_reports={},
+            require_strategy_validation=True,
+        ).evaluations[0]
+        self.assertEqual(missing.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("strategy_validation_report_missing", missing.gate_result.reasons)
+
+        report = strategy_validation_report()
+        mismatch = evaluate_research_pipeline(
+            scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+            research_packets_by_opportunity_id={
+                "opp-account-1": packet(strategy_validation_hash="f" * 64)
+            },
+            account_risk_contexts={"opp-account-1": account_context()},
+            require_account_context=True,
+            strategy_validation_reports={"opp-account-1": report},
+            require_strategy_validation=True,
+        ).evaluations[0]
+        self.assertEqual(mismatch.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("research_packet_not_pinned_to_strategy_validation_report",
+                      mismatch.gate_result.reasons)
+
+    def test_modified_strategy_validation_report_fails_integrity_check(self):
+        from dataclasses import replace
+        report = replace(strategy_validation_report(), reasons=("forged_reason",))
+        result = evaluate_research_pipeline(
+            scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+            research_packets_by_opportunity_id={"opp-account-1": packet()},
+            account_risk_contexts={"opp-account-1": account_context()},
+            require_account_context=True,
+            strategy_validation_reports={"opp-account-1": report},
+            require_strategy_validation=True,
+        ).evaluations[0]
+        self.assertEqual(result.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("strategy_validation_report_integrity_invalid", result.gate_result.reasons)
+
     def test_account_research_report_persists_atomically_and_idempotently(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
@@ -289,6 +329,8 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertEqual(saved["account_risk"]["source_revisions"], [["account-feed", 1]])
             self.assertEqual(saved["account_risk"]["source_health_states"],
                              [["account-feed", "RECENT_SUCCESS_REPORTED"]])
+            self.assertEqual(saved["strategy_validation"]["report_hash"],
+                             strategy_validation_report().report_hash)
             self.assertFalse(saved["execution_allowed"])
 
     def test_fail_closed_missing_account_evidence_is_still_auditable(self):
