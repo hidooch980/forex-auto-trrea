@@ -179,7 +179,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertEqual(first.event_hash, repeated.event_hash)
             self.assertEqual(store.phase3.count, 1)
             self.assertTrue(store.verify())
-            stored = store.phase3.get_event("account-research-run-1")
+            stored = store.phase3.list_events(limit=10)[0]
             self.assertEqual(stored.event_type, "account_guard_decision")
             self.assertEqual(stored.payload["evaluation_count"], 1)
             saved = stored.payload["evaluations"][0]
