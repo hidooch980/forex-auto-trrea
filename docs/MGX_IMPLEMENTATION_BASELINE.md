@@ -83,3 +83,13 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - The report always requires human approval and always sets `execution_allowed=False`. No Account Survival account snapshot, broker adapter or order path is invoked.
 - Focused tests cover missing inputs, evidence mismatch, GFIMAC conflict/warnings, risk veto, duplicate IDs and integrated store health ownership.
 - [Research pipeline specification](MGX_RESEARCH_PIPELINE.md).
+
+
+## Account Survival → MIEDS/GFIMAC → Financial Research (PR37)
+
+- `mgx/research_pipeline.py` now accepts typed, provenance-bound `AccountRiskContext` records and applies the canonical `evaluate_account()` guard before the 16-engine financial research gate.
+- `MGXIntegratedStore.evaluate_account_research_pipeline()` is the strict entrypoint: every MIEDS human-review candidate must have an account context. Missing context, invalid provenance, stale/future snapshot, unverified prop rules, drawdown breach, unhealthy state or non-healthy survival status fails closed.
+- Account vetoes take precedence over a market packet that otherwise passes. Account source IDs, evidence IDs and SHA-256 dataset identity are retained in the report's account-risk evaluation.
+- General research callers may still use the non-account pipeline; this is not account approval. The account context is caller-supplied, not fetched from a broker or independently authenticated.
+- `TradePermissionGateway` is not invoked because no typed trade proposal exists in this research stage. No position size is authorized and no order path is added. Every result remains human-review-only and execution-disabled.
+- Focused integration tests cover healthy context, missing context, drawdown veto, stale snapshot, malformed provenance, backward compatibility and the IntegratedStore strict entrypoint.
