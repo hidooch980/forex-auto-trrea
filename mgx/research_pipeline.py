@@ -8,6 +8,7 @@ mandatory through MGXIntegratedStore.evaluate_account_research_pipeline().
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import re
 from typing import Iterable, Mapping
 
@@ -18,8 +19,13 @@ from mgx.account_survival import (
     AccountSnapshot,
     AccountTwin,
     GuardResult,
+    PermissionDecision,
+    PermissionStatus,
     PositionRisk,
+    PositionSizeRequest,
     PropRuleSet,
+    TradePermissionGateway,
+    TradeProposal as AccountTradeProposal,
     evaluate_account,
 )
 from mgx.financial_intelligence_architecture import (
@@ -42,6 +48,67 @@ from mgx.strategy_validation import (
 
 
 @dataclass(frozen=True)
+class AccountTradeRequest:
+    """Typed proposed order inputs for the non-executing Account Survival gateway."""
+
+    proposal: AccountTradeProposal
+    sizing: PositionSizeRequest
+    account_risk_cap_pct: float
+    portfolio_remaining_risk: float
+    emergency_lock_active: bool = False
+
+    def validate(self, profile: AccountProfile) -> None:
+        if not isinstance(self.proposal, AccountTradeProposal):
+            raise AccountGuardError("account_trade_proposal_required")
+        if not isinstance(self.sizing, PositionSizeRequest):
+            raise AccountGuardError("account_position_size_request_required")
+        self.sizing.validate()
+        if self.proposal.account_id != profile.account_id:
+            raise AccountGuardError("account_trade_request_identity_mismatch")
+        if (not isinstance(self.proposal.order_id, str) or not self.proposal.order_id.strip()
+                or not isinstance(self.proposal.instrument_id, str) or not self.proposal.instrument_id.strip()
+                or self.proposal.side not in {"BUY", "SELL"}
+                or not isinstance(self.proposal.correlation_group, str)
+                or not self.proposal.correlation_group.strip()):
+            raise AccountGuardError("account_trade_proposal_identity_invalid")
+        if not isinstance(self.proposal.trigger_confirmed, bool) or not isinstance(self.proposal.source_data_valid, bool):
+            raise AccountGuardError("account_trade_proposal_flags_invalid")
+        for name in ("requested_volume", "stop_distance_price", "value_per_price_per_lot", "margin_per_lot"):
+            value = getattr(self.proposal, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value <= 0:
+                raise AccountGuardError(f"account_trade_{name}_invalid")
+        for name in ("transaction_cost_per_lot", "commission_per_lot", "swap_per_lot",
+                     "spread_cost_per_lot", "slippage_cost_per_lot"):
+            value = getattr(self.proposal, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
+                raise AccountGuardError(f"account_trade_{name}_invalid")
+        volume_steps = self.proposal.requested_volume / self.sizing.volume_step
+        if (not math.isfinite(volume_steps)
+                or self.proposal.requested_volume < self.sizing.minimum_volume
+                or not math.isclose(volume_steps, round(volume_steps), rel_tol=1e-9, abs_tol=1e-9)):
+            raise AccountGuardError("account_trade_volume_below_minimum_or_off_step")
+        if not isinstance(self.account_risk_cap_pct, (int, float)) or isinstance(self.account_risk_cap_pct, bool) or not math.isfinite(float(self.account_risk_cap_pct)) or not 0 < self.account_risk_cap_pct <= 100:
+            raise AccountGuardError("account_risk_cap_pct_invalid")
+        if not isinstance(self.portfolio_remaining_risk, (int, float)) or isinstance(self.portfolio_remaining_risk, bool) or not math.isfinite(float(self.portfolio_remaining_risk)) or self.portfolio_remaining_risk < 0:
+            raise AccountGuardError("portfolio_remaining_risk_invalid")
+        if not isinstance(self.emergency_lock_active, bool):
+            raise AccountGuardError("account_emergency_lock_flag_invalid")
+        pairs = (
+            ("stop_distance_price", self.proposal.stop_distance_price, self.sizing.stop_distance_price),
+            ("value_per_price_per_lot", self.proposal.value_per_price_per_lot, self.sizing.value_per_price_per_lot),
+            ("transaction_cost_per_lot", self.proposal.transaction_cost_per_lot, self.sizing.transaction_cost_per_lot),
+            ("margin_per_lot", self.proposal.margin_per_lot, self.sizing.margin_per_lot),
+            ("commission_per_lot", self.proposal.commission_per_lot, self.sizing.commission_per_lot),
+            ("swap_per_lot", self.proposal.swap_per_lot, self.sizing.swap_per_lot),
+            ("spread_cost_per_lot", self.proposal.spread_cost_per_lot, self.sizing.spread_cost_per_lot),
+            ("slippage_cost_per_lot", self.proposal.slippage_cost_per_lot, self.sizing.slippage_cost_per_lot),
+        )
+        for name, proposal_value, sizing_value in pairs:
+            if not math.isclose(float(proposal_value), float(sizing_value), rel_tol=1e-9, abs_tol=1e-12):
+                raise AccountGuardError(f"account_trade_{name}_sizing_mismatch")
+
+
+@dataclass(frozen=True)
 class AccountRiskContext:
     """Caller-supplied account state with explicit provenance and evaluation time."""
 
@@ -58,6 +125,7 @@ class AccountRiskContext:
     source_revisions: tuple[tuple[str, int], ...] = ()
     source_health_states: tuple[tuple[str, str], ...] = ()
     source_validation_reasons: tuple[str, ...] = ()
+    trade_request: AccountTradeRequest | None = None
 
     def validate(self) -> None:
         if not isinstance(self.profile, AccountProfile) or not isinstance(self.snapshot, AccountSnapshot):
@@ -104,6 +172,10 @@ class AccountRiskContext:
             for reason in self.source_validation_reasons
         ):
             raise AccountGuardError("account_source_validation_reasons_invalid")
+        if self.trade_request is not None:
+            if not isinstance(self.trade_request, AccountTradeRequest):
+                raise AccountGuardError("account_trade_request_type_invalid")
+            self.trade_request.validate(self.profile)
 
 
 @dataclass(frozen=True)
@@ -118,6 +190,8 @@ class AccountRiskEvaluation:
     source_revisions: tuple[tuple[str, int], ...] = ()
     source_health_states: tuple[tuple[str, str], ...] = ()
     source_validation_reasons: tuple[str, ...] = ()
+    permission_decision: PermissionDecision | None = None
+    maximum_permitted_position_size: float | None = None
 
 
 @dataclass(frozen=True)
@@ -142,7 +216,10 @@ def _blocked(disposition: ResearchDisposition, reason: str) -> ResearchGateResul
     return ResearchGateResult(disposition, (reason,))
 
 
-def _evaluate_account_context(opportunity_id: str, context: object) -> tuple[AccountRiskEvaluation, ResearchGateResult | None]:
+def _evaluate_account_context(
+    opportunity_id: str, context: object, *, require_trade_permission: bool = False,
+    expected_instrument_id: str | None = None, expected_direction: str | None = None,
+) -> tuple[AccountRiskEvaluation, ResearchGateResult | None]:
     if not isinstance(context, AccountRiskContext):
         return (AccountRiskEvaluation(opportunity_id, None, None, None, (), (), None),
                 _blocked(ResearchDisposition.INSUFFICIENT_DATA, "account_risk_context_missing_or_invalid"))
@@ -159,14 +236,38 @@ def _evaluate_account_context(opportunity_id: str, context: object) -> tuple[Acc
                 ResearchDisposition.INSUFFICIENT_DATA,
                 "account_source_registry_or_health_gate_failed",
             )
+        trade_request = context.trade_request
+        if require_trade_permission and trade_request is None:
+            return (AccountRiskEvaluation(
+                opportunity_id, context.profile.account_id, None, None,
+                context.source_ids, context.evidence_ids, context.dataset_hash,
+                context.source_revisions, context.source_health_states,
+            ), _blocked(ResearchDisposition.INSUFFICIENT_DATA, "account_trade_request_missing"))
+        if require_trade_permission and (
+            trade_request.proposal.order_id != opportunity_id
+            or trade_request.proposal.instrument_id != expected_instrument_id
+            or trade_request.proposal.side != expected_direction
+        ):
+            return (AccountRiskEvaluation(
+                opportunity_id, context.profile.account_id, None, None,
+                context.source_ids, context.evidence_ids, context.dataset_hash,
+            ), _blocked(ResearchDisposition.INSUFFICIENT_DATA, "account_trade_request_not_pinned_to_opportunity"))
+        sizing_options = {}
+        if require_trade_permission:
+            sizing_options = {
+                "position_size_request": trade_request.sizing,
+                "account_risk_cap_pct": trade_request.account_risk_cap_pct,
+                "portfolio_remaining_risk": trade_request.portfolio_remaining_risk,
+            }
         twin, guard = evaluate_account(
             context.profile, context.snapshot, rules=context.rules,
             positions=context.positions,
             max_snapshot_age_seconds=context.max_snapshot_age_seconds,
             evaluation_time_utc=context.evaluation_time_utc,
             max_rules_age_days=context.max_rules_age_days,
+            **sizing_options,
         )
-    except (AccountGuardError, TypeError, ValueError):
+    except (AccountGuardError, TypeError, ValueError, OverflowError):
         return (AccountRiskEvaluation(
             opportunity_id, getattr(context.profile, "account_id", None),
             None, None, (), (), None,
@@ -176,12 +277,41 @@ def _evaluate_account_context(opportunity_id: str, context: object) -> tuple[Acc
         context.source_ids, context.evidence_ids, context.dataset_hash,
         context.source_revisions, context.source_health_states,
         context.source_validation_reasons,
+        None, twin.maximum_permitted_position_size,
     )
-    if guard.blockers or guard.compliance_status != "PASS" and guard.compliance_status != "PASS_VERIFIED_RULESET":
+    if guard.blockers or guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}:
         reasons = tuple("account_guard:" + value for value in guard.blockers) or ("account_guard_not_pass",)
         return evaluation, ResearchGateResult(ResearchDisposition.BLOCKED_BY_RISK, reasons)
     if twin.account_survival_status != "HEALTHY":
         return evaluation, _blocked(ResearchDisposition.BLOCKED_BY_RISK, "account_survival_not_healthy")
+
+    if require_trade_permission:
+        gateway = TradePermissionGateway()
+        if trade_request.emergency_lock_active:
+            gateway.set_emergency_lock(context.profile.account_id, enabled=True)
+        decision = gateway.evaluate(
+            trade_request.proposal, profile=context.profile,
+            snapshot=context.snapshot, guard=guard,
+            maximum_volume=twin.maximum_permitted_position_size or 0.0,
+            rules=context.rules, max_rules_age_days=context.max_rules_age_days,
+        )
+        evaluation = AccountRiskEvaluation(
+            opportunity_id, context.profile.account_id, twin, guard,
+            context.source_ids, context.evidence_ids, context.dataset_hash,
+            context.source_revisions, context.source_health_states,
+            context.source_validation_reasons,
+            decision, twin.maximum_permitted_position_size,
+        )
+        if decision.status in {PermissionStatus.APPROVED, PermissionStatus.APPROVED_WITH_LIMITS}:
+            return evaluation, None
+        if decision.status in {PermissionStatus.BLOCKED, PermissionStatus.EMERGENCY_LOCK}:
+            return evaluation, _blocked(ResearchDisposition.BLOCKED_BY_RISK, "account_trade_permission_blocked:" + decision.reason)
+        if decision.status is PermissionStatus.RULE_UNVERIFIED:
+            return evaluation, _blocked(ResearchDisposition.BLOCKED_BY_PROP_RULES, "account_trade_rules_unverified")
+        if decision.status is PermissionStatus.WAIT:
+            return evaluation, _blocked(ResearchDisposition.WAIT, "account_trade_permission_wait:" + decision.reason)
+        return evaluation, _blocked(ResearchDisposition.INSUFFICIENT_DATA, "account_trade_permission_insufficient_data:" + decision.reason)
+
     return evaluation, None
 
 
@@ -193,6 +323,7 @@ def evaluate_research_pipeline(
     research_packets_by_opportunity_id: Mapping[str, ResearchPacket],
     account_risk_contexts: Mapping[str, AccountRiskContext] | None = None,
     require_account_context: bool = False,
+    require_trade_permission: bool = False,
     strategy_validation_reports: Mapping[str, StrategyValidationReport] | None = None,
     require_strategy_validation: bool = False,
     pre_trade_council_envelopes: Mapping[str, PreTradeCouncilEnvelope] | None = None,
@@ -216,6 +347,10 @@ def evaluate_research_pipeline(
         raise ValueError("require_account_context_must_be_boolean")
     if require_account_context and account_risk_contexts is None:
         raise ValueError("account_risk_contexts_required")
+    if not isinstance(require_trade_permission, bool):
+        raise ValueError("require_trade_permission_must_be_boolean")
+    if require_trade_permission and not require_account_context:
+        raise ValueError("trade_permission_requires_account_context")
     if strategy_validation_reports is not None and not isinstance(strategy_validation_reports, Mapping):
         raise ValueError("strategy_validation_reports_must_be_mapping")
     if not isinstance(require_strategy_validation, bool):
@@ -253,7 +388,12 @@ def evaluate_research_pipeline(
         account_veto = None
         if require_account_context or account_risk_contexts is not None:
             context = account_risk_contexts.get(scanned.opportunity_id) if account_risk_contexts is not None else None
-            account_evaluation, account_veto = _evaluate_account_context(scanned.opportunity_id, context)
+            account_evaluation, account_veto = _evaluate_account_context(
+                scanned.opportunity_id, context,
+                require_trade_permission=require_trade_permission,
+                expected_instrument_id=opportunity.instrument_id,
+                expected_direction=opportunity.direction,
+            )
 
         strategy_validation = None
         strategy_veto = None

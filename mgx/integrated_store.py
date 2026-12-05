@@ -189,6 +189,7 @@ class MGXIntegratedStore:
             research_packets_by_opportunity_id=research_packets_by_opportunity_id,
             account_risk_contexts=verified_contexts,
             require_account_context=True,
+            require_trade_permission=True,
             strategy_validation_reports=strategy_validation_reports,
             require_strategy_validation=True,
             pre_trade_council_envelopes=pre_trade_council_envelopes,
@@ -255,6 +256,11 @@ class MGXIntegratedStore:
                     "source_validation_reasons": list(account.source_validation_reasons),
                     "twin": asdict(account.twin) if account.twin is not None else None,
                     "guard": asdict(account.guard) if account.guard is not None else None,
+                    "permission_decision": (
+                        asdict(account.permission_decision)
+                        if account.permission_decision is not None else None
+                    ),
+                    "maximum_permitted_position_size": account.maximum_permitted_position_size,
                 },
             })
 

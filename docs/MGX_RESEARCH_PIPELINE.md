@@ -90,6 +90,14 @@ The strict account-aware IntegratedStore path additionally requires a `PreTradeC
 
 Council risk veto, WAIT and NO_TRADE dispositions cannot be promoted. The full envelope is persisted with the account/strategy audit record. This proves structural consistency of supplied opinions and the independent review record, not that those identity strings belong to real independent humans or active AI agents. The envelope hash is not a digital signature. No order is authorized.
 
+## Account position sizing and trade permission
+
+The strict IntegratedStore path now requires a typed `AccountTradeRequest` containing the canonical Account Survival trade proposal, a `PositionSizeRequest`, an explicit account risk cap, remaining portfolio risk and emergency-lock state. The proposal and sizing request must agree on stop distance, price value, transaction cost, margin and each cost component, and the proposal must match the opportunity's order ID, instrument and direction.
+
+The existing `evaluate_account()` computes the Account Twin and maximum permitted position size using the account guard, open risk, daily/max drawdown remaining, margin, account risk cap and portfolio remaining risk. `TradePermissionGateway` then evaluates the typed proposal. `APPROVED` and `APPROVED_WITH_LIMITS` remain only pre-trade policy results; the research pipeline's final state is still `READY_FOR_HUMAN_REVIEW` with execution disabled. Emergency lock, unconfirmed trigger, invalid market-data flag, rule failure, over-limit or missing sizing inputs fail closed or reduce the permitted size.
+
+The gateway instance is scoped to one evaluation; its in-memory order-ID cache is not a persistent cross-run deduplication mechanism. The report is persisted in the Phase 3 audit journal, but there is no broker connection, global emergency-lock service, or order submission. The emergency-lock state is caller-supplied and must not be interpreted as an independently synchronized account-wide kill switch.
+
 ## Verification
 
 Focused coverage includes:

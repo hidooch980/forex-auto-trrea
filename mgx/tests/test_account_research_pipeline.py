@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 from mgx.account_survival import (
     AccountProfile, AccountSnapshot, AccountType, DrawdownMode, LimitKind,
-    MeasurementBasis, PositionRisk, PropRuleSet,
+    MeasurementBasis, PermissionStatus, PositionRisk, PositionSizeRequest, PropRuleSet,
+    TradeProposal as AccountTradeProposal,
 )
 from mgx.financial_intelligence_architecture import ResearchDisposition, ResearchPacket
 from mgx.gfimac import CostClass, FusionResult, SourceContract, SourceStatus
@@ -17,7 +18,7 @@ from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScanItem,
     OpportunityScanReport, OpportunityScore,
 )
-from mgx.research_pipeline import AccountRiskContext, evaluate_research_pipeline
+from mgx.research_pipeline import AccountRiskContext, AccountTradeRequest, evaluate_research_pipeline
 from mgx.strategy_validation import (
     StrategyTradeResult, ValidationPolicy, WalkForwardFold, validate_strategy,
 )
@@ -127,9 +128,33 @@ def packet(**changes):
     return ResearchPacket(**values)
 
 
+def account_trade_request(*, requested_volume=0.1, trigger_confirmed=True,
+                          source_data_valid=True, emergency_lock_active=False):
+    proposal = AccountTradeProposal(
+        order_id="opp-account-1", account_id="prop-account-1",
+        instrument_id="EURUSD", side="BUY", requested_volume=requested_volume,
+        stop_distance_price=0.01, value_per_price_per_lot=10000,
+        transaction_cost_per_lot=0, margin_per_lot=1000,
+        correlation_group="USD_MAJOR", trigger_confirmed=trigger_confirmed,
+        source_data_valid=source_data_valid, commission_per_lot=2,
+        swap_per_lot=1, spread_cost_per_lot=3, slippage_cost_per_lot=4,
+    )
+    sizing = PositionSizeRequest(
+        risk_budget=500, stop_distance_price=0.01,
+        value_per_price_per_lot=10000, transaction_cost_per_lot=0,
+        margin_per_lot=1000, commission_per_lot=2, swap_per_lot=1,
+        spread_cost_per_lot=3, slippage_cost_per_lot=4,
+        volume_step=0.01, minimum_volume=0.01, maximum_volume=100,
+    )
+    return AccountTradeRequest(
+        proposal, sizing, 2, 500, emergency_lock_active,
+    )
+
+
 def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
                     max_age=30, dataset_hash="b" * 64,
-                    source_ids=("account-feed",)):
+                    source_ids=("account-feed",), include_trade_request=True,
+                    trade_request=None):
     profile = AccountProfile(
         "prop-account-1", AccountType.PROP, "Example Prop", "USD",
         "Europe/Berlin", "00:00", 10000, 100, 50, "rules-v1",
@@ -151,6 +176,8 @@ def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
         profile, snapshot, rules, (), evaluation_time,
         source_ids, ("account-snapshot-evidence-1",), dataset_hash,
         max_age, 90,
+        trade_request=(trade_request if trade_request is not None else
+                       account_trade_request() if include_trade_request else None),
     )
 
 
@@ -176,6 +203,22 @@ def register_account_source(store, *, source_id="account-feed",
         recorded_at_utc="2026-12-04T23:59:56Z",
         idempotency_key=f"{source_id}-health",
     )
+
+
+def run_integrated_account_pipeline(context):
+    with tempfile.TemporaryDirectory() as tmp:
+        store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+        register_account_source(store)
+        with patch.object(store, "scan_opportunities", return_value=scan()):
+            report = store.evaluate_account_research_pipeline(
+                (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                research_packets_by_opportunity_id={"opp-account-1": packet()},
+                account_risk_contexts={"opp-account-1": context},
+                strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+            )
+        return report.evaluations[0]
 
 
 def evaluate(contexts, *, require=True, research_packet=None):
@@ -297,6 +340,72 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                              (("account-feed", "RECENT_SUCCESS_REPORTED"),))
             self.assertTrue(store.verify())
 
+
+    def test_dynamic_position_size_and_trade_permission_are_reported(self):
+        item = run_integrated_account_pipeline(account_context())
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(item.account_risk.permission_decision.status, PermissionStatus.APPROVED)
+        self.assertAlmostEqual(item.account_risk.maximum_permitted_position_size, 0.85)
+        self.assertFalse(item.gate_result.execution_allowed)
+
+    def test_emergency_lock_vetoes_account_trade_permission(self):
+        item = run_integrated_account_pipeline(account_context(
+            trade_request=account_trade_request(emergency_lock_active=True),
+        ))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
+        self.assertEqual(item.account_risk.permission_decision.status, PermissionStatus.EMERGENCY_LOCK)
+
+    def test_unconfirmed_entry_trigger_returns_wait(self):
+        item = run_integrated_account_pipeline(account_context(
+            trade_request=account_trade_request(trigger_confirmed=False),
+        ))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.WAIT)
+        self.assertEqual(item.account_risk.permission_decision.status, PermissionStatus.WAIT)
+
+    def test_invalid_market_data_blocks_account_trade_permission(self):
+        item = run_integrated_account_pipeline(account_context(
+            trade_request=account_trade_request(source_data_valid=False),
+        ))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertEqual(item.account_risk.permission_decision.status, PermissionStatus.INSUFFICIENT_DATA)
+
+    def test_oversized_request_is_limited_not_auto_executed(self):
+        item = run_integrated_account_pipeline(account_context(
+            trade_request=account_trade_request(requested_volume=1.0),
+        ))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(item.account_risk.permission_decision.status, PermissionStatus.APPROVED_WITH_LIMITS)
+        self.assertAlmostEqual(item.account_risk.permission_decision.maximum_volume, 0.85)
+        self.assertFalse(item.gate_result.execution_allowed)
+
+    def test_trade_volume_off_step_fails_closed(self):
+        from dataclasses import replace
+        request = account_trade_request()
+        malformed = replace(request, proposal=replace(request.proposal, requested_volume=0.105))
+        item = run_integrated_account_pipeline(account_context(trade_request=malformed))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_survival_input_invalid", item.gate_result.reasons)
+
+    def test_position_sizing_cost_mismatch_fails_closed(self):
+        from dataclasses import replace
+        request = account_trade_request()
+        malformed = replace(request, sizing=replace(request.sizing, spread_cost_per_lot=3.5))
+        item = run_integrated_account_pipeline(account_context(trade_request=malformed))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_survival_input_invalid", item.gate_result.reasons)
+
+    def test_missing_trade_request_fails_closed_in_strict_path(self):
+        item = run_integrated_account_pipeline(account_context(include_trade_request=False))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_trade_request_missing", item.gate_result.reasons)
+
+    def test_trade_request_instrument_or_order_mismatch_fails_closed(self):
+        from dataclasses import replace
+        request = account_trade_request()
+        mismatched = replace(request, proposal=replace(request.proposal, instrument_id="GBPUSD"))
+        item = run_integrated_account_pipeline(account_context(trade_request=mismatched))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_trade_request_not_pinned_to_opportunity", item.gate_result.reasons)
 
     def test_strategy_validation_report_is_required_and_hash_pinned(self):
         missing = evaluate_research_pipeline(
@@ -424,6 +533,10 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                              strategy_validation_report().report_hash)
             self.assertEqual(saved["pre_trade_council"]["report_hash"],
                              council_envelope().report_hash)
+            self.assertEqual(saved["account_risk"]["permission_decision"]["status"], "APPROVED")
+            self.assertAlmostEqual(
+                saved["account_risk"]["maximum_permitted_position_size"], 0.85,
+            )
             self.assertFalse(saved["execution_allowed"])
 
     def test_fail_closed_missing_account_evidence_is_still_auditable(self):
