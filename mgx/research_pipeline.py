@@ -460,11 +460,6 @@ def evaluate_research_pipeline(
 
         strategy_validation = None
         strategy_veto = None
-        if not require_strategy_validation:
-            strategy_veto = _blocked(
-                ResearchDisposition.INSUFFICIENT_DATA,
-                "strategy_validation_gate_not_enabled",
-            )
         if require_strategy_validation:
             strategy_validation = strategy_validation_reports.get(scanned.opportunity_id)
             if not isinstance(strategy_validation, StrategyValidationReport):
@@ -499,11 +494,6 @@ def evaluate_research_pipeline(
 
         pre_trade_council = None
         council_veto = None
-        if not require_pre_trade_council:
-            council_veto = _blocked(
-                ResearchDisposition.INSUFFICIENT_DATA,
-                "pre_trade_council_gate_not_enabled",
-            )
         if require_pre_trade_council:
             pre_trade_council = pre_trade_council_envelopes.get(scanned.opportunity_id)
             if not isinstance(pre_trade_council, PreTradeCouncilEnvelope):
@@ -582,6 +572,11 @@ def evaluate_research_pipeline(
                 )
                 if not packet_identity_matches:
                     result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "research_packet_not_pinned_to_opportunity_evidence")
+                elif not require_strategy_validation:
+                    result = _blocked(
+                        ResearchDisposition.INSUFFICIENT_DATA,
+                        "strategy_validation_gate_not_enabled",
+                    )
                 elif require_strategy_validation and (
                     packet.strategy_validation != "PASS"
                     or packet.strategy_validation_hash != strategy_validation.report_hash
@@ -589,6 +584,11 @@ def evaluate_research_pipeline(
                     result = _blocked(
                         ResearchDisposition.INSUFFICIENT_DATA,
                         "research_packet_not_pinned_to_strategy_validation_report",
+                    )
+                elif not require_pre_trade_council:
+                    result = _blocked(
+                        ResearchDisposition.INSUFFICIENT_DATA,
+                        "pre_trade_council_gate_not_enabled",
                     )
                 elif require_pre_trade_council and (
                     packet.pre_trade_council_hash != pre_trade_council.report_hash
