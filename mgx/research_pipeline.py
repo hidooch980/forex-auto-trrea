@@ -74,6 +74,7 @@ class AccountTradeRequest:
         pairs = (
             ("stop_distance_price", self.proposal.stop_distance_price, self.sizing.stop_distance_price),
             ("value_per_price_per_lot", self.proposal.value_per_price_per_lot, self.sizing.value_per_price_per_lot),
+            ("transaction_cost_per_lot", self.proposal.transaction_cost_per_lot, self.sizing.transaction_cost_per_lot),
             ("margin_per_lot", self.proposal.margin_per_lot, self.sizing.margin_per_lot),
             ("commission_per_lot", self.proposal.commission_per_lot, self.sizing.commission_per_lot),
             ("swap_per_lot", self.proposal.swap_per_lot, self.sizing.swap_per_lot),
