@@ -164,11 +164,30 @@ class IntegratedStoreTests(unittest.TestCase):
             ResearchDisposition.INSUFFICIENT_DATA,
         )
         self.assertIn(
-            "strategy_validation_gate_not_enabled",
+            "strategy_validation_report_missing",
             report.evaluations[0].gate_result.reasons,
         )
         self.assertTrue(report.human_approval_required)
         self.assertFalse(report.execution_allowed)
+
+        first = self.store.persist_research_pipeline_report(
+            report, actor_ref="test-operator",
+            recorded_at_utc="2026-12-05T00:00:31Z",
+            event_id="research-gate-run-1",
+            idempotency_key="research-gate-run-1",
+        )
+        repeated = self.store.persist_research_pipeline_report(
+            report, actor_ref="test-operator",
+            recorded_at_utc="2026-12-05T00:00:31Z",
+            event_id="research-gate-run-1",
+            idempotency_key="research-gate-run-1",
+        )
+        self.assertEqual(first.event_hash, repeated.event_hash)
+        self.assertEqual(first.event_type, "research_gate_decision")
+        self.assertEqual(first.payload["execution_allowed"], False)
+        self.assertEqual(first.payload["evaluations"][0]["research_disposition"],
+                         ResearchDisposition.INSUFFICIENT_DATA.value)
+        self.assertTrue(self.store.verify())
 
     def test_integrated_research_pipeline_rejects_caller_health_override(self):
         with self.assertRaisesRegex(IntegratedStoreError, "store_managed"):
