@@ -151,7 +151,7 @@ def _news_item(record: DataRecord, symbol: str) -> NewsItem:
     impact = value["impact"].upper()
     if impact not in ("LOW", "MEDIUM", "HIGH", "CRITICAL"):
         raise MarketIntelligenceBoardError("news_impact_not_in_supported_scale")
-    affected = value.get("affected_symbols", (symbol,))
+    affected = value.get("affected_symbols")
     if (not isinstance(affected, (tuple, list)) or not affected
             or any(not isinstance(item, str) or not item.strip() for item in affected)):
         raise MarketIntelligenceBoardError("news_affected_symbols_invalid")
@@ -260,6 +260,10 @@ def analyze_symbol_snapshots(
             for record in news_snapshot.records:
                 if record.category not in ("news_event", "economic_event"):
                     raise MarketIntelligenceBoardError("unsupported_news_category")
+                if (record.symbol != ohlc_snapshot.symbol
+                        or record.asset_class != ohlc_snapshot.asset_class
+                        or record.market_scope != ohlc_snapshot.market_scope):
+                    raise MarketIntelligenceBoardError("news_record_scope_mismatch")
                 if _utc(record.event_time_utc, "news_event_time_utc") > cutoff:
                     raise MarketIntelligenceBoardError("future_news_record")
                 parsed.append(_news_item(record, ohlc_snapshot.symbol))

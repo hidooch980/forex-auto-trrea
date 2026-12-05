@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 
 from mgx.gfimac import DataRecord, DataStatus
@@ -128,6 +129,27 @@ class MarketIntelligenceBoardTests(unittest.TestCase):
         brief = analyze_symbol_snapshots(self.price, news_snapshot=blocked)
         self.assertEqual(brief.technical_status, "TECHNICAL_LEVELS_AVAILABLE")
         self.assertEqual(brief.news_status, "NEWS_BLOCKED")
+
+    def test_news_without_explicit_affected_symbols_is_rejected(self):
+        record = news_record()
+        value = dict(record.value)
+        value.pop("affected_symbols")
+        malformed = replace(record, value=value)
+        news = snapshot(
+            "EURUSD", "news_event", (malformed,),
+            categories=("news_event", "economic_event"),
+        )
+        with self.assertRaises(MarketIntelligenceBoardError):
+            analyze_symbol_snapshots(self.price, news_snapshot=news)
+
+    def test_news_record_scope_must_match_snapshot(self):
+        mismatched = replace(news_record(), symbol="GBPUSD")
+        news = snapshot(
+            "EURUSD", "news_event", (mismatched,),
+            categories=("news_event", "economic_event"),
+        )
+        with self.assertRaises(MarketIntelligenceBoardError):
+            analyze_symbol_snapshots(self.price, news_snapshot=news)
 
     def test_future_or_unmapped_news_is_rejected(self):
         row = news_record()
