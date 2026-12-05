@@ -217,3 +217,18 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - Reviewer reference is attribution only, not authenticated identity. The MIEDS session/source-health scan result is not financial/account approval; downstream canonical research, Account Survival, prop, strategy, independent council and human gates remain mandatory.
 - Persistence appends one idempotent Phase 3 analysis_run event containing the DISCOVERED lifecycle transition and counter-review attestation together with reviewer attribution, evidence IDs, snapshot cutoff and GFIMAC evidence hash. This avoids splitting the audit across non-atomic writes. No order, signal authorization or live execution is created.
 - No live provider, scheduler, broker, account connector, UI or authenticated reviewer is added.
+
+## Financial research gate evidence binding (PR53 candidate)
+
+- The canonical `evaluate_research_gate` now requires both
+  `strategy_validation_hash` and `pre_trade_council_hash` to be valid
+  64-character hexadecimal SHA-256 references before a packet can reach
+  `READY_FOR_HUMAN_REVIEW`.
+- Missing or malformed references fail closed as
+  `INSUFFICIENT_DATA`; prop-rule and risk vetoes retain their higher blocking
+  precedence.
+- These hashes are evidence references, not digital signatures. This check
+  does not independently retrieve or authenticate the referenced reports,
+  prove reviewer identity, or replace source-health and identity/MFA gates.
+- Human approval remains mandatory and execution remains disabled.
+
