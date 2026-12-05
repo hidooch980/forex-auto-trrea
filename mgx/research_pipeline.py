@@ -31,6 +31,10 @@ from mgx.financial_intelligence_architecture import (
 )
 from mgx.gfimac import FusionResult
 from mgx.mieds import Opportunity, OpportunityScanReport
+from mgx.strategy_validation import (
+    StrategyValidationReport, ValidationDisposition,
+    assert_no_execution_authority as assert_no_strategy_execution_authority,
+)
 
 
 @dataclass(frozen=True)
@@ -118,6 +122,7 @@ class ResearchPipelineItem:
     scan_disposition: str
     gate_result: ResearchGateResult
     account_risk: AccountRiskEvaluation | None = None
+    strategy_validation: StrategyValidationReport | None = None
 
 
 @dataclass(frozen=True)
@@ -183,6 +188,8 @@ def evaluate_research_pipeline(
     research_packets_by_opportunity_id: Mapping[str, ResearchPacket],
     account_risk_contexts: Mapping[str, AccountRiskContext] | None = None,
     require_account_context: bool = False,
+    strategy_validation_reports: Mapping[str, StrategyValidationReport] | None = None,
+    require_strategy_validation: bool = False,
 ) -> ResearchPipelineReport:
     """Apply GFIMAC, Account Survival (when requested), then the financial gate.
 
@@ -202,6 +209,12 @@ def evaluate_research_pipeline(
         raise ValueError("require_account_context_must_be_boolean")
     if require_account_context and account_risk_contexts is None:
         raise ValueError("account_risk_contexts_required")
+    if strategy_validation_reports is not None and not isinstance(strategy_validation_reports, Mapping):
+        raise ValueError("strategy_validation_reports_must_be_mapping")
+    if not isinstance(require_strategy_validation, bool):
+        raise ValueError("require_strategy_validation_must_be_boolean")
+    if require_strategy_validation and strategy_validation_reports is None:
+        raise ValueError("strategy_validation_reports_required")
 
     by_id: dict[str, Opportunity] = {}
     for opportunity in opportunities:
@@ -229,8 +242,39 @@ def evaluate_research_pipeline(
             context = account_risk_contexts.get(scanned.opportunity_id) if account_risk_contexts is not None else None
             account_evaluation, account_veto = _evaluate_account_context(scanned.opportunity_id, context)
 
+        strategy_validation = None
+        strategy_veto = None
+        if require_strategy_validation:
+            strategy_validation = strategy_validation_reports.get(scanned.opportunity_id)
+            if not isinstance(strategy_validation, StrategyValidationReport):
+                strategy_veto = _blocked(
+                    ResearchDisposition.INSUFFICIENT_DATA, "strategy_validation_report_missing",
+                )
+            else:
+                assert_no_strategy_execution_authority(strategy_validation)
+                if strategy_validation.disposition is not ValidationDisposition.PASS_FOR_HUMAN_REVIEW:
+                    mapped = (
+                        ResearchDisposition.INSUFFICIENT_DATA
+                        if strategy_validation.disposition in (
+                            ValidationDisposition.INSUFFICIENT_DATA,
+                            ValidationDisposition.BLOCKED_LEAKAGE,
+                        ) else ResearchDisposition.REJECT
+                    )
+                    strategy_veto = _blocked(mapped, "strategy_validation_not_pass")
+                elif (
+                    strategy_validation.strategy_id != opportunity.strategy_id
+                    or strategy_validation.instrument_id != opportunity.instrument_id
+                    or strategy_validation.as_of_utc != opportunity.as_of_utc
+                ):
+                    strategy_veto = _blocked(
+                        ResearchDisposition.INSUFFICIENT_DATA,
+                        "strategy_validation_identity_or_asof_mismatch",
+                    )
+
         if account_veto is not None:
             result = account_veto
+        elif strategy_veto is not None:
+            result = strategy_veto
         else:
             fusion = fusion_by_opportunity_id.get(scanned.opportunity_id)
             packet = research_packets_by_opportunity_id.get(scanned.opportunity_id)
@@ -276,12 +320,21 @@ def evaluate_research_pipeline(
                 )
                 if not packet_identity_matches:
                     result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "research_packet_not_pinned_to_opportunity_evidence")
+                elif require_strategy_validation and (
+                    packet.strategy_validation != "PASS"
+                    or packet.strategy_validation_hash != strategy_validation.report_hash
+                ):
+                    result = _blocked(
+                        ResearchDisposition.INSUFFICIENT_DATA,
+                        "research_packet_not_pinned_to_strategy_validation_report",
+                    )
                 else:
                     result = evaluate_research_gate(packet)
 
         assert_no_execution_authority(result)
         evaluations.append(ResearchPipelineItem(
-            scanned.opportunity_id, scanned.disposition, result, account_evaluation,
+            scanned.opportunity_id, scanned.disposition, result,
+            account_evaluation, strategy_validation,
         ))
 
     report = ResearchPipelineReport(scan_report, tuple(evaluations))
