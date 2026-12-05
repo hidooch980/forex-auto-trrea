@@ -866,6 +866,8 @@ class MGXIntegratedStore:
                     ranking_reference.get("event_id"),
                     decision.payload.get("evaluations", []),
                 )
+                if expected["sequence"] >= decision.sequence:
+                    raise IntegratedStoreError("research_ranking_reference_not_prior_to_decision")
                 if ranking_reference != expected:
                     raise IntegratedStoreError("research_ranking_reference_integrity_mismatch")
         return decisions, next_after_sequence, has_more

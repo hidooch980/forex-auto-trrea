@@ -267,6 +267,79 @@ class IntegratedStoreTests(unittest.TestCase):
                 ranking_event_id="ranking-run-wrong",
             )
 
+    def test_research_gate_replay_rejects_forward_ranking_reference(self):
+        from mgx.research_pipeline import ResearchPipelineReport, ResearchPipelineItem
+        from mgx.financial_intelligence_architecture import ResearchGateResult
+
+        report = ResearchPipelineReport(
+            scan_report=None,
+            evaluations=(ResearchPipelineItem(
+                opportunity_id="candidate-forward",
+                scan_disposition="CANDIDATE_FOR_HUMAN_REVIEW",
+                gate_result=ResearchGateResult(
+                    ResearchDisposition.INSUFFICIENT_DATA,
+                    ("test_blocked",),
+                ),
+            ),),
+        )
+        decision = self.store.phase3.append(
+            event_id="gate-before-ranking",
+            event_type="research_gate_decision",
+            subject_id="gate-before-ranking",
+            actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:20Z",
+            idempotency_key="gate-before-ranking",
+            payload={
+                "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
+                "evaluation_count": 1,
+                "human_approval_required": True,
+                "execution_allowed": False,
+                "ranking_reference": {
+                    "event_id": "ranking-after-gate",
+                    "event_type": "analysis_run",
+                    "sequence": 2,
+                    "event_hash": "0" * 64,
+                },
+                "evaluations": [{
+                    "opportunity_id": "candidate-forward",
+                    "scan_disposition": "CANDIDATE_FOR_HUMAN_REVIEW",
+                    "research_disposition": "INSUFFICIENT_DATA",
+                    "reasons": ["test_blocked"],
+                    "human_approval_required": True,
+                    "execution_allowed": False,
+                    "strategy_validation": None,
+                    "pre_trade_council": None,
+                    "account_risk": None,
+                }],
+            },
+        )
+        self.store.phase3.append(
+            event_id="ranking-after-gate",
+            event_type="analysis_run",
+            subject_id="ranking-after-gate",
+            actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:21Z",
+            idempotency_key="ranking-after-gate",
+            payload={
+                "schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
+                "run_id": "ranking-after-gate",
+                "as_of_utc": "2026-12-05T00:00:19Z",
+                "opportunity_count": 1,
+                "opportunities": [{
+                    "opportunity_id": "candidate-forward",
+                    "instrument_id": "EURUSD",
+                    "strategy_id": "strategy-v1",
+                    "as_of_utc": "2026-12-05T00:00:19Z",
+                }],
+                "human_review_required": True,
+                "execution_allowed": False,
+            },
+        )
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "research_ranking_reference_not_prior_to_decision",
+        ):
+            self.store.list_research_gate_decisions_page(after_sequence=0, limit=100)
+
     def test_ready_research_report_cannot_be_persisted_without_typed_reviews(self):
         entry = build_entry_map(
             side="BUY", entry_low=1.1, entry_high=1.101,
