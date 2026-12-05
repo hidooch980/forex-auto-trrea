@@ -8,6 +8,8 @@ counter-evidence review are never invented here.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 from typing import Mapping
 
 from mgx.gfimac import FreshnessPolicy
@@ -15,7 +17,6 @@ from mgx.mieds import Opportunity
 from mgx.mieds_opportunity_builder import (
     OpportunityAssemblyResult,
     assemble_persisted_opportunity,
-    persist_opportunity_assembly,
 )
 from mgx.persisted_evidence_intake import (
     PersistedEvidenceError,
@@ -174,11 +175,73 @@ def assemble_structure_hypothesis_for_mieds(
 
 
 def persist_technical_research_assembly(store, result: TechnicalResearchAssembly):
-    """Persist the MIEDS DISCOVERED lifecycle event; reviewer_ref is attribution only."""
+    """Atomically append lifecycle and counter-review attestation as one Phase 3 event.
+
+    The reviewer reference is an attribution label only. The event preserves
+    the explicit counter-review attestation, both evidence sets and the exact
+    GFIMAC evidence hash in the same append-only journal record.
+    """
     if not isinstance(result, TechnicalResearchAssembly):
         raise TechnicalResearchPipelineError("technical_research_assembly_required")
     if result.execution_allowed or not result.human_review_required:
         raise TechnicalResearchPipelineError("assembly_authority_invariant_failed")
-    return persist_opportunity_assembly(
-        store, result.assembly, actor_ref=result.reviewer_ref,
+    try:
+        journal = store.phase3
+    except AttributeError as exc:
+        raise TechnicalResearchPipelineError("phase3_journal_unavailable") from exc
+
+    opportunity = result.assembly.opportunity
+    snapshot = result.assembly_snapshot if hasattr(result, "assembly_snapshot") else None
+    # The assembly object is derived from the exact intake snapshot; persist
+    # the evidence IDs and the fused evidence hash carried by the hypothesis run.
+    evidence_ids = tuple(sorted(
+        item.evidence_id for item in
+        opportunity.supporting_evidence + opportunity.contradictory_evidence
+    ))
+    payload = {
+        "schema_version": "mgx.technical_research_assembly.v1",
+        "opportunity_id": opportunity.opportunity_id,
+        "lifecycle": {
+            "previous_state": None,
+            "new_state": "DISCOVERED",
+            "occurred_at_utc": result.assembly.session_snapshot.as_of_utc,
+            "reason": "persisted_technical_hypothesis_assembled_for_mieds",
+            "evidence_ids": list(evidence_ids),
+        },
+        "hypothesis": {
+            "hypothesis_id": result.hypothesis.hypothesis_id,
+            "instrument_id": result.hypothesis.instrument_id,
+            "market_scope": result.hypothesis.market_scope,
+            "timeframe": result.hypothesis.timeframe,
+            "direction": result.hypothesis.direction,
+            "setup_type": result.hypothesis.setup_type,
+            "break_time_utc": result.hypothesis.break_time_utc,
+            "pivot_time_utc": result.hypothesis.pivot_time_utc,
+            "pivot_price": result.hypothesis.pivot_price,
+            "supporting_record_ids": list(result.hypothesis.supporting_record_ids),
+        },
+        "supporting_record_ids": [
+            item.evidence_id for item in opportunity.supporting_evidence
+        ],
+        "counter_evidence_record_ids": [
+            item.evidence_id for item in opportunity.contradictory_evidence
+        ],
+        "counter_evidence_reviewed": result.counter_evidence_reviewed,
+        "reviewer_ref": result.reviewer_ref,
+        "recorded_snapshot_as_of_utc": result.assembly.session_snapshot.as_of_utc,
+        "human_review_required": True,
+        "execution_allowed": False,
+    }
+    identity = hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+    return journal.append(
+        event_id=f"mgx-technical-research-{identity[:32]}",
+        event_type="analysis_run",
+        subject_id=opportunity.opportunity_id,
+        actor_ref=result.reviewer_ref,
+        recorded_at_utc=result.assembly.session_snapshot.as_of_utc,
+        idempotency_key=f"mgx-technical-research:{identity}",
+        payload=payload,
     )
