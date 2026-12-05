@@ -341,6 +341,56 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertTrue(store.verify())
 
 
+    def test_dynamic_position_size_and_trade_permission_are_reported(self):
+        item = run_integrated_account_pipeline(account_context())
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(item.account_risk.permission_decision.status, PermissionStatus.APPROVED)
+        self.assertAlmostEqual(item.account_risk.maximum_permitted_position_size, 0.85)
+        self.assertFalse(item.gate_result.execution_allowed)
+
+    def test_emergency_lock_vetoes_account_trade_permission(self):
+        item = run_integrated_account_pipeline(account_context(
+            trade_request=account_trade_request(emergency_lock_active=True),
+        ))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
+        self.assertEqual(item.account_risk.permission_decision.status, PermissionStatus.EMERGENCY_LOCK)
+
+    def test_unconfirmed_entry_trigger_returns_wait(self):
+        item = run_integrated_account_pipeline(account_context(
+            trade_request=account_trade_request(trigger_confirmed=False),
+        ))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.WAIT)
+        self.assertEqual(item.account_risk.permission_decision.status, PermissionStatus.WAIT)
+
+    def test_invalid_market_data_blocks_account_trade_permission(self):
+        item = run_integrated_account_pipeline(account_context(
+            trade_request=account_trade_request(source_data_valid=False),
+        ))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertEqual(item.account_risk.permission_decision.status, PermissionStatus.INSUFFICIENT_DATA)
+
+    def test_oversized_request_is_limited_not_auto_executed(self):
+        item = run_integrated_account_pipeline(account_context(
+            trade_request=account_trade_request(requested_volume=1.0),
+        ))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(item.account_risk.permission_decision.status, PermissionStatus.APPROVED_WITH_LIMITS)
+        self.assertAlmostEqual(item.account_risk.permission_decision.maximum_volume, 0.85)
+        self.assertFalse(item.gate_result.execution_allowed)
+
+    def test_missing_trade_request_fails_closed_in_strict_path(self):
+        item = run_integrated_account_pipeline(account_context(include_trade_request=False))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_trade_request_missing", item.gate_result.reasons)
+
+    def test_trade_request_instrument_or_order_mismatch_fails_closed(self):
+        from dataclasses import replace
+        request = account_trade_request()
+        mismatched = replace(request, proposal=replace(request.proposal, instrument_id="GBPUSD"))
+        item = run_integrated_account_pipeline(account_context(trade_request=mismatched))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_trade_request_not_pinned_to_opportunity", item.gate_result.reasons)
+
     def test_strategy_validation_report_is_required_and_hash_pinned(self):
         missing = evaluate_research_pipeline(
             scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
