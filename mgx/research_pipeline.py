@@ -1,14 +1,27 @@
-"""MGX MIEDS-to-financial-research gate orchestration.
+"""MGX MIEDS-to-financial-research and Account Survival orchestration.
 
-This module composes already-computed, caller-supplied research evidence. It
-never fetches market data, creates a trade instruction, or grants execution
-authority. All candidates remain subject to the canonical human-review gate.
+This module composes caller-supplied, point-in-time evidence. It never fetches
+market data, creates an executable trade instruction, or grants execution
+authority. Account-specific evaluation is opt-in for general research and
+mandatory through MGXIntegratedStore.evaluate_account_research_pipeline().
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Iterable, Mapping
 
+from mgx.account_survival import (
+    AccountGuardError,
+    AccountLimitPolicy,
+    AccountProfile,
+    AccountSnapshot,
+    AccountTwin,
+    GuardResult,
+    PositionRisk,
+    PropRuleSet,
+    evaluate_account,
+)
 from mgx.financial_intelligence_architecture import (
     ResearchDisposition,
     ResearchGateResult,
@@ -21,10 +34,63 @@ from mgx.mieds import Opportunity, OpportunityScanReport
 
 
 @dataclass(frozen=True)
+class AccountRiskContext:
+    """Caller-supplied account state with explicit provenance and evaluation time."""
+
+    profile: AccountProfile
+    snapshot: AccountSnapshot
+    rules: AccountLimitPolicy | None
+    positions: tuple[PositionRisk, ...]
+    evaluation_time_utc: str
+    source_ids: tuple[str, ...]
+    evidence_ids: tuple[str, ...]
+    dataset_hash: str
+    max_snapshot_age_seconds: int = 30
+    max_rules_age_days: int = 90
+
+    def validate(self) -> None:
+        if not isinstance(self.profile, AccountProfile) or not isinstance(self.snapshot, AccountSnapshot):
+            raise AccountGuardError("account_profile_and_snapshot_required")
+        if self.rules is not None and not isinstance(self.rules, (AccountLimitPolicy, PropRuleSet)):
+            raise AccountGuardError("account_rules_type_invalid")
+        if not isinstance(self.positions, tuple) or any(not isinstance(row, PositionRisk) for row in self.positions):
+            raise AccountGuardError("account_positions_must_be_typed_tuple")
+        for name, values in (("source_ids", self.source_ids), ("evidence_ids", self.evidence_ids)):
+            if (not isinstance(values, tuple) or not values
+                    or any(not isinstance(value, str) or not value.strip() for value in values)
+                    or len(values) != len(set(values))):
+                raise AccountGuardError(f"account_{name}_missing_or_invalid")
+        if not isinstance(self.dataset_hash, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", self.dataset_hash):
+            raise AccountGuardError("account_dataset_hash_must_be_sha256")
+        if not isinstance(self.evaluation_time_utc, str) or not self.evaluation_time_utc.strip():
+            raise AccountGuardError("account_evaluation_time_required")
+        if (isinstance(self.max_snapshot_age_seconds, bool)
+                or not isinstance(self.max_snapshot_age_seconds, int)
+                or self.max_snapshot_age_seconds < 0):
+            raise AccountGuardError("max_snapshot_age_seconds_invalid")
+        if (isinstance(self.max_rules_age_days, bool)
+                or not isinstance(self.max_rules_age_days, int)
+                or self.max_rules_age_days < 0):
+            raise AccountGuardError("max_rules_age_days_invalid")
+
+
+@dataclass(frozen=True)
+class AccountRiskEvaluation:
+    opportunity_id: str
+    account_id: str | None
+    twin: AccountTwin | None
+    guard: GuardResult | None
+    source_ids: tuple[str, ...]
+    evidence_ids: tuple[str, ...]
+    dataset_hash: str | None
+
+
+@dataclass(frozen=True)
 class ResearchPipelineItem:
     opportunity_id: str
     scan_disposition: str
     gate_result: ResearchGateResult
+    account_risk: AccountRiskEvaluation | None = None
 
 
 @dataclass(frozen=True)
@@ -39,19 +105,50 @@ def _blocked(disposition: ResearchDisposition, reason: str) -> ResearchGateResul
     return ResearchGateResult(disposition, (reason,))
 
 
+def _evaluate_account_context(opportunity_id: str, context: object) -> tuple[AccountRiskEvaluation, ResearchGateResult | None]:
+    if not isinstance(context, AccountRiskContext):
+        return (AccountRiskEvaluation(opportunity_id, None, None, None, (), (), None),
+                _blocked(ResearchDisposition.INSUFFICIENT_DATA, "account_risk_context_missing_or_invalid"))
+    try:
+        context.validate()
+        twin, guard = evaluate_account(
+            context.profile, context.snapshot, rules=context.rules,
+            positions=context.positions,
+            max_snapshot_age_seconds=context.max_snapshot_age_seconds,
+            evaluation_time_utc=context.evaluation_time_utc,
+            max_rules_age_days=context.max_rules_age_days,
+        )
+    except (AccountGuardError, TypeError, ValueError):
+        return (AccountRiskEvaluation(
+            opportunity_id, getattr(context.profile, "account_id", None),
+            None, None, (), (), None,
+        ), _blocked(ResearchDisposition.INSUFFICIENT_DATA, "account_survival_input_invalid"))
+    evaluation = AccountRiskEvaluation(
+        opportunity_id, context.profile.account_id, twin, guard,
+        context.source_ids, context.evidence_ids, context.dataset_hash,
+    )
+    if guard.blockers or guard.compliance_status != "PASS" and guard.compliance_status != "PASS_VERIFIED_RULESET":
+        reasons = tuple("account_guard:" + value for value in guard.blockers) or ("account_guard_not_pass",)
+        return evaluation, ResearchGateResult(ResearchDisposition.BLOCKED_BY_RISK, reasons)
+    if twin.account_survival_status != "HEALTHY":
+        return evaluation, _blocked(ResearchDisposition.BLOCKED_BY_RISK, "account_survival_not_healthy")
+    return evaluation, None
+
+
 def evaluate_research_pipeline(
     scan_report: OpportunityScanReport,
     opportunities: Iterable[Opportunity],
     *,
     fusion_by_opportunity_id: Mapping[str, FusionResult],
     research_packets_by_opportunity_id: Mapping[str, ResearchPacket],
+    account_risk_contexts: Mapping[str, AccountRiskContext] | None = None,
+    require_account_context: bool = False,
 ) -> ResearchPipelineReport:
-    """Apply the canonical research gate to MIEDS human-review candidates.
+    """Apply GFIMAC, Account Survival (when requested), then the financial gate.
 
-    The packet must be pinned to the exact opportunity instrument, entry
-    timeframe, point-in-time, source/evidence identity and GFIMAC evidence hash.
-    Only a clean GFIMAC result (VALID, no warnings/rejections/conflicts) can
-    proceed. Missing or mismatched context fails closed.
+    If account contexts are supplied, every MIEDS human-review candidate must
+    have a valid context. Missing or blocked account state vetoes the candidate.
+    The stricter IntegratedStore account pipeline always requires that context.
     """
     if not isinstance(scan_report, OpportunityScanReport):
         raise ValueError("mieds_scan_report_required")
@@ -59,6 +156,12 @@ def evaluate_research_pipeline(
         raise ValueError("fusion_results_must_be_mapping")
     if not isinstance(research_packets_by_opportunity_id, Mapping):
         raise ValueError("research_packets_must_be_mapping")
+    if account_risk_contexts is not None and not isinstance(account_risk_contexts, Mapping):
+        raise ValueError("account_risk_contexts_must_be_mapping")
+    if not isinstance(require_account_context, bool):
+        raise ValueError("require_account_context_must_be_boolean")
+    if require_account_context and account_risk_contexts is None:
+        raise ValueError("account_risk_contexts_required")
 
     by_id: dict[str, Opportunity] = {}
     for opportunity in opportunities:
@@ -80,56 +183,68 @@ def evaluate_research_pipeline(
             evaluations.append(ResearchPipelineItem(scanned.opportunity_id, scanned.disposition, result))
             continue
 
-        fusion = fusion_by_opportunity_id.get(scanned.opportunity_id)
-        packet = research_packets_by_opportunity_id.get(scanned.opportunity_id)
-        if not isinstance(fusion, FusionResult):
-            result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "gfimac_fusion_result_missing")
-        elif fusion.conflicts or fusion.status == "CONFLICTED":
-            result = _blocked(ResearchDisposition.CONFLICTED_NO_TRADE, "gfimac_material_conflict")
-        elif (fusion.status != "VALID" or not fusion.accepted_record_ids
-              or fusion.warning_record_ids or fusion.rejected_record_ids):
-            result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "gfimac_evidence_not_clean_and_complete")
-        elif not isinstance(packet, ResearchPacket):
-            result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "research_packet_missing")
+        account_evaluation = None
+        account_veto = None
+        if require_account_context or account_risk_contexts is not None:
+            context = account_risk_contexts.get(scanned.opportunity_id) if account_risk_contexts is not None else None
+            account_evaluation, account_veto = _evaluate_account_context(scanned.opportunity_id, context)
+
+        if account_veto is not None:
+            result = account_veto
         else:
-            evidence = opportunity.supporting_evidence + opportunity.contradictory_evidence
-            evidence_shape_valid = all(
-                isinstance(row.evidence_id, str) and row.evidence_id.strip()
-                and isinstance(row.source_ids, tuple)
-                and all(isinstance(source_id, str) and source_id.strip() for source_id in row.source_ids)
-                for row in evidence
-            )
-            expected_sources = tuple(sorted({
-                source_id for row in evidence for source_id in row.source_ids
-            })) if evidence_shape_valid else ()
-            expected_evidence = tuple(sorted({row.evidence_id for row in evidence})) if evidence_shape_valid else ()
-            packet_sources_valid = (
-                isinstance(packet.source_ids, tuple)
-                and all(isinstance(value, str) and value.strip() for value in packet.source_ids)
-            )
-            packet_evidence_valid = (
-                isinstance(packet.evidence_ids, tuple)
-                and all(isinstance(value, str) and value.strip() for value in packet.evidence_ids)
-            )
-            packet_identity_matches = (
-                evidence_shape_valid and packet_sources_valid and packet_evidence_valid
-                and packet.instrument_id == opportunity.instrument_id
-                and packet.timeframe == opportunity.entry_timeframe
-                and packet.as_of_utc == opportunity.as_of_utc
-                and tuple(sorted(set(packet.source_ids))) == expected_sources
-                and len(packet.source_ids) == len(set(packet.source_ids))
-                and tuple(sorted(set(packet.evidence_ids))) == expected_evidence
-                and len(packet.evidence_ids) == len(set(packet.evidence_ids))
-                and packet.dataset_hash == fusion.evidence_hash
-            )
-            if not packet_identity_matches:
-                result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "research_packet_not_pinned_to_opportunity_evidence")
+            fusion = fusion_by_opportunity_id.get(scanned.opportunity_id)
+            packet = research_packets_by_opportunity_id.get(scanned.opportunity_id)
+            if not isinstance(fusion, FusionResult):
+                result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "gfimac_fusion_result_missing")
+            elif fusion.conflicts or fusion.status == "CONFLICTED":
+                result = _blocked(ResearchDisposition.CONFLICTED_NO_TRADE, "gfimac_material_conflict")
+            elif (fusion.status != "VALID" or not fusion.accepted_record_ids
+                  or fusion.warning_record_ids or fusion.rejected_record_ids):
+                result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "gfimac_evidence_not_clean_and_complete")
+            elif not isinstance(packet, ResearchPacket):
+                result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "research_packet_missing")
             else:
-                result = evaluate_research_gate(packet)
+                evidence = opportunity.supporting_evidence + opportunity.contradictory_evidence
+                evidence_shape_valid = all(
+                    isinstance(row.evidence_id, str) and row.evidence_id.strip()
+                    and isinstance(row.source_ids, tuple)
+                    and all(isinstance(source_id, str) and source_id.strip() for source_id in row.source_ids)
+                    for row in evidence
+                )
+                expected_sources = tuple(sorted({
+                    source_id for row in evidence for source_id in row.source_ids
+                })) if evidence_shape_valid else ()
+                expected_evidence = tuple(sorted({row.evidence_id for row in evidence})) if evidence_shape_valid else ()
+                packet_sources_valid = (
+                    isinstance(packet.source_ids, tuple)
+                    and all(isinstance(value, str) and value.strip() for value in packet.source_ids)
+                )
+                packet_evidence_valid = (
+                    isinstance(packet.evidence_ids, tuple)
+                    and all(isinstance(value, str) and value.strip() for value in packet.evidence_ids)
+                )
+                packet_identity_matches = (
+                    evidence_shape_valid and packet_sources_valid and packet_evidence_valid
+                    and packet.instrument_id == opportunity.instrument_id
+                    and packet.timeframe == opportunity.entry_timeframe
+                    and packet.as_of_utc == opportunity.as_of_utc
+                    and tuple(sorted(set(packet.source_ids))) == expected_sources
+                    and len(packet.source_ids) == len(set(packet.source_ids))
+                    and tuple(sorted(set(packet.evidence_ids))) == expected_evidence
+                    and len(packet.evidence_ids) == len(set(packet.evidence_ids))
+                    and packet.dataset_hash == fusion.evidence_hash
+                )
+                if not packet_identity_matches:
+                    result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "research_packet_not_pinned_to_opportunity_evidence")
+                else:
+                    result = evaluate_research_gate(packet)
 
         assert_no_execution_authority(result)
         evaluations.append(ResearchPipelineItem(
-            scanned.opportunity_id, scanned.disposition, result,
+            scanned.opportunity_id, scanned.disposition, result, account_evaluation,
         ))
 
-    return ResearchPipelineReport(scan_report, tuple(evaluations))
+    report = ResearchPipelineReport(scan_report, tuple(evaluations))
+    if report.execution_allowed or not report.human_approval_required:
+        raise ValueError("research_pipeline_execution_authority_invariant_failed")
+    return report

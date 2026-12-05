@@ -42,6 +42,20 @@ This is an offline composition layer, not a live scanner or trading agent. It do
 
 The caller remains responsible for creating the underlying GFIMAC fusion and research packet from the same exact point-in-time dataset. Dataset-hash and evidence identity checks provide linkage, not proof of provider truth.
 
+## Account Survival integration
+
+`MGXIntegratedStore.evaluate_account_research_pipeline()` is the strict account-aware entrypoint. It requires an `AccountRiskContext` for every MIEDS human-review candidate and applies the canonical `mgx.account_survival.evaluate_account()` calculation before the financial research gate.
+
+Each context carries:
+- typed account profile, account snapshot, applicable real/prop rule contract and typed open positions;
+- an explicit UTC evaluation time and maximum snapshot/rule ages;
+- non-empty, unique account-state source IDs and evidence IDs;
+- a SHA-256 dataset identity for the supplied account-state evidence.
+
+Missing, malformed, stale, future-dated, unhealthy, unverified-rule or drawdown/margin-blocked account state cannot pass. Account guard vetoes take precedence over a successful market research packet. Non-healthy account survival state is blocked conservatively. General research-only callers may continue to use `evaluate_research_pipeline()` without account context; that does not constitute account-specific approval.
+
+This integration deliberately does not call `TradePermissionGateway` because the research pipeline has no `TradeProposal` and must not invent an order request. No broker snapshot is fetched, no account connection is implied, no position size is approved, and no order is sent. The account context is caller-supplied and its source truth remains externally unverified. Every output remains human-review-only with `execution_allowed=False`.
+
 ## Verification
 
 Focused coverage includes:
@@ -53,6 +67,9 @@ Focused coverage includes:
 - financial risk veto remains authoritative;
 - non-candidate is not promoted;
 - duplicate opportunity IDs are rejected;
-- integrated store uses its own health snapshot and refuses caller override.
+- integrated store uses its own health snapshot and refuses caller override;
+- Account Survival requires typed, provenance-bound account state and verified applicable rules;
+- account drawdown, stale snapshot and missing context fail closed before financial research readiness;
+- integrated store exposes a mandatory account-aware pipeline entrypoint.
 
 Full repository CI must pass on the exact branch head before this change is considered CI-tested. CI does not establish live data, MetaTrader compilation, demo trading, or production readiness.

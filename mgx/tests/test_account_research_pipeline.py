@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from mgx.account_survival import (
+    AccountProfile, AccountSnapshot, AccountType, DrawdownMode, LimitKind,
+    MeasurementBasis, PositionRisk, PropRuleSet,
+)
+from mgx.financial_intelligence_architecture import ResearchDisposition, ResearchPacket
+from mgx.gfimac import FusionResult
+from mgx.integrated_store import MGXIntegratedStore
+from mgx.mieds import (
+    DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScanItem,
+    OpportunityScanReport, OpportunityScore,
+)
+from mgx.research_pipeline import AccountRiskContext, evaluate_research_pipeline
+
+
+def opportunity():
+    evidence = Evidence(
+        "market-evidence-1", "price", "reviewed market evidence", ("market-feed",),
+        "2026-12-05T00:00:00Z", "M5", DataVerdict.PASS,
+    )
+    return Opportunity(
+        "opp-account-1", "EURUSD", MarketKind.SPOT_FX, "BUY", "strategy-v1",
+        "BREAKOUT", "2026-12-05T00:00:00Z", DataVerdict.PASS, None,
+        OpportunityScore(90.0, "UNVALIDATED_BASELINE", ()),
+        (evidence,), (), ("close below invalidation",), "BULLISH", "M5",
+        "LOW", "GOOD", "APPROVED", "NOT_APPLICABLE",
+    )
+
+
+def scan():
+    item = OpportunityScanItem("opp-account-1", "CANDIDATE_FOR_HUMAN_REVIEW", "test", 90.0)
+    return OpportunityScanReport((item,), (), (), (), (), ())
+
+
+def fusion():
+    return FusionResult(("market-record-1",), (), (), (), "VALID", "a" * 64)
+
+
+def packet():
+    return ResearchPacket(
+        packet_id="research-packet-1", instrument_id="EURUSD", timeframe="M5",
+        as_of_utc="2026-12-05T00:00:00Z", source_ids=("market-feed",),
+        evidence_ids=("market-evidence-1",), dataset_hash="a" * 64,
+        data_quality="PASS", cost_model_complete=True, strategy_validation="PASS",
+        risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
+        proposer_identity_id="researcher", adversarial_review_complete=True,
+    )
+
+
+def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
+                    max_age=30, dataset_hash="b" * 64):
+    profile = AccountProfile(
+        "prop-account-1", AccountType.PROP, "Example Prop", "USD",
+        "Europe/Berlin", "00:00", 10000, 100, 50, "rules-v1",
+    )
+    rules = PropRuleSet(
+        "rules-v1", "Example Prop", "2026.1", "https://official.example/rules",
+        "2026-12-04T20:00:00Z", "2026-12-04T20:00:00Z",
+        "Europe/Berlin", "00:00", LimitKind.AMOUNT, 500,
+        MeasurementBasis.EQUITY, LimitKind.AMOUNT, 1000,
+        MeasurementBasis.EQUITY, DrawdownMode.STATIC,
+        verified_by="human-review-record-1",
+    )
+    snapshot = AccountSnapshot(
+        "prop-account-1", "2026-12-05T00:00:00Z", 10000, equity,
+        10000, 10000, "2026-12-04T23:00:00Z", 10500, 10500,
+        1000, equity - 10000, 100, 1, connection_healthy=True,
+    )
+    return AccountRiskContext(
+        profile, snapshot, rules, (), evaluation_time,
+        ("account-feed",), ("account-snapshot-evidence-1",), dataset_hash,
+        max_age, 90,
+    )
+
+
+def evaluate(contexts, *, require=True, research_packet=None):
+    return evaluate_research_pipeline(
+        scan(), (opportunity(),),
+        fusion_by_opportunity_id={"opp-account-1": fusion()},
+        research_packets_by_opportunity_id={
+            "opp-account-1": packet() if research_packet is None else research_packet
+        },
+        account_risk_contexts=contexts,
+        require_account_context=require,
+    ).evaluations[0]
+
+
+class AccountSurvivalResearchGateTests(unittest.TestCase):
+    def test_healthy_verified_account_reaches_human_review_only(self):
+        item = evaluate({"opp-account-1": account_context()})
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(item.account_risk.account_id, "prop-account-1")
+        self.assertEqual(item.account_risk.guard.compliance_status, "PASS_VERIFIED_RULESET")
+        self.assertTrue(item.gate_result.human_approval_required)
+        self.assertFalse(item.gate_result.execution_allowed)
+
+    def test_missing_account_context_fails_closed_when_required(self):
+        item = evaluate({})
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_risk_context_missing_or_invalid", item.gate_result.reasons)
+
+    def test_account_drawdown_veto_precedes_financial_research_gate(self):
+        item = evaluate({"opp-account-1": account_context(equity=9400)})
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
+        self.assertTrue(any("daily_drawdown_limit_reached" in reason for reason in item.gate_result.reasons))
+
+    def test_stale_account_snapshot_fails_closed(self):
+        item = evaluate({"opp-account-1": account_context(
+            evaluation_time="2026-12-05T00:01:00Z", max_age=10,
+        )})
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
+        self.assertIn("account_guard:snapshot_stale_or_future", item.gate_result.reasons)
+
+    def test_missing_or_invalid_account_provenance_fails_closed(self):
+        item = evaluate({"opp-account-1": account_context(dataset_hash="not-a-hash")})
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_survival_input_invalid", item.gate_result.reasons)
+
+    def test_context_mapping_required_flag_rejects_absent_mapping(self):
+        with self.assertRaisesRegex(ValueError, "account_risk_contexts_required"):
+            evaluate_research_pipeline(
+                scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+                research_packets_by_opportunity_id={"opp-account-1": packet()},
+                require_account_context=True,
+            )
+
+    def test_general_research_pipeline_remains_backward_compatible(self):
+        item = evaluate_research_pipeline(
+            scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+            research_packets_by_opportunity_id={"opp-account-1": packet()},
+        ).evaluations[0]
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+        self.assertIsNone(item.account_risk)
+
+    def test_integrated_store_exposes_mandatory_account_pipeline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            with patch.object(store, "scan_opportunities", return_value=scan()):
+                report = store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                    research_packets_by_opportunity_id={"opp-account-1": packet()},
+                    account_risk_contexts={"opp-account-1": account_context()},
+                )
+            self.assertEqual(report.evaluations[0].gate_result.disposition,
+                             ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+            self.assertFalse(report.execution_allowed)
+            self.assertTrue(store.verify())
+
+
+if __name__ == "__main__":
+    unittest.main()

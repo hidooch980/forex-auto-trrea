@@ -114,6 +114,34 @@ class MGXIntegratedStore:
             research_packets_by_opportunity_id=research_packets_by_opportunity_id,
         )
 
+    def evaluate_account_research_pipeline(
+        self, opportunities, *, now_utc: str, trigger_confirmations,
+        fusion_by_opportunity_id, research_packets_by_opportunity_id,
+        account_risk_contexts, **scan_options,
+    ):
+        """Run the full research path with mandatory Account Survival context.
+
+        Every MIEDS human-review candidate must have a fresh, provenance-bound
+        account snapshot and verified applicable rule contract. Account vetoes
+        precede the financial research disposition. No pre-trade proposal or
+        order is constructed and execution authority remains disabled.
+        """
+        from mgx.research_pipeline import evaluate_research_pipeline
+
+        rows = tuple(opportunities)
+        scan_report = self.scan_opportunities(
+            rows, now_utc=now_utc,
+            trigger_confirmations=trigger_confirmations,
+            **scan_options,
+        )
+        return evaluate_research_pipeline(
+            scan_report, rows,
+            fusion_by_opportunity_id=fusion_by_opportunity_id,
+            research_packets_by_opportunity_id=research_packets_by_opportunity_id,
+            account_risk_contexts=account_risk_contexts,
+            require_account_context=True,
+        )
+
     def validate_provider_batch(self, batch, *, request):
         """Validate a normalized batch against the exact registered source revision."""
         from mgx.provider_adapter import (
