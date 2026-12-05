@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from mgx.account_survival import (
     AccountProfile, AccountSnapshot, AccountType, DrawdownMode, LimitKind,
-    MeasurementBasis, PositionRisk, PositionSizeRequest, PropRuleSet,
+    MeasurementBasis, PermissionStatus, PositionRisk, PositionSizeRequest, PropRuleSet,
     TradeProposal as AccountTradeProposal,
 )
 from mgx.financial_intelligence_architecture import ResearchDisposition, ResearchPacket
@@ -203,6 +203,22 @@ def register_account_source(store, *, source_id="account-feed",
         recorded_at_utc="2026-12-04T23:59:56Z",
         idempotency_key=f"{source_id}-health",
     )
+
+
+def run_integrated_account_pipeline(context):
+    with tempfile.TemporaryDirectory() as tmp:
+        store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+        register_account_source(store)
+        with patch.object(store, "scan_opportunities", return_value=scan()):
+            report = store.evaluate_account_research_pipeline(
+                (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                research_packets_by_opportunity_id={"opp-account-1": packet()},
+                account_risk_contexts={"opp-account-1": context},
+                strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+            )
+        return report.evaluations[0]
 
 
 def evaluate(contexts, *, require=True, research_packet=None):
