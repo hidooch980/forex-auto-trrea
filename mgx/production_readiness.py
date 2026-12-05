@@ -98,6 +98,8 @@ def assess_production_readiness(
     if any(not isinstance(row, OperationalGateEvidence) for row in rows):
         raise ReadinessEvidenceError("evidence_rows_must_be_typed")
     gates = [row.gate for row in rows]
+    if any(not isinstance(gate, str) or not gate.strip() for gate in gates):
+        raise ReadinessEvidenceError("gate_name_must_be_nonempty_string")
     if len(gates) != len(set(gates)):
         raise ReadinessEvidenceError("duplicate_gate_evidence")
 
