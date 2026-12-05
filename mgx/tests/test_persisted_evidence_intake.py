@@ -37,14 +37,7 @@ class FakeStore:
     def __init__(self, records, *, health="RECENT_SUCCESS_REPORTED", fusion=None):
         self.records = tuple(records)
         self.health = health
-        self.fusion = fusion or FusionResult(
-            accepted_record_ids=tuple(row.record_id for row in self.records),
-            warning_record_ids=(),
-            rejected_record_ids=(),
-            conflicts=(),
-            status="VALID",
-            evidence_hash="a" * 64,
-        )
+        self.fusion = fusion
         self.fused_records = None
 
     def gfimac_snapshot_details(self, *, as_of_utc):
@@ -56,7 +49,14 @@ class FakeStore:
 
     def fuse_evidence(self, records, **kwargs):
         self.fused_records = tuple(records)
-        return self.fusion
+        return self.fusion or FusionResult(
+            accepted_record_ids=tuple(row.record_id for row in self.fused_records),
+            warning_record_ids=(),
+            rejected_record_ids=(),
+            conflicts=(),
+            status="VALID",
+            evidence_hash="a" * 64,
+        )
 
 
 class PersistedEvidenceIntakeTests(unittest.TestCase):
