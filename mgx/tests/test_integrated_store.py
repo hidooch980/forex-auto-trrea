@@ -175,17 +175,44 @@ class IntegratedStoreTests(unittest.TestCase):
         self.assertTrue(report.human_approval_required)
         self.assertFalse(report.execution_allowed)
 
+        self.store.phase3.append(
+            event_id="ranking-run-1", event_type="analysis_run",
+            subject_id="ranking-run-1", actor_ref="test-operator",
+            recorded_at_utc="2026-12-05T00:00:29Z",
+            idempotency_key="ranking-run-1",
+            payload={
+                "schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
+                "run_id": "ranking-run-1",
+                "as_of_utc": "2026-12-05T00:00:30Z",
+                "opportunity_count": 1,
+                "opportunities": [{
+                    "opportunity_id": "integrated-research-candidate",
+                    "instrument_id": "EURUSD",
+                    "strategy_id": "strategy-v1",
+                    "as_of_utc": "2026-12-05T00:00:10Z",
+                }],
+                "human_review_required": True,
+                "execution_allowed": False,
+            },
+        )
         first = self.store.persist_research_pipeline_report(
             report, actor_ref="test-operator",
             recorded_at_utc="2026-12-05T00:00:31Z",
             event_id="research-gate-run-1",
             idempotency_key="research-gate-run-1",
+            ranking_event_id="ranking-run-1",
         )
         repeated = self.store.persist_research_pipeline_report(
             report, actor_ref="test-operator",
             recorded_at_utc="2026-12-05T00:00:31Z",
             event_id="research-gate-run-1",
             idempotency_key="research-gate-run-1",
+            ranking_event_id="ranking-run-1",
+        )
+        self.assertEqual(first.payload["ranking_reference"]["event_id"], "ranking-run-1")
+        self.assertEqual(
+            first.payload["ranking_reference"]["event_hash"],
+            self.store.phase3.get_event("ranking-run-1").event_hash,
         )
         self.assertEqual(first.event_hash, repeated.event_hash)
         self.assertEqual(first.event_type, "research_gate_decision")
@@ -193,6 +220,52 @@ class IntegratedStoreTests(unittest.TestCase):
         self.assertEqual(first.payload["evaluations"][0]["research_disposition"],
                          ResearchDisposition.INSUFFICIENT_DATA.value)
         self.assertTrue(self.store.verify())
+
+    def test_research_gate_rejects_mismatched_ranking_event_identity(self):
+        from mgx.research_pipeline import ResearchPipelineReport, ResearchPipelineItem
+        from mgx.financial_intelligence_architecture import ResearchGateResult
+
+        report = ResearchPipelineReport(
+            scan_report=None,
+            evaluations=(ResearchPipelineItem(
+                opportunity_id="candidate-a",
+                scan_disposition="CANDIDATE_FOR_HUMAN_REVIEW",
+                gate_result=ResearchGateResult(
+                    ResearchDisposition.INSUFFICIENT_DATA,
+                    ("test_blocked",),
+                ),
+            ),),
+        )
+        self.store.phase3.append(
+            event_id="ranking-run-wrong", event_type="analysis_run",
+            subject_id="ranking-run-wrong", actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:20Z",
+            idempotency_key="ranking-run-wrong",
+            payload={
+                "schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
+                "run_id": "ranking-run-wrong",
+                "as_of_utc": "2026-12-05T00:00:20Z",
+                "opportunity_count": 1,
+                "opportunities": [{
+                    "opportunity_id": "different-candidate",
+                    "instrument_id": "EURUSD",
+                    "strategy_id": "strategy-v1",
+                    "as_of_utc": "2026-12-05T00:00:10Z",
+                }],
+                "human_review_required": True,
+                "execution_allowed": False,
+            },
+        )
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "research_ranking_opportunity_reference_mismatch",
+        ):
+            self.store.persist_research_pipeline_report(
+                report, actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:21Z",
+                event_id="gate-run-wrong",
+                idempotency_key="gate-run-wrong",
+                ranking_event_id="ranking-run-wrong",
+            )
 
     def test_ready_research_report_cannot_be_persisted_without_typed_reviews(self):
         entry = build_entry_map(

@@ -33,8 +33,14 @@ The ranking operation and final research-gate persistence remain distinct
 journal event types: `analysis_run` and `research_gate_decision`. Both use
 the same local Phase 3 journal, but this reconciliation does not invent an
 implicit parent/child run link or claim a single atomic end-to-end transaction.
-A future orchestration change must add an explicit, validated upstream run
-reference before presenting the two events as one traceable decision chain.
+Ready-for-human-review decisions now require an explicit `analysis_run` event ID.
+The store resolves that event from the same verified journal, checks the event
+schema and non-execution flags, and matches every evaluation's opportunity ID;
+strategy and council instrument/time identity are checked when present. The
+research-gate event stores the upstream event ID, sequence and event hash. The
+read path re-resolves and verifies that reference before returning audit rows.
+The two appends remain separate transactions: this is a verifiable lineage link,
+not an atomic cross-event transaction.
 
 The API redacts account IDs, source IDs, evidence IDs and full report payloads.
 The journal remains local SQLite with a local hash chain; it is not externally

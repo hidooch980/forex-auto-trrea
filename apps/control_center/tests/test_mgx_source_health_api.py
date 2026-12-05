@@ -309,6 +309,67 @@ def test_viewer_can_read_redacted_research_gate_audit_decisions(tmp_path, monkey
     ("top_level_execution", "row_execution"),
     ((True, False), (False, True)),
 )
+def test_viewer_research_gate_audit_exposes_verified_ranking_reference(tmp_path, monkeypatch):
+    store = install_store(tmp_path, monkeypatch)
+    store.phase3.append(
+        event_id="ranking-api-run", event_type="analysis_run",
+        subject_id="ranking-api-run", actor_ref="test",
+        recorded_at_utc="2026-12-05T00:00:01Z",
+        idempotency_key="ranking-api-run",
+        payload={
+            "schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
+            "run_id": "ranking-api-run",
+            "as_of_utc": "2026-12-05T00:00:01Z",
+            "opportunity_count": 1,
+            "opportunities": [{
+                "opportunity_id": "api-candidate",
+                "instrument_id": "EURUSD",
+                "strategy_id": "strategy-api",
+                "as_of_utc": "2026-12-05T00:00:00Z",
+            }],
+            "human_review_required": True,
+            "execution_allowed": False,
+        },
+    )
+    ranking = store.phase3.get_event("ranking-api-run")
+    store.phase3.append(
+        event_id="gate-api-run", event_type="research_gate_decision",
+        subject_id="gate-api-run", actor_ref="test",
+        recorded_at_utc="2026-12-05T00:00:02Z",
+        idempotency_key="gate-api-run",
+        payload={
+            "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
+            "evaluation_count": 1,
+            "human_approval_required": True,
+            "execution_allowed": False,
+            "ranking_reference": {
+                "event_id": ranking.event_id,
+                "event_type": ranking.event_type,
+                "sequence": ranking.sequence,
+                "event_hash": ranking.event_hash,
+            },
+            "evaluations": [{
+                "opportunity_id": "api-candidate",
+                "scan_disposition": "CANDIDATE_FOR_HUMAN_REVIEW",
+                "research_disposition": "INSUFFICIENT_DATA",
+                "reasons": ["test_blocked"],
+                "human_approval_required": True,
+                "execution_allowed": False,
+                "strategy_validation": None,
+                "pre_trade_council": None,
+                "account_risk": None,
+            }],
+        },
+    )
+    result = app_module.mgx_list_research_gate_decisions(make_request("viewer"))
+    assert result["decisions"][0]["ranking_reference"] == {
+        "event_id": "ranking-api-run",
+        "event_type": "analysis_run",
+        "sequence": ranking.sequence,
+        "event_hash": ranking.event_hash,
+    }
+
+
 def test_research_gate_audit_api_rejects_execution_authority_flags(
     tmp_path, monkeypatch, top_level_execution, row_execution,
 ):

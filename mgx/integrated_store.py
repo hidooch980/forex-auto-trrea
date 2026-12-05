@@ -139,7 +139,7 @@ class MGXIntegratedStore:
 
     def persist_research_pipeline_report(
         self, report, *, actor_ref: str, recorded_at_utc: str,
-        event_id: str, idempotency_key: str,
+        event_id: str, idempotency_key: str, ranking_event_id: str | None = None,
     ):
         """Append one idempotent audit event for a non-executing research gate report.
 
@@ -242,11 +242,22 @@ class MGXIntegratedStore:
                 } if account is not None else None),
             })
 
+        has_ready_decision = any(
+            item.gate_result.disposition is ResearchDisposition.READY_FOR_HUMAN_REVIEW
+            for item in report.evaluations
+        )
+        if ranking_event_id is None and has_ready_decision:
+            raise IntegratedStoreError("ready_research_requires_ranking_event_reference")
+        ranking_reference = (
+            self._resolve_research_ranking_reference(ranking_event_id, evaluations)
+            if ranking_event_id is not None else None
+        )
         payload = {
             "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
             "evaluation_count": len(evaluations),
             "human_approval_required": True,
             "execution_allowed": False,
+            "ranking_reference": ranking_reference,
             "evaluations": evaluations,
         }
         if not self.verify():
@@ -762,6 +773,67 @@ class MGXIntegratedStore:
         )
         return batches
 
+    def _resolve_research_ranking_reference(self, ranking_event_id, evaluation_rows):
+        """Validate an immutable analysis_run reference and exact opportunity identity."""
+        if not isinstance(ranking_event_id, str) or not ranking_event_id.strip():
+            raise IntegratedStoreError("research_ranking_event_id_required")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        try:
+            event = self.phase3.get_event(ranking_event_id)
+        except Phase3StoreError as exc:
+            raise IntegratedStoreError("research_ranking_event_lookup_failed") from exc
+        if event is None:
+            raise IntegratedStoreError("research_ranking_event_not_found")
+        payload = event.payload
+        if (event.event_type != "analysis_run"
+                or event.event_id != ranking_event_id
+                or event.subject_id != ranking_event_id
+                or payload.get("schema_version") != "MGX_RESEARCH_OPPORTUNITY_RANKING_V1"
+                or payload.get("run_id") != ranking_event_id
+                or payload.get("human_review_required") is not True
+                or payload.get("execution_allowed") is not False):
+            raise IntegratedStoreError("research_ranking_event_invalid")
+        opportunities = payload.get("opportunities")
+        if not isinstance(opportunities, list):
+            raise IntegratedStoreError("research_ranking_opportunity_manifest_invalid")
+        by_id = {}
+        for opportunity in opportunities:
+            if not isinstance(opportunity, dict):
+                raise IntegratedStoreError("research_ranking_opportunity_manifest_invalid")
+            opportunity_id = opportunity.get("opportunity_id")
+            if not isinstance(opportunity_id, str) or not opportunity_id.strip():
+                raise IntegratedStoreError("research_ranking_opportunity_manifest_invalid")
+            if opportunity_id in by_id:
+                raise IntegratedStoreError("research_ranking_opportunity_manifest_duplicate")
+            by_id[opportunity_id] = opportunity
+        for row in evaluation_rows:
+            if not isinstance(row, dict):
+                raise IntegratedStoreError("research_gate_evaluation_invalid")
+            opportunity = by_id.get(row.get("opportunity_id"))
+            if opportunity is None:
+                raise IntegratedStoreError("research_ranking_opportunity_reference_mismatch")
+            strategy = row.get("strategy_validation")
+            if strategy is not None:
+                if (not isinstance(strategy, dict)
+                        or strategy.get("strategy_id") != opportunity.get("strategy_id")
+                        or strategy.get("instrument_id") != opportunity.get("instrument_id")
+                        or strategy.get("as_of_utc") != opportunity.get("as_of_utc")):
+                    raise IntegratedStoreError("research_ranking_strategy_reference_mismatch")
+            council = row.get("pre_trade_council")
+            if council is not None:
+                if (not isinstance(council, dict)
+                        or council.get("proposal_id") != opportunity.get("opportunity_id")
+                        or council.get("instrument_id") != opportunity.get("instrument_id")
+                        or council.get("as_of_utc") != opportunity.get("as_of_utc")):
+                    raise IntegratedStoreError("research_ranking_council_reference_mismatch")
+        return {
+            "event_id": event.event_id,
+            "event_type": event.event_type,
+            "sequence": event.sequence,
+            "event_hash": event.event_hash,
+        }
+
     def list_research_gate_decisions_page(
         self, *, after_sequence: int = 0, limit: int = 100,
     ):
@@ -785,6 +857,17 @@ class MGXIntegratedStore:
             event for event in journal_page
             if event.event_type == "research_gate_decision"
         )
+        for decision in decisions:
+            ranking_reference = decision.payload.get("ranking_reference")
+            if ranking_reference is not None:
+                if not isinstance(ranking_reference, dict):
+                    raise IntegratedStoreError("research_ranking_reference_invalid")
+                expected = self._resolve_research_ranking_reference(
+                    ranking_reference.get("event_id"),
+                    decision.payload.get("evaluations", []),
+                )
+                if ranking_reference != expected:
+                    raise IntegratedStoreError("research_ranking_reference_integrity_mismatch")
         return decisions, next_after_sequence, has_more
 
     def load_provider_records(

@@ -141,6 +141,16 @@ class Phase3Journal:
             previous_hash=row["previous_hash"], event_hash=row["event_hash"],
         )
 
+    def get_event(self, event_id: str) -> StoredEvent | None:
+        if not isinstance(event_id, str) or not event_id.strip() or len(event_id) > 200:
+            raise Phase3StoreError("event_id must be a non-empty string up to 200 chars")
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT * FROM mgx_events WHERE event_id=?",
+                (event_id,),
+            ).fetchone()
+            return self._from_row(row) if row is not None else None
+
     @property
     def count(self) -> int:
         with closing(self._connect()) as conn:

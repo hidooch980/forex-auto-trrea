@@ -537,11 +537,22 @@ def mgx_list_research_gate_decisions(
                     "human_approval_required": True,
                     "execution_allowed": False,
                 })
+            ranking_reference = payload.get("ranking_reference")
+            if ranking_reference is not None:
+                if (not isinstance(ranking_reference, dict)
+                        or set(ranking_reference) != {"event_id", "event_type", "sequence", "event_hash"}
+                        or ranking_reference.get("event_type") != "analysis_run"
+                        or not isinstance(ranking_reference.get("event_id"), str)
+                        or isinstance(ranking_reference.get("sequence"), bool)
+                        or not isinstance(ranking_reference.get("sequence"), int)
+                        or not isinstance(ranking_reference.get("event_hash"), str)):
+                    raise IntegratedStoreError("research_ranking_reference_invalid")
             decisions.append({
                 "sequence": event.sequence,
                 "event_id": event.event_id,
                 "recorded_at_utc": event.recorded_at_utc,
                 "event_hash": event.event_hash,
+                "ranking_reference": ranking_reference,
                 "evaluations": summaries,
             })
     except (IntegratedStoreError, Phase3StoreError) as exc:
