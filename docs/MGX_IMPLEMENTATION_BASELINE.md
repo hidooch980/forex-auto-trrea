@@ -26,7 +26,7 @@
 - `POST /api/mgx/sources` (admin only)
 - `POST /api/mgx/sources/{source_id}/observations` (admin only)
 - `POST /api/mgx/provider-batches` (admin only; validated, complete batches only)
-- `GET /api/mgx/provider-batches?after_sequence=...&limit=...` (authenticated metadata)
+- `GET /api/mgx/provider-batches?after_sequence=...&limit=...` (authenticated metadata; cursor advances over all journal event types and returns `next_after_sequence` / `has_more`)
 - `GET /api/mgx/provider-records?as_of_utc=...` (admin/trader/analyst; viewer excluded)
 
 The API is a local management interface. A health observation is operator-reported. It is not a server-side network probe or proof that a provider is connected. The API accepts no provider credentials and exposes no order endpoint.
@@ -151,3 +151,10 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - Rule source revisions, health states and validation reasons are included in the report and persisted audit.
 - Missing or mismatched rule source provenance blocks with `BLOCKED_BY_PROP_RULES`.
 - Health and review remain operator-reported/declarative; URL matching does not prove official content retrieval or a cryptographic signature. No crawler/provider connection is implemented.
+
+
+### Provider batch pagination correction (PR46)
+- Provider-batch list pagination is explicitly based on the canonical Phase 3 sequence, not the filtered market-data subset.
+- Each response exposes `next_after_sequence` and `has_more`; a page with no market batches can still advance the journal cursor.
+- Compatibility wrapper `list_provider_batches()` remains available for existing internal callers.
+- Regression tests interleave non-market events before and after a market batch and verify every page boundary.
