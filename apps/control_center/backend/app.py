@@ -1,6 +1,8 @@
 import os
 import json
 import sys
+from dataclasses import asdict
+from typing import Any
 from pathlib import Path
 
 _REPO_ROOT = str(Path(__file__).resolve().parents[3])
@@ -12,7 +14,8 @@ from pydantic import BaseModel, Field
 from . import auth
 from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, IdempotencyConflict
 from mgx.integrated_store import MGXIntegratedStore, IntegratedStoreError
-from mgx.gfimac import CostClass, SourceContract, SourceStatus, GFIMACError
+from mgx.gfimac import CostClass, DataRecord, DataStatus, SourceContract, SourceStatus, GFIMACError
+from mgx.provider_adapter import ProviderAdapterError, ProviderBatch, ProviderRequest
 from mgx.source_health import ObservationOutcome, SourceHealthError
 from mgx.omnibrain_runtime import EvidenceEnvelope, OmniBrainCoordinator, OmniBrainValidationError
 from .config import AppConfig
@@ -122,6 +125,51 @@ class MGXSourceObservationPayload(BaseModel):
     event_id: str = Field(min_length=1, max_length=200)
     recorded_at_utc: str = Field(min_length=1, max_length=40)
     idempotency_key: str = Field(min_length=1, max_length=200)
+
+
+class MGXProviderRequestPayload(BaseModel):
+    request_id: str = Field(min_length=1, max_length=128)
+    symbol: str = Field(min_length=1, max_length=64)
+    asset_class: str = Field(min_length=1, max_length=40)
+    category: str = Field(min_length=1, max_length=80)
+    market_scope: str = Field(min_length=1, max_length=128)
+    as_of_utc: str = Field(min_length=1, max_length=40)
+    max_age_seconds: int = Field(ge=0, le=31536000)
+
+
+class MGXProviderRecordPayload(BaseModel):
+    record_id: str = Field(min_length=1, max_length=200)
+    source_id: str = Field(min_length=1, max_length=200)
+    source_version: str = Field(min_length=1, max_length=128)
+    symbol: str = Field(min_length=1, max_length=64)
+    asset_class: str = Field(min_length=1, max_length=40)
+    category: str = Field(min_length=1, max_length=80)
+    event_time_utc: str = Field(min_length=1, max_length=40)
+    receive_time_utc: str = Field(min_length=1, max_length=40)
+    processing_time_utc: str = Field(min_length=1, max_length=40)
+    timezone_name: str = Field(min_length=1, max_length=80)
+    value: Any
+    unit: str = Field(min_length=1, max_length=80)
+    quality_status: str = Field(pattern="^(VALID|VALID_WITH_WARNING)$")
+    confidence_metadata: dict[str, Any] = Field(default_factory=dict)
+    version: str = Field(min_length=1, max_length=80)
+    market_scope: str = Field(min_length=1, max_length=128)
+    rights_basis: str = Field(min_length=1, max_length=128)
+
+
+class MGXProviderBatchPayload(BaseModel):
+    request: MGXProviderRequestPayload
+    request_id: str = Field(min_length=1, max_length=128)
+    source_id: str = Field(min_length=1, max_length=200)
+    source_revision: int = Field(ge=1)
+    adapter_id: str = Field(min_length=1, max_length=128)
+    adapter_version: str = Field(min_length=1, max_length=80)
+    source_version: str = Field(min_length=1, max_length=128)
+    rights_basis: str = Field(min_length=1, max_length=128)
+    received_at_utc: str = Field(min_length=1, max_length=40)
+    complete: bool
+    records: list[MGXProviderRecordPayload] = Field(min_length=1, max_length=10000)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
 
 
 class MGXServiceOutputPayload(BaseModel):
@@ -352,6 +400,103 @@ def mgx_source_history(source_id: str, request: Request):
              "reviewed_at_utc": source.reviewed_at_utc}
             for revision, source in history
         ],
+    }
+
+
+@app.post("/api/mgx/provider-batches")
+def mgx_ingest_provider_batch(payload: MGXProviderBatchPayload, request: Request):
+    actor = require_role(request, "admin")
+    try:
+        provider_request = ProviderRequest(**payload.request.model_dump())
+        records = tuple(
+            DataRecord(
+                **{
+                    **item.model_dump(),
+                    "quality_status": DataStatus(item.quality_status),
+                }
+            )
+            for item in payload.records
+        )
+        batch = ProviderBatch(
+            request_id=payload.request_id, source_id=payload.source_id,
+            source_revision=payload.source_revision, adapter_id=payload.adapter_id,
+            adapter_version=payload.adapter_version, source_version=payload.source_version,
+            rights_basis=payload.rights_basis, received_at_utc=payload.received_at_utc,
+            complete=payload.complete, records=records,
+        )
+        result = MGX_STORE.ingest_provider_batch(
+            batch, request=provider_request,
+            actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (ProviderAdapterError, IntegratedStoreError, GFIMACError,
+            Phase3StoreError, SourceHealthError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "ok": result.persisted,
+        "disposition": result.validation.disposition,
+        "accepted_record_ids": list(result.validation.accepted_record_ids),
+        "rejected_records": [
+            {"record_id": record_id, "reason": reason}
+            for record_id, reason in result.validation.rejected_records
+        ],
+        "persisted": result.persisted,
+        "event_sequence": result.event.sequence if result.event else None,
+        "source_health_observation_created": False,
+        "provider_connected": False,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/provider-batches")
+def mgx_list_provider_batches(
+    request: Request, after_sequence: int = 0, limit: int = 100,
+):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        events = MGX_STORE.list_provider_batches(
+            after_sequence=after_sequence, limit=limit,
+        )
+    except (IntegratedStoreError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=503, detail="Provider batch journal unavailable.") from exc
+    return {
+        "batches": [
+            {
+                "sequence": event.sequence, "event_id": event.event_id,
+                "request_id": event.subject_id,
+                "source_id": event.payload.get("source_id"),
+                "source_revision": event.payload.get("source_revision"),
+                "adapter_id": event.payload.get("adapter_id"),
+                "adapter_version": event.payload.get("adapter_version"),
+                "received_at_utc": event.payload.get("received_at_utc"),
+                "record_count": len(event.payload.get("records", [])),
+                "disposition": event.payload.get("validation", {}).get("disposition"),
+                "event_hash": event.event_hash,
+            }
+            for event in events
+        ],
+        "live_data_available": False,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/provider-records")
+def mgx_replay_provider_records(request: Request, as_of_utc: str):
+    require_role(request, "admin", "trader", "analyst")
+    try:
+        records = MGX_STORE.load_provider_records(as_of_utc=as_of_utc)
+    except (IntegratedStoreError, Phase3StoreError, SourceHealthError, GFIMACError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    rows = []
+    for record in records:
+        item = asdict(record)
+        item["quality_status"] = record.quality_status.value
+        rows.append(item)
+    return {
+        "as_of_utc": as_of_utc, "record_count": len(rows), "records": rows,
+        "live_data_available": False, "execution_allowed": False,
     }
 
 
