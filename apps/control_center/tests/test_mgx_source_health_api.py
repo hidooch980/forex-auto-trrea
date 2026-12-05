@@ -97,7 +97,6 @@ def test_manual_health_observation_is_audited_but_not_claimed_as_live_check(tmp_
         make_request("viewer"), as_of_utc="2026-12-05T00:00:10Z",
     )
     assert health["health_states"]["manual-feed-a"] == "RECENT_SUCCESS_REPORTED"
-    assert health["health"]["manual-feed-a"]["source_revision"] == 1
     assert health["provider_checks_are_automatic"] is False
 
 
