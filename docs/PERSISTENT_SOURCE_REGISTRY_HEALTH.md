@@ -128,3 +128,17 @@ Authenticated API surface:
 - `POST /api/mgx/sources/{source_id}/observations`: admin-only caller-reported success/failure observations.
 
 The API rejects a `CONNECTED` source status because no provider adapter exists. A manually recorded SUCCESS is explicitly reported as caller-supplied evidence; it is not an HTTP probe, feed connection, or proof of market-data freshness. Credentials are not accepted or stored. The API does not expose a BUY/SELL endpoint and every response keeps `execution_allowed=false` where applicable. These routes provide a guarded local management interface, not a live provider runtime.
+
+
+## Read-only provider batch ingestion in the integrated store
+
+The provider-neutral contracts are implemented in `mgx/provider_adapter.py`:
+- `ProviderRequest` pins symbol, asset class, category, market scope, as-of time and maximum age.
+- `ProviderBatch` binds normalized GFIMAC records to a source ID/revision, adapter/version, source version, rights basis and receive time.
+- `validate_provider_batch` requires a reviewed source, exact source revision, exact request identity, explicit market scope and rights basis, valid timestamps, accepted record quality, and a complete batch. Partial or rejected batches are never promoted to the research journal.
+
+The canonical `MGXIntegratedStore.ingest_provider_batch(...)` writes accepted batches as `market_data_batch` events in the existing Phase 3 journal in the same SQLite file as source metadata and health. It does not create a second `MGXLocalStore`, does not create a health observation, and does not mark the provider connected. The operator-reported health observation remains a separate explicit action.
+
+`load_provider_records(as_of_utc=...)` replays only batches recorded by the requested cutoff and only when their source revision was already known at that same cutoff. This prevents a later source revision or later-arriving batch from leaking into historical replay. `fuse_persisted_gfimac_evidence(...)` sends those records through the existing strict GFIMAC source-contract, freshness, quality and health gates.
+
+The batch validator is a contract, not a network adapter. No HTTP client, credentials, polling loop, scheduler, automatic observation, live feed or broker connection is implemented. Provider-specific adapters must be separately reviewed and explicitly authorized before any external data retrieval is enabled.

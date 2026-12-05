@@ -44,13 +44,15 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
 
+- [MGX structural audit and release readiness](docs/MGX_STRUCTURAL_AUDIT_2026-12-05.md): canonical component map, PR reconciliation, CI evidence, operational blockers and release gates.
+
 ## MGX Global Financial Intelligence & Market Awareness Center (GFIMAC)
 
 - [GFIMAC architecture](docs/MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md): 20 canonical intelligence domains, unified source/data contracts, category-specific freshness, quality states, conflict detection and deterministic evidence fusion.
 - Contract implementation: `mgx/gfimac.py`; dedicated tests: `mgx/tests/test_gfimac.py`.
 - Canonical instrument/venue/broker-symbol registry and deterministic point-in-time replay: `mgx/instrument_registry.py`; tests: `mgx/tests/test_instrument_registry.py`. These are offline contracts and do not invent instruments or connect providers.
 - GFIMAC is an offline evidence layer, not a connected market-data service. It reuses MIEDS, Broker Intelligence, Quant, Portfolio Risk, Account Survival, OMNIBRAIN and the Phase 3 journal as canonical domain owners.
-- Provider adapters, licensed live feeds, always-on scheduling, news/COT/options/sentiment providers and live broker connections are not included. No live execution permission is created.
+- Provider-neutral request/batch contracts and offline persistence/replay are included in `mgx/provider_adapter.py` and `mgx/integrated_store.py`; no provider-specific network client, licensed live feed, credentials, always-on scheduler, news/COT/options/sentiment collector or live broker connection is active. No live execution permission is created.
 - Trading sessions: `mgx/session_calendar.py` provides offline IANA/DST-safe schedules; MIEDS can apply caller-supplied session snapshots as a fail-closed WAIT gate. No official holiday feed, broker clock mapping or live session provider is connected.
 
 ## MGX Market Intelligence & Entry Discovery System (MIEDS)
