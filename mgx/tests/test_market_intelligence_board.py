@@ -103,6 +103,30 @@ class MarketIntelligenceBoardTests(unittest.TestCase):
         self.assertEqual(brief.latest_news[0].impact, "HIGH")
         self.assertEqual(brief.latest_news[0].source_id, "src-news")
 
+    def test_missing_news_does_not_block_technical_levels(self):
+        empty = PersistedEvidenceSnapshot(
+            symbol="EURUSD", asset_class="FX", market_scope="SPOT",
+            as_of_utc=AS_OF, requested_categories=("news_event", "economic_event"),
+            record_ids=(), records=(), source_ids=(), source_revisions=(),
+            source_health_states=(), fusion=None, disposition="INSUFFICIENT_DATA",
+            reasons=("no_persisted_records_match_requested_scope",),
+        )
+        brief = analyze_symbol_snapshots(self.price, news_snapshot=empty)
+        self.assertEqual(brief.technical_status, "TECHNICAL_LEVELS_AVAILABLE")
+        self.assertEqual(brief.news_status, "NO_MATCHING_NEWS")
+
+    def test_blocked_news_is_reported_without_erasing_technical_levels(self):
+        blocked = PersistedEvidenceSnapshot(
+            symbol="EURUSD", asset_class="FX", market_scope="SPOT",
+            as_of_utc=AS_OF, requested_categories=("news_event", "economic_event"),
+            record_ids=(), records=(), source_ids=(), source_revisions=(),
+            source_health_states=(), fusion=None, disposition="BLOCKED",
+            reasons=("source_not_reviewed:src-news",),
+        )
+        brief = analyze_symbol_snapshots(self.price, news_snapshot=blocked)
+        self.assertEqual(brief.technical_status, "TECHNICAL_LEVELS_AVAILABLE")
+        self.assertEqual(brief.news_status, "NEWS_BLOCKED")
+
     def test_future_or_unmapped_news_is_rejected(self):
         row = news_record()
         object.__setattr__(row, "event_time_utc", "2026-12-05T10:50:00Z")
