@@ -10,6 +10,7 @@ from mgx.persisted_evidence_intake import PersistedEvidenceSnapshot
 from mgx.mieds_opportunity_builder import (
     OpportunityAssemblyError,
     assemble_persisted_opportunity,
+    persist_opportunity_assembly,
 )
 from mgx.session_calendar import SessionDefinition
 
@@ -66,6 +67,9 @@ def draft(*, risk_gate="APPROVED", evidence=()):
 
 
 class Store:
+    def __init__(self):
+        self.phase3 = RecordingJournal()
+
     def scan_opportunities(self, opportunities, **kwargs):
         return scan_opportunities(
             opportunities,
@@ -81,6 +85,15 @@ def open_sessions():
         weekdays=(0, 1, 2, 3, 4, 5, 6),
         open_local="00:00", close_local="23:59", version="test-v1",
     ),)
+
+
+class RecordingJournal:
+    def __init__(self):
+        self.calls = []
+
+    def append(self, **kwargs):
+        self.calls.append(kwargs)
+        return kwargs
 
 
 class MIEDSOpportunityBuilderTests(unittest.TestCase):
@@ -150,6 +163,22 @@ class MIEDSOpportunityBuilderTests(unittest.TestCase):
                 Store(), not_ready, draft(), supporting_record_ids=("r1",),
                 session_definitions=open_sessions(), now_utc=AS_OF, trigger_confirmed=True,
             )
+
+
+    def test_assembly_lifecycle_is_append_only_and_idempotent(self):
+        store = Store()
+        result = assemble_persisted_opportunity(
+            store, snapshot((record(),)), draft(),
+            supporting_record_ids=("r1",), session_definitions=open_sessions(),
+            now_utc=AS_OF, trigger_confirmed=True,
+        )
+        first = persist_opportunity_assembly(store, result, actor_ref="operator:review")
+        second = persist_opportunity_assembly(store, result, actor_ref="operator:review")
+        self.assertEqual(len(store.phase3.calls), 2)
+        self.assertEqual(first["event_id"], second["event_id"])
+        self.assertEqual(first["idempotency_key"], second["idempotency_key"])
+        self.assertEqual(first["event_type"], "analysis_run")
+        self.assertFalse(first["payload"]["execution_allowed"])
 
 
 if __name__ == "__main__":
