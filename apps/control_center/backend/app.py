@@ -539,6 +539,8 @@ def mgx_list_research_gate_decisions(
                 "evaluations": summaries,
             })
     except (IntegratedStoreError, Phase3StoreError) as exc:
+        if str(exc) in {"after_sequence_must_be_nonnegative_integer", "limit_out_of_range"}:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         raise HTTPException(status_code=503, detail="Research gate audit journal unavailable or invalid.") from exc
     return {
         "decisions": decisions,
