@@ -5,10 +5,10 @@ from mgx.structural_hypothesis import StructuralHypothesisError, generate_struct
 
 
 def rows():
-    highs = [10, 12, 15, 13, 12, 17, 16]
-    lows = [8, 9, 10, 9, 8, 9, 10]
-    opens = [9, 11, 12, 12, 11, 10, 14]
-    closes = [9.5, 11.5, 14, 11, 9, 16, 15]
+    highs = [10, 12, 15, 13, 12, 17, 16, 13]
+    lows = [8, 9, 10, 9, 8, 9, 10, 7]
+    opens = [9, 11, 12, 12, 11, 10, 14, 8]
+    closes = [9.5, 11.5, 14, 11, 9, 16, 15, 7.5]
     return tuple(Candle(
         f"2026-01-01T00:{i:02d}:00Z", opens[i], highs[i], lows[i], closes[i], 100
     ) for i in range(len(highs)))
