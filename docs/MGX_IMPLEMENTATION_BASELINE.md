@@ -1,6 +1,7 @@
 # MGX Implementation Baseline & Integration Map
 
 **Baseline:** 2026-12-05  
+**Latest structural audit:** `docs/MGX_STRUCTURAL_AUDIT_2026-12-05.md`  
 **Scope:** GitHub source, local/offline research runtime, control-center source management.  
 **Execution posture:** Research and human-review only. Live orders are denied.
 
@@ -50,12 +51,13 @@ The API is a local management interface. A health observation is operator-report
 
 - PR20 is merged and supplies the canonical GFIMAC foundation.
 - PR21 is merged and supplies instrument registry/replay work.
-- PR22 and PR23 carry the same session-calendar implementation head; PR24 contains the session-calendar integration changes. Keep this duplication visible until the owner-approved merge/closure plan is applied.
-- PR25–PR28 separate source registry and GFIMAC/MIEDS health gates.
+- PR22 and PR23 are open Drafts with the same implementation head; PR24 contains the session-calendar integration changes. Keep the duplicate visible until an owner-approved disposition is applied.
+- PR25 is the persistent source-health registry parent; PR27 is a separate GFIMAC health-gate branch; PR28 is the MIEDS health-gate branch used by the canonical integrated-store chain.
+- PR26 is closed and unmerged; it is an alternate source-registry implementation, not the adopted canonical store.
 - PR29–PR31 remain historical draft branches for a competing multi-file `MGXLocalStore` / provider-ingestion path; do not adopt them as a second source of truth.
 - PR32 develops the single-file `MGXIntegratedStore` and verified integrated backup path.
 - PR33 adds authenticated control-center APIs on top of PR32.
-- PR34 reconciles read-only provider batch validation, persistence and point-in-time replay into `MGXIntegratedStore`; it is a Draft PR and is not merged.
+- PR34 reconciles read-only provider batch validation, persistence and point-in-time replay into `MGXIntegratedStore`; it is a Draft PR and is not merged. Its current exact head passed Python, Registry and Broker Intelligence PR checks; the Python suite reported 499 tests.
 - Do not merge stacked/parallel PRs out of order. Reconcile duplicate/competing storage implementations first.
 
 ## Readiness labels
