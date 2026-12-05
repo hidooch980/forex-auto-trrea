@@ -70,6 +70,20 @@ Fail-closed outcomes are auditable too: missing or invalid account evidence is r
 
 `actor_ref` remains caller attribution, not authenticated identity. The journal is local SQLite with a hash chain and append-only SQL triggers; a privileged filesystem owner can still replace the database. External immutable anchoring, remote protected backup and identity-backed signatures remain production gaps.
 
+## Walk-forward strategy validation gate
+
+`mgx/strategy_validation.py` adds offline validation of caller-supplied historical trade outcomes:
+- multiple chronological walk-forward folds with separate training, validation and out-of-sample segments;
+- a later frozen holdout segment, strict feature-as-of-before-entry checks, no trade reuse across segments, no overlapping/reordered OOS windows, and exact strategy/instrument identity;
+- net PnL deducts spread, commission, swap, funding, slippage and market-impact costs;
+- OOS and holdout metrics include sample count, expectancy, win rate, profit factor, total costs and maximum drawdown;
+- minimum samples, drawdown and performance thresholds are explicit `ValidationPolicy` inputs, not hidden defaults;
+- if more than one strategy trial is reported, validation fails closed because a multiple-testing correction is not implemented.
+
+The strict account-aware IntegratedStore path now also requires a typed `StrategyValidationReport` with `PASS_FOR_HUMAN_REVIEW` status, exact strategy/instrument/as-of identity, deterministic report integrity, and a matching `ResearchPacket.strategy_validation_hash`. The validation report is retained in the durable account decision event.
+
+This is validation of caller-supplied trade results, not a market-data backtester or a broker fill simulator. It does not create strategy trades, establish the truth of historical fills, provide a digital signature, or prove that the holdout was never previously viewed. SHA-256 report integrity is not an authenticated signature; the caller can recompute it. No strategy receives execution authority.
+
 ## Verification
 
 Focused coverage includes:

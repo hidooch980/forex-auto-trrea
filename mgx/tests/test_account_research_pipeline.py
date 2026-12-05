@@ -18,6 +18,9 @@ from mgx.mieds import (
     OpportunityScanReport, OpportunityScore,
 )
 from mgx.research_pipeline import AccountRiskContext, evaluate_research_pipeline
+from mgx.strategy_validation import (
+    StrategyTradeResult, ValidationPolicy, WalkForwardFold, validate_strategy,
+)
 
 
 def opportunity():
@@ -43,15 +46,46 @@ def fusion():
     return FusionResult(("market-record-1",), (), (), (), "VALID", "a" * 64)
 
 
-def packet():
-    return ResearchPacket(
+def validation_trade(trade_id, day):
+    return StrategyTradeResult(
+        trade_id, "strategy-v1", "EURUSD", "BUY",
+        f"2026-01-{day:02d}T10:00:00Z", f"2026-01-{day:02d}T11:00:00Z",
+        f"2026-01-{day:02d}T09:59:00Z", "USD",
+        20.0, 0.5, 0.5, 0.2, 0.2, 0.4, 0.2,
+        "strategy-history-v1", "e" * 64,
+        ("historical-market-feed",), (f"history-{trade_id}",),
+    )
+
+
+def strategy_validation_report():
+    fold = WalkForwardFold(
+        "fold-1",
+        (validation_trade("train-1", 1), validation_trade("train-2", 2)),
+        (validation_trade("validation-1", 3),),
+        (validation_trade("oos-1", 4), validation_trade("oos-2", 5)),
+    )
+    policy = ValidationPolicy(1, 2, 1, 2, 2, "USD", 10000, 10, 1, 0)
+    return validate_strategy(
+        strategy_id="strategy-v1", strategy_version_hash="d" * 64,
+        instrument_id="EURUSD", as_of_utc="2026-12-05T00:00:00Z",
+        folds=(fold,),
+        frozen_holdout=(validation_trade("holdout-1", 6), validation_trade("holdout-2", 7)),
+        holdout_frozen=True, policy=policy,
+    )
+
+
+def packet(**changes):
+    values = dict(
         packet_id="research-packet-1", instrument_id="EURUSD", timeframe="M5",
         as_of_utc="2026-12-05T00:00:00Z", source_ids=("market-feed",),
         evidence_ids=("market-evidence-1",), dataset_hash="a" * 64,
         data_quality="PASS", cost_model_complete=True, strategy_validation="PASS",
         risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
         proposer_identity_id="researcher", adversarial_review_complete=True,
+        strategy_validation_hash=strategy_validation_report().report_hash,
     )
+    values.update(changes)
+    return ResearchPacket(**values)
 
 
 def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
@@ -173,6 +207,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
                     research_packets_by_opportunity_id={"opp-account-1": packet()},
                     account_risk_contexts={"opp-account-1": account_context()},
+                    strategy_validation_reports={"opp-account-1": strategy_validation_report()},
                 )
             item = report.evaluations[0]
             self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
@@ -192,6 +227,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
                     research_packets_by_opportunity_id={"opp-account-1": packet()},
                     account_risk_contexts={"opp-account-1": account_context()},
+                    strategy_validation_reports={"opp-account-1": strategy_validation_report()},
                 )
             item = report.evaluations[0]
             self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
@@ -208,6 +244,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
                     research_packets_by_opportunity_id={"opp-account-1": packet()},
                     account_risk_contexts={"opp-account-1": account_context()},
+                    strategy_validation_reports={"opp-account-1": strategy_validation_report()},
                 )
             self.assertEqual(report.evaluations[0].gate_result.disposition,
                              ResearchDisposition.READY_FOR_HUMAN_REVIEW)
@@ -219,6 +256,46 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertTrue(store.verify())
 
 
+    def test_strategy_validation_report_is_required_and_hash_pinned(self):
+        missing = evaluate_research_pipeline(
+            scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+            research_packets_by_opportunity_id={"opp-account-1": packet()},
+            account_risk_contexts={"opp-account-1": account_context()},
+            require_account_context=True, strategy_validation_reports={},
+            require_strategy_validation=True,
+        ).evaluations[0]
+        self.assertEqual(missing.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("strategy_validation_report_missing", missing.gate_result.reasons)
+
+        report = strategy_validation_report()
+        mismatch = evaluate_research_pipeline(
+            scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+            research_packets_by_opportunity_id={
+                "opp-account-1": packet(strategy_validation_hash="f" * 64)
+            },
+            account_risk_contexts={"opp-account-1": account_context()},
+            require_account_context=True,
+            strategy_validation_reports={"opp-account-1": report},
+            require_strategy_validation=True,
+        ).evaluations[0]
+        self.assertEqual(mismatch.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("research_packet_not_pinned_to_strategy_validation_report",
+                      mismatch.gate_result.reasons)
+
+    def test_modified_strategy_validation_report_fails_integrity_check(self):
+        from dataclasses import replace
+        report = replace(strategy_validation_report(), reasons=("forged_reason",))
+        result = evaluate_research_pipeline(
+            scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+            research_packets_by_opportunity_id={"opp-account-1": packet()},
+            account_risk_contexts={"opp-account-1": account_context()},
+            require_account_context=True,
+            strategy_validation_reports={"opp-account-1": report},
+            require_strategy_validation=True,
+        ).evaluations[0]
+        self.assertEqual(result.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("strategy_validation_report_integrity_invalid", result.gate_result.reasons)
+
     def test_account_research_report_persists_atomically_and_idempotently(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
@@ -229,6 +306,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
                     research_packets_by_opportunity_id={"opp-account-1": packet()},
                     account_risk_contexts={"opp-account-1": account_context()},
+                    strategy_validation_reports={"opp-account-1": strategy_validation_report()},
                 )
             first = store.persist_account_research_report(
                 report, actor_ref="test-operator",
@@ -254,6 +332,8 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertEqual(saved["account_risk"]["source_revisions"], [["account-feed", 1]])
             self.assertEqual(saved["account_risk"]["source_health_states"],
                              [["account-feed", "RECENT_SUCCESS_REPORTED"]])
+            self.assertEqual(saved["strategy_validation"]["report_hash"],
+                             strategy_validation_report().report_hash)
             self.assertFalse(saved["execution_allowed"])
 
     def test_fail_closed_missing_account_evidence_is_still_auditable(self):
@@ -266,6 +346,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
                     research_packets_by_opportunity_id={"opp-account-1": packet()},
                     account_risk_contexts={"opp-account-1": account_context(dataset_hash="invalid")},
+                    strategy_validation_reports={"opp-account-1": strategy_validation_report()},
                 )
             event = store.persist_account_research_report(
                 report, actor_ref="test-operator",

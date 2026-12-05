@@ -32,6 +32,8 @@ jobs:
         run: python -m unittest mgx.tests.test_chart_geometry -v
       - name: MGX Advanced Financial Intelligence architecture tests
         run: python -m unittest mgx.tests.test_financial_intelligence_architecture -v
+      - name: MGX offline walk-forward and frozen holdout strategy validation tests
+        run: python -m unittest mgx.tests.test_strategy_validation -v
       - name: MGX integrated MIEDS to financial research gate tests
         run: python -m unittest mgx.tests.test_research_pipeline -v
       - name: MGX Account Survival to financial research gate integration tests

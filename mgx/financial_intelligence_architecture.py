@@ -162,6 +162,7 @@ class ResearchPacket:
     adversarial_review_complete: bool = False
     material_conflict: bool = False
     critical_audit_flags: tuple[str, ...] = ()
+    strategy_validation_hash: str | None = None
 
 
 @dataclass(frozen=True)
