@@ -52,9 +52,10 @@ The API is a local management interface. A health observation is operator-report
 - PR21 is merged and supplies instrument registry/replay work.
 - PR22 and PR23 carry the same session-calendar implementation head; PR24 contains the session-calendar integration changes. Keep this duplication visible until the owner-approved merge/closure plan is applied.
 - PR25–PR28 separate source registry and GFIMAC/MIEDS health gates.
-- PR29–PR31 develop a competing multi-file local-store/provider-ingestion path.
+- PR29–PR31 remain historical draft branches for a competing multi-file `MGXLocalStore` / provider-ingestion path; do not adopt them as a second source of truth.
 - PR32 develops the single-file `MGXIntegratedStore` and verified integrated backup path.
 - PR33 adds authenticated control-center APIs on top of PR32.
+- PR34 reconciles read-only provider batch validation, persistence and point-in-time replay into `MGXIntegratedStore`; it is a Draft PR and is not merged.
 - Do not merge stacked/parallel PRs out of order. Reconcile duplicate/competing storage implementations first.
 
 ## Readiness labels
