@@ -205,6 +205,8 @@ def simulate_trade(plan: BacktestTradePlan, bars: Iterable[QuoteBar]) -> FillSim
     entry_mid = (entry_bar.ask_open + entry_bar.bid_open) / 2.0
     side_entry = entry_bar.ask_open if buy else entry_bar.bid_open
     side_entry_fill = side_entry + plan.slippage_price_per_side + plan.market_impact_price_per_side if buy else side_entry - plan.slippage_price_per_side - plan.market_impact_price_per_side
+    if side_entry_fill <= 0:
+        raise FillSimulationError("entry_fill_price_nonpositive")
 
     if buy and not plan.stop_loss < entry_mid < plan.take_profit:
         raise FillSimulationError("buy_stop_and_target_must_bracket_entry_mid")
@@ -299,6 +301,8 @@ def simulate_trade(plan: BacktestTradePlan, bars: Iterable[QuoteBar]) -> FillSim
     used_bars = used[:exit_index + 1]
     source_ids = tuple(sorted({source for bar in used_bars for source in bar.source_ids}))
     evidence_ids = tuple(sorted({evidence for bar in used_bars for evidence in bar.evidence_ids}))
+    if exit_fill <= 0:
+        raise FillSimulationError("exit_fill_price_nonpositive")
     trade = StrategyTradeResult(
         trade_id=plan.trade_id,
         strategy_id=plan.strategy_id,
@@ -320,6 +324,8 @@ def simulate_trade(plan: BacktestTradePlan, bars: Iterable[QuoteBar]) -> FillSim
         source_ids=source_ids,
         evidence_ids=evidence_ids,
     )
+    if not math.isfinite(trade.total_cost) or not math.isfinite(trade.net_pnl):
+        raise FillSimulationError("net_result_overflow")
     audit = {
         "trade_id": plan.trade_id,
         "dataset_id": entry_bar.dataset_id,
