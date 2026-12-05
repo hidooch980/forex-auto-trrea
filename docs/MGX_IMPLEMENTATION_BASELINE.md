@@ -110,3 +110,13 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - Every source must be registered, `REVIEWED`, include the `account_snapshot` data category, cover the exact account ID, and have `RECENT_SUCCESS_REPORTED` state at the research run's as-of instant.
 - The exact source revision and caller-reported health state are included in the report and persisted account audit event. Missing/unreviewed/out-of-scope/stale/failed source states fail closed.
 - The health result is operator-reported, not a network probe or proof of a live broker connection. Source review metadata is declarative; no provider adapter or authentication is implied.
+
+
+## Offline strategy validation (PR40)
+
+- `mgx/strategy_validation.py` validates typed caller-supplied historical trade results through chronological training/validation/OOS folds and a later frozen holdout.
+- Strict feature-as-of timestamps, strategy/instrument identity, segment chronology, OOS ordering, trade-ID uniqueness, currency consistency, dataset hashes and finite full-cost accounting are enforced.
+- Metrics deduct spread, commission, swap, funding, slippage and market impact; explicit policy thresholds govern sample counts, expectancy, profit factor and maximum drawdown.
+- Multiple trials (`trials_tested > 1`) fail closed because a multiple-testing correction is not implemented.
+- Strict account-aware research requires a matching `StrategyValidationReport` and report hash pinned into `ResearchPacket.strategy_validation_hash`. The report is persisted with the account risk audit.
+- This is not a market-data backtester, broker fill simulator, signed approval or proof that the frozen holdout was never accessed. Report SHA-256 integrity is not a digital signature. No live trading authority is created.
