@@ -5,9 +5,12 @@ orders. A complete council result can only be sent for separate human review.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import Enum
+from hashlib import sha256
+import json
+import re
 from math import isfinite
 from typing import Iterable
 
@@ -75,6 +78,7 @@ class TradeProposal:
     proposer_identity_id: str
     proposed_risk_pct: float
     policy_max_risk_pct: float
+    dataset_hash: str | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +120,18 @@ class CouncilResult:
     average_support_confidence: float
     reasons: tuple[str, ...]
     evidence_ids: tuple[str, ...]
+    human_approval_required: bool = True
+    execution_allowed: bool = False
+
+
+@dataclass(frozen=True)
+class PreTradeCouncilEnvelope:
+    proposal: TradeProposal
+    opinions: tuple[MemberOpinion, ...]
+    risk_review: IndependentRiskReview | None
+    evaluated_at_utc: str
+    result: CouncilResult
+    report_hash: str
     human_approval_required: bool = True
     execution_allowed: bool = False
 
@@ -167,6 +183,11 @@ def validate_proposal(proposal: TradeProposal) -> tuple[str, ...]:
         errors.append("market_data_quality_not_pass")
     if not proposal.source_ids or not proposal.evidence_ids:
         errors.append("proposal_sources_or_evidence_missing")
+    if proposal.dataset_hash is not None and (
+        not isinstance(proposal.dataset_hash, str)
+        or not re.fullmatch(r"[0-9a-fA-F]{64}", proposal.dataset_hash)
+    ):
+        errors.append("proposal_dataset_hash_invalid")
     if not _valid_percentage(proposal.proposed_risk_pct) or not _valid_percentage(proposal.policy_max_risk_pct):
         errors.append("invalid_risk_percentage")
     elif proposal.proposed_risk_pct > proposal.policy_max_risk_pct:
@@ -325,6 +346,73 @@ def evaluate_pre_trade_council(
                      | set(proposal.evidence_ids)
                      | set(risk_review.evidence_ids if risk_review else ()))),
     )
+
+
+
+def _council_envelope_payload(
+    proposal: TradeProposal, opinions: tuple[MemberOpinion, ...],
+    risk_review: IndependentRiskReview | None, evaluated_at_utc: str,
+    result: CouncilResult,
+) -> dict:
+    return {
+        "proposal": asdict(proposal),
+        "opinions": [asdict(item) for item in opinions],
+        "risk_review": asdict(risk_review) if risk_review is not None else None,
+        "evaluated_at_utc": evaluated_at_utc,
+        "result": asdict(result),
+    }
+
+
+def _council_envelope_hash(payload: dict) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                     ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return sha256(raw).hexdigest()
+
+
+def evaluate_pre_trade_council_envelope(
+    proposal: TradeProposal, opinions: Iterable[MemberOpinion],
+    risk_review: IndependentRiskReview | None, *, now_utc: str,
+) -> PreTradeCouncilEnvelope:
+    """Return a hash-linked envelope around the canonical 16-seat council result."""
+    rows = tuple(opinions)
+    result = evaluate_pre_trade_council(proposal, rows, risk_review, now_utc=now_utc)
+    payload = _council_envelope_payload(proposal, rows, risk_review, now_utc, result)
+    return PreTradeCouncilEnvelope(
+        proposal, rows, risk_review, now_utc, result,
+        _council_envelope_hash(payload),
+    )
+
+
+def verify_pre_trade_council_envelope(envelope: PreTradeCouncilEnvelope) -> bool:
+    """Recompute council result and report hash; this is integrity, not a signature."""
+    if not isinstance(envelope, PreTradeCouncilEnvelope):
+        return False
+    if envelope.human_approval_required is not True or envelope.execution_allowed is not False:
+        return False
+    if not isinstance(envelope.proposal, TradeProposal) or not isinstance(envelope.result, CouncilResult):
+        return False
+    if not isinstance(envelope.opinions, tuple) or not isinstance(envelope.report_hash, str):
+        return False
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", envelope.report_hash):
+        return False
+    if not isinstance(envelope.proposal.dataset_hash, str) or not re.fullmatch(
+        r"[0-9a-fA-F]{64}", envelope.proposal.dataset_hash,
+    ):
+        return False
+    try:
+        expected = evaluate_pre_trade_council(
+            envelope.proposal, envelope.opinions, envelope.risk_review,
+            now_utc=envelope.evaluated_at_utc,
+        )
+        if expected != envelope.result:
+            return False
+        payload = _council_envelope_payload(
+            envelope.proposal, envelope.opinions, envelope.risk_review,
+            envelope.evaluated_at_utc, envelope.result,
+        )
+        return _council_envelope_hash(payload) == envelope.report_hash
+    except (TypeError, ValueError):
+        return False
 
 
 def brier_score(probability: float, realized_outcome: int) -> float:
