@@ -148,7 +148,6 @@ def build_persisted_evidence_snapshot(
         as_of_utc=canonical_cutoff,
         conflict_tolerance=conflict_tolerance,
         time_tolerance_seconds=time_tolerance_seconds,
-        require_source_health=True,
     )
     all_ids = {row.record_id for row in selected}
     accepted = set(fusion.accepted_record_ids)
