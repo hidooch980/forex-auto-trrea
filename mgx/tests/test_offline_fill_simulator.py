@@ -71,7 +71,8 @@ class OfflineFillSimulatorTests(unittest.TestCase):
 
     def test_stop_gap_fills_at_worse_open(self):
         rows = (
-            bar("b1", "2026-12-05T10:00:00Z", "2026-12-05T10:05:00Z",
+            bar("b1", "2026-12-05T10:00:00Z", "2026-12-05T10:05:00Z"),
+            bar("b2", "2026-12-05T10:05:00Z", "2026-12-05T10:10:00Z",
                 bid_open=1.085, bid_high=1.09, bid_low=1.08, bid_close=1.087,
                 ask_open=1.087, ask_high=1.092, ask_low=1.082, ask_close=1.089),
         )
