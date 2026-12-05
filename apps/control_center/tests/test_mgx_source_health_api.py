@@ -253,4 +253,4 @@ def test_provider_batch_page_rejects_invalid_pagination_arguments(tmp_path, monk
     with pytest.raises(app_module.IntegratedStoreError):
         store.list_provider_batches_page(after_sequence=True, limit=10)
     with pytest.raises(app_module.IntegratedStoreError):
-        store.list_provider_batches_page(after_sequence=0, limit=1001)
+        store.list_provider_batches_page(after_sequence=0, limit=1000)
