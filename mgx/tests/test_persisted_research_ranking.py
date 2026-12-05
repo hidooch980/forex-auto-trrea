@@ -6,6 +6,8 @@ from pathlib import Path
 
 from mgx.gfimac import CostClass, SourceContract, SourceStatus
 from mgx.integrated_store import IntegratedStoreError, MGXIntegratedStore
+from mgx.financial_intelligence_architecture import ResearchDisposition, ResearchGateResult
+from mgx.research_pipeline import ResearchPipelineItem, ResearchPipelineReport
 from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScore,
     build_entry_map,
@@ -129,6 +131,42 @@ class PersistedResearchRankingTests(unittest.TestCase):
         self.assertTrue(result.event.payload["human_review_required"])
         self.assertFalse(result.event.payload["execution_allowed"])
         self.assertFalse(result.event.payload["actor_ref_is_authenticated"])
+        self.assertTrue(self.store.verify())
+
+    def test_end_to_end_ranked_opportunity_links_to_final_gate_audit(self):
+        ranking = self.evaluate()
+        self.assertEqual(ranking.event.event_type, "analysis_run")
+        blocked_report = ResearchPipelineReport(
+            scan_report=ranking.report.scan,
+            evaluations=(ResearchPipelineItem(
+                opportunity_id="opp-1",
+                scan_disposition="CANDIDATE_FOR_HUMAN_REVIEW",
+                gate_result=ResearchGateResult(
+                    ResearchDisposition.INSUFFICIENT_DATA,
+                    ("typed_strategy_review_not_supplied",),
+                ),
+            ),),
+        )
+        decision = self.store.persist_research_pipeline_report(
+            blocked_report,
+            actor_ref="local-reviewer-reference",
+            recorded_at_utc=NOW,
+            event_id="gate-run-1",
+            idempotency_key="gate-run-idem-1",
+            ranking_event_id=ranking.event.event_id,
+        )
+        reference = decision.payload["ranking_reference"]
+        self.assertEqual(reference["event_id"], ranking.event.event_id)
+        self.assertEqual(reference["event_type"], "analysis_run")
+        self.assertEqual(reference["sequence"], ranking.event.sequence)
+        self.assertEqual(reference["event_hash"], ranking.event.event_hash)
+        page, cursor, has_more = self.store.list_research_gate_decisions_page(
+            after_sequence=0, limit=100,
+        )
+        self.assertEqual(len(page), 1)
+        self.assertEqual(page[0].event_hash, decision.event_hash)
+        self.assertEqual(cursor, decision.sequence)
+        self.assertFalse(has_more)
         self.assertTrue(self.store.verify())
 
     def test_identical_retry_is_idempotent_and_does_not_duplicate_audit(self):
