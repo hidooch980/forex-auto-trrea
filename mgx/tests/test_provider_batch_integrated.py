@@ -357,5 +357,25 @@ class ProviderAdapterContractTests(unittest.TestCase):
 
 
 
+    def test_batch_journal_time_cannot_precede_record_processing_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                reviewed_source(), event_id="register", actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:00Z",
+                idempotency_key="register-idem",
+            )
+            later_processed = record(
+                processing_time_utc="2026-12-05T00:00:09Z",
+            )
+            with self.assertRaisesRegex(ValueError, "before_record_processing"):
+                store.ingest_provider_batch(
+                    batch(later_processed), request=request(), actor_ref="test-operator",
+                    recorded_at_utc="2026-12-05T00:00:08Z",
+                )
+            self.assertEqual(store.phase3.count, 0)
+
+
+
 if __name__ == "__main__":
     unittest.main()
