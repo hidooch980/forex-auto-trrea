@@ -256,6 +256,11 @@ class MGXIntegratedStore:
                     "source_validation_reasons": list(account.source_validation_reasons),
                     "twin": asdict(account.twin) if account.twin is not None else None,
                     "guard": asdict(account.guard) if account.guard is not None else None,
+                    "permission_decision": (
+                        asdict(account.permission_decision)
+                        if account.permission_decision is not None else None
+                    ),
+                    "maximum_permitted_position_size": account.maximum_permitted_position_size,
                 },
             })
 
