@@ -93,7 +93,7 @@ def test_manual_health_observation_is_audited_but_not_claimed_as_live_check(tmp_
         idempotency_key="health-observation-idem-1",
     )
     result = app_module.mgx_record_source_observation(
-        "manual-feed-a", observation, make_request("admin", "POST"),
+        "manual-feed-a", observation, make_request("admin", "POST", monkeypatch),
     )
     assert result["observation_recorded"] is True
     assert result["provider_checked_by_server"] is False
