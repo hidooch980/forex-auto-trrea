@@ -1,0 +1,70 @@
+# MGX Implementation Baseline & Integration Map
+
+**Baseline:** 2026-12-05  
+**Scope:** GitHub source, local/offline research runtime, control-center source management.  
+**Execution posture:** Research and human-review only. Live orders are denied.
+
+## Canonical components
+
+| Component | Canonical implementation | Verified boundary |
+|---|---|---|
+| GFIMAC evidence contracts and fusion | `mgx/gfimac.py` | Typed records, provenance, source contracts, freshness, quality, contradiction handling; requires source-health evidence by default |
+| MIEDS opportunity evaluation | `mgx/mieds.py` | Evidence-bound candidate ranking; source-health required by default; returns human-review candidates, not orders |
+| Trading sessions | `mgx/session_calendar.py` | IANA zones, explicit holiday inputs, DST fold validation; no automatic official holiday feed or broker-clock mapping |
+| Persistent source registry | `mgx/source_health.py` | Append-only revisions and observations, hash verification, point-in-time snapshots |
+| Integrated local persistence | `mgx/integrated_store.py` | Phase 3 and source-health journals in one SQLite file; verified point-in-time GFIMAC/MIEDS wrappers; verified backup/restore |
+| Control-center management API | `apps/control_center/backend/app.py` | Authenticated source catalogue, revision history, caller-reported health and two-chain integrity routes |
+| Phase 3 audit | `mgx/phase3_runtime.py`, `mgx/phase3_backup.py` | Local append-only hash chain and verified local recovery |
+
+## Control-center API
+
+- `GET /api/mgx/integrity`
+- `GET /api/mgx/sources`
+- `GET /api/mgx/source-health?as_of_utc=...`
+- `GET /api/mgx/sources/{source_id}/history`
+- `POST /api/mgx/sources` (admin only)
+- `POST /api/mgx/sources/{source_id}/observations` (admin only)
+
+The API is a local management interface. A health observation is operator-reported. It is not a server-side network probe or proof that a provider is connected. The API accepts no provider credentials and exposes no order endpoint.
+
+## Required invariants
+
+1. No source-less, unreviewed, stale, future-dated, disabled, conflicted or insufficient evidence is promoted to valid research.
+2. GFIMAC and MIEDS callers use `MGXIntegratedStore` wrappers when persistent source-health state is required. Do not separately fetch registry and health state when point-in-time consistency matters.
+3. Source-health success is not inferred from batch validation or successful persistence.
+4. Risk and prop vetoes take precedence over session or opportunity scoring.
+5. A candidate is not an executable signal. Human approval remains mandatory.
+6. All API writes retain existing session, role and CSRF controls. Source mutation is admin-only.
+7. Backups are verified and restored to new destinations; never overwrite existing data.
+8. No CI run is described as a continuous production service, live market connection, broker connection, or MT5 terminal test.
+
+## Integration gaps still open
+
+- Migrate any future/new GFIMAC and MIEDS application callsites to `MGXIntegratedStore.fuse_evidence` and `MGXIntegratedStore.scan_opportunities`; current control-center API manages source state but does not yet expose a research-run endpoint.
+- Provider adapters and batch persistence are defined in separate draft PRs using a competing `MGXLocalStore` design. They must be reconciled into the single `MGXIntegratedStore` architecture before adoption; do not run both stores as competing sources of truth.
+- No live provider adapter, credential vault, automatic fetcher, scheduler, official holiday feed, remote backup target, external hash anchor, identity provider/MFA, broker account connection, or live order execution exists.
+- Historical validation still requires trusted datasets, transaction-cost models, walk-forward and frozen out-of-sample runs, leakage controls and independent review.
+- MT5 source validation in CI is not a MetaEditor compile or terminal/device test.
+
+## Pull-request reconciliation map
+
+- PR20 is merged and supplies the canonical GFIMAC foundation.
+- PR21 is merged and supplies instrument registry/replay work.
+- PR22 and PR23 carry the same session-calendar implementation head; PR24 contains the session-calendar integration changes. Keep this duplication visible until the owner-approved merge/closure plan is applied.
+- PR25–PR28 separate source registry and GFIMAC/MIEDS health gates.
+- PR29–PR31 develop a competing multi-file local-store/provider-ingestion path.
+- PR32 develops the single-file `MGXIntegratedStore` and verified integrated backup path.
+- PR33 adds authenticated control-center APIs on top of PR32.
+- Do not merge stacked/parallel PRs out of order. Reconcile duplicate/competing storage implementations first.
+
+## Readiness labels
+
+- **Source implemented:** code exists.
+- **CI tested:** exact commit passed its CI workflow.
+- **Local runtime tested:** not inferred from CI.
+- **Provider connected:** false.
+- **Broker/MT5 device tested:** false.
+- **Production verified:** false.
+- **Live execution enabled:** false.
+
+This baseline is the source of truth for distinguishing architecture, source implementation, CI evidence and external operational dependencies.
