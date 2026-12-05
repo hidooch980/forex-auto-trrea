@@ -12,7 +12,7 @@
 | MIEDS opportunity evaluation | `mgx/mieds.py` | Evidence-bound candidate ranking; source-health required by default; returns human-review candidates, not orders |
 | Trading sessions | `mgx/session_calendar.py` | IANA zones, explicit holiday inputs, DST fold validation; no automatic official holiday feed or broker-clock mapping |
 | Persistent source registry | `mgx/source_health.py` | Append-only revisions and observations, hash verification, point-in-time snapshots |
-| Integrated local persistence | `mgx/integrated_store.py` | Phase 3 and source-health journals in one SQLite file; verified point-in-time GFIMAC/MIEDS wrappers; verified backup/restore |
+| Integrated local persistence | `mgx/integrated_store.py` | Phase 3 and source-health journals in one SQLite file; provider batch validation/persistence/replay; verified point-in-time GFIMAC/MIEDS wrappers; verified backup/restore |
 | Control-center management API | `apps/control_center/backend/app.py` | Authenticated source catalogue, revision history, caller-reported health and two-chain integrity routes |
 | Phase 3 audit | `mgx/phase3_runtime.py`, `mgx/phase3_backup.py` | Local append-only hash chain and verified local recovery |
 
@@ -41,7 +41,7 @@ The API is a local management interface. A health observation is operator-report
 ## Integration gaps still open
 
 - Migrate any future/new GFIMAC and MIEDS application callsites to `MGXIntegratedStore.fuse_evidence` and `MGXIntegratedStore.scan_opportunities`; current control-center API manages source state but does not yet expose a research-run endpoint.
-- Provider adapters and batch persistence are defined in separate draft PRs using a competing `MGXLocalStore` design. They must be reconciled into the single `MGXIntegratedStore` architecture before adoption; do not run both stores as competing sources of truth.
+- Read-only provider request/batch contracts now live in `mgx/provider_adapter.py`; validated batches persist in the canonical `MGXIntegratedStore` Phase 3 journal as `market_data_batch`. Replay is bounded by the requested as-of instant and the source revision known at that instant. This is caller-supplied normalized data only; no provider network client, scheduler, or connectivity claim exists. PR29–PR31 remain separate draft history and are not the adopted runtime.
 - No live provider adapter, credential vault, automatic fetcher, scheduler, official holiday feed, remote backup target, external hash anchor, identity provider/MFA, broker account connection, or live order execution exists.
 - Historical validation still requires trusted datasets, transaction-cost models, walk-forward and frozen out-of-sample runs, leakage controls and independent review.
 - MT5 source validation in CI is not a MetaEditor compile or terminal/device test.
