@@ -500,10 +500,16 @@ def mgx_list_research_gate_decisions(
             if (payload.get("schema_version") != "MGX_RESEARCH_GATE_DECISION_V1"
                     or not isinstance(rows, list)):
                 raise IntegratedStoreError("research_gate_decision_payload_invalid")
+            if (payload.get("human_approval_required") is not True
+                    or payload.get("execution_allowed") is not False):
+                raise IntegratedStoreError("research_gate_authority_flags_invalid")
             summaries = []
             for row in rows:
                 if not isinstance(row, dict):
                     raise IntegratedStoreError("research_gate_decision_item_invalid")
+                if (row.get("human_approval_required") is not True
+                        or row.get("execution_allowed") is not False):
+                    raise IntegratedStoreError("research_gate_authority_flags_invalid")
                 strategy = row.get("strategy_validation")
                 council = row.get("pre_trade_council")
                 account = row.get("account_risk")
@@ -528,8 +534,8 @@ def mgx_list_research_gate_decisions(
                     "account_guard_status": (
                         account.get("guard_status") if account else None
                     ),
-                    "human_approval_required": row.get("human_approval_required") is True,
-                    "execution_allowed": row.get("execution_allowed") is False,
+                    "human_approval_required": True,
+                    "execution_allowed": False,
                 })
             decisions.append({
                 "sequence": event.sequence,

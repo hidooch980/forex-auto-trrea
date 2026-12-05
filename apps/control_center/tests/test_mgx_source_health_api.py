@@ -248,7 +248,10 @@ def test_provider_batch_api_pagination_advances_across_non_market_events(tmp_pat
     assert third["has_more"] is False
 
 
-def _append_research_gate_event(store, *, event_id="research-gate-1", sequence_time="2026-12-05T00:00:02Z"):
+def _append_research_gate_event(
+    store, *, event_id="research-gate-1", sequence_time="2026-12-05T00:00:02Z",
+    execution_allowed=False, row_execution_allowed=None,
+):
     store.phase3.append(
         event_id=event_id, event_type="research_gate_decision",
         subject_id=event_id, actor_ref="local-user:test",
@@ -257,14 +260,16 @@ def _append_research_gate_event(store, *, event_id="research-gate-1", sequence_t
             "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
             "evaluation_count": 1,
             "human_approval_required": True,
-            "execution_allowed": False,
+            "execution_allowed": execution_allowed,
             "evaluations": [{
                 "opportunity_id": "opp-1",
                 "scan_disposition": "CANDIDATE_FOR_HUMAN_REVIEW",
                 "research_disposition": "INSUFFICIENT_DATA",
                 "reasons": ["strategy_validation_report_missing"],
                 "human_approval_required": True,
-                "execution_allowed": False,
+                "execution_allowed": (
+                    execution_allowed if row_execution_allowed is None else row_execution_allowed
+                ),
                 "strategy_validation": {
                     "report_hash": "a" * 64, "strategy_id": "strategy-v1",
                     "source_ids": ["private-source"], "evidence_ids": ["private-evidence"],
@@ -291,11 +296,32 @@ def test_viewer_can_read_redacted_research_gate_audit_decisions(tmp_path, monkey
     assert row["strategy_validation_hash"] == "a" * 64
     assert row["pre_trade_council_hash"] == "b" * 64
     assert row["account_guard_status"] == "BLOCKED"
+    assert row["human_approval_required"] is True
+    assert row["execution_allowed"] is False
     assert "account_id" not in row
     assert "source_ids" not in row
     assert "evidence_ids" not in row
     assert result["execution_allowed"] is False
     assert store.verify()
+
+
+@pytest.mark.parametrize(
+    ("top_level_execution", "row_execution"),
+    ((True, False), (False, True)),
+)
+def test_research_gate_audit_api_rejects_execution_authority_flags(
+    tmp_path, monkeypatch, top_level_execution, row_execution,
+):
+    install_store(tmp_path, monkeypatch)
+    _append_research_gate_event(
+        app_module.MGX_STORE,
+        event_id="invalid-authority-event",
+        execution_allowed=top_level_execution,
+        row_execution_allowed=row_execution,
+    )
+    with pytest.raises(app_module.HTTPException) as exc:
+        app_module.mgx_list_research_gate_decisions(make_request("viewer"))
+    assert exc.value.status_code == 503
 
 
 def test_research_gate_audit_pagination_advances_over_other_event_types(tmp_path, monkeypatch):
