@@ -138,3 +138,12 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - The existing `TradePermissionGateway` returns APPROVED, APPROVED_WITH_LIMITS, WAIT, BLOCKED, EMERGENCY_LOCK, RULE_UNVERIFIED or INSUFFICIENT_DATA. Only the first two continue, and even then the final research state remains human-review-only.
 - Maximum permitted volume and the permission decision are persisted in the account audit event. No order is sent.
 - Gateway idempotency is in-memory per evaluation only; emergency-lock state is caller supplied, not a global synchronized kill switch. No live broker account connection or execution adapter exists.
+
+
+## Prop rule provenance gate (PR43)
+
+- Strict PROP account research now requires a separate registered source declaring `prop_rules`.
+- The source must be REVIEWED, cover the exact firm, match the PropRuleSet official URL and reviewed/retrieved timestamp, and have RECENT_SUCCESS_REPORTED health at the evaluation cutoff.
+- Rule source revisions, health states and validation reasons are included in the report and persisted audit.
+- Missing or mismatched rule source provenance blocks with `BLOCKED_BY_PROP_RULES`.
+- Health and review remain operator-reported/declarative; URL matching does not prove official content retrieval or a cryptographic signature. No crawler/provider connection is implemented.
