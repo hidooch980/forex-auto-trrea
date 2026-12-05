@@ -123,8 +123,11 @@ def calculate_technical_indicators(
     values = [value for value in (atr, rsi, vwap) if value is not None]
     if any(not math.isfinite(value) for value in values):
         raise TechnicalIndicatorError("indicator_result_non_finite")
+    core_history_available = atr is not None and rsi is not None
+    status = ("AVAILABLE" if core_history_available else
+              ("PARTIAL" if fib or vwap is not None else "INSUFFICIENT_HISTORY"))
     return TechnicalIndicators(
         atr=atr, atr_period=atr_period, rsi=rsi, rsi_period=rsi_period,
         fibonacci_levels=fib, cumulative_vwap=vwap, volume_status=volume_status,
-        indicator_status="AVAILABLE" if values or fib else "INSUFFICIENT_HISTORY",
+        indicator_status=status,
     )
