@@ -11,6 +11,13 @@ from mgx.mieds import (
     OpportunityScanReport, OpportunityScore,
 )
 from mgx.research_pipeline import evaluate_research_pipeline
+from mgx.strategy_validation import (
+    StrategyTradeResult, ValidationPolicy, WalkForwardFold, validate_strategy,
+)
+from mgx.pre_trade_council import (
+    COUNCIL_ROLES, IndependentRiskReview, MemberOpinion, RiskDecision,
+    Stance, TradeProposal, TradeSide, evaluate_pre_trade_council_envelope,
+)
 
 
 def opportunity():
@@ -39,6 +46,68 @@ def fusion(*, status="VALID", conflicts=(), warnings=(), rejected=()):
     )
 
 
+
+def validation_trade(trade_id, day):
+    return StrategyTradeResult(
+        trade_id, "strategy-v1", "EURUSD", "BUY",
+        f"2026-01-{day:02d}T10:00:00Z", f"2026-01-{day:02d}T11:00:00Z",
+        f"2026-01-{day:02d}T09:59:00Z", "USD",
+        20.0, 0.5, 0.5, 0.2, 0.2, 0.4, 0.2,
+        "strategy-history-v1", "e" * 64,
+        ("historical-market-feed",), (f"history-{trade_id}",),
+    )
+
+
+def strategy_validation_report():
+    fold = WalkForwardFold(
+        "fold-1",
+        (validation_trade("train-1", 1), validation_trade("train-2", 2)),
+        (validation_trade("validation-1", 3),),
+        (validation_trade("oos-1", 4), validation_trade("oos-2", 5)),
+    )
+    policy = ValidationPolicy(1, 2, 1, 2, 2, "USD", 10000, 10, 1, 0)
+    return validate_strategy(
+        strategy_id="strategy-v1", strategy_version_hash="d" * 64,
+        instrument_id="EURUSD", as_of_utc="2026-12-05T00:00:00Z",
+        folds=(fold,),
+        frozen_holdout=(validation_trade("holdout-1", 6), validation_trade("holdout-2", 7)),
+        holdout_frozen=True, policy=policy,
+    )
+
+
+def council_envelope():
+    proposal = TradeProposal(
+        proposal_id="opp-1", instrument_id="EURUSD", hall_id="H01",
+        side=TradeSide.BUY, timeframe="M5",
+        as_of_utc="2026-12-05T00:00:00Z",
+        expires_at_utc="2026-12-05T00:10:00Z",
+        dataset_id="dataset-market-1", source_ids=("feed-a",),
+        evidence_ids=("ev-1",), data_quality_status="PASS",
+        proposer_identity_id="researcher", proposed_risk_pct=0.20,
+        policy_max_risk_pct=0.25, dataset_hash="a" * 64,
+    )
+    opinions = tuple(
+        MemberOpinion(
+            member_id=f"council-member-{index:02d}", role=role,
+            identity_id=f"council-identity-{index:02d}",
+            stance=Stance.BULLISH if index < 12 else Stance.BEARISH,
+            confidence=0.80, rationale=f"Evidence-based view from {role}",
+            evidence_ids=(f"council-evidence-{index:02d}",),
+            counter_evidence_ids=(), as_of_utc="2026-12-04T23:59:00Z",
+            conflict_disclosed=True, probability_for_proposal=0.80,
+        )
+        for index, role in enumerate(COUNCIL_ROLES)
+    )
+    risk_review = IndependentRiskReview(
+        reviewer_identity_id="independent-risk-officer",
+        decision=RiskDecision.PASS, reviewed_at_utc="2026-12-05T00:00:01Z",
+        proposed_risk_pct=0.20, approved_max_risk_pct=0.25,
+        hard_flags=(), evidence_ids=("independent-risk-evidence",),
+    )
+    return evaluate_pre_trade_council_envelope(
+        proposal, opinions, risk_review, now_utc="2026-12-05T00:00:02Z",
+    )
+
 def packet(**changes):
     values = {
         "packet_id": "packet-1",
@@ -55,8 +124,8 @@ def packet(**changes):
         "independent_risk_reviewer_id": "risk-reviewer",
         "proposer_identity_id": "researcher",
         "adversarial_review_complete": True,
-        "strategy_validation_hash": "b" * 64,
-        "pre_trade_council_hash": "c" * 64,
+        "strategy_validation_hash": strategy_validation_report().report_hash,
+        "pre_trade_council_hash": council_envelope().report_hash,
     }
     values.update(changes)
     return ResearchPacket(**values)
@@ -68,6 +137,10 @@ class ResearchPipelineTests(unittest.TestCase):
             scan(), (opportunity(),),
             fusion_by_opportunity_id={} if fusion_result is None else {"opp-1": fusion_result},
             research_packets_by_opportunity_id={} if research_packet is None else {"opp-1": research_packet},
+            strategy_validation_reports={"opp-1": strategy_validation_report()},
+            require_strategy_validation=True,
+            pre_trade_council_envelopes={"opp-1": council_envelope()},
+            require_pre_trade_council=True,
         ).evaluations[0].gate_result
 
     def test_clean_candidate_reaches_human_review_only(self):
@@ -143,6 +216,10 @@ class ResearchPipelineTests(unittest.TestCase):
             scan(disposition="WAIT"), (opportunity(),),
             fusion_by_opportunity_id={"opp-1": fusion()},
             research_packets_by_opportunity_id={"opp-1": packet()},
+            strategy_validation_reports={"opp-1": strategy_validation_report()},
+            require_strategy_validation=True,
+            pre_trade_council_envelopes={"opp-1": council_envelope()},
+            require_pre_trade_council=True,
         )
         self.assertEqual(report.evaluations, ())
         self.assertFalse(report.execution_allowed)
