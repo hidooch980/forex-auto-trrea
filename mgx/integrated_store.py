@@ -216,6 +216,8 @@ class MGXIntegratedStore:
             account = item.account_risk
             if account is None:
                 raise IntegratedStoreError("account_risk_evaluation_required_for_persistence")
+            if item.strategy_validation is None:
+                raise IntegratedStoreError("strategy_validation_report_required_for_persistence")
             evaluations.append({
                 "opportunity_id": item.opportunity_id,
                 "scan_disposition": item.scan_disposition,
@@ -223,6 +225,7 @@ class MGXIntegratedStore:
                 "reasons": list(item.gate_result.reasons),
                 "human_approval_required": item.gate_result.human_approval_required,
                 "execution_allowed": item.gate_result.execution_allowed,
+                "strategy_validation": asdict(item.strategy_validation),
                 "account_risk": {
                     "account_id": account.account_id,
                     "source_ids": list(account.source_ids),
