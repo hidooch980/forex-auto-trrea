@@ -50,6 +50,33 @@ def source_payload(**overrides):
     return app_module.MGXSourcePayload(**values)
 
 
+def provider_batch_payload(**overrides):
+    record = dict(
+        record_id="record-1", source_id="manual-feed-a", source_version="v1",
+        symbol="EURUSD", asset_class="FX", category="spot_quote",
+        event_time_utc="2026-12-05T00:00:05Z",
+        receive_time_utc="2026-12-05T00:00:06Z",
+        processing_time_utc="2026-12-05T00:00:07Z",
+        timezone_name="UTC", value=1.1, unit="price",
+        quality_status="VALID", confidence_metadata={"method": "fixture"},
+        version="1", market_scope="BROKER_A_SPOT", rights_basis="public_terms",
+    )
+    values = dict(
+        request={
+            "request_id": "request-1", "symbol": "EURUSD", "asset_class": "FX",
+            "category": "spot_quote", "market_scope": "BROKER_A_SPOT",
+            "as_of_utc": "2026-12-05T00:00:10Z", "max_age_seconds": 30,
+        },
+        request_id="request-1", source_id="manual-feed-a", source_revision=1,
+        adapter_id="fixture-adapter", adapter_version="1.0", source_version="v1",
+        rights_basis="public_terms", received_at_utc="2026-12-05T00:00:08Z",
+        complete=True, records=[record], recorded_at_utc="2026-12-05T00:00:09Z",
+    )
+    values.update(overrides)
+    return app_module.MGXProviderBatchPayload(**values)
+
+
+
 def test_admin_can_register_source_and_read_its_revision(tmp_path, monkeypatch):
     install_store(tmp_path, monkeypatch)
     request = make_request("admin", "POST")
@@ -98,6 +125,66 @@ def test_manual_health_observation_is_audited_but_not_claimed_as_live_check(tmp_
     )
     assert health["health_states"]["manual-feed-a"] == "RECENT_SUCCESS_REPORTED"
     assert health["provider_checks_are_automatic"] is False
+
+
+def test_admin_can_ingest_provider_batch_and_read_replay_without_health_claim(tmp_path, monkeypatch):
+    install_store(tmp_path, monkeypatch)
+    app_module.mgx_register_source(source_payload(), make_request("admin", "POST"))
+    result = app_module.mgx_ingest_provider_batch(
+        provider_batch_payload(), make_request("admin", "POST"),
+    )
+    assert result["ok"] is True
+    assert result["persisted"] is True
+    assert result["disposition"] == "ACCEPTED"
+    assert result["source_health_observation_created"] is False
+    assert result["provider_connected"] is False
+
+    batches = app_module.mgx_list_provider_batches(make_request("viewer"))
+    assert len(batches["batches"]) == 1
+    assert batches["batches"][0]["record_count"] == 1
+
+    replay = app_module.mgx_replay_provider_records(
+        make_request("viewer"), as_of_utc="2026-12-05T00:00:10Z",
+    )
+    assert replay["record_count"] == 1
+    assert replay["records"][0]["record_id"] == "record-1"
+    health = app_module.mgx_source_health(
+        make_request("viewer"), as_of_utc="2026-12-05T00:00:10Z",
+    )
+    assert health["health_states"]["manual-feed-a"] == "NO_OBSERVATION"
+
+
+def test_only_admin_can_ingest_provider_batches(tmp_path, monkeypatch):
+    install_store(tmp_path, monkeypatch)
+    app_module.mgx_register_source(source_payload(), make_request("admin", "POST"))
+    with pytest.raises(app_module.HTTPException) as exc:
+        app_module.mgx_ingest_provider_batch(
+            provider_batch_payload(), make_request("analyst", "POST"),
+        )
+    assert exc.value.status_code == 403
+
+
+def test_partial_provider_batch_is_not_persisted_by_control_center(tmp_path, monkeypatch):
+    install_store(tmp_path, monkeypatch)
+    app_module.mgx_register_source(source_payload(), make_request("admin", "POST"))
+    result = app_module.mgx_ingest_provider_batch(
+        provider_batch_payload(complete=False), make_request("admin", "POST"),
+    )
+    assert result["persisted"] is False
+    assert result["disposition"] == "PARTIAL"
+    assert app_module.mgx_list_provider_batches(make_request("viewer"))["batches"] == []
+
+
+def test_control_center_rejects_stale_provider_source_revision(tmp_path, monkeypatch):
+    install_store(tmp_path, monkeypatch)
+    app_module.mgx_register_source(source_payload(), make_request("admin", "POST"))
+    with pytest.raises(app_module.HTTPException) as exc:
+        app_module.mgx_ingest_provider_batch(
+            provider_batch_payload(source_revision=2),
+            make_request("admin", "POST"),
+        )
+    assert exc.value.status_code == 400
+
 
 
 def test_integrity_endpoint_reports_both_local_chains(tmp_path, monkeypatch):
