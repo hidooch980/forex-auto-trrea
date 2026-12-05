@@ -312,6 +312,43 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
         self.assertIsNone(item.account_risk)
 
+    def test_missing_official_prop_rules_source_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_account_source(store)
+            with patch.object(store, "scan_opportunities", return_value=scan()):
+                report = store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                    research_packets_by_opportunity_id={"opp-account-1": packet()},
+                    account_risk_contexts={"opp-account-1": account_context()},
+                    strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                    pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+                )
+            item = report.evaluations[0]
+            self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_PROP_RULES)
+            self.assertIn("prop_rules_source_registry_or_health_gate_failed", item.gate_result.reasons)
+            self.assertIn("prop_rules_source_not_registered:prop-rules-feed",
+                          item.account_risk.rules_source_validation_reasons)
+
+    def test_failed_official_prop_rules_health_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_all_account_sources(store, rules_outcome=ObservationOutcome.FAILURE)
+            with patch.object(store, "scan_opportunities", return_value=scan()):
+                report = store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                    research_packets_by_opportunity_id={"opp-account-1": packet()},
+                    account_risk_contexts={"opp-account-1": account_context()},
+                    strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                    pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+                )
+            item = report.evaluations[0]
+            self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_PROP_RULES)
+            self.assertIn(("prop-rules-feed", "FAILURE_REPORTED"),
+                          item.account_risk.rules_source_health_states)
+
     def test_unregistered_account_source_fails_closed_in_integrated_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
@@ -370,6 +407,10 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                              (("account-feed", 1),))
             self.assertEqual(report.evaluations[0].account_risk.source_health_states,
                              (("account-feed", "RECENT_SUCCESS_REPORTED"),))
+            self.assertEqual(report.evaluations[0].account_risk.rules_source_revisions,
+                             (("prop-rules-feed", 1),))
+            self.assertEqual(report.evaluations[0].account_risk.rules_source_health_states,
+                             (("prop-rules-feed", "RECENT_SUCCESS_REPORTED"),))
             self.assertTrue(store.verify())
 
 
@@ -566,6 +607,10 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertEqual(saved["pre_trade_council"]["report_hash"],
                              council_envelope().report_hash)
             self.assertEqual(saved["account_risk"]["permission_decision"]["status"], "APPROVED")
+            self.assertEqual(saved["account_risk"]["rules_source_revisions"],
+                             [["prop-rules-feed", 1]])
+            self.assertEqual(saved["account_risk"]["rules_source_health_states"],
+                             [["prop-rules-feed", "RECENT_SUCCESS_REPORTED"]])
             self.assertAlmostEqual(
                 saved["account_risk"]["maximum_permitted_position_size"], 0.85,
             )
