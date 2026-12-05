@@ -473,8 +473,10 @@ class PersistentSourceRegistry:
         """Build the existing in-memory GFIMAC registry from verified latest revisions."""
         return SourceRegistry(source for _, source in self.snapshot())
 
-    def gfimac_snapshot(self, *, as_of_utc: str) -> tuple[SourceRegistry, dict[str, str]]:
-        """Return source contracts and health states from the same verified DB snapshot."""
+    def gfimac_snapshot_details(
+        self, *, as_of_utc: str,
+    ) -> tuple[SourceRegistry, dict[str, str], dict[str, int]]:
+        """Return contracts, health and exact revisions from one verified point-in-time snapshot."""
         now = _utc(as_of_utc, "as_of_utc")
         rows = self._read_verified_rows()
         sources: dict[str, tuple[int, SourceContract]] = {}
@@ -491,6 +493,10 @@ class PersistentSourceRegistry:
                 )
             elif row["event_type"] == "HEALTH_OBSERVATION":
                 observations.setdefault(row["subject_id"], []).append(payload)
+        revisions = {
+            source_id: revision
+            for source_id, (revision, _) in sorted(sources.items())
+        }
         health = {
             source_id: _health_from_snapshot(
                 source, revision,
@@ -501,7 +507,13 @@ class PersistentSourceRegistry:
             ).state
             for source_id, (revision, source) in sorted(sources.items())
         }
-        return SourceRegistry(source for _, source in sources.values()), health
+        registry = SourceRegistry(source for _, source in sources.values())
+        return registry, health, revisions
+
+    def gfimac_snapshot(self, *, as_of_utc: str) -> tuple[SourceRegistry, dict[str, str]]:
+        """Compatibility API backed by the same point-in-time snapshot implementation."""
+        registry, health, _ = self.gfimac_snapshot_details(as_of_utc=as_of_utc)
+        return registry, health
 
     def health_status_map(self, *, as_of_utc: str) -> dict[str, str]:
         """Return one consistent, verified point-in-time health snapshot for GFIMAC and MIEDS."""
