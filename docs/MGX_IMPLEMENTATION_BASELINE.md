@@ -193,3 +193,15 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - This is a conservative OHLC research model, not tick-accurate broker
   simulation. Partial fills, depth, queue, latency, re-quotes and broker
   rejections remain unmodeled. No live orders or provider access are added.
+
+
+
+## Persisted technical hypothesis generation (PR50 candidate)
+
+- `mgx/technical_hypothesis_generator.py` derives confirmed swing-break research hypotheses from GFIMAC-fused, journal-persisted OHLC candle records only.
+- It requires a `READY_FOR_ANALYST_ASSEMBLY` snapshot, a clean `VALID` fusion, exact manifest/accepted-record agreement, one candle per timestamp, one timeframe, and no records beyond the snapshot cutoff.
+- A bullish/bearish hypothesis requires a close to cross a swing high/low whose pivot confirmation occurred strictly before the breakout candle. Supporting evidence IDs bind the pivot candle, pivot confirmation candle and breakout candle.
+- The output has no entry map, stop, target, score, probability, counter-evidence claim, position size or risk approval. Counter-evidence remains explicitly unassessed and must be completed by analyst/council review.
+- This is a technical hypothesis generator, not a complete MIEDS opportunity builder, strategy backtest, trade signal, or autonomous agent. Human review remains mandatory and execution remains disabled.
+- Only confirmed swing breaks are covered. FVG, Fibonacci, Gann, VWAP, order flow, volume profile, news, fundamentals and multi-timeframe confluence remain unimplemented.
+- No live provider, scheduler, UI, broker, account connection or order path is added.
