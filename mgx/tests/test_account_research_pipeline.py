@@ -331,6 +331,29 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertIn("prop_rules_source_not_registered:prop-rules-feed",
                           item.account_risk.rules_source_validation_reasons)
 
+    def test_prop_rules_source_url_and_firm_scope_must_match(self):
+        for source_options, expected_reason in (
+            ({"official_url": "https://other.example/rules"}, "prop_rules_official_url_mismatch"),
+            ({"coverage": ("Other Firm",)}, "prop_rules_firm_scope_mismatch"),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+                register_account_source(store)
+                register_prop_rules_source(store, **source_options)
+                with patch.object(store, "scan_opportunities", return_value=scan()):
+                    report = store.evaluate_account_research_pipeline(
+                        (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                        trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                        research_packets_by_opportunity_id={"opp-account-1": packet()},
+                        account_risk_contexts={"opp-account-1": account_context()},
+                        strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                        pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+                    )
+                item = report.evaluations[0]
+                self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_PROP_RULES)
+                self.assertTrue(any(expected_reason in reason
+                                    for reason in item.account_risk.rules_source_validation_reasons))
+
     def test_failed_official_prop_rules_health_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
