@@ -407,11 +407,11 @@ def mgx_source_history(source_id: str, request: Request):
 def mgx_ingest_provider_batch(payload: MGXProviderBatchPayload, request: Request):
     actor = require_role(request, "admin")
     try:
-        provider_request = ProviderRequest(**payload.request.dict())
+        provider_request = ProviderRequest(**payload.request.model_dump())
         records = tuple(
             DataRecord(
                 **{
-                    **item.dict(),
+                    **item.model_dump(),
                     "quality_status": DataStatus(item.quality_status),
                 }
             )
@@ -484,7 +484,7 @@ def mgx_list_provider_batches(
 
 @app.get("/api/mgx/provider-records")
 def mgx_replay_provider_records(request: Request, as_of_utc: str):
-    require_role(request, "admin", "trader", "analyst", "viewer")
+    require_role(request, "admin", "trader", "analyst")
     try:
         records = MGX_STORE.load_provider_records(as_of_utc=as_of_utc)
     except (IntegratedStoreError, Phase3StoreError, SourceHealthError, GFIMACError, ValueError) as exc:
