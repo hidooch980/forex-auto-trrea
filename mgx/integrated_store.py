@@ -117,7 +117,8 @@ class MGXIntegratedStore:
     def evaluate_account_research_pipeline(
         self, opportunities, *, now_utc: str, trigger_confirmations,
         fusion_by_opportunity_id, research_packets_by_opportunity_id,
-        account_risk_contexts, strategy_validation_reports, **scan_options,
+        account_risk_contexts, strategy_validation_reports,
+        pre_trade_council_envelopes, **scan_options,
     ):
         """Run the full research path with mandatory Account Survival context.
 
@@ -190,6 +191,8 @@ class MGXIntegratedStore:
             require_account_context=True,
             strategy_validation_reports=strategy_validation_reports,
             require_strategy_validation=True,
+            pre_trade_council_envelopes=pre_trade_council_envelopes,
+            require_pre_trade_council=True,
         )
 
     def persist_account_research_report(
