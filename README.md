@@ -62,6 +62,7 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - Reuses existing MT5 quote collector/importer, data-quality, market-structure, chart-geometry, risk, prop, broker, OMNIBRAIN and Phase 3 journal modules. No second feed, geometry, risk ledger or order engine is created.
 - `load_quotes_from_phase3_journal` bridges accepted local MT5 quote journal events into MIEDS using explicit broker-symbol/contract/rights mappings; it is not a live feed or daemon.
 - Provider adapters and full regime/news/order-flow scanners are not connected by this baseline. Every MIEDS result is research-only; it cannot authorize BUY/SELL execution.
+- Integrated MIEDS → GFIMAC → financial research review pipeline: `mgx/research_pipeline.py`; exact evidence/packet identity checks; fail-closed human-review only, never execution. See `docs/MGX_RESEARCH_PIPELINE.md`.
 
 ## MGX Advanced Financial Intelligence Architecture
 
