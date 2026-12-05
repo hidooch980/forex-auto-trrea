@@ -384,6 +384,41 @@ def validate_strategy(
     )
 
 
+
+def verify_strategy_validation_report(report: StrategyValidationReport) -> bool:
+    """Check deterministic report integrity; this is not a digital signature."""
+    if not isinstance(report, StrategyValidationReport):
+        return False
+    if not isinstance(report.disposition, ValidationDisposition):
+        return False
+    if report.human_approval_required is not True or report.execution_allowed is not False:
+        return False
+    if not isinstance(report.dataset_manifest_hash, str) or len(report.dataset_manifest_hash) != 64:
+        return False
+    try:
+        int(report.dataset_manifest_hash, 16)
+    except ValueError:
+        return False
+    payload = {
+        "strategy_id": report.strategy_id,
+        "strategy_version_hash": report.strategy_version_hash,
+        "instrument_id": report.instrument_id,
+        "as_of_utc": report.as_of_utc,
+        "disposition": report.disposition.value,
+        "reasons": list(report.reasons),
+        "fold_count": report.fold_count,
+        "out_of_sample_metrics": report.out_of_sample_metrics,
+        "frozen_holdout_metrics": report.frozen_holdout_metrics,
+        "dataset_ids": report.dataset_ids,
+        "source_ids": report.source_ids,
+        "evidence_ids": report.evidence_ids,
+        "dataset_manifest_hash": report.dataset_manifest_hash,
+    }
+    try:
+        return _report_hash(payload) == report.report_hash
+    except (TypeError, ValueError):
+        return False
+
 def assert_no_execution_authority(report: StrategyValidationReport) -> None:
     if report.execution_allowed or not report.human_approval_required:
         raise StrategyValidationError("strategy_validation_must_not_grant_execution_authority")
