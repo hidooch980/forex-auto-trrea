@@ -350,6 +350,7 @@ class MGXIntegratedStore:
         not authenticated identity and the result never grants execution.
         """
         from mgx.gfimac import GFIMACError, SourceStatus
+        from mgx.mieds import Evidence, Opportunity
         from mgx.research_opportunity_ranker import (
             ResearchRankingContext, rank_research_opportunities,
         )
@@ -358,6 +359,8 @@ class MGXIntegratedStore:
         if forbidden.intersection(rank_options):
             raise IntegratedStoreError("research_ranking_source_health_is_store_managed")
         rows = tuple(opportunities)
+        if any(not isinstance(item, Opportunity) for item in rows):
+            raise IntegratedStoreError("research_ranking_opportunities_must_be_typed")
         if not isinstance(contexts_by_opportunity, dict):
             from collections.abc import Mapping
             if not isinstance(contexts_by_opportunity, Mapping):
@@ -384,6 +387,8 @@ class MGXIntegratedStore:
                 tuple(opportunity.supporting_evidence)
                 + tuple(opportunity.contradictory_evidence)
             ):
+                if not isinstance(evidence, Evidence):
+                    raise IntegratedStoreError("research_ranking_evidence_must_be_typed")
                 used_source_ids.update(evidence.source_ids)
 
         # A registered source must be reviewed and cover the exact instrument.
@@ -399,8 +404,8 @@ class MGXIntegratedStore:
             if source.status is not SourceStatus.REVIEWED:
                 source_health[source_id] = "SOURCE_NOT_REVIEWED"
                 continue
-            if not any(
-                opportunity.instrument_id in source.coverage
+            scoped_instruments = {
+                opportunity.instrument_id
                 for opportunity in rows
                 if any(
                     source_id in evidence.source_ids
@@ -409,7 +414,8 @@ class MGXIntegratedStore:
                         + tuple(opportunity.contradictory_evidence)
                     )
                 )
-            ):
+            }
+            if not scoped_instruments.issubset(set(source.coverage)):
                 source_health[source_id] = "SOURCE_SCOPE_MISMATCH"
 
         report = rank_research_opportunities(
