@@ -71,3 +71,15 @@ The API is a local management interface. A health observation is operator-report
 - **Live execution enabled:** false.
 
 This baseline is the source of truth for distinguishing architecture, source implementation, CI evidence and external operational dependencies.
+
+
+## MIEDS → GFIMAC → Financial Research Gate (PR35 candidate)
+
+- `mgx/research_pipeline.py` composes only MIEDS candidates with the canonical 16-engine financial research gate.
+- `MGXIntegratedStore.evaluate_research_pipeline()` runs MIEDS using the store-owned source-health snapshot, then checks each candidate's typed GFIMAC fusion and ResearchPacket.
+- Packet identity is pinned to exact instrument, entry timeframe, as-of timestamp, source IDs, evidence IDs and GFIMAC evidence hash.
+- Only a clean GFIMAC `VALID` result without warnings, rejected records or conflicts can proceed. Conflict is `CONFLICTED_NO_TRADE`; missing/mismatched evidence is `INSUFFICIENT_DATA`.
+- Canonical financial risk, prop, independent reviewer, strategy validation, cost, adversarial and audit gates remain authoritative.
+- The report always requires human approval and always sets `execution_allowed=False`. No Account Survival account snapshot, broker adapter or order path is invoked.
+- Focused tests cover missing inputs, evidence mismatch, GFIMAC conflict/warnings, risk veto, duplicate IDs and integrated store health ownership.
+- [Research pipeline specification](MGX_RESEARCH_PIPELINE.md).
