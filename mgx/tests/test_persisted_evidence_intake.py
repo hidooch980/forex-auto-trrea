@@ -47,7 +47,10 @@ class FakeStore:
     def load_provider_records(self, *, as_of_utc):
         return self.records
 
-    def fuse_evidence(self, records, **kwargs):
+    def fuse_evidence(
+        self, records, *, policies, as_of_utc,
+        conflict_tolerance=None, time_tolerance_seconds=None,
+    ):
         self.fused_records = tuple(records)
         return self.fusion or FusionResult(
             accepted_record_ids=tuple(row.record_id for row in self.fused_records),
