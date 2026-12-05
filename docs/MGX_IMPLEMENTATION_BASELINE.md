@@ -239,3 +239,13 @@ This baseline is the source of truth for distinguishing architecture, source imp
   configured precedence. A human-review disposition is not an approval to trade.
 - Human approval remains mandatory and execution remains disabled.
 
+- The MIEDS-to-financial research orchestrator now fails closed if either
+  mandatory typed stage is disabled: strategy validation and pre-trade council
+  must both be explicitly enabled and provide verified typed reports before
+  the final financial gate is evaluated. Missing stage activation or missing
+  report yields `INSUFFICIENT_DATA`.
+- Typed report verification recomputes deterministic report integrity and pins
+  each report to the opportunity, instrument, timeframe/as-of and evidence
+  manifest. These hashes are not digital signatures and do not authenticate
+  the human identities behind reviewer references.
+
