@@ -164,6 +164,40 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
         self.assertIsNone(item.account_risk)
 
+    def test_unregistered_account_source_fails_closed_in_integrated_pipeline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            with patch.object(store, "scan_opportunities", return_value=scan()):
+                report = store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                    research_packets_by_opportunity_id={"opp-account-1": packet()},
+                    account_risk_contexts={"opp-account-1": account_context()},
+                )
+            item = report.evaluations[0]
+            self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+            self.assertIn("account_source_registry_or_health_gate_failed", item.gate_result.reasons)
+            self.assertIn("account_source_not_registered:account-feed",
+                          item.account_risk.source_validation_reasons)
+            self.assertEqual(item.account_risk.source_health_states,
+                             (("account-feed", "SOURCE_NOT_REGISTERED"),))
+
+    def test_failed_operator_reported_account_source_health_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_account_source(store, outcome=ObservationOutcome.FAILURE)
+            with patch.object(store, "scan_opportunities", return_value=scan()):
+                report = store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                    research_packets_by_opportunity_id={"opp-account-1": packet()},
+                    account_risk_contexts={"opp-account-1": account_context()},
+                )
+            item = report.evaluations[0]
+            self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+            self.assertIn(("account-feed", "FAILURE_REPORTED"),
+                          item.account_risk.source_health_states)
+
     def test_integrated_store_exposes_mandatory_account_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
@@ -178,6 +212,10 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertEqual(report.evaluations[0].gate_result.disposition,
                              ResearchDisposition.READY_FOR_HUMAN_REVIEW)
             self.assertFalse(report.execution_allowed)
+            self.assertEqual(report.evaluations[0].account_risk.source_revisions,
+                             (("account-feed", 1),))
+            self.assertEqual(report.evaluations[0].account_risk.source_health_states,
+                             (("account-feed", "RECENT_SUCCESS_REPORTED"),))
             self.assertTrue(store.verify())
 
 
@@ -213,6 +251,9 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             saved = stored.payload["evaluations"][0]
             self.assertEqual(saved["account_risk"]["source_ids"], ["account-feed"])
             self.assertEqual(saved["account_risk"]["evidence_ids"], ["account-snapshot-evidence-1"])
+            self.assertEqual(saved["account_risk"]["source_revisions"], [["account-feed", 1]])
+            self.assertEqual(saved["account_risk"]["source_health_states"],
+                             [["account-feed", "RECENT_SUCCESS_REPORTED"]])
             self.assertFalse(saved["execution_allowed"])
 
     def test_fail_closed_missing_account_evidence_is_still_auditable(self):
