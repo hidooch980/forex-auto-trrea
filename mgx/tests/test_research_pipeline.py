@@ -55,6 +55,8 @@ def packet(**changes):
         "independent_risk_reviewer_id": "risk-reviewer",
         "proposer_identity_id": "researcher",
         "adversarial_review_complete": True,
+        "strategy_validation_hash": "b" * 64,
+        "pre_trade_council_hash": "c" * 64,
     }
     values.update(changes)
     return ResearchPacket(**values)
