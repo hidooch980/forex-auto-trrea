@@ -26,7 +26,9 @@ compliance from missing information.
 A `CANDIDATE_FOR_HUMAN_REVIEW` is a research candidate only. It is not a
 broker instruction, a promise of future price behavior, or permission to trade.
 The result always carries `human_review_required=true` and
-`execution_allowed=false`.
+`execution_allowed=false`. The optional `persist_opportunity_assembly` helper
+writes an idempotent initial `DISCOVERED` lifecycle event to the Phase 3 journal.
+Its `actor_ref` is an attribution label only, not authenticated identity.
 
 ## Limitations
 
