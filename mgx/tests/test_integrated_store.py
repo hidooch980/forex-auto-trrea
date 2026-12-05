@@ -116,7 +116,7 @@ class IntegratedStoreTests(unittest.TestCase):
             "CANDIDATE_FOR_HUMAN_REVIEW",
         )
 
-    def test_integrated_store_routes_candidate_through_gfimac_and_financial_gate(self):
+    def test_integrated_store_blocks_candidate_without_typed_strategy_and_council_reviews(self):
         entry = build_entry_map(
             side="BUY", entry_low=1.1, entry_high=1.101,
             ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
@@ -144,6 +144,7 @@ class IntegratedStoreTests(unittest.TestCase):
             cost_model_complete=True, strategy_validation="PASS",
             risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
             proposer_identity_id="researcher", adversarial_review_complete=True,
+            strategy_validation_hash="b" * 64, pre_trade_council_hash="c" * 64,
         )
         report = self.store.evaluate_research_pipeline(
             (candidate,), now_utc="2026-12-05T00:00:30Z",
@@ -160,7 +161,11 @@ class IntegratedStoreTests(unittest.TestCase):
         self.assertEqual(len(report.evaluations), 1)
         self.assertEqual(
             report.evaluations[0].gate_result.disposition,
-            ResearchDisposition.READY_FOR_HUMAN_REVIEW,
+            ResearchDisposition.INSUFFICIENT_DATA,
+        )
+        self.assertIn(
+            "strategy_validation_gate_not_enabled",
+            report.evaluations[0].gate_result.reasons,
         )
         self.assertTrue(report.human_approval_required)
         self.assertFalse(report.execution_allowed)
