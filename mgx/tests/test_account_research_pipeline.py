@@ -10,7 +10,8 @@ from mgx.account_survival import (
     MeasurementBasis, PositionRisk, PropRuleSet,
 )
 from mgx.financial_intelligence_architecture import ResearchDisposition, ResearchPacket
-from mgx.gfimac import FusionResult
+from mgx.gfimac import CostClass, FusionResult, SourceContract, SourceStatus
+from mgx.source_health import ObservationOutcome
 from mgx.integrated_store import MGXIntegratedStore
 from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScanItem,
@@ -54,7 +55,8 @@ def packet():
 
 
 def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
-                    max_age=30, dataset_hash="b" * 64):
+                    max_age=30, dataset_hash="b" * 64,
+                    source_ids=("account-feed",)):
     profile = AccountProfile(
         "prop-account-1", AccountType.PROP, "Example Prop", "USD",
         "Europe/Berlin", "00:00", 10000, 100, 50, "rules-v1",
@@ -74,8 +76,32 @@ def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
     )
     return AccountRiskContext(
         profile, snapshot, rules, (), evaluation_time,
-        ("account-feed",), ("account-snapshot-evidence-1",), dataset_hash,
+        source_ids, ("account-snapshot-evidence-1",), dataset_hash,
         max_age, 90,
+    )
+
+
+def register_account_source(store, *, source_id="account-feed",
+                            outcome=ObservationOutcome.SUCCESS):
+    source = SourceContract(
+        source_id, "Local MT5 Terminal", "LOCAL_READ_ONLY_TERMINAL",
+        "https://example.invalid/account-data-contract",
+        ("account_snapshot",), "local read-only account snapshot terms",
+        CostClass.FREE, "terminal polling cadence: 60 seconds",
+        ("prop-account-1",), "none", 60,
+        SourceStatus.REVIEWED, "2026-12-04T20:00:00Z",
+    )
+    store.sources.register(
+        source, event_id=f"{source_id}-register",
+        actor_ref="test-operator", recorded_at_utc="2026-12-04T23:59:50Z",
+        idempotency_key=f"{source_id}-register",
+    )
+    store.sources.observe(
+        source_id=source_id, outcome=outcome,
+        observed_at_utc="2026-12-04T23:59:55Z", latency_ms=20,
+        event_id=f"{source_id}-health", actor_ref="test-operator",
+        recorded_at_utc="2026-12-04T23:59:56Z",
+        idempotency_key=f"{source_id}-health",
     )
 
 
@@ -141,6 +167,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
     def test_integrated_store_exposes_mandatory_account_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_account_source(store)
             with patch.object(store, "scan_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
@@ -157,6 +184,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
     def test_account_research_report_persists_atomically_and_idempotently(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_account_source(store)
             with patch.object(store, "scan_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
@@ -190,6 +218,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
     def test_fail_closed_missing_account_evidence_is_still_auditable(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_account_source(store)
             with patch.object(store, "scan_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
