@@ -517,6 +517,10 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                              strategy_validation_report().report_hash)
             self.assertEqual(saved["pre_trade_council"]["report_hash"],
                              council_envelope().report_hash)
+            self.assertEqual(saved["account_risk"]["permission_decision"]["status"], "APPROVED")
+            self.assertAlmostEqual(
+                saved["account_risk"]["maximum_permitted_position_size"], 0.85,
+            )
             self.assertFalse(saved["execution_allowed"])
 
     def test_fail_closed_missing_account_evidence_is_still_auditable(self):
