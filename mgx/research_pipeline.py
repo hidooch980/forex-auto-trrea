@@ -300,6 +300,7 @@ def evaluate_research_pipeline(
     research_packets_by_opportunity_id: Mapping[str, ResearchPacket],
     account_risk_contexts: Mapping[str, AccountRiskContext] | None = None,
     require_account_context: bool = False,
+    require_trade_permission: bool = False,
     strategy_validation_reports: Mapping[str, StrategyValidationReport] | None = None,
     require_strategy_validation: bool = False,
     pre_trade_council_envelopes: Mapping[str, PreTradeCouncilEnvelope] | None = None,
@@ -323,6 +324,10 @@ def evaluate_research_pipeline(
         raise ValueError("require_account_context_must_be_boolean")
     if require_account_context and account_risk_contexts is None:
         raise ValueError("account_risk_contexts_required")
+    if not isinstance(require_trade_permission, bool):
+        raise ValueError("require_trade_permission_must_be_boolean")
+    if require_trade_permission and not require_account_context:
+        raise ValueError("trade_permission_requires_account_context")
     if strategy_validation_reports is not None and not isinstance(strategy_validation_reports, Mapping):
         raise ValueError("strategy_validation_reports_must_be_mapping")
     if not isinstance(require_strategy_validation, bool):
@@ -360,7 +365,12 @@ def evaluate_research_pipeline(
         account_veto = None
         if require_account_context or account_risk_contexts is not None:
             context = account_risk_contexts.get(scanned.opportunity_id) if account_risk_contexts is not None else None
-            account_evaluation, account_veto = _evaluate_account_context(scanned.opportunity_id, context)
+            account_evaluation, account_veto = _evaluate_account_context(
+                scanned.opportunity_id, context,
+                require_trade_permission=require_trade_permission,
+                expected_instrument_id=opportunity.instrument_id,
+                expected_direction=opportunity.direction,
+            )
 
         strategy_validation = None
         strategy_veto = None
