@@ -56,6 +56,14 @@ Missing, malformed, stale, future-dated, unhealthy, unverified-rule or drawdown/
 
 This integration deliberately does not call `TradePermissionGateway` because the research pipeline has no `TradeProposal` and must not invent an order request. No broker snapshot is fetched, no account connection is implied, no position size is approved, and no order is sent. The account context is caller-supplied and its source truth remains externally unverified. Every output remains human-review-only with `execution_allowed=False`.
 
+## Immutable account decision audit
+
+`MGXIntegratedStore.persist_account_research_report()` appends one complete account-aware report as a single `account_guard_decision` event in the canonical Phase 3 journal. The payload retains each opportunity disposition, reasons, account identity when available, account source/evidence IDs, account dataset hash, and the Account Twin / GuardResult snapshot. The append is idempotent by caller-supplied event and idempotency IDs, and the integrated journal is verified before and after append.
+
+Fail-closed outcomes are auditable too: missing or invalid account evidence is recorded with explicit empty/null account fields rather than discarded. The method rejects reports that lack Account Survival evaluations or that violate the human-review-only / execution-disabled invariant.
+
+`actor_ref` remains caller attribution, not authenticated identity. The journal is local SQLite with a hash chain and append-only SQL triggers; a privileged filesystem owner can still replace the database. External immutable anchoring, remote protected backup and identity-backed signatures remain production gaps.
+
 ## Verification
 
 Focused coverage includes:
