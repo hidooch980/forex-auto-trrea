@@ -6,7 +6,10 @@ storage, not authenticated identity or production-grade external immutability.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -15,6 +18,13 @@ import tempfile
 
 from mgx.phase3_runtime import Phase3Journal, Phase3StoreError
 from mgx.source_health import PersistentSourceRegistry, SourceHealthError
+
+
+@dataclass(frozen=True)
+class ProviderIngestResult:
+    validation: object
+    persisted: bool
+    event: object | None
 
 
 class IntegratedStoreError(ValueError):
@@ -214,3 +224,175 @@ def restore_verified_integrated_backup(
     except Exception:
         temp.unlink(missing_ok=True)
         raise
+
+    def gfimac_snapshot_details(self, *, as_of_utc: str):
+        """Return one atomic source contract, health and revision snapshot."""
+        return self.sources.gfimac_snapshot_details(as_of_utc=as_of_utc)
+
+    def validate_provider_batch(self, batch, *, request):
+        """Validate a normalized batch against the exact registered source revision."""
+        from mgx.provider_adapter import (
+            ProviderAdapterError, ProviderBatch, validate_provider_batch,
+        )
+        if not isinstance(batch, ProviderBatch):
+            raise ProviderAdapterError("provider_batch_type_required")
+        if not isinstance(batch.source_id, str) or not batch.source_id.strip():
+            raise ProviderAdapterError("batch_source_id_required")
+        revision, source = self.sources.get(batch.source_id)
+        return validate_provider_batch(
+            batch, request=request, source=source,
+            expected_source_revision=revision,
+        )
+
+    @staticmethod
+    def _parse_utc(value: str, field: str) -> datetime:
+        if not isinstance(value, str) or not value.strip():
+            raise IntegratedStoreError(f"{field}_required")
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise IntegratedStoreError(f"{field}_invalid") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
+            raise IntegratedStoreError(f"{field}_must_be_utc")
+        return parsed.astimezone(timezone.utc)
+
+    def ingest_provider_batch(
+        self, batch, *, request, actor_ref: str, recorded_at_utc: str,
+    ) -> ProviderIngestResult:
+        """Validate and append a complete provider batch to the canonical journal.
+
+        This stores caller-supplied normalized data only. It does not fetch a
+        provider, create a health observation, or mark the source connected.
+        """
+        from mgx.provider_adapter import ProviderAdapterError
+        validation = self.validate_provider_batch(batch, request=request)
+        if not validation.promotion_eligible:
+            return ProviderIngestResult(validation, False, None)
+        recorded = self._parse_utc(recorded_at_utc, "recorded_at_utc")
+        received = self._parse_utc(batch.received_at_utc, "batch_received_at_utc")
+        if recorded < received:
+            raise IntegratedStoreError("journal_record_time_before_provider_batch_receive")
+        records = []
+        for record in batch.records:
+            item = asdict(record)
+            item["quality_status"] = record.quality_status.value
+            records.append(item)
+        payload = {
+            "schema_version": "MGX_PROVIDER_BATCH_V1",
+            "request": asdict(request),
+            "source_id": batch.source_id,
+            "source_revision": batch.source_revision,
+            "adapter_id": batch.adapter_id,
+            "adapter_version": batch.adapter_version,
+            "source_version": batch.source_version,
+            "rights_basis": batch.rights_basis,
+            "received_at_utc": batch.received_at_utc,
+            "complete": batch.complete,
+            "records": records,
+            "validation": {
+                "disposition": validation.disposition,
+                "accepted_record_ids": list(validation.accepted_record_ids),
+                "promotion_eligible": validation.promotion_eligible,
+            },
+        }
+        request_identity = {
+            "payload": payload, "actor_ref": actor_ref,
+            "recorded_at_utc": recorded.isoformat().replace("+00:00", "Z"),
+        }
+        try:
+            digest = hashlib.sha256(
+                json.dumps(request_identity, sort_keys=True, separators=(",", ":"),
+                           ensure_ascii=False, allow_nan=False).encode("utf-8")
+            ).hexdigest()
+        except (TypeError, ValueError) as exc:
+            raise ProviderAdapterError("provider_batch_payload_not_canonical_json") from exc
+        event = self.phase3.append(
+            event_id=f"provider-batch:{digest[:48]}",
+            event_type="market_data_batch",
+            subject_id=request.request_id,
+            actor_ref=actor_ref,
+            recorded_at_utc=recorded.isoformat().replace("+00:00", "Z"),
+            idempotency_key=f"provider-batch:{digest}",
+            payload=payload,
+        )
+        return ProviderIngestResult(validation, True, event)
+
+    def list_provider_batches(self, *, after_sequence: int = 0, limit: int = 100):
+        """List provider batches only after verifying the canonical journal."""
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        return tuple(
+            event for event in self.phase3.list_events(
+                after_sequence=after_sequence, limit=limit,
+            )
+            if event.event_type == "market_data_batch"
+        )
+
+    def load_provider_records(
+        self, *, as_of_utc: str, after_sequence: int = 0, page_size: int = 500,
+    ):
+        """Replay only batches and source revisions known at the requested instant."""
+        from mgx.gfimac import DataRecord, DataStatus
+        cutoff = self._parse_utc(as_of_utc, "as_of_utc")
+        if isinstance(after_sequence, bool) or not isinstance(after_sequence, int) or after_sequence < 0:
+            raise IntegratedStoreError("after_sequence_must_be_nonnegative_integer")
+        if isinstance(page_size, bool) or not isinstance(page_size, int) or not 1 <= page_size <= 1000:
+            raise IntegratedStoreError("page_size_out_of_range")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        _, _, source_revisions = self.gfimac_snapshot_details(
+            as_of_utc=cutoff.isoformat().replace("+00:00", "Z")
+        )
+        records = []
+        cursor = after_sequence
+        while True:
+            page = self.phase3.list_events(after_sequence=cursor, limit=page_size)
+            if not page:
+                break
+            for event in page:
+                cursor = event.sequence
+                if event.event_type != "market_data_batch":
+                    continue
+                event_time = self._parse_utc(event.recorded_at_utc, "event_recorded_at_utc")
+                if event_time > cutoff:
+                    continue
+                payload = event.payload
+                source_id = payload.get("source_id")
+                if not isinstance(source_id, str) or not source_id:
+                    raise IntegratedStoreError("persisted_provider_source_id_invalid")
+                if source_id not in source_revisions:
+                    raise IntegratedStoreError("provider_source_not_registered_at_replay_time")
+                if payload.get("source_revision") != source_revisions[source_id]:
+                    continue
+                if payload.get("validation", {}).get("promotion_eligible") is not True:
+                    raise IntegratedStoreError("unapproved_provider_batch_in_journal")
+                raw_records = payload.get("records")
+                if not isinstance(raw_records, list):
+                    raise IntegratedStoreError("persisted_provider_records_malformed")
+                for raw in raw_records:
+                    if not isinstance(raw, dict):
+                        raise IntegratedStoreError("persisted_provider_record_malformed")
+                    item = dict(raw)
+                    try:
+                        item["quality_status"] = DataStatus(item["quality_status"])
+                        record = DataRecord(**item)
+                        record.validate()
+                    except (KeyError, TypeError, ValueError) as exc:
+                        raise IntegratedStoreError("persisted_provider_record_invalid") from exc
+                    records.append(record)
+            if len(page) < page_size:
+                break
+        return tuple(records)
+
+    def fuse_persisted_gfimac_evidence(
+        self, *, policies, as_of_utc: str, after_sequence: int = 0,
+        page_size: int = 500, **kwargs,
+    ):
+        """Replay time-bounded provider records through strict GFIMAC source-health gates."""
+        records = self.load_provider_records(
+            as_of_utc=as_of_utc, after_sequence=after_sequence, page_size=page_size,
+        )
+        return self.fuse_evidence(
+            records, policies=policies, as_of_utc=as_of_utc, **kwargs,
+        )
+
