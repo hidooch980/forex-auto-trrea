@@ -16,31 +16,17 @@ def make_request(role: str, method: str = "GET", monkeypatch=None):
         "source_api_" + role + "_" + secrets.token_hex(4),
         "a-long-test-password-2026", account_role,
     )
+    if role == "admin":
+        # Promote only this isolated test account in the test database;
+        # production account provisioning remains unchanged.
+        with auth._connect() as db:
+            db.execute("UPDATE users SET role = 'admin' WHERE id = ?", (user["id"],))
     token, csrf, _ = auth.create_session(user["id"])
-    if monkeypatch is not None:
-        if not hasattr(monkeypatch, "_mgx_admin_sessions"):
-            original_get_session = auth.get_session
-            admin_sessions = {}
-            def get_test_session(supplied):
-                if supplied in admin_sessions:
-                    return admin_sessions[supplied]
-                return original_get_session(supplied)
-            monkeypatch.setattr(auth, "get_session", get_test_session)
-            monkeypatch._mgx_admin_sessions = admin_sessions
-        if role == "admin":
-            monkeypatch._mgx_admin_sessions[token] = (
-                {"id": user["id"], "username": user["username"], "role": "admin"},
-                csrf,
-            )
-    elif role == "admin":
-        raise AssertionError("admin test request requires isolated auth override")
     return type("Request", (), {
         "cookies": {"forex_session": token},
         "headers": {"x-csrf-token": csrf},
         "method": method,
     })()
-
-
 def install_store(tmp_path, monkeypatch):
     store = MGXIntegratedStore(tmp_path / "mgx-integrated.sqlite3")
     monkeypatch.setattr(app_module, "MGX_STORE", store)
@@ -66,7 +52,7 @@ def source_payload(**overrides):
 
 def test_admin_can_register_source_and_read_its_revision(tmp_path, monkeypatch):
     install_store(tmp_path, monkeypatch)
-    request = make_request("admin", "POST", monkeypatch)
+    request = make_request("admin", "POST")
     result = app_module.mgx_register_source(source_payload(), request)
     assert result == {
         "ok": True, "source_id": "manual-feed-a", "revision": 1,
