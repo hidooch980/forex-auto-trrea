@@ -378,6 +378,22 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         self.assertAlmostEqual(item.account_risk.permission_decision.maximum_volume, 0.85)
         self.assertFalse(item.gate_result.execution_allowed)
 
+    def test_trade_volume_off_step_fails_closed(self):
+        from dataclasses import replace
+        request = account_trade_request()
+        malformed = replace(request, proposal=replace(request.proposal, requested_volume=0.105))
+        item = run_integrated_account_pipeline(account_context(trade_request=malformed))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_survival_input_invalid", item.gate_result.reasons)
+
+    def test_position_sizing_cost_mismatch_fails_closed(self):
+        from dataclasses import replace
+        request = account_trade_request()
+        malformed = replace(request, sizing=replace(request.sizing, spread_cost_per_lot=3.5))
+        item = run_integrated_account_pipeline(account_context(trade_request=malformed))
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_survival_input_invalid", item.gate_result.reasons)
+
     def test_missing_trade_request_fails_closed_in_strict_path(self):
         item = run_integrated_account_pipeline(account_context(include_trade_request=False))
         self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
