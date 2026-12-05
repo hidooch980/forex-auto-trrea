@@ -28,10 +28,10 @@ def make_request(role: str, method: str = "GET", monkeypatch=None):
             monkeypatch.setattr(auth, "get_session", get_test_session)
             monkeypatch._mgx_admin_sessions = admin_sessions
         if role == "admin":
-            monkeypatch._mgx_admin_sessions[token] = {
-                "user": {"id": user["id"], "username": user["username"], "role": "admin"},
-                "csrf": csrf,
-            }
+            monkeypatch._mgx_admin_sessions[token] = (
+                {"id": user["id"], "username": user["username"], "role": "admin"},
+                csrf,
+            )
     elif role == "admin":
         raise AssertionError("admin test request requires isolated auth override")
     return type("Request", (), {
