@@ -50,6 +50,9 @@ class TechnicalResearchAssembly:
     assembly: OpportunityAssemblyResult
     reviewer_ref: str
     counter_evidence_reviewed: bool
+    evidence_hash: str
+    snapshot_as_of_utc: str
+    snapshot_record_ids: tuple[str, ...]
     human_review_required: bool = True
     execution_allowed: bool = False
 
@@ -171,6 +174,9 @@ def assemble_structure_hypothesis_for_mieds(
         assembly=assembly,
         reviewer_ref=reviewer_ref.strip(),
         counter_evidence_reviewed=True,
+        evidence_hash=intake.snapshot.fusion.evidence_hash,
+        snapshot_as_of_utc=intake.snapshot.as_of_utc,
+        snapshot_record_ids=intake.snapshot.record_ids,
     )
 
 
@@ -191,9 +197,8 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
         raise TechnicalResearchPipelineError("phase3_journal_unavailable") from exc
 
     opportunity = result.assembly.opportunity
-    snapshot = result.assembly_snapshot if hasattr(result, "assembly_snapshot") else None
-    # The assembly object is derived from the exact intake snapshot; persist
-    # the evidence IDs and the fused evidence hash carried by the hypothesis run.
+    # Persist the exact point-in-time GFIMAC evidence manifest alongside the
+    # hypothesis and analyst counter-review attestation.
     evidence_ids = tuple(sorted(
         item.evidence_id for item in
         opportunity.supporting_evidence + opportunity.contradictory_evidence
@@ -228,7 +233,9 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
         ],
         "counter_evidence_reviewed": result.counter_evidence_reviewed,
         "reviewer_ref": result.reviewer_ref,
-        "recorded_snapshot_as_of_utc": result.assembly.session_snapshot.as_of_utc,
+        "recorded_snapshot_as_of_utc": result.snapshot_as_of_utc,
+        "snapshot_record_ids": list(result.snapshot_record_ids),
+        "gfimac_evidence_hash": result.evidence_hash,
         "human_review_required": True,
         "execution_allowed": False,
     }
