@@ -44,6 +44,8 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
 
+- [MGX structural audit and release readiness](docs/MGX_STRUCTURAL_AUDIT_2026-12-05.md): canonical component map, PR reconciliation, CI evidence, operational blockers and release gates.
+
 ## MGX Global Financial Intelligence & Market Awareness Center (GFIMAC)
 
 - [GFIMAC architecture](docs/MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md): 20 canonical intelligence domains, unified source/data contracts, category-specific freshness, quality states, conflict detection and deterministic evidence fusion.
