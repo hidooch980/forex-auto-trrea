@@ -391,7 +391,12 @@ def verify_pre_trade_council_envelope(envelope: PreTradeCouncilEnvelope) -> bool
         return False
     if not isinstance(envelope.proposal, TradeProposal) or not isinstance(envelope.result, CouncilResult):
         return False
-    if not isinstance(envelope.opinions, tuple) or not isinstance(envelope.report_hash, str):
+    if (not isinstance(envelope.opinions, tuple)
+            or any(not isinstance(item, MemberOpinion) for item in envelope.opinions)
+            or (envelope.risk_review is not None
+                and not isinstance(envelope.risk_review, IndependentRiskReview))
+            or not isinstance(envelope.evaluated_at_utc, str)
+            or not isinstance(envelope.report_hash, str)):
         return False
     if not re.fullmatch(r"[0-9a-fA-F]{64}", envelope.report_hash):
         return False
@@ -411,7 +416,7 @@ def verify_pre_trade_council_envelope(envelope: PreTradeCouncilEnvelope) -> bool
             envelope.evaluated_at_utc, envelope.result,
         )
         return _council_envelope_hash(payload) == envelope.report_hash
-    except (TypeError, ValueError):
+    except (AttributeError, TypeError, ValueError):
         return False
 
 
