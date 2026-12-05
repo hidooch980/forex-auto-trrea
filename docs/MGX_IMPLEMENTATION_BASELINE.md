@@ -178,3 +178,18 @@ This baseline is the source of truth for distinguishing architecture, source imp
   states only. Human review remains mandatory; execution remains denied.
 - No live data provider, scheduler, broker/account connection, external
   identity, external backup, or MT5 terminal validation is implied.
+
+
+## Offline bid/ask fill simulation (next stack after MIEDS opportunity assembly)
+
+- `mgx/offline_fill_simulator.py` converts explicit analyst trade plans and
+  caller-supplied historical bid/ask OHLC bars into `StrategyTradeResult`
+  records for the existing walk-forward/frozen-holdout validator.
+- It enforces post-signal bar timing, one immutable dataset revision,
+  chronological non-overlapping bars, explicit bid/ask spread, commission,
+  slippage, impact, swap and funding costs.
+- Ambiguous OHLC stop/target bars resolve stop-first; stop gaps receive adverse
+  open fills and target gaps receive no price improvement.
+- This is a conservative OHLC research model, not tick-accurate broker
+  simulation. Partial fills, depth, queue, latency, re-quotes and broker
+  rejections remain unmodeled. No live orders or provider access are added.
