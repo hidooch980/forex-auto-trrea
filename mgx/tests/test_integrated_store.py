@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mgx.gfimac import CostClass, SourceContract, SourceStatus
+from mgx.financial_intelligence_architecture import ResearchPacket, ResearchDisposition
+from mgx.gfimac import CostClass, FusionResult, SourceContract, SourceStatus
 from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScore,
     build_entry_map,
@@ -114,6 +115,64 @@ class IntegratedStoreTests(unittest.TestCase):
             report.best_opportunities[0].disposition,
             "CANDIDATE_FOR_HUMAN_REVIEW",
         )
+
+    def test_integrated_store_routes_candidate_through_gfimac_and_financial_gate(self):
+        entry = build_entry_map(
+            side="BUY", entry_low=1.1, entry_high=1.101,
+            ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
+            take_profits=(1.103,), transaction_cost_price=0.0001,
+            setup_expires_at_utc="2026-12-05T01:00:00Z",
+        )
+        evidence = Evidence(
+            "e-feed-a", "price", "source-backed price evidence",
+            ("feed-a",), "2026-12-05T00:00:10Z", "M5", DataVerdict.PASS,
+        )
+        candidate = Opportunity(
+            "integrated-research-candidate", "EURUSD", MarketKind.SPOT_FX, "BUY",
+            "strategy-v1", "BREAKOUT", "2026-12-05T00:00:10Z",
+            DataVerdict.PASS, entry,
+            OpportunityScore(85.0, "UNVALIDATED_BASELINE", ()),
+            (evidence,), (), ("close below 1.099",), "BULLISH", "M5",
+            "LOW", "GOOD", "APPROVED", "APPROVED",
+        )
+        dataset_hash = "a" * 64
+        packet = ResearchPacket(
+            packet_id="research-packet-1", instrument_id="EURUSD",
+            timeframe="M5", as_of_utc="2026-12-05T00:00:10Z",
+            source_ids=("feed-a",), evidence_ids=("e-feed-a",),
+            dataset_hash=dataset_hash, data_quality="PASS",
+            cost_model_complete=True, strategy_validation="PASS",
+            risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
+            proposer_identity_id="researcher", adversarial_review_complete=True,
+        )
+        report = self.store.evaluate_research_pipeline(
+            (candidate,), now_utc="2026-12-05T00:00:30Z",
+            trigger_confirmations={"integrated-research-candidate": True},
+            fusion_by_opportunity_id={
+                "integrated-research-candidate": FusionResult(
+                    ("record-1",), (), (), (), "VALID", dataset_hash,
+                )
+            },
+            research_packets_by_opportunity_id={
+                "integrated-research-candidate": packet,
+            },
+        )
+        self.assertEqual(len(report.evaluations), 1)
+        self.assertEqual(
+            report.evaluations[0].gate_result.disposition,
+            ResearchDisposition.READY_FOR_HUMAN_REVIEW,
+        )
+        self.assertTrue(report.human_approval_required)
+        self.assertFalse(report.execution_allowed)
+
+    def test_integrated_research_pipeline_rejects_caller_health_override(self):
+        with self.assertRaisesRegex(IntegratedStoreError, "store_managed"):
+            self.store.evaluate_research_pipeline(
+                (), now_utc="2026-12-05T00:00:30Z",
+                trigger_confirmations={}, fusion_by_opportunity_id={},
+                research_packets_by_opportunity_id={},
+                source_health_state_by_id={},
+            )
 
     def test_unified_mieds_adapter_rejects_caller_health_override(self):
         with self.assertRaisesRegex(IntegratedStoreError, "store_managed"):
