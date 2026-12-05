@@ -266,3 +266,16 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - This remains a local SQLite hash-chain journal. It is not external immutable
   storage, authenticated human approval, live market data, or execution authority.
 
+## Research-gate audit read API (PR55 candidate)
+
+- Added read-only `GET /api/mgx/research-gate-decisions` for authenticated
+  admin, trader, analyst and viewer roles.
+- Pagination advances over the canonical Phase 3 journal sequence, including
+  intervening non-research events; `has_more` uses one-event lookahead.
+- Response is intentionally redacted: opportunity/disposition/reasons and
+  strategy/council report hashes are exposed, while account IDs, raw source IDs,
+  evidence IDs and full report payloads are omitted.
+- Invalid pagination returns HTTP 400; unavailable or invalid journal state
+  returns HTTP 503. Viewer access is read-only.
+- This is a local Control Center API surface, not a hosted/always-on service.
+

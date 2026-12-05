@@ -484,6 +484,73 @@ def mgx_list_provider_batches(
     }
 
 
+@app.get("/api/mgx/research-gate-decisions")
+def mgx_list_research_gate_decisions(
+    request: Request, after_sequence: int = 0, limit: int = 100,
+):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        events, next_after_sequence, has_more = MGX_STORE.list_research_gate_decisions_page(
+            after_sequence=after_sequence, limit=limit,
+        )
+        decisions = []
+        for event in events:
+            payload = event.payload
+            rows = payload.get("evaluations")
+            if (payload.get("schema_version") != "MGX_RESEARCH_GATE_DECISION_V1"
+                    or not isinstance(rows, list)):
+                raise IntegratedStoreError("research_gate_decision_payload_invalid")
+            summaries = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise IntegratedStoreError("research_gate_decision_item_invalid")
+                strategy = row.get("strategy_validation")
+                council = row.get("pre_trade_council")
+                account = row.get("account_risk")
+                for name, value in (("strategy_validation", strategy),
+                                    ("pre_trade_council", council),
+                                    ("account_risk", account)):
+                    if value is not None and not isinstance(value, dict):
+                        raise IntegratedStoreError(f"research_gate_{name}_invalid")
+                summaries.append({
+                    "opportunity_id": row.get("opportunity_id"),
+                    "scan_disposition": row.get("scan_disposition"),
+                    "research_disposition": row.get("research_disposition"),
+                    "reasons": row.get("reasons", []),
+                    "strategy_validation_hash": (
+                        strategy.get("report_hash") if strategy else None
+                    ),
+                    "strategy_id": strategy.get("strategy_id") if strategy else None,
+                    "pre_trade_council_hash": (
+                        council.get("report_hash") if council else None
+                    ),
+                    "council_status": council.get("status") if council else None,
+                    "account_guard_status": (
+                        account.get("guard_status") if account else None
+                    ),
+                    "human_approval_required": row.get("human_approval_required") is True,
+                    "execution_allowed": row.get("execution_allowed") is False,
+                })
+            decisions.append({
+                "sequence": event.sequence,
+                "event_id": event.event_id,
+                "recorded_at_utc": event.recorded_at_utc,
+                "event_hash": event.event_hash,
+                "evaluations": summaries,
+            })
+    except (IntegratedStoreError, Phase3StoreError) as exc:
+        if str(exc) in {"after_sequence_must_be_nonnegative_integer", "limit_out_of_range"}:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail="Research gate audit journal unavailable or invalid.") from exc
+    return {
+        "decisions": decisions,
+        "next_after_sequence": next_after_sequence,
+        "has_more": has_more,
+        "human_approval_required": True,
+        "execution_allowed": False,
+    }
+
+
 @app.get("/api/mgx/provider-records")
 def mgx_replay_provider_records(request: Request, as_of_utc: str):
     require_role(request, "admin", "trader", "analyst")
