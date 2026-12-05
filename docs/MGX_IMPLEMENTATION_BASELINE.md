@@ -249,3 +249,20 @@ This baseline is the source of truth for distinguishing architecture, source imp
   manifest. These hashes are not digital signatures and do not authenticate
   the human identities behind reviewer references.
 
+## Persisted final research-gate decisions (PR54 candidate)
+
+- `MGXIntegratedStore.evaluate_research_pipeline` now requires typed strategy
+  validation and pre-trade council report maps; absent maps become empty maps
+  and fail closed at the corresponding mandatory stage.
+- `persist_research_pipeline_report` appends one idempotent
+  `research_gate_decision` event to the canonical Phase 3 journal. Blocked
+  outcomes can be persisted without review reports so missing-evidence vetoes
+  remain auditable.
+- A `READY_FOR_HUMAN_REVIEW` report cannot be persisted unless both typed
+  reports are present, pass deterministic integrity verification, and the
+  strategy/council opportunity identity, instrument and as-of references agree.
+- Persisted payloads contain decision metadata and report hashes, not raw market
+  bars or full reviewer dossiers. `actor_ref` remains attribution only.
+- This remains a local SQLite hash-chain journal. It is not external immutable
+  storage, authenticated human approval, live market data, or execution authority.
+
