@@ -164,10 +164,8 @@ class MGXIntegratedStore:
         for item in report.evaluations:
             assert_no_execution_authority(item.gate_result)
             account = item.account_risk
-            if account is None or not account.account_id:
+            if account is None:
                 raise IntegratedStoreError("account_risk_evaluation_required_for_persistence")
-            if not account.source_ids or not account.evidence_ids or not account.dataset_hash:
-                raise IntegratedStoreError("account_risk_provenance_required_for_persistence")
             evaluations.append({
                 "opportunity_id": item.opportunity_id,
                 "scan_disposition": item.scan_disposition,
