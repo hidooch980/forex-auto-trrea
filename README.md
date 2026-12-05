@@ -51,6 +51,7 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - Canonical instrument/venue/broker-symbol registry and deterministic point-in-time replay: `mgx/instrument_registry.py`; tests: `mgx/tests/test_instrument_registry.py`. These are offline contracts and do not invent instruments or connect providers.
 - GFIMAC is an offline evidence layer, not a connected market-data service. It reuses MIEDS, Broker Intelligence, Quant, Portfolio Risk, Account Survival, OMNIBRAIN and the Phase 3 journal as canonical domain owners.
 - Provider adapters, licensed live feeds, always-on scheduling, news/COT/options/sentiment providers and live broker connections are not included. No live execution permission is created.
+- Trading sessions: `mgx/session_calendar.py` provides offline IANA/DST-safe schedules; MIEDS can apply caller-supplied session snapshots as a fail-closed WAIT gate. No official holiday feed, broker clock mapping or live session provider is connected.
 
 ## MGX Market Intelligence & Entry Discovery System (MIEDS)
 
