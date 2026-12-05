@@ -204,6 +204,11 @@ class MGXIntegratedStore:
         """
         from mgx.financial_intelligence_architecture import assert_no_execution_authority
         from mgx.research_pipeline import ResearchPipelineReport
+        from mgx.strategy_validation import (
+            StrategyValidationReport,
+            assert_no_execution_authority as assert_no_strategy_execution_authority,
+            verify_strategy_validation_report,
+        )
 
         if not isinstance(report, ResearchPipelineReport):
             raise IntegratedStoreError("account_research_report_required")
@@ -216,8 +221,11 @@ class MGXIntegratedStore:
             account = item.account_risk
             if account is None:
                 raise IntegratedStoreError("account_risk_evaluation_required_for_persistence")
-            if item.strategy_validation is None:
+            if not isinstance(item.strategy_validation, StrategyValidationReport):
                 raise IntegratedStoreError("strategy_validation_report_required_for_persistence")
+            assert_no_strategy_execution_authority(item.strategy_validation)
+            if not verify_strategy_validation_report(item.strategy_validation):
+                raise IntegratedStoreError("strategy_validation_report_integrity_invalid")
             evaluations.append({
                 "opportunity_id": item.opportunity_id,
                 "scan_disposition": item.scan_disposition,
