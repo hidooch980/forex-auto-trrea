@@ -144,7 +144,7 @@ def test_admin_can_ingest_provider_batch_and_read_replay_without_health_claim(tm
     assert batches["batches"][0]["record_count"] == 1
 
     replay = app_module.mgx_replay_provider_records(
-        make_request("viewer"), as_of_utc="2026-12-05T00:00:10Z",
+        make_request("analyst"), as_of_utc="2026-12-05T00:00:10Z",
     )
     assert replay["record_count"] == 1
     assert replay["records"][0]["record_id"] == "record-1"
@@ -152,6 +152,16 @@ def test_admin_can_ingest_provider_batch_and_read_replay_without_health_claim(tm
         make_request("viewer"), as_of_utc="2026-12-05T00:00:10Z",
     )
     assert health["health_states"]["manual-feed-a"] == "NO_OBSERVATION"
+
+
+
+def test_viewer_cannot_read_raw_provider_records(tmp_path, monkeypatch):
+    install_store(tmp_path, monkeypatch)
+    with pytest.raises(app_module.HTTPException) as exc:
+        app_module.mgx_replay_provider_records(
+            make_request("viewer"), as_of_utc="2026-12-05T00:00:10Z",
+        )
+    assert exc.value.status_code == 403
 
 
 def test_only_admin_can_ingest_provider_batches(tmp_path, monkeypatch):
