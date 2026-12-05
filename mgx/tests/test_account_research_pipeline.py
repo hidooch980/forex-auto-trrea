@@ -154,5 +154,53 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertTrue(store.verify())
 
 
+    def test_account_research_report_persists_atomically_and_idempotently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            with patch.object(store, "scan_opportunities", return_value=scan()):
+                report = store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                    research_packets_by_opportunity_id={"opp-account-1": packet()},
+                    account_risk_contexts={"opp-account-1": account_context()},
+                )
+            first = store.persist_account_research_report(
+                report, actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:06Z",
+                event_id="account-research-run-1",
+                idempotency_key="account-research-run-1",
+            )
+            repeated = store.persist_account_research_report(
+                report, actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:06Z",
+                event_id="account-research-run-1",
+                idempotency_key="account-research-run-1",
+            )
+            self.assertEqual(first.event_hash, repeated.event_hash)
+            self.assertEqual(store.phase3.count, 1)
+            self.assertTrue(store.verify())
+            stored = store.phase3.get_event("account-research-run-1")
+            self.assertEqual(stored.event_type, "account_guard_decision")
+            self.assertEqual(stored.payload["evaluation_count"], 1)
+            saved = stored.payload["evaluations"][0]
+            self.assertEqual(saved["account_risk"]["source_ids"], ["account-feed"])
+            self.assertEqual(saved["account_risk"]["evidence_ids"], ["account-snapshot-evidence-1"])
+            self.assertFalse(saved["execution_allowed"])
+
+    def test_account_research_persistence_rejects_non_account_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            report = evaluate_research_pipeline(
+                scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+                research_packets_by_opportunity_id={"opp-account-1": packet()},
+            )
+            with self.assertRaisesRegex(ValueError, "account_risk_evaluation_required"):
+                store.persist_account_research_report(
+                    report, actor_ref="test", recorded_at_utc="2026-12-05T00:00:06Z",
+                    event_id="no-account-context", idempotency_key="no-account-context",
+                )
+            self.assertEqual(store.phase3.count, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
