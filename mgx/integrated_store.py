@@ -139,6 +139,9 @@ class MGXIntegratedStore:
             raise IntegratedStoreError("journal_record_time_before_provider_batch_receive")
         records = []
         for record in batch.records:
+            processed = self._parse_utc(record.processing_time_utc, "record_processing_time_utc")
+            if recorded < processed:
+                raise IntegratedStoreError("journal_record_time_before_record_processing")
             item = asdict(record)
             item["quality_status"] = record.quality_status.value
             records.append(item)
