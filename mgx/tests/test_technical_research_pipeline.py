@@ -16,7 +16,7 @@ from mgx.technical_research_pipeline import (
 )
 
 
-AS_OF = "2026-12-05T10:30:00Z"
+AS_OF = "2026-12-05T10:40:00Z"
 TIMES = tuple(f"2026-12-05T10:{minute:02d}:00Z" for minute in range(0, 35, 5))
 OHLC = (
     (9.5, 10.0, 9.0, 9.5),
@@ -118,7 +118,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.store = PersistedStore()
         self.intake = discover_persisted_structure_hypotheses(
             self.store, symbol="EURUSD", asset_class="FX", market_scope="SPOT",
-            policies={"ohlc_candles": FreshnessPolicy("ohlc_candles", 600)},
+            policies={"ohlc_candles": FreshnessPolicy("ohlc_candles", 3600)},
             as_of_utc=AS_OF,
         )
 
@@ -133,7 +133,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         store = PersistedStore(health="OBSERVATION_STALE")
         intake = discover_persisted_structure_hypotheses(
             store, symbol="EURUSD", asset_class="FX", market_scope="SPOT",
-            policies={"ohlc_candles": FreshnessPolicy("ohlc_candles", 600)},
+            policies={"ohlc_candles": FreshnessPolicy("ohlc_candles", 3600)},
             as_of_utc=AS_OF,
         )
         self.assertEqual(intake.generation.status, "BLOCKED")
