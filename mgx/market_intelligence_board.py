@@ -240,24 +240,31 @@ def analyze_symbol_snapshots(
     news_items = ()
     news_status = "NEWS_UNAVAILABLE"
     if news_snapshot is not None:
-        _clean_snapshot(news_snapshot, categories=("news_event", "economic_event"))
         if (news_snapshot.symbol != ohlc_snapshot.symbol
                 or news_snapshot.asset_class != ohlc_snapshot.asset_class
                 or news_snapshot.market_scope != ohlc_snapshot.market_scope
-                or _utc(news_snapshot.as_of_utc, "news_snapshot_as_of_utc") != cutoff):
+                or _utc(news_snapshot.as_of_utc, "news_snapshot_as_of_utc") != cutoff
+                or news_snapshot.requested_categories != ("news_event", "economic_event")):
             raise MarketIntelligenceBoardError("news_and_price_snapshot_scope_or_cutoff_mismatch")
-        parsed = []
-        for record in news_snapshot.records:
-            if record.category not in ("news_event", "economic_event"):
-                raise MarketIntelligenceBoardError("unsupported_news_category")
-            if _utc(record.event_time_utc, "news_event_time_utc") > cutoff:
-                raise MarketIntelligenceBoardError("future_news_record")
-            parsed.append(_news_item(record, ohlc_snapshot.symbol))
-        news_items = tuple(sorted(
-            parsed, key=lambda item: (_utc(item.published_at_utc, "news_published_at_utc"), item.record_id),
-            reverse=True,
-        ))
-        news_status = "VERIFIED_PERSISTED_NEWS" if news_items else "NO_MATCHING_NEWS"
+        if news_snapshot.disposition == "INSUFFICIENT_DATA" and not news_snapshot.records:
+            news_status = "NO_MATCHING_NEWS"
+        elif news_snapshot.disposition != "READY_FOR_ANALYST_ASSEMBLY":
+            # News failure is visible but must not erase valid technical analysis.
+            news_status = "NEWS_BLOCKED"
+        else:
+            _clean_snapshot(news_snapshot, categories=("news_event", "economic_event"))
+            parsed = []
+            for record in news_snapshot.records:
+                if record.category not in ("news_event", "economic_event"):
+                    raise MarketIntelligenceBoardError("unsupported_news_category")
+                if _utc(record.event_time_utc, "news_event_time_utc") > cutoff:
+                    raise MarketIntelligenceBoardError("future_news_record")
+                parsed.append(_news_item(record, ohlc_snapshot.symbol))
+            news_items = tuple(sorted(
+                parsed, key=lambda item: (_utc(item.published_at_utc, "news_published_at_utc"), item.record_id),
+                reverse=True,
+            ))
+            news_status = "VERIFIED_PERSISTED_NEWS" if news_items else "NO_MATCHING_NEWS"
 
     return SymbolMarketBrief(
         symbol=ohlc_snapshot.symbol, asset_class=ohlc_snapshot.asset_class,
