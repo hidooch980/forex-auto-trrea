@@ -61,3 +61,8 @@ The desktop launcher starts the local API on `127.0.0.1:8000` and opens it in a 
 - The emergency-stop latch is process-local; it is not a broker-side kill switch.
 - Use HTTPS, a reverse proxy, firewall restrictions, persistent encrypted backups and host-level monitoring before remote deployment. Add edge/WAF rate limits, account recovery controls, CSP hardening, audit logging and independent security review before exposing login to the public internet.
 - Do not expose the development server directly to the public internet.
+
+
+## MGX source registry and health APIs
+
+The local control-center backend exposes authenticated source catalogue, source revision history, integrity status and point-in-time caller-reported health APIs backed by `MGXIntegratedStore`. Source registration and observations are admin-only. The API cannot mark providers connected, does not fetch external feeds, and cannot execute trades. See `docs/PERSISTENT_SOURCE_REGISTRY_HEALTH.md` for exact routes and limitations.
