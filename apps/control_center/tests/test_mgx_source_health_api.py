@@ -202,3 +202,55 @@ def test_control_center_rejects_stale_provider_source_revision(tmp_path, monkeyp
             make_request("admin", "POST"),
         )
     assert exc.value.status_code == 400
+
+
+def test_provider_batch_api_pagination_advances_across_non_market_events(tmp_path, monkeypatch):
+    store = install_store(tmp_path, monkeypatch)
+    app_module.mgx_register_source(source_payload(), make_request("admin", "POST"))
+    store.phase3.append(
+        event_id="before-market-event", event_type="research_artifact",
+        subject_id="research-1", actor_ref="test:admin",
+        recorded_at_utc="2026-12-05T00:00:01Z",
+        idempotency_key="before-market-event-idem",
+        payload={"kind": "test"},
+    )
+    app_module.mgx_ingest_provider_batch(
+        provider_batch_payload(), make_request("admin", "POST"),
+    )
+    store.phase3.append(
+        event_id="after-market-event", event_type="analysis_run",
+        subject_id="analysis-1", actor_ref="test:admin",
+        recorded_at_utc="2026-12-05T00:00:10Z",
+        idempotency_key="after-market-event-idem",
+        payload={"kind": "test"},
+    )
+
+    first = app_module.mgx_list_provider_batches(
+        make_request("viewer"), after_sequence=0, limit=1,
+    )
+    assert first["batches"] == []
+    assert first["next_after_sequence"] == 1
+    assert first["has_more"] is True
+
+    second = app_module.mgx_list_provider_batches(
+        make_request("viewer"), after_sequence=first["next_after_sequence"], limit=1,
+    )
+    assert len(second["batches"]) == 1
+    assert second["batches"][0]["sequence"] == 2
+    assert second["next_after_sequence"] == 2
+    assert second["has_more"] is True
+
+    third = app_module.mgx_list_provider_batches(
+        make_request("viewer"), after_sequence=second["next_after_sequence"], limit=1,
+    )
+    assert third["batches"] == []
+    assert third["next_after_sequence"] == 3
+    assert third["has_more"] is False
+
+
+def test_provider_batch_page_rejects_invalid_pagination_arguments(tmp_path, monkeypatch):
+    store = install_store(tmp_path, monkeypatch)
+    with pytest.raises(app_module.IntegratedStoreError):
+        store.list_provider_batches_page(after_sequence=True, limit=10)
+    with pytest.raises(app_module.IntegratedStoreError):
+        store.list_provider_batches_page(after_sequence=0, limit=1001)
