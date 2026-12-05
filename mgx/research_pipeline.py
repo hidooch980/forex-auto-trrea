@@ -34,6 +34,7 @@ from mgx.mieds import Opportunity, OpportunityScanReport
 from mgx.strategy_validation import (
     StrategyValidationReport, ValidationDisposition,
     assert_no_execution_authority as assert_no_strategy_execution_authority,
+    verify_strategy_validation_report,
 )
 
 
@@ -252,7 +253,12 @@ def evaluate_research_pipeline(
                 )
             else:
                 assert_no_strategy_execution_authority(strategy_validation)
-                if strategy_validation.disposition is not ValidationDisposition.PASS_FOR_HUMAN_REVIEW:
+                if not verify_strategy_validation_report(strategy_validation):
+                    strategy_veto = _blocked(
+                        ResearchDisposition.INSUFFICIENT_DATA,
+                        "strategy_validation_report_integrity_invalid",
+                    )
+                elif strategy_validation.disposition is not ValidationDisposition.PASS_FOR_HUMAN_REVIEW:
                     mapped = (
                         ResearchDisposition.INSUFFICIENT_DATA
                         if strategy_validation.disposition in (
