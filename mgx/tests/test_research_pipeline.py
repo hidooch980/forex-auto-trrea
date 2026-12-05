@@ -117,6 +117,17 @@ class ResearchPipelineTests(unittest.TestCase):
                 self.assertEqual(result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
                 self.assertIn("research_packet_not_pinned_to_opportunity_evidence", result.reasons)
 
+    def test_malformed_packet_identity_collections_fail_closed_without_type_error(self):
+        for changed in (
+            {"source_ids": ["feed-a"]},
+            {"source_ids": ({"unhashable": "value"},)},
+            {"evidence_ids": ["ev-1"]},
+            {"evidence_ids": ({"unhashable": "value"},)},
+        ):
+            with self.subTest(changed=changed):
+                result = self.evaluate(fusion_result=fusion(), research_packet=packet(**changed))
+                self.assertEqual(result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+
     def test_financial_gate_risk_veto_remains_authoritative(self):
         result = self.evaluate(
             fusion_result=fusion(),
