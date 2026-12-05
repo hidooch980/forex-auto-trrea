@@ -40,7 +40,7 @@ def snapshot(rows):
         source_revisions=(("src1", 1),),
         source_health_states=(("src1", "RECENT_SUCCESS_REPORTED"),),
         fusion=FusionResult(ids, (), (), (), "VALID", "a" * 64),
-        disposition="READY_FOR_ANALYST_ASSEMBLY",
+        disposition="READY_FOR_ANALYST_ASSEMBLY", reasons=(),
     )
 
 
