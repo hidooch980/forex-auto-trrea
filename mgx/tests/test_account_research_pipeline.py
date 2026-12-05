@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 from mgx.account_survival import (
     AccountProfile, AccountSnapshot, AccountType, DrawdownMode, LimitKind,
-    MeasurementBasis, PositionRisk, PropRuleSet,
+    MeasurementBasis, PositionRisk, PositionSizeRequest, PropRuleSet,
+    TradeProposal as AccountTradeProposal,
 )
 from mgx.financial_intelligence_architecture import ResearchDisposition, ResearchPacket
 from mgx.gfimac import CostClass, FusionResult, SourceContract, SourceStatus
@@ -17,7 +18,7 @@ from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScanItem,
     OpportunityScanReport, OpportunityScore,
 )
-from mgx.research_pipeline import AccountRiskContext, evaluate_research_pipeline
+from mgx.research_pipeline import AccountRiskContext, AccountTradeRequest, evaluate_research_pipeline
 from mgx.strategy_validation import (
     StrategyTradeResult, ValidationPolicy, WalkForwardFold, validate_strategy,
 )
@@ -127,9 +128,33 @@ def packet(**changes):
     return ResearchPacket(**values)
 
 
+def account_trade_request(*, requested_volume=0.1, trigger_confirmed=True,
+                          source_data_valid=True, emergency_lock_active=False):
+    proposal = AccountTradeProposal(
+        order_id="opp-account-1", account_id="prop-account-1",
+        instrument_id="EURUSD", side="BUY", requested_volume=requested_volume,
+        stop_distance_price=0.01, value_per_price_per_lot=10000,
+        transaction_cost_per_lot=0, margin_per_lot=1000,
+        correlation_group="USD_MAJOR", trigger_confirmed=trigger_confirmed,
+        source_data_valid=source_data_valid, commission_per_lot=2,
+        swap_per_lot=1, spread_cost_per_lot=3, slippage_cost_per_lot=4,
+    )
+    sizing = PositionSizeRequest(
+        risk_budget=500, stop_distance_price=0.01,
+        value_per_price_per_lot=10000, transaction_cost_per_lot=0,
+        margin_per_lot=1000, commission_per_lot=2, swap_per_lot=1,
+        spread_cost_per_lot=3, slippage_cost_per_lot=4,
+        volume_step=0.01, minimum_volume=0.01, maximum_volume=100,
+    )
+    return AccountTradeRequest(
+        proposal, sizing, 2, 500, emergency_lock_active,
+    )
+
+
 def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
                     max_age=30, dataset_hash="b" * 64,
-                    source_ids=("account-feed",)):
+                    source_ids=("account-feed",), include_trade_request=True,
+                    trade_request=None):
     profile = AccountProfile(
         "prop-account-1", AccountType.PROP, "Example Prop", "USD",
         "Europe/Berlin", "00:00", 10000, 100, 50, "rules-v1",
@@ -151,6 +176,8 @@ def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
         profile, snapshot, rules, (), evaluation_time,
         source_ids, ("account-snapshot-evidence-1",), dataset_hash,
         max_age, 90,
+        trade_request=(trade_request if trade_request is not None else
+                       account_trade_request() if include_trade_request else None),
     )
 
 
