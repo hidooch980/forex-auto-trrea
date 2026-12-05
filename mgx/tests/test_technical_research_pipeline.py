@@ -203,8 +203,15 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
             now_utc=AS_OF, trigger_confirmed=True,
         )
         event = persist_technical_research_assembly(self.store, result)
+        replay = persist_technical_research_assembly(self.store, result)
         self.assertEqual(event["event_type"], "analysis_run")
         self.assertEqual(event["actor_ref"], "analyst:review-17")
+        self.assertTrue(event["payload"]["counter_evidence_reviewed"])
+        self.assertEqual(event["payload"]["counter_evidence_record_ids"], ["ohlc-3"])
+        self.assertEqual(event["payload"]["gfimac_evidence_hash"], result.evidence_hash)
+        self.assertEqual(event["payload"]["snapshot_record_ids"], list(result.snapshot_record_ids))
+        self.assertEqual(event["event_id"], replay["event_id"])
+        self.assertEqual(event["idempotency_key"], replay["idempotency_key"])
         self.assertFalse(event["payload"]["execution_allowed"])
 
     def test_hypothesis_not_from_report_rejected(self):
