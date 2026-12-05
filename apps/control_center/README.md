@@ -77,3 +77,6 @@ The authenticated control center can submit caller-normalized provider batches t
 - `GET /api/mgx/provider-records?as_of_utc=...` — authenticated admin/trader/analyst historical replay. Viewer role cannot read raw provider records.
 
 A successful batch write does not create a source-health observation, does not verify a network connection, and does not mark the source CONNECTED. Partial/rejected batches are not persisted. These endpoints accept supplied data only: there is no provider HTTP client, credential handling, polling, scheduler, live data feed, broker connection or order endpoint. All responses preserve `execution_allowed=false`.
+
+
+Provider batch pagination uses the canonical Phase 3 journal sequence, including non-market events. The response includes `next_after_sequence` and `has_more`; clients must advance using that cursor even when a page contains zero provider batches. This avoids skipped ranges or stalled readers in a mixed-event journal.
