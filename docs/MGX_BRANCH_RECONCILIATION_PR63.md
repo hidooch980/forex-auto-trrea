@@ -1,0 +1,52 @@
+# MGX branch reconciliation — PR63
+
+## Lineage and scope
+
+This reconciliation is based on the persisted ranking branch at
+`302fcefa4fa5378d39613f1df708142faff8842a` (PR62) and incorporates the
+independent mandatory research-gate/audit chain ending at
+`075593216f2882a607351a3d6bd03909be0741e1` (PR55). Both chains share the
+technical research pipeline base `d7d5c489eebc52c05564355845ab6cbe9ef39cec`.
+The reconciliation preserves both lineages as merge parents and resolves the
+overlap in `mgx/integrated_store.py` explicitly.
+
+## Capabilities retained
+
+- PR53: the final research gate requires valid strategy-validation and
+  pre-trade-council SHA-256 references; the orchestrator requires both typed
+  stages and verifies report integrity and opportunity/instrument/time
+  alignment. Missing or disabled stages fail closed.
+- PR54: typed strategy/council reports are validated before a
+  `research_gate_decision` is appended. Blocked decisions remain auditable;
+  a ready-for-human-review decision cannot be persisted without both valid
+  reports. The event type is registered in the Phase 3 journal.
+- PR55: the Control Center exposes a read-only, paginated and redacted
+  `GET /api/mgx/research-gate-decisions` endpoint. Pagination follows the
+  canonical journal sequence, including non-research events.
+- PR62: store-governed opportunity ranking and its idempotent
+  `analysis_run` audit event remain present. The store-owned source registry
+  and health gates are not replaced by caller-supplied overrides.
+
+## Journal model and limits
+
+The ranking operation and final research-gate persistence remain distinct
+journal event types: `analysis_run` and `research_gate_decision`. Both use
+the same local Phase 3 journal, but this reconciliation does not invent an
+implicit parent/child run link or claim a single atomic end-to-end transaction.
+A future orchestration change must add an explicit, validated upstream run
+reference before presenting the two events as one traceable decision chain.
+
+The API redacts account IDs, source IDs, evidence IDs and full report payloads.
+The journal remains local SQLite with a local hash chain; it is not externally
+anchored immutable storage. `actor_ref` is attribution, not authenticated
+human identity. No live provider, continuous scheduler, broker/account
+connection, order route, or autonomous execution is added. Human approval
+remains mandatory and execution remains disabled.
+
+## Validation expected
+
+The combined CI suite must cover the typed final-gate checks, idempotent
+research-gate persistence, redacted API authorization and pagination, plus the
+PR62 ranking and source-health tests. A successful CI run validates source
+and test behavior only; it does not establish production readiness or live
+data connectivity.

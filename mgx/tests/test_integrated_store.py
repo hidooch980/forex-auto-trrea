@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 import tempfile
 import unittest
 from pathlib import Path
 
-from mgx.financial_intelligence_architecture import ResearchPacket, ResearchDisposition
+from mgx.financial_intelligence_architecture import (
+    ResearchPacket, ResearchDisposition, ResearchGateResult,
+)
 from mgx.gfimac import CostClass, FusionResult, SourceContract, SourceStatus
 from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScore,
@@ -116,7 +119,7 @@ class IntegratedStoreTests(unittest.TestCase):
             "CANDIDATE_FOR_HUMAN_REVIEW",
         )
 
-    def test_integrated_store_routes_candidate_through_gfimac_and_financial_gate(self):
+    def test_integrated_store_blocks_candidate_without_typed_strategy_and_council_reviews(self):
         entry = build_entry_map(
             side="BUY", entry_low=1.1, entry_high=1.101,
             ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
@@ -144,6 +147,7 @@ class IntegratedStoreTests(unittest.TestCase):
             cost_model_complete=True, strategy_validation="PASS",
             risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
             proposer_identity_id="researcher", adversarial_review_complete=True,
+            strategy_validation_hash="b" * 64, pre_trade_council_hash="c" * 64,
         )
         report = self.store.evaluate_research_pipeline(
             (candidate,), now_utc="2026-12-05T00:00:30Z",
@@ -160,10 +164,85 @@ class IntegratedStoreTests(unittest.TestCase):
         self.assertEqual(len(report.evaluations), 1)
         self.assertEqual(
             report.evaluations[0].gate_result.disposition,
-            ResearchDisposition.READY_FOR_HUMAN_REVIEW,
+            ResearchDisposition.INSUFFICIENT_DATA,
+        )
+        self.assertIn(
+            "strategy_validation_report_missing",
+            report.evaluations[0].gate_result.reasons,
         )
         self.assertTrue(report.human_approval_required)
         self.assertFalse(report.execution_allowed)
+
+        first = self.store.persist_research_pipeline_report(
+            report, actor_ref="test-operator",
+            recorded_at_utc="2026-12-05T00:00:31Z",
+            event_id="research-gate-run-1",
+            idempotency_key="research-gate-run-1",
+        )
+        repeated = self.store.persist_research_pipeline_report(
+            report, actor_ref="test-operator",
+            recorded_at_utc="2026-12-05T00:00:31Z",
+            event_id="research-gate-run-1",
+            idempotency_key="research-gate-run-1",
+        )
+        self.assertEqual(first.event_hash, repeated.event_hash)
+        self.assertEqual(first.event_type, "research_gate_decision")
+        self.assertEqual(first.payload["execution_allowed"], False)
+        self.assertEqual(first.payload["evaluations"][0]["research_disposition"],
+                         ResearchDisposition.INSUFFICIENT_DATA.value)
+        self.assertTrue(self.store.verify())
+
+    def test_ready_research_report_cannot_be_persisted_without_typed_reviews(self):
+        entry = build_entry_map(
+            side="BUY", entry_low=1.1, entry_high=1.101,
+            ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
+            take_profits=(1.103,), transaction_cost_price=0.0001,
+            setup_expires_at_utc="2026-12-05T01:00:00Z",
+        )
+        evidence = Evidence(
+            "e-feed-a", "price", "source-backed price evidence",
+            ("feed-a",), "2026-12-05T00:00:10Z", "M5", DataVerdict.PASS,
+        )
+        candidate = Opportunity(
+            "ready-without-reviews", "EURUSD", MarketKind.SPOT_FX, "BUY",
+            "strategy-v1", "BREAKOUT", "2026-12-05T00:00:10Z",
+            DataVerdict.PASS, entry,
+            OpportunityScore(85.0, "UNVALIDATED_BASELINE", ()),
+            (evidence,), (), ("close below 1.099",), "BULLISH", "M5",
+            "LOW", "GOOD", "APPROVED", "APPROVED",
+        )
+        packet = ResearchPacket(
+            packet_id="research-packet-2", instrument_id="EURUSD",
+            timeframe="M5", as_of_utc="2026-12-05T00:00:10Z",
+            source_ids=("feed-a",), evidence_ids=("e-feed-a",),
+            dataset_hash="a" * 64, data_quality="PASS",
+            cost_model_complete=True, strategy_validation="PASS",
+            strategy_validation_hash="b" * 64, pre_trade_council_hash="c" * 64,
+            risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
+            proposer_identity_id="researcher", adversarial_review_complete=True,
+        )
+        report = self.store.evaluate_research_pipeline(
+            (candidate,), now_utc="2026-12-05T00:00:30Z",
+            trigger_confirmations={"ready-without-reviews": True},
+            fusion_by_opportunity_id={
+                "ready-without-reviews": FusionResult(("record-2",), (), (), (), "VALID", "a" * 64)
+            },
+            research_packets_by_opportunity_id={"ready-without-reviews": packet},
+        )
+        item = replace(
+            report.evaluations[0],
+            gate_result=ResearchGateResult(ResearchDisposition.READY_FOR_HUMAN_REVIEW, ()),
+        )
+        forged = replace(report, evaluations=(item,))
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "ready_research_requires_strategy_and_council_reports",
+        ):
+            self.store.persist_research_pipeline_report(
+                forged, actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:31Z",
+                event_id="forged-ready-run",
+                idempotency_key="forged-ready-run",
+            )
 
     def test_integrated_research_pipeline_rejects_caller_health_override(self):
         with self.assertRaisesRegex(IntegratedStoreError, "store_managed"):
