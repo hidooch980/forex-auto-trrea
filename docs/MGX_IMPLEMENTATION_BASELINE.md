@@ -230,5 +230,9 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - These hashes are evidence references, not digital signatures. This check
   does not independently retrieve or authenticate the referenced reports,
   prove reviewer identity, or replace source-health and identity/MFA gates.
+- The MIEDS research orchestrator no longer reaches its final research gate
+  when typed strategy-validation and pre-trade council envelopes are not
+  supplied and verified. Missing review stages fail closed; explicit account,
+  risk and prop vetoes retain precedence.
 - Human approval remains mandatory and execution remains disabled.
 
