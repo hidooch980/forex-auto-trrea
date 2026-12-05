@@ -187,18 +187,23 @@ def _validate_trade(row: StrategyTradeResult, *, strategy_id: str,
 def _metrics(rows: tuple[StrategyTradeResult, ...], initial_equity: float) -> dict:
     ordered = sorted(rows, key=lambda row: (_utc(row.exit_time_utc, "exit_time_utc"), row.trade_id))
     net = [row.net_pnl for row in ordered]
+    net_profit = sum(net)
     gains = sum(value for value in net if value > 0)
     losses = abs(sum(value for value in net if value < 0))
+    if not all(math.isfinite(value) for value in (net_profit, gains, losses)):
+        raise StrategyValidationError("aggregate_strategy_metrics_overflow")
     equity = initial_equity
     peak = initial_equity
     max_drawdown = 0.0
     for value in net:
         equity += value
+        if not math.isfinite(equity):
+            raise StrategyValidationError("strategy_equity_curve_overflow")
         peak = max(peak, equity)
         max_drawdown = max(max_drawdown, peak - equity)
     return {
         "trade_count": len(ordered),
-        "net_profit": round(sum(net), 8),
+        "net_profit": round(net_profit, 8),
         "expectancy": round(mean(net), 8) if net else None,
         "win_rate_percent": round(sum(value > 0 for value in net) / len(net) * 100, 6) if net else None,
         "profit_factor": round(gains / losses, 8) if losses > 0 else None,
