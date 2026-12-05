@@ -162,6 +162,28 @@ class ResearchOpportunityRankerTests(unittest.TestCase):
             "evidence_timestamp_missing",
         )
 
+    def test_malformed_news_status_is_rejected(self):
+        item = opportunity()
+        ctx = context()
+        malformed = ResearchRankingContext(
+            ctx.mtf_status, ["ASSESSED"], ctx.costs, ctx.cost_currency,
+            ctx.cost_basis, ctx.evidence_observed_at_utc,
+        )
+        with self.assertRaisesRegex(ResearchRankingError, "news_status_must_be_string"):
+            run((item,), {"candidate": malformed})
+
+    def test_unrelated_evidence_timestamp_is_rejected(self):
+        item = opportunity()
+        ctx = context()
+        timestamps = dict(ctx.evidence_observed_at_utc)
+        timestamps["unrelated-record"] = "2026-12-05T11:59:00Z"
+        malformed = ResearchRankingContext(
+            ctx.mtf_status, ctx.news_status, ctx.costs, ctx.cost_currency,
+            ctx.cost_basis, timestamps,
+        )
+        with self.assertRaisesRegex(ResearchRankingError, "evidence_timestamp_manifest_mismatch"):
+            run((item,), {"candidate": malformed})
+
     def test_cost_metadata_is_mandatory(self):
         item = opportunity()
         ctx = ResearchRankingContext(
