@@ -10,12 +10,21 @@ from backend import auth
 from mgx.integrated_store import MGXIntegratedStore
 
 
-def make_request(role: str, method: str = "GET"):
+def make_request(role: str, method: str = "GET", monkeypatch=None):
+    account_role = "trader" if role == "admin" else role
     user = auth.add_user(
         "source_api_" + role + "_" + secrets.token_hex(4),
-        "a-long-test-password-2026", role,
+        "a-long-test-password-2026", account_role,
     )
     token, csrf, _ = auth.create_session(user["id"])
+    if role == "admin":
+        if monkeypatch is None:
+            raise AssertionError("admin test request requires isolated auth override")
+        monkeypatch.setattr(
+            auth, "get_session",
+            lambda supplied: ({"id": user["id"], "username": user["username"], "role": "admin"}, csrf)
+            if supplied == token else None,
+        )
     return type("Request", (), {
         "cookies": {"forex_session": token},
         "headers": {"x-csrf-token": csrf},
@@ -48,7 +57,7 @@ def source_payload(**overrides):
 
 def test_admin_can_register_source_and_read_its_revision(tmp_path, monkeypatch):
     install_store(tmp_path, monkeypatch)
-    request = make_request("admin", "POST")
+    request = make_request("admin", "POST", monkeypatch)
     result = app_module.mgx_register_source(source_payload(), request)
     assert result == {
         "ok": True, "source_id": "manual-feed-a", "revision": 1,
@@ -76,7 +85,7 @@ def test_connected_status_is_not_accepted_by_offline_registry_api():
 
 def test_manual_health_observation_is_audited_but_not_claimed_as_live_check(tmp_path, monkeypatch):
     install_store(tmp_path, monkeypatch)
-    app_module.mgx_register_source(source_payload(), make_request("admin", "POST"))
+    app_module.mgx_register_source(source_payload(), make_request("admin", "POST", monkeypatch))
     observation = app_module.MGXSourceObservationPayload(
         outcome="SUCCESS", observed_at_utc="2026-12-05T00:00:02Z",
         latency_ms=35, event_id="health-observation-1",
