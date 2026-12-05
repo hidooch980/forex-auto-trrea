@@ -175,6 +175,8 @@ def _validate_trade(row: StrategyTradeResult, *, strategy_id: str,
     for name in ("spread_cost", "commission_cost", "swap_cost", "funding_cost",
                  "slippage_cost", "market_impact_cost"):
         _number(name, getattr(row, name), minimum=0)
+    if not math.isfinite(row.total_cost) or not math.isfinite(row.net_pnl):
+        raise StrategyValidationError("trade_net_pnl_or_total_cost_overflow")
     for name, values in (("source_ids", row.source_ids), ("evidence_ids", row.evidence_ids)):
         if (not isinstance(values, tuple) or not values
                 or any(not isinstance(value, str) or not value.strip() for value in values)
