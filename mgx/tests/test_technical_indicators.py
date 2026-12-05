@@ -46,7 +46,8 @@ class TechnicalIndicatorTests(unittest.TestCase):
         result = calculate_technical_indicators(candles(7), ())
         self.assertIsNone(result.atr)
         self.assertIsNone(result.rsi)
-        self.assertEqual(result.indicator_status, "INSUFFICIENT_HISTORY")
+        self.assertIsNotNone(result.cumulative_vwap)
+        self.assertEqual(result.indicator_status, "PARTIAL")
 
     def test_rejects_bool_and_out_of_range_periods(self):
         with self.assertRaises(TechnicalIndicatorError):
