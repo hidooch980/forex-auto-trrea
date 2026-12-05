@@ -87,6 +87,10 @@ def _validate_context(
     if not isinstance(context, ResearchRankingContext):
         raise ResearchRankingError("research_context_must_be_typed")
 
+    if not isinstance(context.mtf_status, str):
+        raise ResearchRankingError("mtf_status_must_be_string")
+    if not isinstance(context.news_status, str):
+        raise ResearchRankingError("news_status_must_be_string")
     if context.mtf_status != "VALIDATED":
         return "multi_timeframe_context_not_validated", False
     if context.news_status not in ACCEPTED_NEWS_STATES:
@@ -110,6 +114,7 @@ def _validate_context(
 
     if (not isinstance(context.cost_currency, str)
             or len(context.cost_currency) != 3
+            or not context.cost_currency.isascii()
             or not context.cost_currency.isalpha()
             or not isinstance(context.cost_basis, str)
             or not context.cost_basis.strip()):
@@ -126,6 +131,9 @@ def _validate_context(
     missing = evidence_ids.difference(context.evidence_observed_at_utc)
     if missing:
         return "evidence_timestamp_missing", False
+    extra = set(context.evidence_observed_at_utc).difference(evidence_ids)
+    if extra:
+        raise ResearchRankingError("evidence_timestamp_manifest_mismatch")
 
     observed = []
     for evidence_id in sorted(evidence_ids):
