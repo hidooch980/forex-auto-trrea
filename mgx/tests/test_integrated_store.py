@@ -144,6 +144,7 @@ class IntegratedStoreTests(unittest.TestCase):
             cost_model_complete=True, strategy_validation="PASS",
             risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
             proposer_identity_id="researcher", adversarial_review_complete=True,
+            strategy_validation_hash="b" * 64, pre_trade_council_hash="c" * 64,
         )
         report = self.store.evaluate_research_pipeline(
             (candidate,), now_utc="2026-12-05T00:00:30Z",
