@@ -18,6 +18,9 @@ from mgx.mieds import (
     MIEDSError,
     Opportunity,
     OpportunityScanReport,
+    SetupState,
+    persist_lifecycle_event,
+    transition_setup,
 )
 from mgx.persisted_evidence_intake import PersistedEvidenceSnapshot
 from mgx.session_calendar import (
@@ -168,3 +171,34 @@ def assemble_persisted_opportunity(
         human_review_required=True,
         execution_allowed=False,
     )
+
+
+
+def persist_opportunity_assembly(store, result: OpportunityAssemblyResult, *, actor_ref: str):
+    """Append an idempotent DISCOVERED lifecycle event to the Phase 3 journal.
+
+    actor_ref is an audit attribution label only; this function does not
+    authenticate the actor or grant approval authority.
+    """
+    if not isinstance(result, OpportunityAssemblyResult):
+        raise OpportunityAssemblyError("assembly_result_required")
+    if not isinstance(actor_ref, str) or not actor_ref.strip():
+        raise OpportunityAssemblyError("audit_actor_ref_required")
+    evidence_ids = tuple(sorted(
+        item.evidence_id
+        for item in result.opportunity.supporting_evidence
+        + result.opportunity.contradictory_evidence
+    ))
+    event = transition_setup(
+        opportunity_id=result.opportunity.opportunity_id,
+        previous=None,
+        new=SetupState.DISCOVERED,
+        occurred_at_utc=result.session_snapshot.as_of_utc,
+        reason="persisted_evidence_opportunity_assembled",
+        evidence_ids=evidence_ids,
+    )
+    try:
+        journal = store.phase3
+    except AttributeError as exc:
+        raise OpportunityAssemblyError("phase3_journal_unavailable") from exc
+    return persist_lifecycle_event(journal, event, actor_ref=actor_ref)
