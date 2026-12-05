@@ -142,6 +142,68 @@ class MGXIntegratedStore:
             require_account_context=True,
         )
 
+    def persist_account_research_report(
+        self, report, *, actor_ref: str, recorded_at_utc: str,
+        event_id: str, idempotency_key: str,
+    ):
+        """Append one immutable account-aware research decision report.
+
+        This records caller-supplied attribution and evidence provenance; it
+        does not authenticate actor_ref or independently verify account data.
+        One report is one atomic Phase 3 journal event.
+        """
+        from mgx.financial_intelligence_architecture import assert_no_execution_authority
+        from mgx.research_pipeline import ResearchPipelineReport
+
+        if not isinstance(report, ResearchPipelineReport):
+            raise IntegratedStoreError("account_research_report_required")
+        if report.human_approval_required is not True or report.execution_allowed is not False:
+            raise IntegratedStoreError("account_research_report_execution_authority_invalid")
+
+        evaluations = []
+        for item in report.evaluations:
+            assert_no_execution_authority(item.gate_result)
+            account = item.account_risk
+            if account is None or not account.account_id:
+                raise IntegratedStoreError("account_risk_evaluation_required_for_persistence")
+            if not account.source_ids or not account.evidence_ids or not account.dataset_hash:
+                raise IntegratedStoreError("account_risk_provenance_required_for_persistence")
+            evaluations.append({
+                "opportunity_id": item.opportunity_id,
+                "scan_disposition": item.scan_disposition,
+                "research_disposition": item.gate_result.disposition.value,
+                "reasons": list(item.gate_result.reasons),
+                "human_approval_required": item.gate_result.human_approval_required,
+                "execution_allowed": item.gate_result.execution_allowed,
+                "account_risk": {
+                    "account_id": account.account_id,
+                    "source_ids": list(account.source_ids),
+                    "evidence_ids": list(account.evidence_ids),
+                    "dataset_hash": account.dataset_hash,
+                    "twin": asdict(account.twin) if account.twin is not None else None,
+                    "guard": asdict(account.guard) if account.guard is not None else None,
+                },
+            })
+
+        payload = {
+            "schema_version": "MGX_ACCOUNT_RESEARCH_GATE_V1",
+            "evaluation_count": len(evaluations),
+            "human_approval_required": True,
+            "execution_allowed": False,
+            "evaluations": evaluations,
+        }
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed")
+        event = self.phase3.append(
+            event_id=event_id, event_type="account_guard_decision",
+            subject_id=event_id, actor_ref=actor_ref,
+            recorded_at_utc=recorded_at_utc,
+            idempotency_key=idempotency_key, payload=payload,
+        )
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed_after_append")
+        return event
+
     def validate_provider_batch(self, batch, *, request):
         """Validate a normalized batch against the exact registered source revision."""
         from mgx.provider_adapter import (
