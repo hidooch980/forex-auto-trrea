@@ -94,7 +94,9 @@ def analyst_draft(hypothesis, *, direction=None, opportunity_id=None, timeframe=
     side = direction or hypothesis.direction
     entry = build_entry_map(
         side=side, entry_low=11.4, entry_high=11.6, ideal_entry=11.5,
-        trigger_price=11.6, stop_loss=11.0, take_profits=(12.5,),
+        trigger_price=11.6 if side == "BUY" else 11.4,
+        stop_loss=11.0 if side == "BUY" else 12.0,
+        take_profits=(12.5,) if side == "BUY" else (10.5,),
         transaction_cost_price=0.01,
         setup_expires_at_utc="2026-12-05T11:00:00Z",
     )
