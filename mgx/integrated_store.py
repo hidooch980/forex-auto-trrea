@@ -189,6 +189,7 @@ class MGXIntegratedStore:
             research_packets_by_opportunity_id=research_packets_by_opportunity_id,
             account_risk_contexts=verified_contexts,
             require_account_context=True,
+            require_trade_permission=True,
             strategy_validation_reports=strategy_validation_reports,
             require_strategy_validation=True,
             pre_trade_council_envelopes=pre_trade_council_envelopes,
