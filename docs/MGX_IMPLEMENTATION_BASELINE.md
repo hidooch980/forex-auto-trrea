@@ -14,7 +14,7 @@
 | Trading sessions | `mgx/session_calendar.py` | IANA zones, explicit holiday inputs, DST fold validation; no automatic official holiday feed or broker-clock mapping |
 | Persistent source registry | `mgx/source_health.py` | Append-only revisions and observations, hash verification, point-in-time snapshots |
 | Integrated local persistence | `mgx/integrated_store.py` | Phase 3 and source-health journals in one SQLite file; provider batch validation/persistence/replay; verified point-in-time GFIMAC/MIEDS wrappers; verified backup/restore |
-| Control-center management API | `apps/control_center/backend/app.py` | Authenticated source catalogue, revision history, caller-reported health and two-chain integrity routes |
+| Control-center management API | `apps/control_center/backend/app.py` | Authenticated source catalogue, caller-reported health, admin-only validated batch ingestion, role-limited point-in-time replay and two-chain integrity routes |
 | Phase 3 audit | `mgx/phase3_runtime.py`, `mgx/phase3_backup.py` | Local append-only hash chain and verified local recovery |
 
 ## Control-center API
@@ -25,6 +25,9 @@
 - `GET /api/mgx/sources/{source_id}/history`
 - `POST /api/mgx/sources` (admin only)
 - `POST /api/mgx/sources/{source_id}/observations` (admin only)
+- `POST /api/mgx/provider-batches` (admin only; validated, complete batches only)
+- `GET /api/mgx/provider-batches?after_sequence=...&limit=...` (authenticated metadata)
+- `GET /api/mgx/provider-records?as_of_utc=...` (admin/trader/analyst; viewer excluded)
 
 The API is a local management interface. A health observation is operator-reported. It is not a server-side network probe or proof that a provider is connected. The API accepts no provider credentials and exposes no order endpoint.
 
@@ -57,7 +60,8 @@ The API is a local management interface. A health observation is operator-report
 - PR29–PR31 remain historical draft branches for a competing multi-file `MGXLocalStore` / provider-ingestion path; do not adopt them as a second source of truth.
 - PR32 develops the single-file `MGXIntegratedStore` and verified integrated backup path.
 - PR33 adds authenticated control-center APIs on top of PR32.
-- PR34 reconciles read-only provider batch validation, persistence and point-in-time replay into `MGXIntegratedStore`; it is a Draft PR and is not merged. Its current exact head passed Python, Registry and Broker Intelligence PR checks; the Python suite reported 499 tests.
+- PR34 reconciles read-only provider batch validation, persistence and point-in-time replay into `MGXIntegratedStore`; it is a Draft PR and is not merged.
+- PR35's control-center provider-batch routes were ported onto the PR44 stack by PR45 to remove the incompatible base-branch dependency. PR45 remains Draft pending exact-head CI.
 - Do not merge stacked/parallel PRs out of order. Reconcile duplicate/competing storage implementations first.
 
 ## Readiness labels
