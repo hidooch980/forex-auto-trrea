@@ -9,7 +9,7 @@
 The function delegates to the existing store-owned MIEDS source-health/session scanner. Risk and prop inputs remain explicit and conservative; the returned MIEDS scan result is not the final financial or account approval. It must still pass the canonical financial research pipeline, Account Survival, verified prop rules, strategy validation, independent council and human approval gates.
 
 ## Persistence and authority
-`persist_technical_research_assembly()` appends the existing idempotent `DISCOVERED` lifecycle event to the Phase 3 journal. No signal or order is created. Human review remains mandatory and `execution_allowed=False`.
+`persist_technical_research_assembly()` appends one idempotent Phase 3 `analysis_run` event containing both the `DISCOVERED` lifecycle transition and the explicit counter-review attestation, reviewer attribution, evidence IDs, snapshot cutoff and GFIMAC evidence hash. Keeping these fields in one append avoids a split lifecycle/review audit across two non-atomic writes. Reviewer attribution is not authenticated identity. No signal or order is created. Human review remains mandatory and `execution_allowed=False`.
 
 ## Limits
 - The OHLC records must already exist in the provider-batch journal and have a reviewed source contract and recent-success health observation.
