@@ -83,7 +83,8 @@ class AccountTradeRequest:
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
                 raise AccountGuardError(f"account_trade_{name}_invalid")
         volume_steps = self.proposal.requested_volume / self.sizing.volume_step
-        if (self.proposal.requested_volume < self.sizing.minimum_volume
+        if (not math.isfinite(volume_steps)
+                or self.proposal.requested_volume < self.sizing.minimum_volume
                 or not math.isclose(volume_steps, round(volume_steps), rel_tol=1e-9, abs_tol=1e-9)):
             raise AccountGuardError("account_trade_volume_below_minimum_or_off_step")
         if not isinstance(self.account_risk_cap_pct, (int, float)) or isinstance(self.account_risk_cap_pct, bool) or not math.isfinite(float(self.account_risk_cap_pct)) or not 0 < self.account_risk_cap_pct <= 100:
