@@ -31,6 +31,9 @@ from mgx.financial_intelligence_architecture import (
 )
 from mgx.gfimac import FusionResult
 from mgx.mieds import Opportunity, OpportunityScanReport
+from mgx.pre_trade_council import (
+    CouncilStatus, PreTradeCouncilEnvelope, verify_pre_trade_council_envelope,
+)
 from mgx.strategy_validation import (
     StrategyValidationReport, ValidationDisposition,
     assert_no_execution_authority as assert_no_strategy_execution_authority,
@@ -124,6 +127,7 @@ class ResearchPipelineItem:
     gate_result: ResearchGateResult
     account_risk: AccountRiskEvaluation | None = None
     strategy_validation: StrategyValidationReport | None = None
+    pre_trade_council: PreTradeCouncilEnvelope | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +195,8 @@ def evaluate_research_pipeline(
     require_account_context: bool = False,
     strategy_validation_reports: Mapping[str, StrategyValidationReport] | None = None,
     require_strategy_validation: bool = False,
+    pre_trade_council_envelopes: Mapping[str, PreTradeCouncilEnvelope] | None = None,
+    require_pre_trade_council: bool = False,
 ) -> ResearchPipelineReport:
     """Apply GFIMAC, Account Survival (when requested), then the financial gate.
 
@@ -216,6 +222,12 @@ def evaluate_research_pipeline(
         raise ValueError("require_strategy_validation_must_be_boolean")
     if require_strategy_validation and strategy_validation_reports is None:
         raise ValueError("strategy_validation_reports_required")
+    if pre_trade_council_envelopes is not None and not isinstance(pre_trade_council_envelopes, Mapping):
+        raise ValueError("pre_trade_council_envelopes_must_be_mapping")
+    if not isinstance(require_pre_trade_council, bool):
+        raise ValueError("require_pre_trade_council_must_be_boolean")
+    if require_pre_trade_council and pre_trade_council_envelopes is None:
+        raise ValueError("pre_trade_council_envelopes_required")
 
     by_id: dict[str, Opportunity] = {}
     for opportunity in opportunities:
@@ -277,10 +289,34 @@ def evaluate_research_pipeline(
                         "strategy_validation_identity_or_asof_mismatch",
                     )
 
+        pre_trade_council = None
+        council_veto = None
+        if require_pre_trade_council:
+            pre_trade_council = pre_trade_council_envelopes.get(scanned.opportunity_id)
+            if not isinstance(pre_trade_council, PreTradeCouncilEnvelope):
+                council_veto = _blocked(
+                    ResearchDisposition.INSUFFICIENT_DATA, "pre_trade_council_envelope_missing",
+                )
+            elif not verify_pre_trade_council_envelope(pre_trade_council):
+                council_veto = _blocked(
+                    ResearchDisposition.INSUFFICIENT_DATA, "pre_trade_council_envelope_integrity_invalid",
+                )
+            elif pre_trade_council.result.status is not CouncilStatus.READY_FOR_HUMAN_REVIEW:
+                mapped = (
+                    ResearchDisposition.BLOCKED_BY_RISK
+                    if pre_trade_council.result.status is CouncilStatus.BLOCKED_BY_RISK
+                    else ResearchDisposition.WAIT
+                    if pre_trade_council.result.status is CouncilStatus.WAIT
+                    else ResearchDisposition.REJECT
+                )
+                council_veto = _blocked(mapped, "pre_trade_council_not_ready_for_human_review")
+
         if account_veto is not None:
             result = account_veto
         elif strategy_veto is not None:
             result = strategy_veto
+        elif council_veto is not None:
+            result = council_veto
         else:
             fusion = fusion_by_opportunity_id.get(scanned.opportunity_id)
             packet = research_packets_by_opportunity_id.get(scanned.opportunity_id)
@@ -334,13 +370,36 @@ def evaluate_research_pipeline(
                         ResearchDisposition.INSUFFICIENT_DATA,
                         "research_packet_not_pinned_to_strategy_validation_report",
                     )
+                elif require_pre_trade_council and (
+                    packet.pre_trade_council_hash != pre_trade_council.report_hash
+                    or pre_trade_council.proposal.proposal_id != opportunity.opportunity_id
+                    or pre_trade_council.proposal.instrument_id != opportunity.instrument_id
+                    or pre_trade_council.proposal.timeframe != opportunity.entry_timeframe
+                    or pre_trade_council.proposal.as_of_utc != opportunity.as_of_utc
+                    or pre_trade_council.proposal.dataset_hash != fusion.evidence_hash
+                    or getattr(pre_trade_council.proposal.side, "value", None) != opportunity.direction
+                    or not isinstance(pre_trade_council.proposal.source_ids, tuple)
+                    or not isinstance(pre_trade_council.proposal.evidence_ids, tuple)
+                    or any(not isinstance(value, str) or not value.strip()
+                           for value in pre_trade_council.proposal.source_ids)
+                    or any(not isinstance(value, str) or not value.strip()
+                           for value in pre_trade_council.proposal.evidence_ids)
+                    or tuple(sorted(set(pre_trade_council.proposal.source_ids))) != expected_sources
+                    or tuple(sorted(set(pre_trade_council.proposal.evidence_ids))) != expected_evidence
+                    or len(pre_trade_council.proposal.source_ids) != len(set(pre_trade_council.proposal.source_ids))
+                    or len(pre_trade_council.proposal.evidence_ids) != len(set(pre_trade_council.proposal.evidence_ids))
+                ):
+                    result = _blocked(
+                        ResearchDisposition.INSUFFICIENT_DATA,
+                        "pre_trade_council_not_pinned_to_opportunity_evidence",
+                    )
                 else:
                     result = evaluate_research_gate(packet)
 
         assert_no_execution_authority(result)
         evaluations.append(ResearchPipelineItem(
             scanned.opportunity_id, scanned.disposition, result,
-            account_evaluation, strategy_validation,
+            account_evaluation, strategy_validation, pre_trade_council,
         ))
 
     report = ResearchPipelineReport(scan_report, tuple(evaluations))

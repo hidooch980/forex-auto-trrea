@@ -21,6 +21,10 @@ from mgx.research_pipeline import AccountRiskContext, evaluate_research_pipeline
 from mgx.strategy_validation import (
     StrategyTradeResult, ValidationPolicy, WalkForwardFold, validate_strategy,
 )
+from mgx.pre_trade_council import (
+    COUNCIL_ROLES, IndependentRiskReview, MemberOpinion, RiskDecision,
+    Stance, TradeProposal, TradeSide, evaluate_pre_trade_council_envelope,
+)
 
 
 def opportunity():
@@ -74,6 +78,40 @@ def strategy_validation_report():
     )
 
 
+def council_envelope():
+    proposal = TradeProposal(
+        proposal_id="opp-account-1", instrument_id="EURUSD", hall_id="H01",
+        side=TradeSide.BUY, timeframe="M5",
+        as_of_utc="2026-12-05T00:00:00Z",
+        expires_at_utc="2026-12-05T00:10:00Z",
+        dataset_id="dataset-market-1", source_ids=("market-feed",),
+        evidence_ids=("market-evidence-1",), data_quality_status="PASS",
+        proposer_identity_id="researcher", proposed_risk_pct=0.20,
+        policy_max_risk_pct=0.25, dataset_hash="a" * 64,
+    )
+    opinions = tuple(
+        MemberOpinion(
+            member_id=f"council-member-{index:02d}", role=role,
+            identity_id=f"council-identity-{index:02d}",
+            stance=Stance.BULLISH if index < 12 else Stance.BEARISH,
+            confidence=0.80, rationale=f"Evidence-based view from {role}",
+            evidence_ids=(f"council-evidence-{index:02d}",),
+            counter_evidence_ids=(), as_of_utc="2026-12-04T23:59:00Z",
+            conflict_disclosed=True, probability_for_proposal=0.80,
+        )
+        for index, role in enumerate(COUNCIL_ROLES)
+    )
+    risk_review = IndependentRiskReview(
+        reviewer_identity_id="independent-risk-officer",
+        decision=RiskDecision.PASS, reviewed_at_utc="2026-12-05T00:00:01Z",
+        proposed_risk_pct=0.20, approved_max_risk_pct=0.25,
+        hard_flags=(), evidence_ids=("independent-risk-evidence",),
+    )
+    return evaluate_pre_trade_council_envelope(
+        proposal, opinions, risk_review, now_utc="2026-12-05T00:00:02Z",
+    )
+
+
 def packet(**changes):
     values = dict(
         packet_id="research-packet-1", instrument_id="EURUSD", timeframe="M5",
@@ -83,6 +121,7 @@ def packet(**changes):
         risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
         proposer_identity_id="researcher", adversarial_review_complete=True,
         strategy_validation_hash=strategy_validation_report().report_hash,
+        pre_trade_council_hash=council_envelope().report_hash,
     )
     values.update(changes)
     return ResearchPacket(**values)
@@ -208,6 +247,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     research_packets_by_opportunity_id={"opp-account-1": packet()},
                     account_risk_contexts={"opp-account-1": account_context()},
                     strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                    pre_trade_council_envelopes={"opp-account-1": council_envelope()},
                 )
             item = report.evaluations[0]
             self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
@@ -228,6 +268,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     research_packets_by_opportunity_id={"opp-account-1": packet()},
                     account_risk_contexts={"opp-account-1": account_context()},
                     strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                    pre_trade_council_envelopes={"opp-account-1": council_envelope()},
                 )
             item = report.evaluations[0]
             self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
@@ -245,6 +286,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     research_packets_by_opportunity_id={"opp-account-1": packet()},
                     account_risk_contexts={"opp-account-1": account_context()},
                     strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                    pre_trade_council_envelopes={"opp-account-1": council_envelope()},
                 )
             self.assertEqual(report.evaluations[0].gate_result.disposition,
                              ResearchDisposition.READY_FOR_HUMAN_REVIEW)
@@ -296,6 +338,51 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         self.assertEqual(result.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("strategy_validation_report_integrity_invalid", result.gate_result.reasons)
 
+    def test_pre_trade_council_is_required_and_pinned_to_market_evidence(self):
+        missing = evaluate_research_pipeline(
+            scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+            research_packets_by_opportunity_id={"opp-account-1": packet()},
+            account_risk_contexts={"opp-account-1": account_context()},
+            require_account_context=True,
+            strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+            require_strategy_validation=True,
+            pre_trade_council_envelopes={}, require_pre_trade_council=True,
+        ).evaluations[0]
+        self.assertEqual(missing.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("pre_trade_council_envelope_missing", missing.gate_result.reasons)
+
+        mismatch = evaluate_research_pipeline(
+            scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+            research_packets_by_opportunity_id={
+                "opp-account-1": packet(pre_trade_council_hash="f" * 64)
+            },
+            account_risk_contexts={"opp-account-1": account_context()},
+            require_account_context=True,
+            strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+            require_strategy_validation=True,
+            pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+            require_pre_trade_council=True,
+        ).evaluations[0]
+        self.assertEqual(mismatch.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("pre_trade_council_not_pinned_to_opportunity_evidence",
+                      mismatch.gate_result.reasons)
+
+    def test_modified_pre_trade_council_envelope_fails_closed(self):
+        from dataclasses import replace
+        altered = replace(council_envelope(), report_hash="f" * 64)
+        result = evaluate_research_pipeline(
+            scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
+            research_packets_by_opportunity_id={"opp-account-1": packet()},
+            account_risk_contexts={"opp-account-1": account_context()},
+            require_account_context=True,
+            strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+            require_strategy_validation=True,
+            pre_trade_council_envelopes={"opp-account-1": altered},
+            require_pre_trade_council=True,
+        ).evaluations[0]
+        self.assertEqual(result.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("pre_trade_council_envelope_integrity_invalid", result.gate_result.reasons)
+
     def test_account_research_report_persists_atomically_and_idempotently(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
@@ -307,6 +394,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     research_packets_by_opportunity_id={"opp-account-1": packet()},
                     account_risk_contexts={"opp-account-1": account_context()},
                     strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                    pre_trade_council_envelopes={"opp-account-1": council_envelope()},
                 )
             first = store.persist_account_research_report(
                 report, actor_ref="test-operator",
@@ -334,6 +422,8 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                              [["account-feed", "RECENT_SUCCESS_REPORTED"]])
             self.assertEqual(saved["strategy_validation"]["report_hash"],
                              strategy_validation_report().report_hash)
+            self.assertEqual(saved["pre_trade_council"]["report_hash"],
+                             council_envelope().report_hash)
             self.assertFalse(saved["execution_allowed"])
 
     def test_fail_closed_missing_account_evidence_is_still_auditable(self):
@@ -347,6 +437,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     research_packets_by_opportunity_id={"opp-account-1": packet()},
                     account_risk_contexts={"opp-account-1": account_context(dataset_hash="invalid")},
                     strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                    pre_trade_council_envelopes={"opp-account-1": council_envelope()},
                 )
             event = store.persist_account_research_report(
                 report, actor_ref="test-operator",

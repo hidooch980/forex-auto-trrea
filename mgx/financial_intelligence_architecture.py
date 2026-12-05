@@ -163,6 +163,7 @@ class ResearchPacket:
     material_conflict: bool = False
     critical_audit_flags: tuple[str, ...] = ()
     strategy_validation_hash: str | None = None
+    pre_trade_council_hash: str | None = None
 
 
 @dataclass(frozen=True)

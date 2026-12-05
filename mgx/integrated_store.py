@@ -117,7 +117,8 @@ class MGXIntegratedStore:
     def evaluate_account_research_pipeline(
         self, opportunities, *, now_utc: str, trigger_confirmations,
         fusion_by_opportunity_id, research_packets_by_opportunity_id,
-        account_risk_contexts, strategy_validation_reports, **scan_options,
+        account_risk_contexts, strategy_validation_reports,
+        pre_trade_council_envelopes, **scan_options,
     ):
         """Run the full research path with mandatory Account Survival context.
 
@@ -190,6 +191,8 @@ class MGXIntegratedStore:
             require_account_context=True,
             strategy_validation_reports=strategy_validation_reports,
             require_strategy_validation=True,
+            pre_trade_council_envelopes=pre_trade_council_envelopes,
+            require_pre_trade_council=True,
         )
 
     def persist_account_research_report(
@@ -209,6 +212,9 @@ class MGXIntegratedStore:
             assert_no_execution_authority as assert_no_strategy_execution_authority,
             verify_strategy_validation_report,
         )
+        from mgx.pre_trade_council import (
+            PreTradeCouncilEnvelope, verify_pre_trade_council_envelope,
+        )
 
         if not isinstance(report, ResearchPipelineReport):
             raise IntegratedStoreError("account_research_report_required")
@@ -226,6 +232,10 @@ class MGXIntegratedStore:
             assert_no_strategy_execution_authority(item.strategy_validation)
             if not verify_strategy_validation_report(item.strategy_validation):
                 raise IntegratedStoreError("strategy_validation_report_integrity_invalid")
+            if not isinstance(item.pre_trade_council, PreTradeCouncilEnvelope):
+                raise IntegratedStoreError("pre_trade_council_envelope_required_for_persistence")
+            if not verify_pre_trade_council_envelope(item.pre_trade_council):
+                raise IntegratedStoreError("pre_trade_council_envelope_integrity_invalid")
             evaluations.append({
                 "opportunity_id": item.opportunity_id,
                 "scan_disposition": item.scan_disposition,
@@ -234,6 +244,7 @@ class MGXIntegratedStore:
                 "human_approval_required": item.gate_result.human_approval_required,
                 "execution_allowed": item.gate_result.execution_allowed,
                 "strategy_validation": asdict(item.strategy_validation),
+                "pre_trade_council": asdict(item.pre_trade_council),
                 "account_risk": {
                     "account_id": account.account_id,
                     "source_ids": list(account.source_ids),

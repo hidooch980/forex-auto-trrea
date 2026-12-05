@@ -84,6 +84,12 @@ The strict account-aware IntegratedStore path now also requires a typed `Strateg
 
 This is validation of caller-supplied trade results, not a market-data backtester or a broker fill simulator. It does not create strategy trades, establish the truth of historical fills, provide a digital signature, or prove that the holdout was never previously viewed. SHA-256 report integrity is not an authenticated signature; the caller can recompute it. No strategy receives execution authority.
 
+## 16-seat pre-trade council gate
+
+The strict account-aware IntegratedStore path additionally requires a `PreTradeCouncilEnvelope` produced by the canonical `evaluate_pre_trade_council_envelope()` wrapper. The envelope contains the typed proposal, exactly sixteen role opinions, an independent risk review, the recomputed council result, evaluation time and deterministic report hash. The pipeline requires the council to be `READY_FOR_HUMAN_REVIEW` and binds its proposal to the exact opportunity ID, instrument, timeframe, direction, as-of timestamp, source IDs, evidence IDs and GFIMAC dataset hash. `ResearchPacket.pre_trade_council_hash` must match the envelope.
+
+Council risk veto, WAIT and NO_TRADE dispositions cannot be promoted. The full envelope is persisted with the account/strategy audit record. This proves structural consistency of supplied opinions and the independent review record, not that those identity strings belong to real independent humans or active AI agents. The envelope hash is not a digital signature. No order is authorized.
+
 ## Verification
 
 Focused coverage includes:
