@@ -456,7 +456,7 @@ def mgx_list_provider_batches(
 ):
     require_role(request, "admin", "trader", "analyst", "viewer")
     try:
-        events = MGX_STORE.list_provider_batches(
+        events, next_after_sequence, has_more = MGX_STORE.list_provider_batches_page(
             after_sequence=after_sequence, limit=limit,
         )
     except (IntegratedStoreError, Phase3StoreError) as exc:
@@ -477,6 +477,8 @@ def mgx_list_provider_batches(
             }
             for event in events
         ],
+        "next_after_sequence": next_after_sequence,
+        "has_more": has_more,
         "live_data_available": False,
         "execution_allowed": False,
     }
