@@ -129,6 +129,7 @@ class MGXIntegratedStore:
         """
         from dataclasses import replace
         from collections.abc import Mapping
+        from mgx.account_survival import AccountType, PropRuleSet
         from mgx.gfimac import GFIMACError, SourceStatus
         from mgx.research_pipeline import AccountRiskContext, evaluate_research_pipeline
 
@@ -170,11 +171,49 @@ class MGXIntegratedStore:
                 if state != "RECENT_SUCCESS_REPORTED":
                     source_failures.append("account_source_health_not_recent_success:" + source_id)
 
+            rules_source_revisions = []
+            rules_source_health_states = []
+            rules_source_failures = []
+            if context.profile.account_type is AccountType.PROP:
+                if not isinstance(context.rules, PropRuleSet):
+                    rules_source_failures.append("prop_ruleset_missing_or_unverified")
+                elif not context.rules_source_ids:
+                    rules_source_failures.append("prop_rules_source_ids_missing")
+                for rules_source_id in context.rules_source_ids:
+                    try:
+                        rules_source = registry.get(rules_source_id)
+                    except GFIMACError:
+                        rules_source_health_states.append((rules_source_id, "SOURCE_NOT_REGISTERED"))
+                        rules_source_failures.append("prop_rules_source_not_registered:" + rules_source_id)
+                        continue
+                    rules_revision = revisions.get(rules_source_id)
+                    rules_state = health.get(rules_source_id, "SOURCE_HEALTH_MISSING")
+                    if rules_revision is not None:
+                        rules_source_revisions.append((rules_source_id, rules_revision))
+                    rules_source_health_states.append((rules_source_id, rules_state))
+                    if rules_source.status is not SourceStatus.REVIEWED:
+                        rules_source_failures.append("prop_rules_source_not_reviewed:" + rules_source_id)
+                    if "prop_rules" not in rules_source.data_categories:
+                        rules_source_failures.append("prop_rules_category_missing:" + rules_source_id)
+                    if isinstance(context.rules, PropRuleSet):
+                        covered = {value.casefold() for value in rules_source.coverage}
+                        if context.rules.firm.casefold() not in covered:
+                            rules_source_failures.append("prop_rules_firm_scope_mismatch:" + rules_source_id)
+                        if rules_source.official_url != context.rules.official_source_url:
+                            rules_source_failures.append("prop_rules_official_url_mismatch:" + rules_source_id)
+                        if rules_source.reviewed_at_utc != context.rules.retrieved_at_utc:
+                            rules_source_failures.append("prop_rules_review_timestamp_mismatch:" + rules_source_id)
+                    if rules_state != "RECENT_SUCCESS_REPORTED":
+                        rules_source_failures.append("prop_rules_source_health_not_recent_success:" + rules_source_id)
+
             verified_contexts[opportunity_id] = replace(
                 context,
                 source_revisions=tuple(source_revisions),
                 source_health_states=tuple(source_health_states),
                 source_validation_reasons=tuple(sorted(set(source_failures))),
+                rules_source_revisions=tuple(rules_source_revisions),
+                rules_source_health_states=tuple(rules_source_health_states),
+                rules_source_validation_reasons=tuple(sorted(set(rules_source_failures))),
             )
 
         rows = tuple(opportunities)
@@ -190,6 +229,7 @@ class MGXIntegratedStore:
             account_risk_contexts=verified_contexts,
             require_account_context=True,
             require_trade_permission=True,
+            require_rule_source_validation=True,
             strategy_validation_reports=strategy_validation_reports,
             require_strategy_validation=True,
             pre_trade_council_envelopes=pre_trade_council_envelopes,
@@ -254,6 +294,10 @@ class MGXIntegratedStore:
                     "source_revisions": [list(row) for row in account.source_revisions],
                     "source_health_states": [list(row) for row in account.source_health_states],
                     "source_validation_reasons": list(account.source_validation_reasons),
+                    "rules_source_ids": list(account.rules_source_ids),
+                    "rules_source_revisions": [list(row) for row in account.rules_source_revisions],
+                    "rules_source_health_states": [list(row) for row in account.rules_source_health_states],
+                    "rules_source_validation_reasons": list(account.rules_source_validation_reasons),
                     "twin": asdict(account.twin) if account.twin is not None else None,
                     "guard": asdict(account.guard) if account.guard is not None else None,
                     "permission_decision": (

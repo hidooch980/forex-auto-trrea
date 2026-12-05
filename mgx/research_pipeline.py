@@ -17,6 +17,7 @@ from mgx.account_survival import (
     AccountLimitPolicy,
     AccountProfile,
     AccountSnapshot,
+    AccountType,
     AccountTwin,
     GuardResult,
     PermissionDecision,
@@ -126,6 +127,10 @@ class AccountRiskContext:
     source_health_states: tuple[tuple[str, str], ...] = ()
     source_validation_reasons: tuple[str, ...] = ()
     trade_request: AccountTradeRequest | None = None
+    rules_source_ids: tuple[str, ...] = ()
+    rules_source_revisions: tuple[tuple[str, int], ...] = ()
+    rules_source_health_states: tuple[tuple[str, str], ...] = ()
+    rules_source_validation_reasons: tuple[str, ...] = ()
 
     def validate(self) -> None:
         if not isinstance(self.profile, AccountProfile) or not isinstance(self.snapshot, AccountSnapshot):
@@ -176,6 +181,29 @@ class AccountRiskContext:
             if not isinstance(self.trade_request, AccountTradeRequest):
                 raise AccountGuardError("account_trade_request_type_invalid")
             self.trade_request.validate(self.profile)
+        if (not isinstance(self.rules_source_ids, tuple)
+                or any(not isinstance(value, str) or not value.strip() for value in self.rules_source_ids)
+                or len(self.rules_source_ids) != len(set(self.rules_source_ids))):
+            raise AccountGuardError("prop_rules_source_ids_invalid")
+        if not isinstance(self.rules_source_revisions, tuple) or any(
+            not isinstance(row, tuple) or len(row) != 2
+            or not isinstance(row[0], str) or not row[0].strip()
+            or isinstance(row[1], bool) or not isinstance(row[1], int) or row[1] < 1
+            for row in self.rules_source_revisions
+        ):
+            raise AccountGuardError("prop_rules_source_revisions_invalid")
+        if not isinstance(self.rules_source_health_states, tuple) or any(
+            not isinstance(row, tuple) or len(row) != 2
+            or not isinstance(row[0], str) or not row[0].strip()
+            or not isinstance(row[1], str) or not row[1].strip()
+            for row in self.rules_source_health_states
+        ):
+            raise AccountGuardError("prop_rules_source_health_states_invalid")
+        if not isinstance(self.rules_source_validation_reasons, tuple) or any(
+            not isinstance(reason, str) or not reason.strip()
+            for reason in self.rules_source_validation_reasons
+        ):
+            raise AccountGuardError("prop_rules_source_validation_reasons_invalid")
 
 
 @dataclass(frozen=True)
@@ -192,6 +220,10 @@ class AccountRiskEvaluation:
     source_validation_reasons: tuple[str, ...] = ()
     permission_decision: PermissionDecision | None = None
     maximum_permitted_position_size: float | None = None
+    rules_source_ids: tuple[str, ...] = ()
+    rules_source_revisions: tuple[tuple[str, int], ...] = ()
+    rules_source_health_states: tuple[tuple[str, str], ...] = ()
+    rules_source_validation_reasons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -219,6 +251,7 @@ def _blocked(disposition: ResearchDisposition, reason: str) -> ResearchGateResul
 def _evaluate_account_context(
     opportunity_id: str, context: object, *, require_trade_permission: bool = False,
     expected_instrument_id: str | None = None, expected_direction: str | None = None,
+    require_rule_source_validation: bool = False,
 ) -> tuple[AccountRiskEvaluation, ResearchGateResult | None]:
     if not isinstance(context, AccountRiskContext):
         return (AccountRiskEvaluation(opportunity_id, None, None, None, (), (), None),
@@ -231,11 +264,31 @@ def _evaluate_account_context(
                 context.source_ids, context.evidence_ids, context.dataset_hash,
                 context.source_revisions, context.source_health_states,
                 context.source_validation_reasons,
+                rules_source_ids=context.rules_source_ids,
+                rules_source_revisions=context.rules_source_revisions,
+                rules_source_health_states=context.rules_source_health_states,
+                rules_source_validation_reasons=context.rules_source_validation_reasons,
             )
             return evaluation, _blocked(
                 ResearchDisposition.INSUFFICIENT_DATA,
                 "account_source_registry_or_health_gate_failed",
             )
+        if require_rule_source_validation and context.profile.account_type is AccountType.PROP:
+            if not isinstance(context.rules, PropRuleSet) or context.rules_source_validation_reasons or not context.rules_source_ids:
+                evaluation = AccountRiskEvaluation(
+                    opportunity_id, context.profile.account_id, None, None,
+                    context.source_ids, context.evidence_ids, context.dataset_hash,
+                    context.source_revisions, context.source_health_states,
+                    context.source_validation_reasons,
+                    rules_source_ids=context.rules_source_ids,
+                    rules_source_revisions=context.rules_source_revisions,
+                    rules_source_health_states=context.rules_source_health_states,
+                    rules_source_validation_reasons=context.rules_source_validation_reasons,
+                )
+                return evaluation, _blocked(
+                    ResearchDisposition.BLOCKED_BY_PROP_RULES,
+                    "prop_rules_source_registry_or_health_gate_failed",
+                )
         trade_request = context.trade_request
         if require_trade_permission and trade_request is None:
             return (AccountRiskEvaluation(
@@ -278,6 +331,8 @@ def _evaluate_account_context(
         context.source_revisions, context.source_health_states,
         context.source_validation_reasons,
         None, twin.maximum_permitted_position_size,
+        context.rules_source_ids, context.rules_source_revisions,
+        context.rules_source_health_states, context.rules_source_validation_reasons,
     )
     if guard.blockers or guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}:
         reasons = tuple("account_guard:" + value for value in guard.blockers) or ("account_guard_not_pass",)
@@ -301,6 +356,8 @@ def _evaluate_account_context(
             context.source_revisions, context.source_health_states,
             context.source_validation_reasons,
             decision, twin.maximum_permitted_position_size,
+            context.rules_source_ids, context.rules_source_revisions,
+            context.rules_source_health_states, context.rules_source_validation_reasons,
         )
         if decision.status in {PermissionStatus.APPROVED, PermissionStatus.APPROVED_WITH_LIMITS}:
             return evaluation, None
@@ -324,6 +381,7 @@ def evaluate_research_pipeline(
     account_risk_contexts: Mapping[str, AccountRiskContext] | None = None,
     require_account_context: bool = False,
     require_trade_permission: bool = False,
+    require_rule_source_validation: bool = False,
     strategy_validation_reports: Mapping[str, StrategyValidationReport] | None = None,
     require_strategy_validation: bool = False,
     pre_trade_council_envelopes: Mapping[str, PreTradeCouncilEnvelope] | None = None,
@@ -351,6 +409,10 @@ def evaluate_research_pipeline(
         raise ValueError("require_trade_permission_must_be_boolean")
     if require_trade_permission and not require_account_context:
         raise ValueError("trade_permission_requires_account_context")
+    if not isinstance(require_rule_source_validation, bool):
+        raise ValueError("require_rule_source_validation_must_be_boolean")
+    if require_rule_source_validation and not require_trade_permission:
+        raise ValueError("rule_source_validation_requires_trade_permission")
     if strategy_validation_reports is not None and not isinstance(strategy_validation_reports, Mapping):
         raise ValueError("strategy_validation_reports_must_be_mapping")
     if not isinstance(require_strategy_validation, bool):
@@ -391,6 +453,7 @@ def evaluate_research_pipeline(
             account_evaluation, account_veto = _evaluate_account_context(
                 scanned.opportunity_id, context,
                 require_trade_permission=require_trade_permission,
+                require_rule_source_validation=require_rule_source_validation,
                 expected_instrument_id=opportunity.instrument_id,
                 expected_direction=opportunity.direction,
             )
