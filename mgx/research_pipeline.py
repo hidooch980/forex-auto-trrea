@@ -380,6 +380,10 @@ def evaluate_research_pipeline(
                     or getattr(pre_trade_council.proposal.side, "value", None) != opportunity.direction
                     or not isinstance(pre_trade_council.proposal.source_ids, tuple)
                     or not isinstance(pre_trade_council.proposal.evidence_ids, tuple)
+                    or any(not isinstance(value, str) or not value.strip()
+                           for value in pre_trade_council.proposal.source_ids)
+                    or any(not isinstance(value, str) or not value.strip()
+                           for value in pre_trade_council.proposal.evidence_ids)
                     or tuple(sorted(set(pre_trade_council.proposal.source_ids))) != expected_sources
                     or tuple(sorted(set(pre_trade_council.proposal.evidence_ids))) != expected_evidence
                     or len(pre_trade_council.proposal.source_ids) != len(set(pre_trade_council.proposal.source_ids))
