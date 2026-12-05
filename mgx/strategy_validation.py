@@ -356,7 +356,13 @@ def validate_strategy(
 
     if any("multiple_testing" in reason for reason in reasons):
         disposition = ValidationDisposition.INSUFFICIENT_DATA
-    elif any("below_policy" in reason or "segment_missing" in reason or "not_confirmed" in reason for reason in reasons):
+    elif any(
+        "sample_below_policy" in reason
+        or "walk_forward_fold_count_below_policy" in reason
+        or "segment_missing" in reason
+        or "not_confirmed" in reason
+        for reason in reasons
+    ):
         disposition = ValidationDisposition.INSUFFICIENT_DATA
     elif reasons:
         disposition = ValidationDisposition.REJECT
