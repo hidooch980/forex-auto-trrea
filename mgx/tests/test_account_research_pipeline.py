@@ -187,6 +187,27 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             self.assertEqual(saved["account_risk"]["evidence_ids"], ["account-snapshot-evidence-1"])
             self.assertFalse(saved["execution_allowed"])
 
+    def test_fail_closed_missing_account_evidence_is_still_auditable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            with patch.object(store, "scan_opportunities", return_value=scan()):
+                report = store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                    research_packets_by_opportunity_id={"opp-account-1": packet()},
+                    account_risk_contexts={"opp-account-1": account_context(dataset_hash="invalid")},
+                )
+            event = store.persist_account_research_report(
+                report, actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:06Z",
+                event_id="account-research-failed-1",
+                idempotency_key="account-research-failed-1",
+            )
+            saved = event.payload["evaluations"][0]
+            self.assertEqual(saved["research_disposition"], "INSUFFICIENT_DATA")
+            self.assertIsNone(saved["account_risk"]["twin"])
+            self.assertTrue(store.verify())
+
     def test_account_research_persistence_rejects_non_account_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
