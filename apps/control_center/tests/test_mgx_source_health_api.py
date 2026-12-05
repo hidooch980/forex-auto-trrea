@@ -345,7 +345,7 @@ def test_research_gate_audit_api_rejects_invalid_pagination(tmp_path, monkeypatc
         app_module.mgx_list_research_gate_decisions(
             make_request("viewer"), after_sequence=-1, limit=10,
         )
-    assert exc.value.status_code == 503
+    assert exc.value.status_code == 400
 
 
 def test_provider_batch_page_rejects_invalid_pagination_arguments(tmp_path, monkeypatch):
