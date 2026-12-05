@@ -430,17 +430,20 @@ class MGXIntegratedStore:
         if (isinstance(after_sequence, bool) or not isinstance(after_sequence, int)
                 or after_sequence < 0):
             raise IntegratedStoreError("after_sequence_must_be_nonnegative_integer")
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 999:
             raise IntegratedStoreError("limit_out_of_range")
         if not self.phase3.verify():
             raise IntegratedStoreError("phase3_journal_integrity_failed")
-        journal_page = self.phase3.list_events(
-            after_sequence=after_sequence, limit=limit,
+        # Fetch one look-ahead event so has_more is exact, not a guess based
+        # on a page that happens to be full.
+        lookahead = self.phase3.list_events(
+            after_sequence=after_sequence, limit=limit + 1,
         )
+        has_more = len(lookahead) > limit
+        journal_page = lookahead[:limit]
         next_after_sequence = (
             journal_page[-1].sequence if journal_page else after_sequence
         )
-        has_more = len(journal_page) == limit
         batches = tuple(
             event for event in journal_page
             if event.event_type == "market_data_batch"
