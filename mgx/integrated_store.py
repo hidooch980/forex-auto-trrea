@@ -41,6 +41,14 @@ class IntegratedBackupReport:
     both_chains_valid: bool
 
 
+@dataclass(frozen=True)
+class PersistedResearchRankingResult:
+    report: object
+    event: object
+    source_revisions: tuple[tuple[str, int], ...]
+    source_health_states: tuple[tuple[str, str], ...]
+
+
 class MGXIntegratedStore:
     """Place Phase 3 and source-health append-only journals in one SQLite file."""
 
@@ -326,6 +334,158 @@ class MGXIntegratedStore:
         if not self.verify():
             raise IntegratedStoreError("integrated_journal_integrity_failed_after_append")
         return event
+
+
+    def rank_and_persist_research_opportunities(
+        self, opportunities, *, contexts_by_opportunity, now_utc: str,
+        trigger_confirmations, actor_ref: str, event_id: str,
+        idempotency_key: str, **rank_options,
+    ) -> PersistedResearchRankingResult:
+        """Rank from store-owned source health and append one replayable audit event.
+
+        Source contracts, revisions and health are read from one verified
+        point-in-time registry snapshot. Caller-supplied health overrides are
+        forbidden. The journal stores the exact opportunity/context manifest
+        and ranking output in one idempotent analysis_run event. Attribution is
+        not authenticated identity and the result never grants execution.
+        """
+        from mgx.gfimac import GFIMACError, SourceStatus
+        from mgx.research_opportunity_ranker import (
+            ResearchRankingContext, rank_research_opportunities,
+        )
+
+        forbidden = {"source_health_state_by_id", "require_source_health"}
+        if forbidden.intersection(rank_options):
+            raise IntegratedStoreError("research_ranking_source_health_is_store_managed")
+        rows = tuple(opportunities)
+        if not isinstance(contexts_by_opportunity, dict):
+            from collections.abc import Mapping
+            if not isinstance(contexts_by_opportunity, Mapping):
+                raise IntegratedStoreError("research_ranking_contexts_must_be_mapping")
+        opportunity_ids = [item.opportunity_id for item in rows]
+        if len(set(opportunity_ids)) != len(opportunity_ids):
+            raise IntegratedStoreError("research_ranking_opportunity_ids_must_be_unique")
+        extra_contexts = set(contexts_by_opportunity).difference(opportunity_ids)
+        if extra_contexts:
+            raise IntegratedStoreError("research_ranking_context_manifest_mismatch")
+        for opportunity_id, context in contexts_by_opportunity.items():
+            if not isinstance(context, ResearchRankingContext):
+                raise IntegratedStoreError(
+                    "research_ranking_context_invalid:" + str(opportunity_id)
+                )
+
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed")
+        registry, health, revisions = self.gfimac_snapshot_details(as_of_utc=now_utc)
+
+        used_source_ids = set()
+        for opportunity in rows:
+            for evidence in (
+                tuple(opportunity.supporting_evidence)
+                + tuple(opportunity.contradictory_evidence)
+            ):
+                used_source_ids.update(evidence.source_ids)
+
+        # A registered source must be reviewed and cover the exact instrument.
+        # This is still registry metadata and caller-reported health, not a live
+        # network probe or proof that a broker/provider is currently connected.
+        source_health = dict(health)
+        for source_id in sorted(used_source_ids):
+            try:
+                source = registry.get(source_id)
+            except GFIMACError:
+                source_health[source_id] = "SOURCE_NOT_REGISTERED"
+                continue
+            if source.status is not SourceStatus.REVIEWED:
+                source_health[source_id] = "SOURCE_NOT_REVIEWED"
+                continue
+            if not any(
+                opportunity.instrument_id in source.coverage
+                for opportunity in rows
+                if any(
+                    source_id in evidence.source_ids
+                    for evidence in (
+                        tuple(opportunity.supporting_evidence)
+                        + tuple(opportunity.contradictory_evidence)
+                    )
+                )
+            ):
+                source_health[source_id] = "SOURCE_SCOPE_MISMATCH"
+
+        report = rank_research_opportunities(
+            rows,
+            contexts_by_opportunity=contexts_by_opportunity,
+            now_utc=now_utc,
+            trigger_confirmations=trigger_confirmations,
+            source_health_state_by_id=source_health,
+            **rank_options,
+        )
+        if report.human_review_required is not True or report.execution_allowed is not False:
+            raise IntegratedStoreError("research_ranking_execution_authority_invalid")
+
+        source_revisions = tuple(
+            (source_id, revisions[source_id])
+            for source_id in sorted(used_source_ids)
+            if source_id in revisions
+        )
+        source_health_states = tuple(
+            (source_id, source_health.get(source_id, "SOURCE_HEALTH_MISSING"))
+            for source_id in sorted(used_source_ids)
+        )
+        payload = {
+            "schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
+            "run_id": event_id,
+            "as_of_utc": report.as_of_utc,
+            "opportunity_count": len(rows),
+            "context_count": len(contexts_by_opportunity),
+            "source_revisions": [list(row) for row in source_revisions],
+            "source_health_states": [list(row) for row in source_health_states],
+            "evidence_ids": sorted({
+                evidence.evidence_id
+                for opportunity in rows
+                for evidence in (
+                    tuple(opportunity.supporting_evidence)
+                    + tuple(opportunity.contradictory_evidence)
+                )
+            }),
+            "opportunities": [
+                asdict(opportunity) for opportunity in rows
+            ],
+            "contexts_by_opportunity": {
+                opportunity_id: asdict(context)
+                for opportunity_id, context in sorted(contexts_by_opportunity.items())
+            },
+            "report": asdict(report),
+            "human_review_required": True,
+            "execution_allowed": False,
+            "actor_ref_is_authenticated": False,
+        }
+        try:
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise IntegratedStoreError(
+                "research_ranking_payload_not_finite_json"
+            ) from exc
+
+        event = self.phase3.append(
+            event_id=event_id,
+            event_type="analysis_run",
+            subject_id=event_id,
+            actor_ref=actor_ref,
+            recorded_at_utc=now_utc,
+            idempotency_key=idempotency_key,
+            payload=payload,
+        )
+        if not self.verify():
+            raise IntegratedStoreError(
+                "integrated_journal_integrity_failed_after_research_ranking"
+            )
+        return PersistedResearchRankingResult(
+            report=report,
+            event=event,
+            source_revisions=source_revisions,
+            source_health_states=source_health_states,
+        )
 
     def validate_provider_batch(self, batch, *, request):
         """Validate a normalized batch against the exact registered source revision."""
