@@ -593,6 +593,31 @@ class MGXIntegratedStore:
         )
         return batches
 
+    def list_research_gate_decisions_page(
+        self, *, after_sequence: int = 0, limit: int = 100,
+    ):
+        """Return persisted research-gate decisions with canonical journal cursors."""
+        if (isinstance(after_sequence, bool) or not isinstance(after_sequence, int)
+                or after_sequence < 0):
+            raise IntegratedStoreError("after_sequence_must_be_nonnegative_integer")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 999:
+            raise IntegratedStoreError("limit_out_of_range")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        lookahead = self.phase3.list_events(
+            after_sequence=after_sequence, limit=limit + 1,
+        )
+        has_more = len(lookahead) > limit
+        journal_page = lookahead[:limit]
+        next_after_sequence = (
+            journal_page[-1].sequence if journal_page else after_sequence
+        )
+        decisions = tuple(
+            event for event in journal_page
+            if event.event_type == "research_gate_decision"
+        )
+        return decisions, next_after_sequence, has_more
+
     def load_provider_records(
         self, *, as_of_utc: str, after_sequence: int = 0, page_size: int = 500,
     ):
