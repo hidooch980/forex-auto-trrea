@@ -201,6 +201,8 @@ class MGXIntegratedStore:
                             rules_source_failures.append("prop_rules_firm_scope_mismatch:" + rules_source_id)
                         if rules_source.official_url != context.rules.official_source_url:
                             rules_source_failures.append("prop_rules_official_url_mismatch:" + rules_source_id)
+                        if rules_source.reviewed_at_utc != context.rules.retrieved_at_utc:
+                            rules_source_failures.append("prop_rules_review_timestamp_mismatch:" + rules_source_id)
                     if rules_state != "RECENT_SUCCESS_REPORTED":
                         rules_source_failures.append("prop_rules_source_health_not_recent_success:" + rules_source_id)
 
