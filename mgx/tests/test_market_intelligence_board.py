@@ -34,7 +34,7 @@ def snapshot(symbol, category, rows, *, categories=None, status="VALID"):
         record_ids=ids, records=tuple(rows),
         source_ids=tuple(sorted({row.source_id for row in rows})),
         source_revisions=(), source_health_states=(), fusion=fusion,
-        disposition="READY_FOR_ANALYST_ASSEMBLY",
+        disposition="READY_FOR_ANALYST_ASSEMBLY", reasons=(),
     )
 
 
