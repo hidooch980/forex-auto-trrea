@@ -74,15 +74,18 @@ def strategy_validation_report():
     )
 
 
-def packet():
-    return ResearchPacket(
+def packet(**changes):
+    values = dict(
         packet_id="research-packet-1", instrument_id="EURUSD", timeframe="M5",
         as_of_utc="2026-12-05T00:00:00Z", source_ids=("market-feed",),
         evidence_ids=("market-evidence-1",), dataset_hash="a" * 64,
         data_quality="PASS", cost_model_complete=True, strategy_validation="PASS",
         risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
         proposer_identity_id="researcher", adversarial_review_complete=True,
+        strategy_validation_hash=strategy_validation_report().report_hash,
     )
+    values.update(changes)
+    return ResearchPacket(**values)
 
 
 def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
