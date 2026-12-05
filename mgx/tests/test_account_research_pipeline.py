@@ -178,6 +178,7 @@ def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
         max_age, 90,
         trade_request=(trade_request if trade_request is not None else
                        account_trade_request() if include_trade_request else None),
+        rules_source_ids=("prop-rules-feed",),
     )
 
 
@@ -205,10 +206,41 @@ def register_account_source(store, *, source_id="account-feed",
     )
 
 
+def register_prop_rules_source(store, *, source_id="prop-rules-feed",
+                               outcome=ObservationOutcome.SUCCESS,
+                               official_url="https://official.example/rules",
+                               coverage=("Example Prop",)):
+    source = SourceContract(
+        source_id, "Example Prop Official Rules", "OFFICIAL_PROP_RULES",
+        official_url, ("prop_rules",), "official prop firm rule terms",
+        CostClass.FREE, "manual official rule review cadence: 24 hours",
+        coverage, "none", 86400,
+        SourceStatus.REVIEWED, "2026-12-04T20:00:00Z",
+    )
+    store.sources.register(
+        source, event_id=f"{source_id}-register",
+        actor_ref="test-operator", recorded_at_utc="2026-12-04T23:59:50Z",
+        idempotency_key=f"{source_id}-register",
+    )
+    store.sources.observe(
+        source_id=source_id, outcome=outcome,
+        observed_at_utc="2026-12-04T23:59:55Z", latency_ms=50,
+        event_id=f"{source_id}-health", actor_ref="test-operator",
+        recorded_at_utc="2026-12-04T23:59:56Z",
+        idempotency_key=f"{source_id}-health",
+    )
+
+
+def register_all_account_sources(store, *, account_outcome=ObservationOutcome.SUCCESS,
+                                 rules_outcome=ObservationOutcome.SUCCESS):
+    register_account_source(store, outcome=account_outcome)
+    register_prop_rules_source(store, outcome=rules_outcome)
+
+
 def run_integrated_account_pipeline(context):
     with tempfile.TemporaryDirectory() as tmp:
         store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
-        register_account_source(store)
+        register_all_account_sources(store)
         with patch.object(store, "scan_opportunities", return_value=scan()):
             report = store.evaluate_account_research_pipeline(
                 (opportunity(),), now_utc="2026-12-05T00:00:00Z",
@@ -303,7 +335,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
     def test_failed_operator_reported_account_source_health_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
-            register_account_source(store, outcome=ObservationOutcome.FAILURE)
+            register_all_account_sources(store, account_outcome=ObservationOutcome.FAILURE)
             with patch.object(store, "scan_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
@@ -321,7 +353,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
     def test_integrated_store_exposes_mandatory_account_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
-            register_account_source(store)
+            register_all_account_sources(store)
             with patch.object(store, "scan_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
