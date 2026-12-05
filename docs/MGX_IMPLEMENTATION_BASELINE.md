@@ -102,3 +102,11 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - One report is one atomic journal append; caller-supplied event/idempotency IDs provide replay protection. The integrated journal is verified before and after persistence.
 - Fail-closed results with missing or malformed account evidence are persisted with explicit null/empty fields, not silently omitted. General research reports without Account Survival evaluation are rejected by this persistence API.
 - `actor_ref` is attribution only. The SQLite hash chain and append-only triggers are locally tamper-evident, not independently anchored or immutable against a privileged filesystem owner. External protected backup, signed identity and independent hash anchoring remain open.
+
+
+## Account source registry binding (PR39)
+
+- Strict account research now resolves each account source against one verified point-in-time `gfimac_snapshot_details()` result from the persistent registry.
+- Every source must be registered, `REVIEWED`, include the `account_snapshot` data category, cover the exact account ID, and have `RECENT_SUCCESS_REPORTED` state at the research run's as-of instant.
+- The exact source revision and caller-reported health state are included in the report and persisted account audit event. Missing/unreviewed/out-of-scope/stale/failed source states fail closed.
+- The health result is operator-reported, not a network probe or proof of a live broker connection. Source review metadata is declarative; no provider adapter or authentication is implied.

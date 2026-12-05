@@ -126,7 +126,55 @@ class MGXIntegratedStore:
         precede the financial research disposition. No pre-trade proposal or
         order is constructed and execution authority remains disabled.
         """
-        from mgx.research_pipeline import evaluate_research_pipeline
+        from dataclasses import replace
+        from collections.abc import Mapping
+        from mgx.gfimac import GFIMACError, SourceStatus
+        from mgx.research_pipeline import AccountRiskContext, evaluate_research_pipeline
+
+        if not isinstance(account_risk_contexts, Mapping):
+            raise IntegratedStoreError("account_risk_contexts_must_be_mapping")
+        registry, health, revisions = self.gfimac_snapshot_details(as_of_utc=now_utc)
+        verified_contexts = {}
+        for opportunity_id, context in account_risk_contexts.items():
+            if not isinstance(context, AccountRiskContext):
+                verified_contexts[opportunity_id] = context
+                continue
+            try:
+                context.validate()
+            except (TypeError, ValueError):
+                verified_contexts[opportunity_id] = context
+                continue
+
+            source_revisions = []
+            source_health_states = []
+            source_failures = []
+            for source_id in context.source_ids:
+                try:
+                    source = registry.get(source_id)
+                except GFIMACError:
+                    source_health_states.append((source_id, "SOURCE_NOT_REGISTERED"))
+                    source_failures.append("account_source_not_registered:" + source_id)
+                    continue
+                revision = revisions.get(source_id)
+                state = health.get(source_id, "SOURCE_HEALTH_MISSING")
+                if revision is not None:
+                    source_revisions.append((source_id, revision))
+                source_health_states.append((source_id, state))
+                if source.status is not SourceStatus.REVIEWED:
+                    source_failures.append("account_source_not_reviewed:" + source_id)
+                if "account_snapshot" not in source.data_categories:
+                    source_failures.append("account_snapshot_category_missing:" + source_id)
+                if context.profile.account_id not in source.coverage:
+                    source_failures.append("account_source_scope_mismatch:" + source_id)
+                if state != "RECENT_SUCCESS_REPORTED":
+                    source_failures.append("account_source_health_not_recent_success:" + source_id)
+
+            verified_contexts[opportunity_id] = replace(
+                context,
+                source_revisions=tuple(source_revisions),
+                source_health_states=tuple(source_health_states),
+                source_validation_reasons=tuple(sorted(set(source_failures))),
+            )
 
         rows = tuple(opportunities)
         scan_report = self.scan_opportunities(
@@ -138,7 +186,7 @@ class MGXIntegratedStore:
             scan_report, rows,
             fusion_by_opportunity_id=fusion_by_opportunity_id,
             research_packets_by_opportunity_id=research_packets_by_opportunity_id,
-            account_risk_contexts=account_risk_contexts,
+            account_risk_contexts=verified_contexts,
             require_account_context=True,
         )
 
@@ -178,6 +226,9 @@ class MGXIntegratedStore:
                     "source_ids": list(account.source_ids),
                     "evidence_ids": list(account.evidence_ids),
                     "dataset_hash": account.dataset_hash,
+                    "source_revisions": [list(row) for row in account.source_revisions],
+                    "source_health_states": [list(row) for row in account.source_health_states],
+                    "source_validation_reasons": list(account.source_validation_reasons),
                     "twin": asdict(account.twin) if account.twin is not None else None,
                     "guard": asdict(account.guard) if account.guard is not None else None,
                 },

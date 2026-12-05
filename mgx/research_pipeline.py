@@ -47,6 +47,9 @@ class AccountRiskContext:
     dataset_hash: str
     max_snapshot_age_seconds: int = 30
     max_rules_age_days: int = 90
+    source_revisions: tuple[tuple[str, int], ...] = ()
+    source_health_states: tuple[tuple[str, str], ...] = ()
+    source_validation_reasons: tuple[str, ...] = ()
 
     def validate(self) -> None:
         if not isinstance(self.profile, AccountProfile) or not isinstance(self.snapshot, AccountSnapshot):
@@ -72,6 +75,27 @@ class AccountRiskContext:
                 or not isinstance(self.max_rules_age_days, int)
                 or self.max_rules_age_days < 0):
             raise AccountGuardError("max_rules_age_days_invalid")
+        if not isinstance(self.source_revisions, tuple) or any(
+            not isinstance(row, tuple) or len(row) != 2
+            or not isinstance(row[0], str) or not row[0].strip()
+            or isinstance(row[1], bool) or not isinstance(row[1], int) or row[1] < 1
+            for row in self.source_revisions
+        ):
+            raise AccountGuardError("account_source_revisions_invalid")
+        if len({row[0] for row in self.source_revisions}) != len(self.source_revisions):
+            raise AccountGuardError("account_source_revisions_duplicate")
+        if not isinstance(self.source_health_states, tuple) or any(
+            not isinstance(row, tuple) or len(row) != 2
+            or not isinstance(row[0], str) or not row[0].strip()
+            or not isinstance(row[1], str) or not row[1].strip()
+            for row in self.source_health_states
+        ):
+            raise AccountGuardError("account_source_health_states_invalid")
+        if not isinstance(self.source_validation_reasons, tuple) or any(
+            not isinstance(reason, str) or not reason.strip()
+            for reason in self.source_validation_reasons
+        ):
+            raise AccountGuardError("account_source_validation_reasons_invalid")
 
 
 @dataclass(frozen=True)
@@ -83,6 +107,9 @@ class AccountRiskEvaluation:
     source_ids: tuple[str, ...]
     evidence_ids: tuple[str, ...]
     dataset_hash: str | None
+    source_revisions: tuple[tuple[str, int], ...] = ()
+    source_health_states: tuple[tuple[str, str], ...] = ()
+    source_validation_reasons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -111,6 +138,17 @@ def _evaluate_account_context(opportunity_id: str, context: object) -> tuple[Acc
                 _blocked(ResearchDisposition.INSUFFICIENT_DATA, "account_risk_context_missing_or_invalid"))
     try:
         context.validate()
+        if context.source_validation_reasons:
+            evaluation = AccountRiskEvaluation(
+                opportunity_id, context.profile.account_id, None, None,
+                context.source_ids, context.evidence_ids, context.dataset_hash,
+                context.source_revisions, context.source_health_states,
+                context.source_validation_reasons,
+            )
+            return evaluation, _blocked(
+                ResearchDisposition.INSUFFICIENT_DATA,
+                "account_source_registry_or_health_gate_failed",
+            )
         twin, guard = evaluate_account(
             context.profile, context.snapshot, rules=context.rules,
             positions=context.positions,
@@ -126,6 +164,8 @@ def _evaluate_account_context(opportunity_id: str, context: object) -> tuple[Acc
     evaluation = AccountRiskEvaluation(
         opportunity_id, context.profile.account_id, twin, guard,
         context.source_ids, context.evidence_ids, context.dataset_hash,
+        context.source_revisions, context.source_health_states,
+        context.source_validation_reasons,
     )
     if guard.blockers or guard.compliance_status != "PASS" and guard.compliance_status != "PASS_VERIFIED_RULESET":
         reasons = tuple("account_guard:" + value for value in guard.blockers) or ("account_guard_not_pass",)

@@ -56,6 +56,12 @@ Missing, malformed, stale, future-dated, unhealthy, unverified-rule or drawdown/
 
 This integration deliberately does not call `TradePermissionGateway` because the research pipeline has no `TradeProposal` and must not invent an order request. No broker snapshot is fetched, no account connection is implied, no position size is approved, and no order is sent. The account context is caller-supplied and its source truth remains externally unverified. Every output remains human-review-only with `execution_allowed=False`.
 
+## Account source registry and health gate
+
+The strict IntegratedStore entrypoint also resolves each account-state source against one verified point-in-time source-registry snapshot. Every account source must be registered, in `REVIEWED` status, declare the `account_snapshot` category, explicitly cover the profile's account ID, and have a `RECENT_SUCCESS_REPORTED` health state at the requested evaluation instant. Exact source revision numbers and health states are carried into the AccountRiskEvaluation and durable audit event. Missing, disabled, unreviewed, out-of-scope, stale or failed sources are insufficient data and cannot pass.
+
+Important: `RECENT_SUCCESS_REPORTED` is an operator-reported observation in this offline system, not an authenticated provider probe or proof of a live broker connection. Registry review is also declarative. The gate strengthens provenance and point-in-time consistency but does not independently verify account-data truth.
+
 ## Immutable account decision audit
 
 `MGXIntegratedStore.persist_account_research_report()` appends one complete account-aware report as a single `account_guard_decision` event in the canonical Phase 3 journal. The payload retains each opportunity disposition, reasons, account identity when available, account source/evidence IDs, account dataset hash, and the Account Twin / GuardResult snapshot. The append is idempotent by caller-supplied event and idempotency IDs, and the integrated journal is verified before and after append.
