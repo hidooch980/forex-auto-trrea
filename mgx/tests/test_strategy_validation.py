@@ -6,7 +6,7 @@ from dataclasses import replace
 from mgx.strategy_validation import (
     StrategyTradeResult, ValidationDisposition, ValidationPolicy,
     WalkForwardFold, StrategyValidationError, assert_no_execution_authority,
-    validate_strategy,
+    validate_strategy, verify_strategy_validation_report,
 )
 
 
@@ -130,6 +130,16 @@ class StrategyValidationTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(StrategyValidationError, "overflow"):
             validate(folds=(bad_fold,))
+
+    def test_report_integrity_detects_modified_or_malformed_payload(self):
+        report = validate()
+        self.assertTrue(verify_strategy_validation_report(report))
+        self.assertFalse(verify_strategy_validation_report(
+            replace(report, reasons=("modified",))
+        ))
+        self.assertFalse(verify_strategy_validation_report(
+            replace(report, report_hash="not-a-hash")
+        ))
 
     def test_future_exit_after_validation_asof_is_rejected(self):
         with self.assertRaisesRegex(StrategyValidationError, "validation_as_of_precedes_dataset_data"):
