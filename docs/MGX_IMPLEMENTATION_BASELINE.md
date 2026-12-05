@@ -158,3 +158,23 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - Each response exposes `next_after_sequence` and exact `has_more`, determined by a one-event look-ahead; a page with no market batches can still advance the journal cursor. The API page limit is 1–999 to preserve the look-ahead bound.
 - Compatibility wrapper `list_provider_batches()` remains available for existing internal callers.
 - Regression tests interleave non-market events before and after a market batch and verify every page boundary.
+
+
+## Persisted evidence intake and MIEDS opportunity assembly (PR47/next stack)
+
+- `mgx/persisted_evidence_intake.py` selects point-in-time journal-persisted
+  records by explicit symbol, asset class, market scope and categories; source
+  registry, health and revision come from one store-owned snapshot. GFIMAC
+  fusion is invoked through `MGXIntegratedStore.fuse_evidence`, which owns
+  source-health inputs. It does not accept caller-supplied raw records.
+- `mgx/mieds_opportunity_builder.py` binds an analyst-authored hypothesis to
+  accepted record IDs, reconstructs supporting and counter-evidence from
+  persisted records, requires an explicit IANA session calendar, and calls the
+  store-owned MIEDS scanner.
+- These components do not derive missing prices, create automatic strategy
+  scores, or grant execution authority. The caller still supplies the
+  hypothesis, entry map, score, risk/prop states and trigger confirmation.
+- `READY_FOR_ANALYST_ASSEMBLY` and `CANDIDATE_FOR_HUMAN_REVIEW` are research
+  states only. Human review remains mandatory; execution remains denied.
+- No live data provider, scheduler, broker/account connection, external
+  identity, external backup, or MT5 terminal validation is implied.
