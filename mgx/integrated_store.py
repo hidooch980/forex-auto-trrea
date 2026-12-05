@@ -105,10 +105,21 @@ class MGXIntegratedStore:
     def evaluate_research_pipeline(
         self, opportunities, *, now_utc: str, trigger_confirmations,
         fusion_by_opportunity_id, research_packets_by_opportunity_id,
+        strategy_validation_reports=None, pre_trade_council_envelopes=None,
         **scan_options,
     ):
-        """Run store-gated MIEDS discovery and the canonical human-review gate."""
+        """Run store-gated discovery with mandatory typed strategy and council reviews."""
+        from collections.abc import Mapping
         from mgx.research_pipeline import evaluate_research_pipeline
+
+        if strategy_validation_reports is None:
+            strategy_validation_reports = {}
+        if pre_trade_council_envelopes is None:
+            pre_trade_council_envelopes = {}
+        if not isinstance(strategy_validation_reports, Mapping):
+            raise IntegratedStoreError("strategy_validation_reports_must_be_mapping")
+        if not isinstance(pre_trade_council_envelopes, Mapping):
+            raise IntegratedStoreError("pre_trade_council_envelopes_must_be_mapping")
 
         rows = tuple(opportunities)
         scan_report = self.scan_opportunities(
@@ -120,7 +131,146 @@ class MGXIntegratedStore:
             scan_report, rows,
             fusion_by_opportunity_id=fusion_by_opportunity_id,
             research_packets_by_opportunity_id=research_packets_by_opportunity_id,
+            strategy_validation_reports=strategy_validation_reports,
+            require_strategy_validation=True,
+            pre_trade_council_envelopes=pre_trade_council_envelopes,
+            require_pre_trade_council=True,
         )
+
+    def persist_research_pipeline_report(
+        self, report, *, actor_ref: str, recorded_at_utc: str,
+        event_id: str, idempotency_key: str, ranking_event_id: str | None = None,
+    ):
+        """Append one idempotent audit event for a non-executing research gate report.
+
+        Caller attribution is not authenticated identity. READY_FOR_HUMAN_REVIEW
+        entries must carry verified strategy and council reports; blocked entries
+        may be recorded without them so fail-closed outcomes remain auditable.
+        """
+        from mgx.financial_intelligence_architecture import (
+            ResearchDisposition, assert_no_execution_authority,
+        )
+        from mgx.research_pipeline import ResearchPipelineReport
+        from mgx.strategy_validation import (
+            StrategyValidationReport, ValidationDisposition,
+            assert_no_execution_authority as assert_no_strategy_execution_authority,
+            verify_strategy_validation_report,
+        )
+        from mgx.pre_trade_council import (
+            PreTradeCouncilEnvelope, CouncilStatus,
+            verify_pre_trade_council_envelope,
+        )
+
+        if not isinstance(report, ResearchPipelineReport):
+            raise IntegratedStoreError("research_pipeline_report_required")
+        if report.human_approval_required is not True or report.execution_allowed is not False:
+            raise IntegratedStoreError("research_pipeline_report_execution_authority_invalid")
+        if not isinstance(report.evaluations, tuple):
+            raise IntegratedStoreError("research_pipeline_evaluations_must_be_tuple")
+
+        evaluations = []
+        for item in report.evaluations:
+            assert_no_execution_authority(item.gate_result)
+            strategy = item.strategy_validation
+            council = item.pre_trade_council
+            if strategy is not None:
+                if not isinstance(strategy, StrategyValidationReport):
+                    raise IntegratedStoreError("strategy_validation_report_type_invalid")
+                assert_no_strategy_execution_authority(strategy)
+                if not verify_strategy_validation_report(strategy):
+                    raise IntegratedStoreError("strategy_validation_report_integrity_invalid")
+            if council is not None:
+                if not isinstance(council, PreTradeCouncilEnvelope):
+                    raise IntegratedStoreError("pre_trade_council_envelope_type_invalid")
+                if not verify_pre_trade_council_envelope(council):
+                    raise IntegratedStoreError("pre_trade_council_envelope_integrity_invalid")
+
+            if item.gate_result.disposition is ResearchDisposition.READY_FOR_HUMAN_REVIEW:
+                if (strategy is not None
+                        and strategy.disposition is not ValidationDisposition.PASS_FOR_HUMAN_REVIEW):
+                    raise IntegratedStoreError("ready_research_strategy_validation_not_passed")
+                if strategy is None or council is None:
+                    raise IntegratedStoreError("ready_research_requires_strategy_and_council_reports")
+                if (council.proposal.proposal_id != item.opportunity_id
+                        or strategy.instrument_id != council.proposal.instrument_id
+                        or strategy.as_of_utc != council.proposal.as_of_utc
+                        or council.result.status is not CouncilStatus.READY_FOR_HUMAN_REVIEW):
+                    raise IntegratedStoreError("ready_research_report_identity_mismatch")
+
+            account = item.account_risk
+            evaluations.append({
+                "opportunity_id": item.opportunity_id,
+                "scan_disposition": item.scan_disposition,
+                "research_disposition": item.gate_result.disposition.value,
+                "reasons": list(item.gate_result.reasons),
+                "human_approval_required": item.gate_result.human_approval_required,
+                "execution_allowed": item.gate_result.execution_allowed,
+                "strategy_validation": ({
+                    "report_hash": strategy.report_hash,
+                    "strategy_id": strategy.strategy_id,
+                    "instrument_id": strategy.instrument_id,
+                    "as_of_utc": strategy.as_of_utc,
+                    "disposition": strategy.disposition.value,
+                    "dataset_manifest_hash": strategy.dataset_manifest_hash,
+                    "dataset_ids": list(strategy.dataset_ids),
+                    "source_ids": list(strategy.source_ids),
+                    "evidence_ids": list(strategy.evidence_ids),
+                } if strategy is not None else None),
+                "pre_trade_council": ({
+                    "report_hash": council.report_hash,
+                    "proposal_id": council.proposal.proposal_id,
+                    "instrument_id": council.proposal.instrument_id,
+                    "side": council.proposal.side.value,
+                    "timeframe": council.proposal.timeframe,
+                    "as_of_utc": council.proposal.as_of_utc,
+                    "dataset_hash": council.proposal.dataset_hash,
+                    "source_ids": list(council.proposal.source_ids),
+                    "evidence_ids": list(council.proposal.evidence_ids),
+                    "status": council.result.status.value,
+                } if council is not None else None),
+                "account_risk": ({
+                    "account_id": account.account_id,
+                    "dataset_hash": account.dataset_hash,
+                    "source_ids": list(account.source_ids),
+                    "evidence_ids": list(account.evidence_ids),
+                    "guard_status": account.guard.compliance_status if account.guard else None,
+                    "guard_blockers": list(account.guard.blockers) if account.guard else [],
+                    "permission_status": (
+                        account.permission_decision.status.value
+                        if account.permission_decision else None
+                    ),
+                } if account is not None else None),
+            })
+
+        has_ready_decision = any(
+            item.gate_result.disposition is ResearchDisposition.READY_FOR_HUMAN_REVIEW
+            for item in report.evaluations
+        )
+        if ranking_event_id is None and has_ready_decision:
+            raise IntegratedStoreError("ready_research_requires_ranking_event_reference")
+        ranking_reference = (
+            self._resolve_research_ranking_reference(ranking_event_id, evaluations)
+            if ranking_event_id is not None else None
+        )
+        payload = {
+            "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
+            "evaluation_count": len(evaluations),
+            "human_approval_required": True,
+            "execution_allowed": False,
+            "ranking_reference": ranking_reference,
+            "evaluations": evaluations,
+        }
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed")
+        event = self.phase3.append(
+            event_id=event_id, event_type="research_gate_decision",
+            subject_id=event_id, actor_ref=actor_ref,
+            recorded_at_utc=recorded_at_utc,
+            idempotency_key=idempotency_key, payload=payload,
+        )
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed_after_append")
+        return event
 
     def evaluate_account_research_pipeline(
         self, opportunities, *, now_utc: str, trigger_confirmations,
@@ -622,6 +772,105 @@ class MGXIntegratedStore:
             after_sequence=after_sequence, limit=limit,
         )
         return batches
+
+    def _resolve_research_ranking_reference(self, ranking_event_id, evaluation_rows):
+        """Validate an immutable analysis_run reference and exact opportunity identity."""
+        if not isinstance(ranking_event_id, str) or not ranking_event_id.strip():
+            raise IntegratedStoreError("research_ranking_event_id_required")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        try:
+            event = self.phase3.get_event(ranking_event_id)
+        except Phase3StoreError as exc:
+            raise IntegratedStoreError("research_ranking_event_lookup_failed") from exc
+        if event is None:
+            raise IntegratedStoreError("research_ranking_event_not_found")
+        payload = event.payload
+        if (event.event_type != "analysis_run"
+                or event.event_id != ranking_event_id
+                or event.subject_id != ranking_event_id
+                or payload.get("schema_version") != "MGX_RESEARCH_OPPORTUNITY_RANKING_V1"
+                or payload.get("run_id") != ranking_event_id
+                or payload.get("human_review_required") is not True
+                or payload.get("execution_allowed") is not False):
+            raise IntegratedStoreError("research_ranking_event_invalid")
+        opportunities = payload.get("opportunities")
+        if not isinstance(opportunities, list):
+            raise IntegratedStoreError("research_ranking_opportunity_manifest_invalid")
+        by_id = {}
+        for opportunity in opportunities:
+            if not isinstance(opportunity, dict):
+                raise IntegratedStoreError("research_ranking_opportunity_manifest_invalid")
+            opportunity_id = opportunity.get("opportunity_id")
+            if not isinstance(opportunity_id, str) or not opportunity_id.strip():
+                raise IntegratedStoreError("research_ranking_opportunity_manifest_invalid")
+            if opportunity_id in by_id:
+                raise IntegratedStoreError("research_ranking_opportunity_manifest_duplicate")
+            by_id[opportunity_id] = opportunity
+        for row in evaluation_rows:
+            if not isinstance(row, dict):
+                raise IntegratedStoreError("research_gate_evaluation_invalid")
+            opportunity = by_id.get(row.get("opportunity_id"))
+            if opportunity is None:
+                raise IntegratedStoreError("research_ranking_opportunity_reference_mismatch")
+            strategy = row.get("strategy_validation")
+            if strategy is not None:
+                if (not isinstance(strategy, dict)
+                        or strategy.get("strategy_id") != opportunity.get("strategy_id")
+                        or strategy.get("instrument_id") != opportunity.get("instrument_id")
+                        or strategy.get("as_of_utc") != opportunity.get("as_of_utc")):
+                    raise IntegratedStoreError("research_ranking_strategy_reference_mismatch")
+            council = row.get("pre_trade_council")
+            if council is not None:
+                if (not isinstance(council, dict)
+                        or council.get("proposal_id") != opportunity.get("opportunity_id")
+                        or council.get("instrument_id") != opportunity.get("instrument_id")
+                        or council.get("as_of_utc") != opportunity.get("as_of_utc")):
+                    raise IntegratedStoreError("research_ranking_council_reference_mismatch")
+        return {
+            "event_id": event.event_id,
+            "event_type": event.event_type,
+            "sequence": event.sequence,
+            "event_hash": event.event_hash,
+        }
+
+    def list_research_gate_decisions_page(
+        self, *, after_sequence: int = 0, limit: int = 100,
+    ):
+        """Return persisted research-gate decisions with canonical journal cursors."""
+        if (isinstance(after_sequence, bool) or not isinstance(after_sequence, int)
+                or after_sequence < 0):
+            raise IntegratedStoreError("after_sequence_must_be_nonnegative_integer")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 999:
+            raise IntegratedStoreError("limit_out_of_range")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        lookahead = self.phase3.list_events(
+            after_sequence=after_sequence, limit=limit + 1,
+        )
+        has_more = len(lookahead) > limit
+        journal_page = lookahead[:limit]
+        next_after_sequence = (
+            journal_page[-1].sequence if journal_page else after_sequence
+        )
+        decisions = tuple(
+            event for event in journal_page
+            if event.event_type == "research_gate_decision"
+        )
+        for decision in decisions:
+            ranking_reference = decision.payload.get("ranking_reference")
+            if ranking_reference is not None:
+                if not isinstance(ranking_reference, dict):
+                    raise IntegratedStoreError("research_ranking_reference_invalid")
+                expected = self._resolve_research_ranking_reference(
+                    ranking_reference.get("event_id"),
+                    decision.payload.get("evaluations", []),
+                )
+                if expected["sequence"] >= decision.sequence:
+                    raise IntegratedStoreError("research_ranking_reference_not_prior_to_decision")
+                if ranking_reference != expected:
+                    raise IntegratedStoreError("research_ranking_reference_integrity_mismatch")
+        return decisions, next_after_sequence, has_more
 
     def load_provider_records(
         self, *, as_of_utc: str, after_sequence: int = 0, page_size: int = 500,

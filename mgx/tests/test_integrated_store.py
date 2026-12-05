@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
-from mgx.financial_intelligence_architecture import ResearchPacket, ResearchDisposition
+from mgx.financial_intelligence_architecture import (
+    ResearchPacket, ResearchDisposition, ResearchGateResult,
+)
 from mgx.gfimac import CostClass, FusionResult, SourceContract, SourceStatus
 from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScore,
     build_entry_map,
 )
 from mgx.source_health import ObservationOutcome
+from mgx.strategy_validation import StrategyValidationReport, ValidationDisposition
 from mgx.integrated_store import (
     IntegratedStoreError,
     MGXIntegratedStore,
@@ -116,7 +121,7 @@ class IntegratedStoreTests(unittest.TestCase):
             "CANDIDATE_FOR_HUMAN_REVIEW",
         )
 
-    def test_integrated_store_routes_candidate_through_gfimac_and_financial_gate(self):
+    def test_integrated_store_blocks_candidate_without_typed_strategy_and_council_reviews(self):
         entry = build_entry_map(
             side="BUY", entry_low=1.1, entry_high=1.101,
             ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
@@ -144,6 +149,7 @@ class IntegratedStoreTests(unittest.TestCase):
             cost_model_complete=True, strategy_validation="PASS",
             risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
             proposer_identity_id="researcher", adversarial_review_complete=True,
+            strategy_validation_hash="b" * 64, pre_trade_council_hash="c" * 64,
         )
         report = self.store.evaluate_research_pipeline(
             (candidate,), now_utc="2026-12-05T00:00:30Z",
@@ -160,10 +166,260 @@ class IntegratedStoreTests(unittest.TestCase):
         self.assertEqual(len(report.evaluations), 1)
         self.assertEqual(
             report.evaluations[0].gate_result.disposition,
-            ResearchDisposition.READY_FOR_HUMAN_REVIEW,
+            ResearchDisposition.INSUFFICIENT_DATA,
+        )
+        self.assertIn(
+            "strategy_validation_report_missing",
+            report.evaluations[0].gate_result.reasons,
         )
         self.assertTrue(report.human_approval_required)
         self.assertFalse(report.execution_allowed)
+
+        self.store.phase3.append(
+            event_id="ranking-run-1", event_type="analysis_run",
+            subject_id="ranking-run-1", actor_ref="test-operator",
+            recorded_at_utc="2026-12-05T00:00:29Z",
+            idempotency_key="ranking-run-1",
+            payload={
+                "schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
+                "run_id": "ranking-run-1",
+                "as_of_utc": "2026-12-05T00:00:30Z",
+                "opportunity_count": 1,
+                "opportunities": [{
+                    "opportunity_id": "integrated-research-candidate",
+                    "instrument_id": "EURUSD",
+                    "strategy_id": "strategy-v1",
+                    "as_of_utc": "2026-12-05T00:00:10Z",
+                }],
+                "human_review_required": True,
+                "execution_allowed": False,
+            },
+        )
+        first = self.store.persist_research_pipeline_report(
+            report, actor_ref="test-operator",
+            recorded_at_utc="2026-12-05T00:00:31Z",
+            event_id="research-gate-run-1",
+            idempotency_key="research-gate-run-1",
+            ranking_event_id="ranking-run-1",
+        )
+        repeated = self.store.persist_research_pipeline_report(
+            report, actor_ref="test-operator",
+            recorded_at_utc="2026-12-05T00:00:31Z",
+            event_id="research-gate-run-1",
+            idempotency_key="research-gate-run-1",
+            ranking_event_id="ranking-run-1",
+        )
+        self.assertEqual(first.payload["ranking_reference"]["event_id"], "ranking-run-1")
+        self.assertEqual(
+            first.payload["ranking_reference"]["event_hash"],
+            self.store.phase3.get_event("ranking-run-1").event_hash,
+        )
+        self.assertEqual(first.event_hash, repeated.event_hash)
+        self.assertEqual(first.event_type, "research_gate_decision")
+        self.assertEqual(first.payload["execution_allowed"], False)
+        self.assertEqual(first.payload["evaluations"][0]["research_disposition"],
+                         ResearchDisposition.INSUFFICIENT_DATA.value)
+        self.assertTrue(self.store.verify())
+
+    def test_research_gate_rejects_mismatched_ranking_event_identity(self):
+        from mgx.research_pipeline import ResearchPipelineReport, ResearchPipelineItem
+        from mgx.financial_intelligence_architecture import ResearchGateResult
+
+        report = ResearchPipelineReport(
+            scan_report=None,
+            evaluations=(ResearchPipelineItem(
+                opportunity_id="candidate-a",
+                scan_disposition="CANDIDATE_FOR_HUMAN_REVIEW",
+                gate_result=ResearchGateResult(
+                    ResearchDisposition.INSUFFICIENT_DATA,
+                    ("test_blocked",),
+                ),
+            ),),
+        )
+        self.store.phase3.append(
+            event_id="ranking-run-wrong", event_type="analysis_run",
+            subject_id="ranking-run-wrong", actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:20Z",
+            idempotency_key="ranking-run-wrong",
+            payload={
+                "schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
+                "run_id": "ranking-run-wrong",
+                "as_of_utc": "2026-12-05T00:00:20Z",
+                "opportunity_count": 1,
+                "opportunities": [{
+                    "opportunity_id": "different-candidate",
+                    "instrument_id": "EURUSD",
+                    "strategy_id": "strategy-v1",
+                    "as_of_utc": "2026-12-05T00:00:10Z",
+                }],
+                "human_review_required": True,
+                "execution_allowed": False,
+            },
+        )
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "research_ranking_opportunity_reference_mismatch",
+        ):
+            self.store.persist_research_pipeline_report(
+                report, actor_ref="test",
+                recorded_at_utc="2026-12-05T00:00:21Z",
+                event_id="gate-run-wrong",
+                idempotency_key="gate-run-wrong",
+                ranking_event_id="ranking-run-wrong",
+            )
+
+    def test_research_gate_replay_rejects_forward_ranking_reference(self):
+        from mgx.research_pipeline import ResearchPipelineReport, ResearchPipelineItem
+        from mgx.financial_intelligence_architecture import ResearchGateResult
+
+        report = ResearchPipelineReport(
+            scan_report=None,
+            evaluations=(ResearchPipelineItem(
+                opportunity_id="candidate-forward",
+                scan_disposition="CANDIDATE_FOR_HUMAN_REVIEW",
+                gate_result=ResearchGateResult(
+                    ResearchDisposition.INSUFFICIENT_DATA,
+                    ("test_blocked",),
+                ),
+            ),),
+        )
+        decision = self.store.phase3.append(
+            event_id="gate-before-ranking",
+            event_type="research_gate_decision",
+            subject_id="gate-before-ranking",
+            actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:20Z",
+            idempotency_key="gate-before-ranking",
+            payload={
+                "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
+                "evaluation_count": 1,
+                "human_approval_required": True,
+                "execution_allowed": False,
+                "ranking_reference": {
+                    "event_id": "ranking-after-gate",
+                    "event_type": "analysis_run",
+                    "sequence": 2,
+                    "event_hash": "0" * 64,
+                },
+                "evaluations": [{
+                    "opportunity_id": "candidate-forward",
+                    "scan_disposition": "CANDIDATE_FOR_HUMAN_REVIEW",
+                    "research_disposition": "INSUFFICIENT_DATA",
+                    "reasons": ["test_blocked"],
+                    "human_approval_required": True,
+                    "execution_allowed": False,
+                    "strategy_validation": None,
+                    "pre_trade_council": None,
+                    "account_risk": None,
+                }],
+            },
+        )
+        self.store.phase3.append(
+            event_id="ranking-after-gate",
+            event_type="analysis_run",
+            subject_id="ranking-after-gate",
+            actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:21Z",
+            idempotency_key="ranking-after-gate",
+            payload={
+                "schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
+                "run_id": "ranking-after-gate",
+                "as_of_utc": "2026-12-05T00:00:19Z",
+                "opportunity_count": 1,
+                "opportunities": [{
+                    "opportunity_id": "candidate-forward",
+                    "instrument_id": "EURUSD",
+                    "strategy_id": "strategy-v1",
+                    "as_of_utc": "2026-12-05T00:00:19Z",
+                }],
+                "human_review_required": True,
+                "execution_allowed": False,
+            },
+        )
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "research_ranking_reference_not_prior_to_decision",
+        ):
+            self.store.list_research_gate_decisions_page(after_sequence=0, limit=100)
+
+    def test_ready_research_report_cannot_be_persisted_without_typed_reviews(self):
+        entry = build_entry_map(
+            side="BUY", entry_low=1.1, entry_high=1.101,
+            ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
+            take_profits=(1.103,), transaction_cost_price=0.0001,
+            setup_expires_at_utc="2026-12-05T01:00:00Z",
+        )
+        evidence = Evidence(
+            "e-feed-a", "price", "source-backed price evidence",
+            ("feed-a",), "2026-12-05T00:00:10Z", "M5", DataVerdict.PASS,
+        )
+        candidate = Opportunity(
+            "ready-without-reviews", "EURUSD", MarketKind.SPOT_FX, "BUY",
+            "strategy-v1", "BREAKOUT", "2026-12-05T00:00:10Z",
+            DataVerdict.PASS, entry,
+            OpportunityScore(85.0, "UNVALIDATED_BASELINE", ()),
+            (evidence,), (), ("close below 1.099",), "BULLISH", "M5",
+            "LOW", "GOOD", "APPROVED", "APPROVED",
+        )
+        packet = ResearchPacket(
+            packet_id="research-packet-2", instrument_id="EURUSD",
+            timeframe="M5", as_of_utc="2026-12-05T00:00:10Z",
+            source_ids=("feed-a",), evidence_ids=("e-feed-a",),
+            dataset_hash="a" * 64, data_quality="PASS",
+            cost_model_complete=True, strategy_validation="PASS",
+            strategy_validation_hash="b" * 64, pre_trade_council_hash="c" * 64,
+            risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
+            proposer_identity_id="researcher", adversarial_review_complete=True,
+        )
+        report = self.store.evaluate_research_pipeline(
+            (candidate,), now_utc="2026-12-05T00:00:30Z",
+            trigger_confirmations={"ready-without-reviews": True},
+            fusion_by_opportunity_id={
+                "ready-without-reviews": FusionResult(("record-2",), (), (), (), "VALID", "a" * 64)
+            },
+            research_packets_by_opportunity_id={"ready-without-reviews": packet},
+        )
+        item = replace(
+            report.evaluations[0],
+            gate_result=ResearchGateResult(ResearchDisposition.READY_FOR_HUMAN_REVIEW, ()),
+        )
+        forged = replace(report, evaluations=(item,))
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "ready_research_requires_strategy_and_council_reports",
+        ):
+            self.store.persist_research_pipeline_report(
+                forged, actor_ref="test-operator",
+                recorded_at_utc="2026-12-05T00:00:31Z",
+                event_id="forged-ready-run",
+                idempotency_key="forged-ready-run",
+            )
+
+        failed_strategy = StrategyValidationReport(
+            strategy_id="strategy-v1",
+            strategy_version_hash="d" * 64,
+            instrument_id="EURUSD",
+            as_of_utc="2026-12-05T00:00:10Z",
+            disposition=ValidationDisposition.REJECT,
+            reasons=("holdout_validation_failed",),
+            fold_count=1,
+            out_of_sample_metrics=(),
+            frozen_holdout_metrics=None,
+            dataset_ids=("dataset-1",),
+            source_ids=("feed-a",),
+            evidence_ids=("e-feed-a",),
+            dataset_manifest_hash="e" * 64,
+            report_hash="f" * 64,
+        )
+        failed_item = replace(item, strategy_validation=failed_strategy)
+        forged_failed_strategy = replace(report, evaluations=(failed_item,))
+        with patch("mgx.strategy_validation.verify_strategy_validation_report", return_value=True):
+            with self.assertRaisesRegex(
+                IntegratedStoreError, "ready_research_strategy_validation_not_passed",
+            ):
+                self.store.persist_research_pipeline_report(
+                    forged_failed_strategy, actor_ref="test-operator",
+                    recorded_at_utc="2026-12-05T00:00:32Z",
+                    event_id="forged-failed-strategy-run",
+                    idempotency_key="forged-failed-strategy-run",
+                )
 
     def test_integrated_research_pipeline_rejects_caller_health_override(self):
         with self.assertRaisesRegex(IntegratedStoreError, "store_managed"):
