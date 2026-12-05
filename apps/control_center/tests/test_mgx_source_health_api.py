@@ -305,10 +305,6 @@ def test_viewer_can_read_redacted_research_gate_audit_decisions(tmp_path, monkey
     assert store.verify()
 
 
-@pytest.mark.parametrize(
-    ("top_level_execution", "row_execution"),
-    ((True, False), (False, True)),
-)
 def test_viewer_research_gate_audit_exposes_verified_ranking_reference(tmp_path, monkeypatch):
     store = install_store(tmp_path, monkeypatch)
     store.phase3.append(
@@ -370,6 +366,10 @@ def test_viewer_research_gate_audit_exposes_verified_ranking_reference(tmp_path,
     }
 
 
+@pytest.mark.parametrize(
+    ("top_level_execution", "row_execution"),
+    ((True, False), (False, True)),
+)
 def test_research_gate_audit_api_rejects_execution_authority_flags(
     tmp_path, monkeypatch, top_level_execution, row_execution,
 ):
