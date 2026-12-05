@@ -418,16 +418,41 @@ class MGXIntegratedStore:
         )
         return ProviderIngestResult(validation, True, event)
 
-    def list_provider_batches(self, *, after_sequence: int = 0, limit: int = 100):
-        """List provider batches only after verifying the canonical journal."""
+    def list_provider_batches_page(
+        self, *, after_sequence: int = 0, limit: int = 100,
+    ):
+        """Return one journal page plus a cursor that includes non-market events.
+
+        Pagination is over the canonical journal sequence, not only filtered
+        market-data events. This prevents a consumer from becoming stuck when
+        a page contains only other MGX event types.
+        """
+        if (isinstance(after_sequence, bool) or not isinstance(after_sequence, int)
+                or after_sequence < 0):
+            raise IntegratedStoreError("after_sequence_must_be_nonnegative_integer")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise IntegratedStoreError("limit_out_of_range")
         if not self.phase3.verify():
             raise IntegratedStoreError("phase3_journal_integrity_failed")
-        return tuple(
-            event for event in self.phase3.list_events(
-                after_sequence=after_sequence, limit=limit,
-            )
+        journal_page = self.phase3.list_events(
+            after_sequence=after_sequence, limit=limit,
+        )
+        next_after_sequence = (
+            journal_page[-1].sequence if journal_page else after_sequence
+        )
+        has_more = len(journal_page) == limit
+        batches = tuple(
+            event for event in journal_page
             if event.event_type == "market_data_batch"
         )
+        return batches, next_after_sequence, has_more
+
+    def list_provider_batches(self, *, after_sequence: int = 0, limit: int = 100):
+        """Backward-compatible filtered view of a single journal page."""
+        batches, _, _ = self.list_provider_batches_page(
+            after_sequence=after_sequence, limit=limit,
+        )
+        return batches
 
     def load_provider_records(
         self, *, as_of_utc: str, after_sequence: int = 0, page_size: int = 500,
