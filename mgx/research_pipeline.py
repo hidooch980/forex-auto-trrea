@@ -524,15 +524,22 @@ def evaluate_research_pipeline(
                 )
                 council_veto = _blocked(mapped, "pre_trade_council_not_ready_for_human_review")
 
+        packet = research_packets_by_opportunity_id.get(scanned.opportunity_id)
         if account_veto is not None:
             result = account_veto
+        elif isinstance(packet, ResearchPacket) and (
+            packet.risk_disposition != "PASS"
+            or (packet.prop_firm_account and packet.prop_compliance_disposition != "PASS")
+        ):
+            # Preserve canonical risk/prop veto precedence even when optional
+            # research-review inputs are absent.
+            result = evaluate_research_gate(packet)
         elif strategy_veto is not None:
             result = strategy_veto
         elif council_veto is not None:
             result = council_veto
         else:
             fusion = fusion_by_opportunity_id.get(scanned.opportunity_id)
-            packet = research_packets_by_opportunity_id.get(scanned.opportunity_id)
             if not isinstance(fusion, FusionResult):
                 result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "gfimac_fusion_result_missing")
             elif fusion.conflicts or fusion.status == "CONFLICTED":
