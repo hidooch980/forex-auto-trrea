@@ -234,5 +234,9 @@ This baseline is the source of truth for distinguishing architecture, source imp
   when typed strategy-validation and pre-trade council envelopes are not
   supplied and verified. Missing review stages fail closed; explicit account,
   risk and prop vetoes retain precedence.
+- Evidence provenance, GFIMAC conflict/missing-data checks and explicit
+  risk/prop vetoes are evaluated before any missing final-review stage is
+  allowed to stop the packet, preserving the existing veto and data-quality
+  precedence.
 - Human approval remains mandatory and execution remains disabled.
 
