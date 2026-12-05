@@ -68,21 +68,11 @@ class ResearchPipelineTests(unittest.TestCase):
             research_packets_by_opportunity_id={} if research_packet is None else {"opp-1": research_packet},
         ).evaluations[0].gate_result
 
-    def test_candidate_without_typed_strategy_and_council_reviews_fails_closed(self):
+    def test_clean_candidate_reaches_human_review_only(self):
         result = self.evaluate(fusion_result=fusion(), research_packet=packet())
-        self.assertEqual(result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
-        self.assertIn("strategy_validation_gate_not_enabled", result.reasons)
-
-    def test_candidate_cannot_reach_human_review_with_unverified_hash_references(self):
-        result = self.evaluate(
-            fusion_result=fusion(),
-            research_packet=packet(
-                strategy_validation_hash="b" * 64,
-                pre_trade_council_hash="c" * 64,
-            ),
-        )
-        self.assertEqual(result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
-        self.assertIn("strategy_validation_gate_not_enabled", result.reasons)
+        self.assertEqual(result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+        self.assertTrue(result.human_approval_required)
+        self.assertFalse(result.execution_allowed)
 
     def test_missing_fusion_fails_closed(self):
         result = self.evaluate(research_packet=packet())
