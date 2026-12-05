@@ -17,6 +17,7 @@ from mgx.market_structure import (
     validate_candles,
 )
 from mgx.persisted_evidence_intake import PersistedEvidenceSnapshot
+from mgx.technical_indicators import TechnicalIndicators, calculate_technical_indicators
 
 
 class MarketIntelligenceBoardError(ValueError):
@@ -71,6 +72,7 @@ class SymbolMarketBrief:
     news_status: str
     technical_status: str
     reasons: tuple[str, ...]
+    indicators: TechnicalIndicators | None = None
     human_review_required: bool = True
     execution_allowed: bool = False
 
@@ -201,8 +203,9 @@ def analyze_symbol_snapshots(
         candles = validate_candles(tuple(item[0] for item in selected))
         pivots = confirmed_pivots(candles, left=pivot_left, right=pivot_right)
         lines = detect_trendlines(candles, left=pivot_left, right=pivot_right)
-    except MarketStructureError as exc:
-        raise MarketIntelligenceBoardError("technical_structure_validation_failed") from exc
+        indicators = calculate_technical_indicators(candles, pivots)
+    except (MarketStructureError, ValueError) as exc:
+        raise MarketIntelligenceBoardError("technical_structure_or_indicator_validation_failed") from exc
     ids = tuple(item[1] for item in selected)
     last_close = candles[-1].close
     levels = []
@@ -274,6 +277,7 @@ def analyze_symbol_snapshots(
         trendlines=trendlines, latest_news=news_items, news_status=news_status,
         technical_status="TECHNICAL_LEVELS_AVAILABLE",
         reasons=() if news_status == "VERIFIED_PERSISTED_NEWS" else (news_status,),
+        indicators=indicators,
     )
 
 
