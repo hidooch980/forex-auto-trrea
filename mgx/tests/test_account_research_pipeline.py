@@ -447,6 +447,20 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     event_id="tampered-account-guard",
                     idempotency_key="tampered-account-guard-idempotency",
                 )
+            wrong_identity = replace(account, account_id="different-account")
+            wrong_identity_report = replace(
+                report,
+                evaluations=(replace(
+                    report.evaluations[0], account_risk=wrong_identity,
+                ),),
+            )
+            with self.assertRaisesRegex(ValueError, "account_guard_ready_evaluation_not_verified"):
+                store.persist_account_research_report(
+                    wrong_identity_report, actor_ref="test-reviewer",
+                    recorded_at_utc="2026-12-05T00:00:10Z",
+                    event_id="wrong-account-guard",
+                    idempotency_key="wrong-account-guard-idempotency",
+                )
             self.assertEqual(store.phase3.count, 0)
             self.assertTrue(store.verify())
 
