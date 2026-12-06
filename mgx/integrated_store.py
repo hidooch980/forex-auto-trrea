@@ -771,6 +771,11 @@ class MGXIntegratedStore:
                     or not isinstance(account.get("max_snapshot_age_seconds"), int)
                     or validity_age > account.get("max_snapshot_age_seconds")):
                 raise IntegratedStoreError("account_guard_proof_expired_before_finalization")
+            if not isinstance(account, dict):
+                raise IntegratedStoreError("account_guard_source_lineage_invalid")
+            self._validate_account_source_lineage_at(
+                account, valid_at_utc=valid_time.isoformat().replace("+00:00", "Z")
+            )
         if (row.get("research_disposition") != "READY_FOR_HUMAN_REVIEW"
                 or row.get("human_approval_required") is not True
                 or row.get("execution_allowed") is not False
