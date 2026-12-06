@@ -332,13 +332,27 @@ class MGXIntegratedStore:
                 continue
             try:
                 context.validate()
+                evaluation_time = self._parse_utc(
+                    context.evaluation_time_utc, "account_evaluation_time_utc"
+                )
+                current_time = self._parse_utc(now_utc, "now_utc")
             except (TypeError, ValueError):
                 verified_contexts[opportunity_id] = context
                 continue
 
+            # Re-evaluate freshness against the actual pipeline cutoff, never
+            # against a caller-selected earlier timestamp.
+            future_evaluation_time = evaluation_time > current_time
+            context = replace(
+                context,
+                evaluation_time_utc=current_time.isoformat().replace("+00:00", "Z"),
+            )
             source_revisions = []
             source_health_states = []
-            source_failures = []
+            source_failures = (
+                ["account_evaluation_time_after_pipeline_cutoff"]
+                if future_evaluation_time else []
+            )
             for source_id in context.source_ids:
                 try:
                     source = registry.get(source_id)
@@ -461,7 +475,69 @@ class MGXIntegratedStore:
             if account is None:
                 raise IntegratedStoreError("account_risk_evaluation_required_for_persistence")
             if item.gate_result.disposition is ResearchDisposition.READY_FOR_HUMAN_REVIEW:
-                if (account.guard is None
+                source_ids = tuple(account.source_ids)
+                evidence_ids = tuple(account.evidence_ids)
+                source_health = tuple(account.source_health_states)
+                source_revisions = tuple(account.source_revisions)
+                health_ids = tuple(row[0] for row in source_health if isinstance(row, (tuple, list)) and len(row) == 2)
+                revision_ids = tuple(row[0] for row in source_revisions if isinstance(row, (tuple, list)) and len(row) == 2)
+                lineage_invalid = (
+                    not source_ids or not evidence_ids
+                    or len(source_ids) != len(set(source_ids))
+                    or len(evidence_ids) != len(set(evidence_ids))
+                    or set(health_ids) != set(source_ids) or len(health_ids) != len(source_health)
+                    or set(revision_ids) != set(source_ids) or len(revision_ids) != len(source_revisions)
+                    or any(not isinstance(value, str) or not value.strip() for value in source_ids + evidence_ids)
+                    or any(not isinstance(row, (tuple, list)) or len(row) != 2
+                           or row[1] != "RECENT_SUCCESS_REPORTED" for row in source_health)
+                    or not isinstance(account.dataset_hash, str)
+                    or not re.fullmatch(r"[0-9a-fA-F]{64}", account.dataset_hash)
+                    or account.account_type not in {"REAL", "PROP"}
+                    or not isinstance(account.evaluation_time_utc, str)
+                    or not isinstance(account.max_snapshot_age_seconds, int)
+                    or isinstance(account.max_snapshot_age_seconds, bool)
+                    or account.max_snapshot_age_seconds < 0
+                )
+                if account.account_type == "PROP":
+                    rules_ids = tuple(account.rules_source_ids)
+                    rules_health = tuple(account.rules_source_health_states)
+                    rules_revisions = tuple(account.rules_source_revisions)
+                    rules_health_ids = tuple(row[0] for row in rules_health if isinstance(row, (tuple, list)) and len(row) == 2)
+                    rules_revision_ids = tuple(row[0] for row in rules_revisions if isinstance(row, (tuple, list)) and len(row) == 2)
+                    lineage_invalid = lineage_invalid or (
+                        not rules_ids
+                        or len(rules_ids) != len(set(rules_ids))
+                        or set(rules_health_ids) != set(rules_ids) or len(rules_health_ids) != len(rules_health)
+                        or set(rules_revision_ids) != set(rules_ids) or len(rules_revision_ids) != len(rules_revisions)
+                        or any(not isinstance(row, (tuple, list)) or len(row) != 2
+                               or row[1] != "RECENT_SUCCESS_REPORTED" for row in rules_health)
+                    )
+                elif account.rules_source_ids or account.rules_source_health_states or account.rules_source_revisions:
+                    lineage_invalid = True
+                try:
+                    account_eval_time = self._parse_utc(
+                        account.evaluation_time_utc, "account_evaluation_time_utc"
+                    )
+                    recorded_time = self._parse_utc(
+                        recorded_at_utc, "account_recorded_at_utc"
+                    )
+                    snapshot_time = self._parse_utc(
+                        account.twin.as_of_utc if account.twin is not None else "",
+                        "account_snapshot_as_of_utc",
+                    )
+                    snapshot_age = (recorded_time - snapshot_time).total_seconds()
+                except (TypeError, ValueError):
+                    lineage_invalid = True
+                    snapshot_age = -1
+                    account_eval_time = None
+                    recorded_time = None
+                if (account_eval_time is None or recorded_time is None
+                        or account_eval_time != recorded_time
+                        or snapshot_age < 0
+                        or snapshot_age > account.max_snapshot_age_seconds):
+                    lineage_invalid = True
+                if (lineage_invalid
+                        or account.guard is None
                         or account.guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}
                         or account.guard.blockers
                         or account.twin is None
@@ -497,6 +573,9 @@ class MGXIntegratedStore:
                 "pre_trade_council": asdict(item.pre_trade_council),
                 "account_risk": {
                     "account_id": account.account_id,
+                    "account_type": account.account_type,
+                    "evaluation_time_utc": account.evaluation_time_utc,
+                    "max_snapshot_age_seconds": account.max_snapshot_age_seconds,
                     "source_ids": list(account.source_ids),
                     "evidence_ids": list(account.evidence_ids),
                     "dataset_hash": account.dataset_hash,
@@ -539,9 +618,11 @@ class MGXIntegratedStore:
 
     def _resolve_account_guard_reference(
         self, account_guard_event_id, opportunity_id, opportunity_manifest=None,
+        expected_recorded_at_utc=None,
     ):
         """Resolve a prior persisted Account Survival pass for one exact opportunity."""
         from mgx.account_survival import PermissionStatus
+        import re
 
         if not isinstance(account_guard_event_id, str) or not account_guard_event_id.strip():
             raise IntegratedStoreError("account_guard_event_id_required")
@@ -563,6 +644,14 @@ class MGXIntegratedStore:
                 or payload.get("human_approval_required") is not True
                 or payload.get("execution_allowed") is not False):
             raise IntegratedStoreError("account_guard_event_invalid")
+        if expected_recorded_at_utc is not None:
+            try:
+                expected_time = self._parse_utc(expected_recorded_at_utc, "expected_account_guard_time")
+                actual_time = self._parse_utc(event.recorded_at_utc, "account_guard_recorded_at_utc")
+            except (TypeError, ValueError) as exc:
+                raise IntegratedStoreError("account_guard_timestamp_invalid") from exc
+            if actual_time != expected_time:
+                raise IntegratedStoreError("account_guard_proof_not_fresh_for_ranking_cutoff")
         evaluations = payload.get("evaluations")
         if not isinstance(evaluations, list):
             raise IntegratedStoreError("account_guard_evaluations_invalid")
@@ -592,10 +681,50 @@ class MGXIntegratedStore:
                 }
                 or account.get("source_validation_reasons")
                 or account.get("rules_source_validation_reasons")
-                or any(state != "RECENT_SUCCESS_REPORTED"
-                       for _, state in account.get("source_health_states", []))
-                or any(state != "RECENT_SUCCESS_REPORTED"
-                       for _, state in account.get("rules_source_health_states", []))):
+                or account.get("account_type") not in {"REAL", "PROP"}
+                or not isinstance(account.get("source_ids"), list) or not account.get("source_ids")
+                or not isinstance(account.get("evidence_ids"), list) or not account.get("evidence_ids")
+                or len(account.get("source_ids", [])) != len(set(account.get("source_ids", [])))
+                or len(account.get("evidence_ids", [])) != len(set(account.get("evidence_ids", [])))
+                or not isinstance(account.get("dataset_hash"), str)
+                or not re.fullmatch(r"[0-9a-fA-F]{64}", account.get("dataset_hash", ""))
+                or not isinstance(account.get("source_health_states"), list)
+                or {row[0] for row in account.get("source_health_states", [])
+                    if isinstance(row, list) and len(row) == 2} != set(account.get("source_ids", []))
+                or len(account.get("source_health_states", [])) != len(account.get("source_ids", []))
+                or not isinstance(account.get("source_revisions"), list)
+                or {row[0] for row in account.get("source_revisions", [])
+                    if isinstance(row, list) and len(row) == 2} != set(account.get("source_ids", []))
+                or len(account.get("source_revisions", [])) != len(account.get("source_ids", []))
+                or any(not isinstance(row, list) or len(row) != 2
+                       or row[1] != "RECENT_SUCCESS_REPORTED"
+                       for row in account.get("source_health_states", []))
+                or (account.get("account_type") == "PROP" and (
+                    not isinstance(account.get("rules_source_ids"), list)
+                    or not account.get("rules_source_ids")
+                    or {row[0] for row in account.get("rules_source_health_states", [])
+                        if isinstance(row, list) and len(row) == 2} != set(account.get("rules_source_ids", []))
+                    or {row[0] for row in account.get("rules_source_revisions", [])
+                        if isinstance(row, list) and len(row) == 2} != set(account.get("rules_source_ids", []))
+                    or len(account.get("rules_source_health_states", [])) != len(account.get("rules_source_ids", []))
+                    or len(account.get("rules_source_revisions", [])) != len(account.get("rules_source_ids", []))
+                    or any(not isinstance(row, list) or len(row) != 2
+                           or row[1] != "RECENT_SUCCESS_REPORTED"
+                           for row in account.get("rules_source_health_states", []))
+                ))
+                or (account.get("account_type") == "REAL" and (
+                    account.get("rules_source_ids") or account.get("rules_source_health_states")
+                    or account.get("rules_source_revisions")
+                ))
+                or not isinstance(account.get("evaluation_time_utc"), str)
+                or account.get("evaluation_time_utc") != event.recorded_at_utc
+                or isinstance(account.get("max_snapshot_age_seconds"), bool)
+                or not isinstance(account.get("max_snapshot_age_seconds"), int)
+                or account.get("max_snapshot_age_seconds") < 0
+                or (lambda age: age < 0 or age > account.get("max_snapshot_age_seconds"))(
+                    (self._parse_utc(event.recorded_at_utc, "account_guard_time")
+                     - self._parse_utc(twin.get("as_of_utc"), "account_snapshot_time")).total_seconds()
+                )):
             raise IntegratedStoreError("account_guard_pass_not_verified_for_opportunity")
         if opportunity_manifest is not None:
             strategy = row.get("strategy_validation")
@@ -722,7 +851,7 @@ class MGXIntegratedStore:
                 account_guard_references[opportunity.opportunity_id] = (
                     self._resolve_account_guard_reference(
                         account_guard_event_id, opportunity.opportunity_id,
-                        asdict(opportunity),
+                        asdict(opportunity), expected_recorded_at_utc=now_utc,
                     )
                 )
         source_revisions = tuple(
@@ -1080,6 +1209,7 @@ class MGXIntegratedStore:
                     )
                 expected_guard_ref = self._resolve_account_guard_reference(
                     guard_ref.get("event_id"), row.get("opportunity_id"), opportunity,
+                    expected_recorded_at_utc=payload.get("as_of_utc"),
                 )
                 if guard_ref != expected_guard_ref:
                     raise IntegratedStoreError(
