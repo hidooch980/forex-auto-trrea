@@ -348,6 +348,52 @@ class IntegratedStoreTests(unittest.TestCase):
                                     "technical_research_ready_without_account_survival_pass"):
             self.store._resolve_technical_research_reference(event.event_id, rows)
 
+    def test_research_gate_replay_revalidates_account_guard_at_decision_time(self):
+        from unittest.mock import patch
+
+        ranking = self.store.phase3.append(
+            event_id="ranking-replay-freshness",
+            event_type="analysis_run",
+            subject_id="ranking-replay-freshness",
+            actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:20Z",
+            idempotency_key="ranking-replay-freshness",
+            payload={"schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1"},
+        )
+        decision = self.store.phase3.append(
+            event_id="gate-replay-freshness",
+            event_type="research_gate_decision",
+            subject_id="gate-replay-freshness",
+            actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:40Z",
+            idempotency_key="gate-replay-freshness",
+            payload={
+                "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
+                "ranking_reference": {
+                    "event_id": ranking.event_id,
+                    "event_type": ranking.event_type,
+                    "sequence": ranking.sequence,
+                    "event_hash": ranking.event_hash,
+                },
+                "evaluations": [],
+            },
+        )
+        expected = {
+            "event_id": ranking.event_id,
+            "event_type": ranking.event_type,
+            "sequence": ranking.sequence,
+            "event_hash": ranking.event_hash,
+        }
+        with patch.object(
+            self.store, "_resolve_research_ranking_reference", return_value=expected
+        ) as resolver:
+            decisions, _, _ = self.store.list_research_gate_decisions_page()
+        self.assertEqual(decisions, (decision,))
+        self.assertEqual(
+            resolver.call_args.kwargs["finalized_at_utc"],
+            decision.recorded_at_utc,
+        )
+
     def test_research_gate_replay_rejects_forward_ranking_reference(self):
         from mgx.research_pipeline import ResearchPipelineReport, ResearchPipelineItem
         from mgx.financial_intelligence_architecture import ResearchGateResult
