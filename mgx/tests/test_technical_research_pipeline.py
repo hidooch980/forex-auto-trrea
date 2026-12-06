@@ -461,5 +461,338 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertFalse(linked.execution_allowed)
         self.assertTrue(linked.human_review_required)
 
+
+    def test_real_sqlite_end_to_end_ranking_technical_account_gate_and_replay(self):
+        import tempfile
+        from pathlib import Path
+        from dataclasses import replace
+
+        from mgx.account_survival import (
+            AccountProfile, AccountSnapshot, AccountType, AccountLimitPolicy,
+            DrawdownMode, LimitKind, MeasurementBasis, PositionSizeRequest,
+            TradeProposal as AccountTradeProposal,
+        )
+        from mgx.financial_intelligence_architecture import ResearchDisposition, ResearchPacket
+        from mgx.gfimac import CostClass, SourceContract
+        from mgx.integrated_store import MGXIntegratedStore
+        from mgx.phase3_runtime import IdempotencyConflict
+        from mgx.pre_trade_council import (
+            COUNCIL_ROLES, IndependentRiskReview, MemberOpinion, RiskDecision,
+            Stance, TradeProposal as CouncilTradeProposal, TradeSide,
+            evaluate_pre_trade_council_envelope,
+        )
+        from mgx.provider_adapter import ProviderBatch, ProviderRequest
+        from mgx.research_opportunity_ranker import (
+            REQUIRED_COST_COMPONENTS, ResearchRankingContext,
+        )
+        from mgx.research_pipeline import AccountRiskContext, AccountTradeRequest
+        from mgx.source_health import ObservationOutcome
+        from mgx.strategy_validation import (
+            StrategyTradeResult, ValidationPolicy, WalkForwardFold, validate_strategy,
+        )
+        from mgx.technical_research_pipeline import evaluate_and_persist_technical_account_research
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx-e2e.sqlite3")
+
+            market_source = SourceContract(
+                "src-ohlc", "Reviewed local OHLC fixture", "LOCAL_TEST_FEED",
+                "https://example.invalid/ohlc", ("ohlc_candles",),
+                "test fixture terms", CostClass.FREE, "fixture only",
+                ("EURUSD",), "none", 60, SourceStatus.REVIEWED,
+                "2026-12-05T09:50:00Z",
+            )
+            account_source = SourceContract(
+                "account-feed", "Read-only account fixture", "LOCAL_ACCOUNT_FIXTURE",
+                "https://example.invalid/account", ("account_snapshot",),
+                "test fixture terms", CostClass.FREE, "fixture only",
+                ("real-account-1",), "none", 60, SourceStatus.REVIEWED,
+                "2026-12-05T09:50:00Z",
+            )
+            for source, event_id in (
+                (market_source, "e2e-market-source-register"),
+                (account_source, "e2e-account-source-register"),
+            ):
+                store.sources.register(
+                    source, event_id=event_id, actor_ref="test-fixture",
+                    recorded_at_utc="2026-12-05T09:51:00Z",
+                    idempotency_key=event_id,
+                )
+
+            request = ProviderRequest(
+                "e2e-ohlc-request", "EURUSD", "FX", "ohlc_candles",
+                "SPOT", AS_OF, 3600,
+            )
+            received_at = "2026-12-05T10:36:00Z"
+            records = tuple(
+                DataRecord(
+                    record_id=f"ohlc-{i}", source_id="src-ohlc",
+                    source_version="1", symbol="EURUSD", asset_class="FX",
+                    category="ohlc_candles", event_time_utc=TIMES[i],
+                    receive_time_utc=received_at,
+                    processing_time_utc="2026-12-05T10:37:00Z",
+                    timezone_name="UTC",
+                    value={"open": row[0], "high": row[1], "low": row[2], "close": row[3]},
+                    unit="OHLC", quality_status=DataStatus.VALID,
+                    confidence_metadata={"timeframe": "M5"}, version="1",
+                    market_scope="SPOT", rights_basis="LICENSED",
+                )
+                for i, row in enumerate(OHLC)
+            )
+            batch = ProviderBatch(
+                request.request_id, "src-ohlc", 1, "fixture-adapter", "1",
+                "1", "LICENSED", received_at, True, records,
+            )
+            ingested = store.ingest_provider_batch(
+                batch, request=request, actor_ref="test-fixture",
+                recorded_at_utc="2026-12-05T10:38:00Z",
+            )
+            self.assertTrue(ingested.persisted)
+            self.assertEqual(ingested.validation.accepted_record_ids, tuple(
+                f"ohlc-{i}" for i in range(len(OHLC))
+            ))
+
+            for source_id, event_id in (
+                ("src-ohlc", "e2e-market-health"),
+                ("account-feed", "e2e-account-health"),
+            ):
+                store.sources.observe(
+                    source_id=source_id, outcome=ObservationOutcome.SUCCESS,
+                    observed_at_utc="2026-12-05T10:39:30Z", latency_ms=20,
+                    event_id=event_id, actor_ref="test-fixture",
+                    recorded_at_utc="2026-12-05T10:39:30Z",
+                    idempotency_key=event_id,
+                )
+
+            policies = {"ohlc_candles": FreshnessPolicy("ohlc_candles", 3600)}
+            intake = discover_persisted_structure_hypotheses(
+                store, symbol="EURUSD", asset_class="FX", market_scope="SPOT",
+                policies=policies, as_of_utc=AS_OF,
+            )
+            self.assertEqual(intake.generation.status, "HYPOTHESES_FOR_HUMAN_REVIEW")
+            hypothesis = intake.generation.hypotheses[0]
+            draft = dataclasses.replace(
+                analyst_draft(hypothesis),
+                score=OpportunityScore(90.0, "UNVALIDATED_BASELINE", ()),
+            )
+            assembly = assemble_structure_hypothesis_for_mieds(
+                store, intake, hypothesis, draft,
+                supporting_record_ids=hypothesis.supporting_record_ids,
+                counter_record_ids=("ohlc-3",),
+                counter_evidence_reviewed=True,
+                reviewer_ref="analyst:e2e-fixture",
+                session_definitions=session_defs(), now_utc=AS_OF,
+                trigger_confirmed=True,
+            )
+            opportunity = assembly.assembly.opportunity
+            evidence_rows = opportunity.supporting_evidence + opportunity.contradictory_evidence
+            evidence_ids = tuple(sorted(row.evidence_id for row in evidence_rows))
+            source_ids = tuple(sorted({
+                source_id for row in evidence_rows for source_id in row.source_ids
+            }))
+            observed_at = {
+                row.evidence_id: row.observed_at_utc for row in evidence_rows
+            }
+
+            ranking_context = ResearchRankingContext(
+                mtf_status="VALIDATED", news_status="ASSESSED",
+                costs={name: 0.1 for name in REQUIRED_COST_COMPONENTS},
+                cost_currency="USD", cost_basis="per_standard_lot",
+                evidence_observed_at_utc=observed_at,
+            )
+
+            def persist_ranking():
+                return store.rank_and_persist_research_opportunities(
+                    (opportunity,),
+                    contexts_by_opportunity={opportunity.opportunity_id: ranking_context},
+                    now_utc=AS_OF,
+                    trigger_confirmations={opportunity.opportunity_id: True},
+                    session_open_by_opportunity={opportunity.opportunity_id: True},
+                    actor_ref="reviewer:e2e-fixture",
+                    event_id="e2e-ranking-run",
+                    idempotency_key="e2e-ranking-idempotency",
+                    max_age_seconds=3600,
+                )
+
+            ranking = persist_ranking()
+            self.assertEqual(ranking.event.event_type, "analysis_run")
+            self.assertFalse(ranking.event.payload["execution_allowed"])
+
+            profile = AccountProfile(
+                "real-account-1", AccountType.REAL, "Example Broker", "USD",
+                "UTC", "00:00", 10000, 100, 50, "real-rules-v1",
+            )
+            rules = AccountLimitPolicy(
+                "real-rules-v1", "Example Broker", "v1",
+                "https://broker.example/rules", "2026-12-05T10:30:00Z",
+                "2026-12-05T10:00:00Z", "UTC", "00:00",
+                LimitKind.AMOUNT, 200, MeasurementBasis.EQUITY,
+                LimitKind.AMOUNT, 500, MeasurementBasis.EQUITY,
+                DrawdownMode.STATIC, "reviewer-record-1",
+            )
+            account_snapshot = AccountSnapshot(
+                "real-account-1", "2026-12-05T10:39:00Z", 10000, 10000,
+                10000, 10000, "2026-12-05T00:00:00Z", 10000, 10000,
+                1000, 0, 0, 0,
+            )
+            account_proposal = AccountTradeProposal(
+                opportunity.opportunity_id, profile.account_id,
+                opportunity.instrument_id, opportunity.direction,
+                0.1, 0.001, 1000, 0, 1000, "FX_MAJOR", True, True,
+            )
+            sizing = PositionSizeRequest(
+                500, 0.001, 1000, 0, 1000,
+                volume_step=0.01, minimum_volume=0.01, maximum_volume=10,
+            )
+            account_context = AccountRiskContext(
+                profile, account_snapshot, rules, (), AS_OF,
+                ("account-feed",), ("account-record-1",), "b" * 64,
+                max_snapshot_age_seconds=90,
+                trade_request=AccountTradeRequest(account_proposal, sizing, 2, 500),
+            )
+
+            def historical_trade(trade_id, day):
+                return StrategyTradeResult(
+                    trade_id, opportunity.strategy_id, opportunity.instrument_id,
+                    opportunity.direction,
+                    f"2026-01-{day:02d}T10:00:00Z",
+                    f"2026-01-{day:02d}T11:00:00Z",
+                    f"2026-01-{day:02d}T09:59:00Z", "USD",
+                    20.0, 0.5, 0.5, 0.2, 0.2, 0.4, 0.2,
+                    "strategy-history-v1", "e" * 64,
+                    ("history-feed",), (f"history-{trade_id}",),
+                )
+
+            strategy = validate_strategy(
+                strategy_id=opportunity.strategy_id,
+                strategy_version_hash="d" * 64,
+                instrument_id=opportunity.instrument_id, as_of_utc=AS_OF,
+                folds=(WalkForwardFold(
+                    "e2e-fold",
+                    (historical_trade("train-1", 1), historical_trade("train-2", 2)),
+                    (historical_trade("validation-1", 3),),
+                    (historical_trade("oos-1", 4), historical_trade("oos-2", 5)),
+                ),),
+                frozen_holdout=(
+                    historical_trade("holdout-1", 6),
+                    historical_trade("holdout-2", 7),
+                ),
+                holdout_frozen=True,
+                policy=ValidationPolicy(1, 2, 1, 2, 2, "USD", 10000, 10, 1, 0),
+            )
+
+            council_proposal = CouncilTradeProposal(
+                opportunity.opportunity_id, opportunity.instrument_id, "H01",
+                TradeSide.BUY if opportunity.direction == "BUY" else TradeSide.SELL,
+                opportunity.entry_timeframe, opportunity.as_of_utc,
+                "2026-12-05T10:50:00Z", "e2e-market-dataset",
+                source_ids, evidence_ids, "PASS", "analyst:e2e",
+                0.1, 0.2, assembly.evidence_hash,
+            )
+            opinions = tuple(
+                MemberOpinion(
+                    f"e2e-member-{index:02d}", role,
+                    f"e2e-identity-{index:02d}",
+                    Stance.BULLISH if index < 12 else Stance.BEARISH,
+                    0.8, f"Independent evidence review for {role}",
+                    (evidence_ids[0],), (), "2026-12-05T10:39:00Z",
+                    True, 0.8,
+                )
+                for index, role in enumerate(COUNCIL_ROLES)
+            )
+            risk_review = IndependentRiskReview(
+                "e2e-independent-risk", RiskDecision.PASS, AS_OF,
+                0.1, 0.2, (), (evidence_ids[0],),
+            )
+            council = evaluate_pre_trade_council_envelope(
+                council_proposal, opinions, risk_review, now_utc=AS_OF,
+            )
+            packet = ResearchPacket(
+                "e2e-research-packet", opportunity.instrument_id,
+                opportunity.entry_timeframe, opportunity.as_of_utc,
+                source_ids, evidence_ids, assembly.evidence_hash,
+                "PASS", True, "PASS", "PASS", "e2e-risk-reviewer",
+                "e2e-analyst", adversarial_review_complete=True,
+                strategy_validation_hash=strategy.report_hash,
+                pre_trade_council_hash=council.report_hash,
+            )
+
+            def evaluate_and_persist():
+                return evaluate_and_persist_technical_account_research(
+                    store, assembly, account_context, packet, strategy, council,
+                    now_utc=AS_OF, research_gate_event_id="e2e-final-gate",
+                    idempotency_key="e2e-final-gate-idempotency",
+                    ranking_event_id=ranking.event.event_id,
+                )
+
+            linked = evaluate_and_persist()
+            self.assertEqual(
+                linked.research_report.evaluations[0].gate_result.disposition,
+                ResearchDisposition.READY_FOR_HUMAN_REVIEW,
+            )
+            self.assertTrue(linked.human_review_required)
+            self.assertFalse(linked.execution_allowed)
+            self.assertFalse(linked.research_gate_event.payload["execution_allowed"])
+
+            ranking_event = store.phase3.get_event(ranking.event.event_id)
+            technical_event = store.phase3.get_event(linked.technical_event.event_id)
+            final_event = store.phase3.get_event(linked.research_gate_event.event_id)
+            self.assertLess(ranking_event.sequence, technical_event.sequence)
+            self.assertLess(technical_event.sequence, final_event.sequence)
+            self.assertEqual(
+                final_event.payload["ranking_reference"]["event_hash"],
+                ranking_event.event_hash,
+            )
+            self.assertEqual(
+                final_event.payload["technical_research_reference"]["event_hash"],
+                technical_event.event_hash,
+            )
+            self.assertEqual(
+                store._resolve_research_ranking_reference(
+                    ranking_event.event_id, final_event.payload["evaluations"],
+                ),
+                final_event.payload["ranking_reference"],
+            )
+            self.assertEqual(
+                store._resolve_technical_research_reference(
+                    technical_event.event_id, final_event.payload["evaluations"],
+                ),
+                final_event.payload["technical_research_reference"],
+            )
+            page, cursor, has_more = store.list_research_gate_decisions_page(
+                after_sequence=0, limit=100,
+            )
+            self.assertEqual([row.event_id for row in page], [final_event.event_id])
+            self.assertEqual(cursor, final_event.sequence)
+            self.assertFalse(has_more)
+            self.assertTrue(store.verify())
+
+            count_before_retry = store.phase3.count
+            ranking_retry = persist_ranking()
+            linked_retry = evaluate_and_persist()
+            self.assertEqual(ranking_retry.event.event_id, ranking.event.event_id)
+            self.assertEqual(linked_retry.technical_event.event_id, technical_event.event_id)
+            self.assertEqual(linked_retry.research_gate_event.event_id, final_event.event_id)
+            self.assertEqual(store.phase3.count, count_before_retry)
+            self.assertTrue(store.verify())
+
+            changed_item = replace(
+                linked.research_report.evaluations[0],
+                scan_disposition="ALTERED_FOR_IDEMPOTENCY_TEST",
+            )
+            changed_report = replace(
+                linked.research_report, evaluations=(changed_item,),
+            )
+            with self.assertRaises(IdempotencyConflict):
+                store.persist_research_pipeline_report(
+                    changed_report, actor_ref="analyst:e2e-fixture",
+                    recorded_at_utc=AS_OF, event_id="e2e-final-gate",
+                    idempotency_key="e2e-final-gate-idempotency",
+                    ranking_event_id=ranking.event.event_id,
+                    technical_research_event_id=technical_event.event_id,
+                )
+            self.assertTrue(store.verify())
+
+
 if __name__ == "__main__":
     unittest.main()
