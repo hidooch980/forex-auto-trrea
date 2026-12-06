@@ -220,6 +220,18 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
         raise TechnicalResearchPipelineError("technical_research_assembly_required")
     if result.execution_allowed or not result.human_review_required:
         raise TechnicalResearchPipelineError("assembly_authority_invariant_failed")
+    if (not isinstance(result.hypothesis, StructureHypothesis)
+            or not isinstance(result.assembly, OpportunityAssemblyResult)
+            or result.assembly.execution_allowed
+            or not result.assembly.human_review_required
+            or result.counter_evidence_reviewed is not True
+            or not isinstance(result.reviewer_ref, str) or not result.reviewer_ref.strip()
+            or not isinstance(result.evidence_hash, str) or len(result.evidence_hash) != 64
+            or not isinstance(result.snapshot_record_ids, tuple)
+            or len(result.snapshot_record_ids) != len(set(result.snapshot_record_ids))
+            or not isinstance(result.related_structural_hypothesis_ids, tuple)
+            or len(result.related_structural_hypothesis_ids) != len(set(result.related_structural_hypothesis_ids))):
+        raise TechnicalResearchPipelineError("assembly_audit_manifest_invalid")
     try:
         journal = store.phase3
     except AttributeError as exc:

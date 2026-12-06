@@ -221,6 +221,9 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertEqual(event["event_id"], replay["event_id"])
         self.assertEqual(event["idempotency_key"], replay["idempotency_key"])
         self.assertFalse(event["payload"]["execution_allowed"])
+        forged_authority = dataclasses.replace(result, execution_allowed=True)
+        with self.assertRaises(TechnicalResearchPipelineError):
+            persist_technical_research_assembly(self.store, forged_authority)
 
     def test_forged_intake_report_cannot_bypass_snapshot_replay(self):
         hypothesis = self.intake.generation.hypotheses[0]
