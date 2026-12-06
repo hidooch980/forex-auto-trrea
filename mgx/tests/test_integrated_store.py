@@ -63,6 +63,51 @@ class IntegratedStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_account_guard_rejects_source_revision_changed_before_finalization(self):
+        revised = replace(source(), update_cadence_seconds=120)
+        self.store.sources.revise(
+            revised, expected_revision=1, event_id="source-event-2",
+            actor_ref="test", recorded_at_utc="2026-12-05T00:00:20Z",
+            idempotency_key="source-idem-2",
+        )
+        self.store.sources.observe(
+            source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+            observed_at_utc="2026-12-05T00:00:21Z", latency_ms=45,
+            event_id="health-event-2", actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:22Z",
+            idempotency_key="health-idem-2",
+        )
+        account = {
+            "source_ids": ["feed-a"],
+            "source_revisions": [["feed-a", 1]],
+            "source_health_states": [["feed-a", "RECENT_SUCCESS_REPORTED"]],
+            "rules_source_ids": [],
+            "rules_source_revisions": [],
+            "rules_source_health_states": [],
+        }
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "account_guard_account_source_revision_changed"
+        ):
+            self.store._validate_account_source_lineage_at(
+                account, valid_at_utc="2026-12-05T00:00:30Z"
+            )
+
+    def test_account_guard_rejects_source_that_became_stale_before_finalization(self):
+        account = {
+            "source_ids": ["feed-a"],
+            "source_revisions": [["feed-a", 1]],
+            "source_health_states": [["feed-a", "RECENT_SUCCESS_REPORTED"]],
+            "rules_source_ids": [],
+            "rules_source_revisions": [],
+            "rules_source_health_states": [],
+        }
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "account_guard_account_source_health_not_current"
+        ):
+            self.store._validate_account_source_lineage_at(
+                account, valid_at_utc="2026-12-05T00:04:00Z"
+            )
+
     def test_both_journals_share_one_file_and_backup_restore_together(self):
         report = create_verified_integrated_backup(
             self.store, self.root / "backups" / "mgx.sqlite3"
