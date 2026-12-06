@@ -302,7 +302,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         blocked = scan_opportunities(
             (hard_block,), defer_account_risk_gate=True, **common,
         )
-        self.assertEqual(len(blocked.rejected), 1)
+        self.assertEqual(len(blocked.rejected_opportunities), 1)
         self.assertEqual(blocked.rejected_opportunities[0].reason, "risk_or_prop_veto")
 
     def test_account_pipeline_cannot_accept_caller_controlled_gate_deferral(self):
