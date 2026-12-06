@@ -255,6 +255,26 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                 session_definitions=session_defs(), now_utc=AS_OF, trigger_confirmed=True,
             )
 
+    def test_persistence_reloads_snapshot_from_journal_and_rejects_tampered_ohlc(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        result = assemble_structure_hypothesis_for_mieds(
+            self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+            supporting_record_ids=hypothesis.supporting_record_ids,
+            counter_record_ids=("ohlc-3",), counter_evidence_reviewed=True,
+            reviewer_ref="analyst:review-18", session_definitions=session_defs(),
+            now_utc=AS_OF, trigger_confirmed=True,
+        )
+        records = list(result.snapshot.records)
+        first = records[0]
+        changed_value = dict(first.value)
+        changed_value["close"] = float(changed_value["close"]) + 0.01
+        records[0] = dataclasses.replace(first, value=changed_value)
+        tampered_snapshot = dataclasses.replace(result.snapshot, records=tuple(records))
+        forged = dataclasses.replace(result, snapshot=tampered_snapshot)
+        with self.assertRaisesRegex(TechnicalResearchPipelineError,
+                                    "persisted_snapshot_store_replay_mismatch"):
+            persist_technical_research_assembly(self.store, forged)
+
     def test_persistence_rejects_tampered_snapshot_manifest(self):
         hypothesis = self.intake.generation.hypotheses[0]
         result = assemble_structure_hypothesis_for_mieds(

@@ -46,6 +46,7 @@ class TechnicalResearchIntake:
     snapshot: PersistedEvidenceSnapshot
     generation: HypothesisGenerationReport
     structural_generation: StructuralHypothesisReport | None = None
+    freshness_policies: tuple[tuple[str, FreshnessPolicy], ...] = ()
     human_review_required: bool = True
     execution_allowed: bool = False
 
@@ -61,6 +62,7 @@ class TechnicalResearchAssembly:
     snapshot_record_ids: tuple[str, ...]
     snapshot: PersistedEvidenceSnapshot
     trigger_confirmed: bool
+    freshness_policies: tuple[tuple[str, FreshnessPolicy], ...]
     related_structural_hypothesis_ids: tuple[str, ...] = ()
     human_review_required: bool = True
     execution_allowed: bool = False
@@ -111,6 +113,7 @@ def discover_persisted_structure_hypotheses(
         raise TechnicalResearchPipelineError("persisted_technical_discovery_failed") from exc
     return TechnicalResearchIntake(
         snapshot=snapshot, generation=report, structural_generation=structural_report,
+        freshness_policies=tuple(sorted(policies.items())),
     )
 
 
@@ -207,6 +210,7 @@ def assemble_structure_hypothesis_for_mieds(
         snapshot_record_ids=intake.snapshot.record_ids,
         snapshot=intake.snapshot,
         trigger_confirmed=trigger_confirmed,
+        freshness_policies=intake.freshness_policies,
         related_structural_hypothesis_ids=tuple(sorted(
             item.hypothesis_id for item in canonical_structural_generation.hypotheses
         )),
@@ -246,6 +250,14 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
             or result.snapshot_as_of_utc != result.snapshot.as_of_utc
             or result.evidence_hash != result.snapshot.fusion.evidence_hash
             or not isinstance(result.trigger_confirmed, bool)
+            or not isinstance(result.freshness_policies, tuple)
+            or not result.freshness_policies
+            or any(not isinstance(row, tuple) or len(row) != 2
+                   or not isinstance(row[0], str) or not row[0].strip()
+                   or not isinstance(row[1], FreshnessPolicy)
+                   or row[0] != row[1].category
+                   for row in result.freshness_policies)
+            or len({row[0] for row in result.freshness_policies}) != len(result.freshness_policies)
             or not isinstance(result.related_structural_hypothesis_ids, tuple)
             or len(result.related_structural_hypothesis_ids) != len(set(result.related_structural_hypothesis_ids))):
         raise TechnicalResearchPipelineError("assembly_audit_manifest_invalid")
@@ -255,6 +267,20 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
         raise TechnicalResearchPipelineError("phase3_journal_unavailable") from exc
 
     snapshot = result.snapshot
+    try:
+        rebuilt_snapshot = build_persisted_evidence_snapshot(
+            store,
+            symbol=snapshot.symbol,
+            asset_class=snapshot.asset_class,
+            market_scope=snapshot.market_scope,
+            categories=snapshot.requested_categories,
+            policies=dict(result.freshness_policies),
+            as_of_utc=snapshot.as_of_utc,
+        )
+    except (PersistedEvidenceError, TypeError, ValueError) as exc:
+        raise TechnicalResearchPipelineError("persisted_snapshot_store_replay_failed") from exc
+    if rebuilt_snapshot != snapshot:
+        raise TechnicalResearchPipelineError("persisted_snapshot_store_replay_mismatch")
     try:
         canonical_generation = generate_structure_hypotheses(snapshot)
         canonical_structural_generation = generate_structural_hypotheses_from_snapshot(snapshot)
@@ -325,6 +351,14 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
         "snapshot_record_ids": list(result.snapshot_record_ids),
         "related_structural_hypothesis_ids": list(result.related_structural_hypothesis_ids),
         "gfimac_evidence_hash": result.evidence_hash,
+        "freshness_policies": [
+            {
+                "category": category,
+                "max_age_seconds": policy.max_age_seconds,
+                "future_tolerance_seconds": policy.future_tolerance_seconds,
+            }
+            for category, policy in result.freshness_policies
+        ],
         "asset_class": snapshot.asset_class,
         "market_scope": snapshot.market_scope,
         "trigger_confirmed": result.trigger_confirmed,
