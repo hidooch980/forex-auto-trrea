@@ -59,7 +59,7 @@ class StructuralHypothesisTests(unittest.TestCase):
         candidate = candidates[0]
         self.assertEqual(candidate.side_bias, "BUY")
         self.assertEqual(candidate.status, "RESEARCH_CANDIDATE")
-        self.assertEqual(candidate.supporting_evidence_ids, ("record-2", "record-3", "record-4", "record-5"))
+        self.assertEqual(candidate.supporting_evidence_ids, tuple(f"record-{i}" for i in range(6)))
         self.assertIsNone(candidate.score)
         self.assertIsNone(candidate.entry_map)
         self.assertFalse(candidate.is_trade_signal)

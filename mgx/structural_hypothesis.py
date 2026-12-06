@@ -360,7 +360,10 @@ def generate_structural_hypotheses_from_snapshot(
     if set(snapshot.fusion.accepted_record_ids) != set(record_ids):
         raise StructuralHypothesisError("all_snapshot_records_must_be_gfimac_accepted")
 
-    expected_sources = tuple(sorted({record.source_id for record in records}))
+    if any(not isinstance(record.source_id, str) or not record.source_id.strip()
+           for record in records):
+        raise StructuralHypothesisError("snapshot_record_source_id_invalid")
+    expected_sources = tuple(sorted({record.source_id.strip() for record in records}))
     if tuple(sorted(snapshot.source_ids)) != expected_sources:
         raise StructuralHypothesisError("snapshot_source_manifest_mismatch")
     revisions = dict(snapshot.source_revisions)
@@ -405,7 +408,7 @@ def generate_structural_hypotheses_from_snapshot(
             low=float(record.value["low"]), close=float(record.value["close"]),
             volume=float(volume),
         )
-        selected.append((candle, record.record_id, record.source_id))
+        selected.append((candle, record.record_id.strip(), record.source_id.strip()))
         timeframes.add(timeframe.strip())
     if len(timeframes) != 1:
         raise StructuralHypothesisError("one_timeframe_per_hypothesis_run_required")
