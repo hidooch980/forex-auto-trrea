@@ -169,7 +169,7 @@ def generate_structural_hypotheses(
     sources = _unique_ids(source_ids, "source_ids")
     evidence = _unique_ids(evidence_ids, "evidence_ids")
     rows = validate_candles(candles)
-    _validate_candle_evidence_manifest(
+    manifest_record_ids = _validate_candle_evidence_manifest(
         rows, candle_evidence_manifest, dataset_id=dataset,
         instrument_id=instrument, timeframe=tf, dataset_hash=digest,
         source_ids=sources, evidence_ids=evidence,
@@ -177,6 +177,7 @@ def generate_structural_hypotheses(
     cutoff = len(rows) - 1 if as_of_index is None else as_of_index
     if isinstance(cutoff, bool) or not isinstance(cutoff, int) or cutoff < 4 or cutoff >= len(rows):
         raise StructuralHypothesisError("as_of_index_out_of_range")
+    evidence_for_cutoff = manifest_record_ids[:cutoff + 1]
     try:
         structures = detect_order_blocks(
             rows, pivot_left=pivot_left, pivot_right=pivot_right,
@@ -222,7 +223,7 @@ def generate_structural_hypotheses(
                 ).encode()).hexdigest())
         opposing_refs = tuple(sorted(set(opposing_refs)))
         candidate_id = hashlib.sha256(
-            (structure_ref + "|" + "|".join(evidence)).encode()
+            (structure_ref + "|" + "|".join(evidence_for_cutoff)).encode()
         ).hexdigest()
         output.append(StructuralHypothesis(
             hypothesis_id=candidate_id,
@@ -236,7 +237,7 @@ def generate_structural_hypotheses(
             zone_low=float(item["zone_low"]),
             zone_high=float(item["zone_high"]),
             supporting_source_ids=sources,
-            supporting_evidence_ids=evidence,
+            supporting_evidence_ids=evidence_for_cutoff,
             counter_structure_refs=opposing_refs,
             structure_ref=structure_ref,
             explanation=(
