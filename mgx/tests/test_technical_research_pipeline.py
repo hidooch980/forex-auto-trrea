@@ -773,6 +773,14 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                     account_guard_event.event_id, opportunity.opportunity_id,
                     expected_recorded_at_utc="2026-12-05T10:41:00Z",
                 )
+            with self.assertRaisesRegex(
+                ValueError, "account_guard_proof_expired_before_finalization",
+            ):
+                store._resolve_account_guard_reference(
+                    account_guard_event.event_id, opportunity.opportunity_id,
+                    expected_recorded_at_utc=AS_OF,
+                    valid_at_utc="2026-12-05T10:41:00Z",
+                )
             self.assertEqual(
                 final_event.payload["ranking_reference"]["event_hash"],
                 ranking_event.event_hash,
