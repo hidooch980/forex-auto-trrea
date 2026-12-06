@@ -642,6 +642,56 @@ class MGXIntegratedStore:
         return event
 
 
+    def _validate_account_source_lineage_at(self, account, *, valid_at_utc):
+        """Require the exact account/rules source revisions to remain healthy at finalization."""
+        try:
+            valid_time = self._parse_utc(valid_at_utc, "account_lineage_valid_at_utc")
+            _, current_health, current_revisions = self.gfimac_snapshot_details(
+                as_of_utc=valid_time.isoformat().replace("+00:00", "Z")
+            )
+        except (SourceHealthError, TypeError, ValueError) as exc:
+            raise IntegratedStoreError("account_guard_source_snapshot_unavailable") from exc
+
+        groups = (
+            ("account", account.get("source_ids"), account.get("source_revisions"),
+             account.get("source_health_states")),
+            ("rules", account.get("rules_source_ids", []),
+             account.get("rules_source_revisions", []),
+             account.get("rules_source_health_states", [])),
+        )
+        for label, source_ids, revisions, health_states in groups:
+            if not source_ids and label == "rules":
+                if revisions or health_states:
+                    raise IntegratedStoreError("account_guard_rules_source_lineage_invalid")
+                continue
+            if (not isinstance(source_ids, list) or not source_ids
+                    or not isinstance(revisions, list)
+                    or not isinstance(health_states, list)):
+                raise IntegratedStoreError(f"account_guard_{label}_source_lineage_invalid")
+            revision_map = {
+                row[0]: row[1] for row in revisions
+                if isinstance(row, list) and len(row) == 2
+            }
+            health_map = {
+                row[0]: row[1] for row in health_states
+                if isinstance(row, list) and len(row) == 2
+            }
+            if (len(revision_map) != len(revisions)
+                    or len(health_map) != len(health_states)
+                    or set(source_ids) != set(revision_map)
+                    or set(source_ids) != set(health_map)):
+                raise IntegratedStoreError(f"account_guard_{label}_source_lineage_invalid")
+            for source_id in source_ids:
+                if current_revisions.get(source_id) != revision_map[source_id]:
+                    raise IntegratedStoreError(
+                        f"account_guard_{label}_source_revision_changed"
+                    )
+                if (health_map[source_id] != "RECENT_SUCCESS_REPORTED"
+                        or current_health.get(source_id) != "RECENT_SUCCESS_REPORTED"):
+                    raise IntegratedStoreError(
+                        f"account_guard_{label}_source_health_not_current"
+                    )
+
     def _resolve_account_guard_reference(
         self, account_guard_event_id, opportunity_id, opportunity_manifest=None,
         expected_recorded_at_utc=None, valid_at_utc=None,
