@@ -259,8 +259,15 @@ def generate_structural_hypotheses(
                     opposing_payload, sort_keys=True, separators=(",", ":"), allow_nan=False
                 ).encode()).hexdigest())
         opposing_refs = tuple(sorted(set(opposing_refs)))
+        supporting_indices = tuple(sorted({
+            origin, item["swing_index"], item["swing_confirmed_index"], displacement
+        }))
+        supporting_evidence = tuple(manifest_record_ids[index] for index in supporting_indices)
+        supporting_sources = tuple(sorted({
+            candle_evidence_manifest[index]["source_id"] for index in supporting_indices
+        }))
         candidate_id = hashlib.sha256(
-            (structure_ref + "|" + "|".join(evidence_for_cutoff)).encode()
+            (structure_ref + "|" + "|".join(supporting_evidence)).encode()
         ).hexdigest()
         output.append(StructuralHypothesis(
             hypothesis_id=candidate_id,
@@ -275,8 +282,8 @@ def generate_structural_hypotheses(
             origin_time_utc=rows[origin].timestamp_utc,
             zone_low=float(item["zone_low"]),
             zone_high=float(item["zone_high"]),
-            supporting_source_ids=sources_for_cutoff,
-            supporting_evidence_ids=evidence_for_cutoff,
+            supporting_source_ids=supporting_sources,
+            supporting_evidence_ids=supporting_evidence,
             counter_structure_refs=opposing_refs,
             structure_ref=structure_ref,
             explanation=(
