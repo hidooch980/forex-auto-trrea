@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from mgx.phase3_runtime import (
@@ -70,6 +71,13 @@ class Phase3JournalTests(unittest.TestCase):
         second = self.add()
         self.assertEqual(first, second)
         self.assertEqual(self.store.count, 1)
+
+    def test_concurrent_identical_idempotent_appends_create_one_event(self):
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            events = list(executor.map(lambda _: self.add(), range(16)))
+        self.assertTrue(all(event == events[0] for event in events))
+        self.assertEqual(self.store.count, 1)
+        self.assertTrue(self.store.verify())
 
     def test_reused_idempotency_key_with_different_payload_is_rejected(self):
         self.add()
