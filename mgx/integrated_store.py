@@ -1242,6 +1242,26 @@ class MGXIntegratedStore:
                     raise IntegratedStoreError(
                         "ready_research_account_guard_reference_integrity_mismatch"
                     )
+                guard_event = self.phase3.get_event(guard_ref.get("event_id"))
+                guard_rows = (
+                    [item for item in guard_event.payload.get("evaluations", [])
+                     if isinstance(item, dict)
+                     and item.get("opportunity_id") == row.get("opportunity_id")]
+                    if guard_event is not None else []
+                )
+                guard_account = (
+                    guard_rows[0].get("account_risk")
+                    if len(guard_rows) == 1 else None
+                )
+                final_account = row.get("account_risk")
+                if (not isinstance(guard_account, dict)
+                        or not isinstance(final_account, dict)
+                        or not isinstance(guard_account.get("account_id"), str)
+                        or not guard_account.get("account_id")
+                        or guard_account.get("account_id") != final_account.get("account_id")):
+                    raise IntegratedStoreError(
+                        "research_account_guard_identity_mismatch"
+                    )
                 if expected_guard_ref["sequence"] >= event.sequence:
                     raise IntegratedStoreError(
                         "research_account_guard_reference_not_prior_to_ranking"
