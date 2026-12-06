@@ -824,6 +824,81 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         self.assertEqual(result.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("pre_trade_council_envelope_integrity_invalid", result.gate_result.reasons)
 
+    def test_account_guard_lineage_rejects_changed_account_source_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "lineage.sqlite")
+            account = {
+                "source_ids": ["account-feed"],
+                "source_revisions": [["account-feed", 1]],
+                "source_health_states": [["account-feed", "RECENT_SUCCESS_REPORTED"]],
+                "rules_source_ids": ["prop-rules-feed"],
+                "rules_source_revisions": [["prop-rules-feed", 1]],
+                "rules_source_health_states": [["prop-rules-feed", "RECENT_SUCCESS_REPORTED"]],
+            }
+            with patch.object(
+                store, "gfimac_snapshot_details",
+                return_value=(None,
+                    {"account-feed": "RECENT_SUCCESS_REPORTED",
+                     "prop-rules-feed": "RECENT_SUCCESS_REPORTED"},
+                    {"account-feed": 2, "prop-rules-feed": 1}),
+            ):
+                with self.assertRaisesRegex(
+                    Exception, "account_guard_account_source_revision_changed"
+                ):
+                    store._validate_account_source_lineage_at(
+                        account, valid_at_utc="2026-12-05T00:00:10Z"
+                    )
+
+    def test_account_guard_lineage_rejects_changed_prop_rules_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "lineage.sqlite")
+            account = {
+                "source_ids": ["account-feed"],
+                "source_revisions": [["account-feed", 1]],
+                "source_health_states": [["account-feed", "RECENT_SUCCESS_REPORTED"]],
+                "rules_source_ids": ["prop-rules-feed"],
+                "rules_source_revisions": [["prop-rules-feed", 1]],
+                "rules_source_health_states": [["prop-rules-feed", "RECENT_SUCCESS_REPORTED"]],
+            }
+            with patch.object(
+                store, "gfimac_snapshot_details",
+                return_value=(None,
+                    {"account-feed": "RECENT_SUCCESS_REPORTED",
+                     "prop-rules-feed": "RECENT_SUCCESS_REPORTED"},
+                    {"account-feed": 1, "prop-rules-feed": 2}),
+            ):
+                with self.assertRaisesRegex(
+                    Exception, "account_guard_rules_source_revision_changed"
+                ):
+                    store._validate_account_source_lineage_at(
+                        account, valid_at_utc="2026-12-05T00:00:10Z"
+                    )
+
+    def test_account_guard_lineage_rejects_stale_source_health_at_finalization(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "lineage.sqlite")
+            account = {
+                "source_ids": ["account-feed"],
+                "source_revisions": [["account-feed", 1]],
+                "source_health_states": [["account-feed", "RECENT_SUCCESS_REPORTED"]],
+                "rules_source_ids": ["prop-rules-feed"],
+                "rules_source_revisions": [["prop-rules-feed", 1]],
+                "rules_source_health_states": [["prop-rules-feed", "RECENT_SUCCESS_REPORTED"]],
+            }
+            with patch.object(
+                store, "gfimac_snapshot_details",
+                return_value=(None,
+                    {"account-feed": "RECENT_SUCCESS_REPORTED",
+                     "prop-rules-feed": "STALE"},
+                    {"account-feed": 1, "prop-rules-feed": 1}),
+            ):
+                with self.assertRaisesRegex(
+                    Exception, "account_guard_rules_source_health_not_current"
+                ):
+                    store._validate_account_source_lineage_at(
+                        account, valid_at_utc="2026-12-05T00:00:10Z"
+                    )
+
     def test_account_research_report_persists_atomically_and_idempotently(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
