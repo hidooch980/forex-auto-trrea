@@ -342,18 +342,14 @@ class MGXIntegratedStore:
                 continue
 
             # Re-evaluate freshness against the actual pipeline cutoff, never
-            # against a caller-selected earlier timestamp.
-            future_evaluation_time = evaluation_time > current_time
+            # against a caller-selected earlier or future timestamp.
             context = replace(
                 context,
                 evaluation_time_utc=current_time.isoformat().replace("+00:00", "Z"),
             )
             source_revisions = []
             source_health_states = []
-            source_failures = (
-                ["account_evaluation_time_after_pipeline_cutoff"]
-                if future_evaluation_time else []
-            )
+            source_failures = []
             for source_id in context.source_ids:
                 try:
                     source = registry.get(source_id)
