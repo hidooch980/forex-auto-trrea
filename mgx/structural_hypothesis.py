@@ -9,7 +9,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
-from typing import Iterable
+import math
+from typing import Iterable, Mapping
+
+from mgx.gfimac import DataRecord
+from mgx.persisted_evidence_intake import PersistedEvidenceSnapshot
 
 from mgx.market_structure import Candle, MarketStructureError, detect_order_blocks, validate_candles
 
@@ -65,10 +69,35 @@ def _identity(value: str, field: str) -> str:
 
 def _unique_ids(values: tuple[str, ...], field: str) -> tuple[str, ...]:
     if (not isinstance(values, tuple) or not values
-            or any(not isinstance(item, str) or not item.strip() for item in values)
-            or len(values) != len(set(values))):
+            or any(not isinstance(item, str) or not item.strip() for item in values)):
         raise StructuralHypothesisError(field + "_must_be_nonempty_unique_tuple")
-    return tuple(sorted(values))
+    normalized = tuple(item.strip() for item in values)
+    if len(normalized) != len(set(normalized)):
+        raise StructuralHypothesisError(field + "_must_be_nonempty_unique_tuple")
+    return tuple(sorted(normalized))
+
+
+def _utc(value: str, field: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise StructuralHypothesisError(field + "_required")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise StructuralHypothesisError(field + "_invalid") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
+        raise StructuralHypothesisError(field + "_must_be_utc")
+    return parsed.astimezone(timezone.utc)
+
+
+def _dataset_digest(dataset_id: str, instrument_id: str, timeframe: str,
+                    manifest_rows: list[dict]) -> str:
+    payload = {
+        "dataset_id": dataset_id, "instrument_id": instrument_id,
+        "timeframe": timeframe, "candles": manifest_rows,
+    }
+    return hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()).hexdigest()
 
 
 def _validate_candle_evidence_manifest(
@@ -121,13 +150,7 @@ def _validate_candle_evidence_manifest(
         raise StructuralHypothesisError("candle_manifest_source_ids_mismatch")
     if tuple(sorted(record_ids)) != tuple(sorted(evidence_ids)):
         raise StructuralHypothesisError("candle_manifest_evidence_ids_mismatch")
-    payload = {
-        "dataset_id": dataset_id, "instrument_id": instrument_id,
-        "timeframe": timeframe, "candles": manifest_rows,
-    }
-    actual_hash = hashlib.sha256(json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode()).hexdigest()
+    actual_hash = _dataset_digest(dataset_id, instrument_id, timeframe, manifest_rows)
     if actual_hash != dataset_hash:
         raise StructuralHypothesisError("dataset_hash_manifest_mismatch")
     return tuple(record_ids)
@@ -178,6 +201,9 @@ def generate_structural_hypotheses(
     if isinstance(cutoff, bool) or not isinstance(cutoff, int) or cutoff < 4 or cutoff >= len(rows):
         raise StructuralHypothesisError("as_of_index_out_of_range")
     evidence_for_cutoff = manifest_record_ids[:cutoff + 1]
+    sources_for_cutoff = tuple(sorted({
+        item["source_id"] for item in candle_evidence_manifest[:cutoff + 1]
+    }))
     try:
         structures = detect_order_blocks(
             rows, pivot_left=pivot_left, pivot_right=pivot_right,
@@ -236,7 +262,7 @@ def generate_structural_hypotheses(
             origin_time_utc=rows[origin].timestamp_utc,
             zone_low=float(item["zone_low"]),
             zone_high=float(item["zone_high"]),
-            supporting_source_ids=sources,
+            supporting_source_ids=sources_for_cutoff,
             supporting_evidence_ids=evidence_for_cutoff,
             counter_structure_refs=opposing_refs,
             structure_ref=structure_ref,
@@ -261,4 +287,138 @@ def generate_structural_hypotheses(
         ),
         human_review_required=True,
         execution_allowed=False,
+    )
+
+
+
+def generate_structural_hypotheses_from_snapshot(
+    snapshot: PersistedEvidenceSnapshot,
+    *,
+    pivot_left: int = 2,
+    pivot_right: int = 2,
+    lookback: int = 12,
+) -> StructuralHypothesisReport:
+    """Build structural hypotheses directly from one clean persisted GFIMAC snapshot.
+
+    Unlike the lower-level manifest API, callers cannot provide candle rows or
+    provenance labels independently: both are derived from the same snapshot.
+    The snapshot remains a caller-provided object; this function validates its
+    contract but does not independently authenticate the SQLite journal.
+    """
+    if not isinstance(snapshot, PersistedEvidenceSnapshot):
+        raise StructuralHypothesisError("persisted_evidence_snapshot_required")
+    if snapshot.disposition != "READY_FOR_ANALYST_ASSEMBLY":
+        raise StructuralHypothesisError("persisted_evidence_snapshot_not_ready")
+    if snapshot.execution_allowed or not snapshot.human_review_required:
+        raise StructuralHypothesisError("snapshot_authority_invariant_failed")
+    if snapshot.fusion is None or snapshot.fusion.status != "VALID":
+        raise StructuralHypothesisError("clean_gfimac_fusion_required")
+    if (snapshot.fusion.warning_record_ids or snapshot.fusion.rejected_record_ids
+            or snapshot.fusion.conflicts):
+        raise StructuralHypothesisError("gfimac_warnings_rejections_or_conflicts_present")
+    for field, value in (
+        ("symbol", snapshot.symbol), ("asset_class", snapshot.asset_class),
+        ("market_scope", snapshot.market_scope),
+    ):
+        if not isinstance(value, str) or not value.strip() or value == "UNSPECIFIED":
+            raise StructuralHypothesisError(field + "_must_be_explicit")
+    if "ohlc_candles" not in snapshot.requested_categories:
+        raise StructuralHypothesisError("snapshot_ohlc_category_not_requested")
+
+    cutoff = _utc(snapshot.as_of_utc, "snapshot_as_of_utc")
+    records = snapshot.records
+    if not isinstance(records, tuple) or not records or any(
+        not isinstance(record, DataRecord) for record in records
+    ):
+        raise StructuralHypothesisError("snapshot_persisted_data_records_required")
+    record_ids = tuple(record.record_id for record in records)
+    if (any(not isinstance(item, str) or not item.strip() for item in record_ids)
+            or len(record_ids) != len(set(record_ids))
+            or set(record_ids) != set(snapshot.record_ids)):
+        raise StructuralHypothesisError("snapshot_record_manifest_mismatch")
+    if set(snapshot.fusion.accepted_record_ids) != set(record_ids):
+        raise StructuralHypothesisError("all_snapshot_records_must_be_gfimac_accepted")
+
+    expected_sources = tuple(sorted({record.source_id for record in records}))
+    if tuple(sorted(snapshot.source_ids)) != expected_sources:
+        raise StructuralHypothesisError("snapshot_source_manifest_mismatch")
+    revisions = dict(snapshot.source_revisions)
+    health = dict(snapshot.source_health_states)
+    if set(revisions) != set(expected_sources) or any(
+        isinstance(revision, bool) or not isinstance(revision, int) or revision < 1
+        for revision in revisions.values()
+    ):
+        raise StructuralHypothesisError("snapshot_source_revisions_incomplete")
+    if set(health) != set(expected_sources) or any(
+        state != "RECENT_SUCCESS_REPORTED" for state in health.values()
+    ):
+        raise StructuralHypothesisError("snapshot_source_health_not_recent")
+
+    selected = []
+    timeframes = set()
+    for record in records:
+        if (record.symbol != snapshot.symbol or record.asset_class != snapshot.asset_class
+                or record.market_scope != snapshot.market_scope
+                or record.category != "ohlc_candles"):
+            raise StructuralHypothesisError("snapshot_contains_nonmatching_ohlc_record")
+        if _utc(record.event_time_utc, "record_event_time_utc") > cutoff:
+            raise StructuralHypothesisError("future_ohlc_record_after_snapshot_cutoff")
+        if not isinstance(record.confidence_metadata, Mapping):
+            raise StructuralHypothesisError("ohlc_record_confidence_metadata_invalid")
+        timeframe = record.confidence_metadata.get("timeframe")
+        if not isinstance(timeframe, str) or not timeframe.strip():
+            raise StructuralHypothesisError("ohlc_record_timeframe_required")
+        if not isinstance(record.value, Mapping):
+            raise StructuralHypothesisError("ohlc_record_value_must_be_mapping")
+        required = ("open", "high", "low", "close")
+        if any(key not in record.value for key in required):
+            raise StructuralHypothesisError("ohlc_record_missing_price_field")
+        volume = record.value.get("volume", 0.0)
+        values = [record.value[key] for key in required] + [volume]
+        if any(isinstance(value, bool) or not isinstance(value, (int, float))
+               or not math.isfinite(float(value)) for value in values):
+            raise StructuralHypothesisError("ohlc_record_values_must_be_finite_numbers")
+        candle = Candle(
+            timestamp_utc=record.event_time_utc,
+            open=float(record.value["open"]), high=float(record.value["high"]),
+            low=float(record.value["low"]), close=float(record.value["close"]),
+            volume=float(volume),
+        )
+        selected.append((candle, record.record_id, record.source_id))
+        timeframes.add(timeframe.strip())
+    if len(timeframes) != 1:
+        raise StructuralHypothesisError("one_timeframe_per_hypothesis_run_required")
+
+    selected.sort(key=lambda item: _utc(item[0].timestamp_utc, "candle_timestamp_utc"))
+    timestamps = [_utc(item[0].timestamp_utc, "candle_timestamp_utc") for item in selected]
+    if len(timestamps) != len(set(timestamps)):
+        raise StructuralHypothesisError("duplicate_ohlc_candle_timestamp")
+    candles = tuple(item[0] for item in selected)
+    manifest = tuple({
+        "record_id": record_id, "source_id": source_id,
+        "timestamp_utc": candle.timestamp_utc,
+        "open": candle.open, "high": candle.high, "low": candle.low,
+        "close": candle.close, "volume": candle.volume,
+    } for candle, record_id, source_id in selected)
+    sources = tuple(sorted({item[2] for item in selected}))
+    evidence = tuple(item[1] for item in selected)
+    timeframe = next(iter(timeframes))
+    dataset_id = "|".join((
+        "gfimac-snapshot", snapshot.symbol, snapshot.asset_class,
+        snapshot.market_scope, timeframe,
+        cutoff.isoformat().replace("+00:00", "Z"),
+    ))
+    manifest_rows = [{
+        "record_id": item["record_id"], "source_id": item["source_id"],
+        "timestamp_utc": item["timestamp_utc"],
+        "open": float(item["open"]), "high": float(item["high"]),
+        "low": float(item["low"]), "close": float(item["close"]),
+        "volume": float(item["volume"]),
+    } for item in manifest]
+    digest = _dataset_digest(dataset_id, snapshot.symbol, timeframe, manifest_rows)
+    return generate_structural_hypotheses(
+        candles, instrument_id=snapshot.symbol, timeframe=timeframe,
+        dataset_id=dataset_id, dataset_hash=digest, source_ids=sources,
+        evidence_ids=evidence, candle_evidence_manifest=manifest,
+        pivot_left=pivot_left, pivot_right=pivot_right, lookback=lookback,
     )

@@ -1,9 +1,12 @@
 import unittest
 import hashlib
 import json
+import dataclasses
 
+from mgx.gfimac import DataRecord, DataStatus, FusionResult
 from mgx.market_structure import Candle
-from mgx.structural_hypothesis import StructuralHypothesisError, generate_structural_hypotheses
+from mgx.persisted_evidence_intake import PersistedEvidenceSnapshot
+from mgx.structural_hypothesis import (StructuralHypothesisError, generate_structural_hypotheses, generate_structural_hypotheses_from_snapshot)
 
 
 def rows():
@@ -86,9 +89,8 @@ class StructuralHypothesisTests(unittest.TestCase):
             build(dataset_hash="not-a-hash")
 
     def test_manifest_ohlcv_tampering_rejected(self):
-        report_args = None
         candles = rows()
-        manifest = list(build().hypotheses and tuple({
+        manifest = list(tuple({
             "record_id": f"record-{i}", "source_id": "source-reviewed-1",
             "timestamp_utc": row.timestamp_utc, "open": row.open,
             "high": row.high, "low": row.low, "close": row.close,
@@ -99,7 +101,7 @@ class StructuralHypothesisTests(unittest.TestCase):
             build(candle_evidence_manifest=tuple(manifest))
 
     def test_manifest_missing_or_duplicate_record_rejected(self):
-        manifest = list(build() and tuple({
+        manifest = list(tuple({
             "record_id": f"record-{i}", "source_id": "source-reviewed-1",
             "timestamp_utc": row.timestamp_utc, "open": row.open,
             "high": row.high, "low": row.low, "close": row.close,
@@ -114,6 +116,57 @@ class StructuralHypothesisTests(unittest.TestCase):
     def test_manifest_evidence_id_mismatch_rejected(self):
         with self.assertRaises(StructuralHypothesisError):
             build(evidence_ids=("unrelated-record",))
+
+    def test_normalized_duplicate_source_ids_rejected(self):
+        with self.assertRaises(StructuralHypothesisError):
+            build(source_ids=("source-reviewed-1", " source-reviewed-1 "))
+
+    def test_cutoff_does_not_leak_future_source_ids(self):
+        candles = rows()
+        manifest = tuple({
+            "record_id": f"record-{i}", "source_id": "source-future" if i == 7 else "source-reviewed-1",
+            "timestamp_utc": row.timestamp_utc, "open": row.open,
+            "high": row.high, "low": row.low, "close": row.close,
+            "volume": row.volume,
+        } for i, row in enumerate(candles))
+        payload = {
+            "dataset_id": "dataset-1", "instrument_id": "EURUSD", "timeframe": "M5",
+            "candles": [{**item, "open": float(item["open"]), "high": float(item["high"]),
+                         "low": float(item["low"]), "close": float(item["close"]),
+                         "volume": float(item["volume"])} for item in manifest],
+        }
+        digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+        report = build(source_ids=("source-reviewed-1", "source-future"), candle_evidence_manifest=manifest, dataset_hash=digest, as_of_index=5)
+        self.assertTrue(all(item.supporting_source_ids == ("source-reviewed-1",) for item in report.hypotheses))
+
+    def test_snapshot_adapter_uses_persisted_records_and_blocks_bad_scope(self):
+        timestamps = [f"2026-01-01T00:{i:02d}:00Z" for i in range(8)]
+        values = [(9,10,8,9.5),(11,12,9,11.5),(12,15,10,14),(12,13,9,11),
+                  (11,12,8,9),(10,17,9,16),(14,16,10,15),(8,13,7,7.5)]
+        records = tuple(DataRecord(
+            record_id=f"persisted-{i}", source_id="source-reviewed-1", source_version="r1",
+            symbol="EURUSD", asset_class="FX", category="ohlc_candles",
+            event_time_utc=timestamps[i], receive_time_utc="2026-01-01T01:00:00Z",
+            processing_time_utc="2026-01-01T01:00:01Z", timezone_name="UTC",
+            value=dict(zip(("open","high","low","close"), values[i])), unit="OHLC",
+            quality_status=DataStatus.VALID, confidence_metadata={"timeframe":"M5"},
+            version="1", market_scope="SPOT", rights_basis="LICENSED"
+        ) for i in range(8))
+        fusion = FusionResult(accepted_record_ids=tuple(f"persisted-{i}" for i in range(8)),
+            warning_record_ids=(), rejected_record_ids=(), conflicts=(), status="VALID", evidence_hash="a"*64)
+        snapshot = PersistedEvidenceSnapshot(
+            symbol="EURUSD", asset_class="FX", market_scope="SPOT",
+            as_of_utc="2026-01-01T00:07:00Z", requested_categories=("ohlc_candles",),
+            record_ids=tuple(f"persisted-{i}" for i in range(8)), records=records,
+            source_ids=("source-reviewed-1",), source_revisions=(("source-reviewed-1",1),),
+            source_health_states=(("source-reviewed-1","RECENT_SUCCESS_REPORTED"),),
+            fusion=fusion, disposition="READY_FOR_ANALYST_ASSEMBLY", reasons=())
+        report = generate_structural_hypotheses_from_snapshot(snapshot, pivot_left=1, pivot_right=1, lookback=3)
+        self.assertEqual(report.as_of_index, 7)
+        self.assertTrue(all(item.supporting_source_ids == ("source-reviewed-1",) for item in report.hypotheses))
+        wrong_scope = dataclasses.replace(snapshot, market_scope="UNSPECIFIED")
+        with self.assertRaises(StructuralHypothesisError):
+            generate_structural_hypotheses_from_snapshot(wrong_scope)
 
     def test_boolean_cutoff_rejected(self):
         with self.assertRaises(StructuralHypothesisError):
