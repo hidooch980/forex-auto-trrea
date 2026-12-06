@@ -461,6 +461,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
             ),
             ranking_event_id="bridge-ranking-event",
             ranking_idempotency_key="bridge-ranking-idempotency",
+            ranking_max_age_seconds=3600,
         )
         self.assertEqual(len(captured["opportunities"]), 1)
         self.assertIs(captured["evaluate_kwargs"]["fusion_by_opportunity_id"][opportunity.opportunity_id],
@@ -728,6 +729,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                     ranking_context=ranking_context,
                     ranking_event_id="e2e-ranking-run",
                     ranking_idempotency_key="e2e-ranking-idempotency",
+                    ranking_max_age_seconds=3600,
                 )
 
             linked = evaluate_and_persist()

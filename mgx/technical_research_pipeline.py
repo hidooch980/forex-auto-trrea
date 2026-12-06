@@ -405,6 +405,7 @@ def evaluate_and_persist_technical_account_research(
     ranking_context,
     ranking_event_id: str,
     ranking_idempotency_key: str,
+    ranking_max_age_seconds: int,
 ) -> TechnicalAccountResearchResult:
     """Run the canonical Account Survival and final gate for one persisted technical assembly.
 
@@ -448,6 +449,10 @@ def evaluate_and_persist_technical_account_research(
         raise TechnicalResearchPipelineError("research_ranking_event_id_required")
     if not isinstance(ranking_idempotency_key, str) or not ranking_idempotency_key.strip():
         raise TechnicalResearchPipelineError("research_ranking_idempotency_key_required")
+    if (isinstance(ranking_max_age_seconds, bool)
+            or not isinstance(ranking_max_age_seconds, int)
+            or ranking_max_age_seconds < 0):
+        raise TechnicalResearchPipelineError("research_ranking_max_age_seconds_invalid")
     if result.trigger_confirmed is not True:
         raise TechnicalResearchPipelineError("entry_trigger_not_confirmed")
     opportunity = result.assembly.opportunity
@@ -595,6 +600,7 @@ def evaluate_and_persist_technical_account_research(
             actor_ref=result.reviewer_ref,
             event_id=ranking_event_id,
             idempotency_key=ranking_idempotency_key,
+            max_age_seconds=ranking_max_age_seconds,
         )
         ranking_event = ranking.event
         ranked_ids = {
