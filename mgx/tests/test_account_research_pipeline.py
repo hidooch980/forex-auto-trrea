@@ -14,7 +14,7 @@ from mgx.account_survival import (
 from mgx.financial_intelligence_architecture import ResearchDisposition, ResearchPacket
 from mgx.gfimac import CostClass, FusionResult, SourceContract, SourceStatus
 from mgx.source_health import ObservationOutcome
-from mgx.integrated_store import MGXIntegratedStore
+from mgx.integrated_store import IntegratedStoreError, MGXIntegratedStore
 from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScanItem,
     OpportunityScanReport, OpportunityScore, build_entry_map, scan_opportunities,
@@ -843,7 +843,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     {"account-feed": 2, "prop-rules-feed": 1}),
             ):
                 with self.assertRaisesRegex(
-                    Exception, "account_guard_account_source_revision_changed"
+                    IntegratedStoreError, "account_guard_account_source_revision_changed"
                 ):
                     store._validate_account_source_lineage_at(
                         account, valid_at_utc="2026-12-05T00:00:10Z"
