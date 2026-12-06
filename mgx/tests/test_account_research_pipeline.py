@@ -398,6 +398,58 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
         self.assertIn("account_guard:snapshot_stale_or_future", item.gate_result.reasons)
 
+    def test_integrated_pipeline_rechecks_snapshot_freshness_at_actual_cutoff(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_all_account_sources(store)
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
+                report = store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:40Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                    research_packets_by_opportunity_id={"opp-account-1": packet()},
+                    account_risk_contexts={"opp-account-1": account_context(
+                        evaluation_time="2026-12-05T00:00:05Z", max_age=30,
+                    )},
+                    strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                    pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+                )
+            item = report.evaluations[0]
+            self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
+            self.assertIn("account_guard:snapshot_stale_or_future", item.gate_result.reasons)
+
+    def test_account_guard_persistence_rejects_incomplete_source_lineage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_all_account_sources(store)
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
+                report = store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:10Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
+                    research_packets_by_opportunity_id={"opp-account-1": packet()},
+                    account_risk_contexts={"opp-account-1": account_context()},
+                    strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+                    pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+                )
+            self.assertEqual(
+                report.evaluations[0].gate_result.disposition,
+                ResearchDisposition.READY_FOR_HUMAN_REVIEW,
+            )
+            account = report.evaluations[0].account_risk
+            tampered_account = replace(
+                account, source_health_states=(), source_revisions=(),
+            )
+            tampered_item = replace(report.evaluations[0], account_risk=tampered_account)
+            tampered_report = replace(report, evaluations=(tampered_item,))
+            with self.assertRaisesRegex(ValueError, "account_guard_ready_evaluation_not_verified"):
+                store.persist_account_research_report(
+                    tampered_report, actor_ref="test-reviewer",
+                    recorded_at_utc="2026-12-05T00:00:10Z",
+                    event_id="tampered-account-guard",
+                    idempotency_key="tampered-account-guard-idempotency",
+                )
+            self.assertEqual(store.phase3.count, 0)
+            self.assertTrue(store.verify())
+
     def test_missing_or_invalid_account_provenance_fails_closed(self):
         item = evaluate({"opp-account-1": account_context(dataset_hash="not-a-hash")})
         self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
