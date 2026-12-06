@@ -242,7 +242,7 @@ def run_integrated_account_pipeline(context):
     with tempfile.TemporaryDirectory() as tmp:
         store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
         register_all_account_sources(store)
-        with patch.object(store, "scan_opportunities", return_value=scan()):
+        with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
             report = store.evaluate_account_research_pipeline(
                 (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                 trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -289,7 +289,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         )
         ordinary = scan_opportunities((pending,), **common)
         self.assertEqual(len(ordinary.best_opportunities), 0)
-        self.assertEqual(ordinary.waiting[0].reason, "prop_rules_unverified")
+        self.assertEqual(ordinary.waiting_for_confirmation[0].reason, "prop_rules_unverified")
 
         deferred = scan_opportunities(
             (pending,), defer_account_risk_gate=True, **common,
@@ -377,7 +377,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_account_source(store)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -401,7 +401,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                 store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
                 register_account_source(store)
                 register_prop_rules_source(store, **source_options)
-                with patch.object(store, "scan_opportunities", return_value=scan()):
+                with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                     report = store.evaluate_account_research_pipeline(
                         (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                         trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -419,7 +419,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store, rules_outcome=ObservationOutcome.FAILURE)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -436,7 +436,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
     def test_unregistered_account_source_fails_closed_in_integrated_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -457,7 +457,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store, account_outcome=ObservationOutcome.FAILURE)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -475,7 +475,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -659,7 +659,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -710,7 +710,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
