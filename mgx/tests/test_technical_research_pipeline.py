@@ -1,4 +1,5 @@
 import unittest
+import dataclasses
 from types import SimpleNamespace
 
 from mgx.gfimac import DataRecord, DataStatus, FreshnessPolicy, FusionResult, SourceStatus
@@ -129,6 +130,11 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertEqual(len(self.store.fused), 7)
         self.assertEqual(self.intake.generation.status, "HYPOTHESES_FOR_HUMAN_REVIEW")
         self.assertEqual(len(self.intake.generation.hypotheses), 1)
+        self.assertIsNotNone(self.intake.structural_generation)
+        self.assertEqual(self.intake.structural_generation.instrument_id, "EURUSD")
+        self.assertEqual(self.intake.structural_generation.asset_class, "FX")
+        self.assertEqual(self.intake.structural_generation.market_scope, "SPOT")
+        self.assertFalse(self.intake.structural_generation.execution_allowed)
         self.assertFalse(self.intake.execution_allowed)
 
     def test_unhealthy_source_blocks_discovery(self):
@@ -140,6 +146,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         )
         self.assertEqual(intake.generation.status, "BLOCKED")
         self.assertEqual(intake.generation.hypotheses, ())
+        self.assertIsNone(intake.structural_generation)
         self.assertIsNone(store.fused)
 
     def test_assembly_requires_generated_support_and_counter_review(self):
@@ -210,9 +217,40 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertEqual(event["payload"]["counter_evidence_record_ids"], ["ohlc-3"])
         self.assertEqual(event["payload"]["gfimac_evidence_hash"], result.evidence_hash)
         self.assertEqual(event["payload"]["snapshot_record_ids"], list(result.snapshot_record_ids))
+        self.assertEqual(event["payload"]["related_structural_hypothesis_ids"], list(result.related_structural_hypothesis_ids))
         self.assertEqual(event["event_id"], replay["event_id"])
         self.assertEqual(event["idempotency_key"], replay["idempotency_key"])
         self.assertFalse(event["payload"]["execution_allowed"])
+        forged_authority = dataclasses.replace(result, execution_allowed=True)
+        with self.assertRaises(TechnicalResearchPipelineError):
+            persist_technical_research_assembly(self.store, forged_authority)
+
+    def test_forged_intake_report_cannot_bypass_snapshot_replay(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        forged = dataclasses.replace(
+            hypothesis, hypothesis_id="forged-but-injected",
+            supporting_record_ids=("fabricated-record",),
+        )
+        forged_generation = dataclasses.replace(self.intake.generation, hypotheses=(forged,))
+        forged_intake = dataclasses.replace(self.intake, generation=forged_generation)
+        with self.assertRaises(TechnicalResearchPipelineError):
+            assemble_structure_hypothesis_for_mieds(
+                self.store, forged_intake, forged, analyst_draft(forged),
+                supporting_record_ids=("fabricated-record",), counter_record_ids=(),
+                counter_evidence_reviewed=True, reviewer_ref="reviewer:forged",
+                session_definitions=session_defs(), now_utc=AS_OF, trigger_confirmed=True,
+            )
+
+    def test_duplicate_evidence_identifiers_rejected_before_assembly(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        duplicate_ids = hypothesis.supporting_record_ids + (hypothesis.supporting_record_ids[0],)
+        with self.assertRaises(TechnicalResearchPipelineError):
+            assemble_structure_hypothesis_for_mieds(
+                self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+                supporting_record_ids=duplicate_ids, counter_record_ids=(),
+                counter_evidence_reviewed=True, reviewer_ref="reviewer:1",
+                session_definitions=session_defs(), now_utc=AS_OF, trigger_confirmed=True,
+            )
 
     def test_hypothesis_not_from_report_rejected(self):
         forged = StructureHypothesis(

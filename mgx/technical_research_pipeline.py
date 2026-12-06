@@ -30,6 +30,11 @@ from mgx.technical_hypothesis_generator import (
     StructureHypothesis,
     generate_structure_hypotheses,
 )
+from mgx.structural_hypothesis import (
+    StructuralHypothesisError,
+    StructuralHypothesisReport,
+    generate_structural_hypotheses_from_snapshot,
+)
 
 
 class TechnicalResearchPipelineError(ValueError):
@@ -40,6 +45,7 @@ class TechnicalResearchPipelineError(ValueError):
 class TechnicalResearchIntake:
     snapshot: PersistedEvidenceSnapshot
     generation: HypothesisGenerationReport
+    structural_generation: StructuralHypothesisReport | None = None
     human_review_required: bool = True
     execution_allowed: bool = False
 
@@ -53,6 +59,7 @@ class TechnicalResearchAssembly:
     evidence_hash: str
     snapshot_as_of_utc: str
     snapshot_record_ids: tuple[str, ...]
+    related_structural_hypothesis_ids: tuple[str, ...] = ()
     human_review_required: bool = True
     execution_allowed: bool = False
 
@@ -69,6 +76,7 @@ def discover_persisted_structure_hypotheses(
     pivot_right: int = 2,
 ) -> TechnicalResearchIntake:
     """Load canonical journal records, fuse them, then derive structure hypotheses."""
+    structural_report = None
     try:
         snapshot = build_persisted_evidence_snapshot(
             store,
@@ -94,9 +102,14 @@ def discover_persisted_structure_hypotheses(
             report = generate_structure_hypotheses(
                 snapshot, pivot_left=pivot_left, pivot_right=pivot_right,
             )
-    except (PersistedEvidenceError, HypothesisGenerationError) as exc:
+            structural_report = generate_structural_hypotheses_from_snapshot(
+                snapshot, pivot_left=pivot_left, pivot_right=pivot_right,
+            )
+    except (PersistedEvidenceError, HypothesisGenerationError, StructuralHypothesisError) as exc:
         raise TechnicalResearchPipelineError("persisted_technical_discovery_failed") from exc
-    return TechnicalResearchIntake(snapshot=snapshot, generation=report)
+    return TechnicalResearchIntake(
+        snapshot=snapshot, generation=report, structural_generation=structural_report,
+    )
 
 
 def assemble_structure_hypothesis_for_mieds(
@@ -129,6 +142,15 @@ def assemble_structure_hypothesis_for_mieds(
         raise TechnicalResearchPipelineError("persisted_snapshot_not_ready")
     if hypothesis not in intake.generation.hypotheses:
         raise TechnicalResearchPipelineError("hypothesis_not_in_generation_report")
+    try:
+        canonical_generation = generate_structure_hypotheses(intake.snapshot)
+        canonical_structural_generation = generate_structural_hypotheses_from_snapshot(
+            intake.snapshot
+        )
+    except (HypothesisGenerationError, StructuralHypothesisError) as exc:
+        raise TechnicalResearchPipelineError("persisted_snapshot_replay_failed") from exc
+    if hypothesis not in canonical_generation.hypotheses:
+        raise TechnicalResearchPipelineError("hypothesis_not_reproduced_from_snapshot")
     if not isinstance(analyst_draft, Opportunity):
         raise TechnicalResearchPipelineError("analyst_authored_mieds_draft_required")
     if analyst_draft.opportunity_id != hypothesis.hypothesis_id:
@@ -149,8 +171,12 @@ def assemble_structure_hypothesis_for_mieds(
         raise TechnicalResearchPipelineError("explicit_counter_evidence_review_required")
     if not isinstance(reviewer_ref, str) or not reviewer_ref.strip():
         raise TechnicalResearchPipelineError("reviewer_attribution_required")
-    if not isinstance(supporting_record_ids, tuple) or not isinstance(counter_record_ids, tuple):
-        raise TechnicalResearchPipelineError("evidence_ids_must_be_tuples")
+    if (not isinstance(supporting_record_ids, tuple) or not isinstance(counter_record_ids, tuple)
+            or any(not isinstance(item, str) or not item.strip()
+                   for item in supporting_record_ids + counter_record_ids)
+            or len(supporting_record_ids) != len(set(supporting_record_ids))
+            or len(counter_record_ids) != len(set(counter_record_ids))):
+        raise TechnicalResearchPipelineError("evidence_ids_must_be_unique_nonempty_string_tuples")
     if not set(hypothesis.supporting_record_ids).issubset(set(supporting_record_ids)):
         raise TechnicalResearchPipelineError("generated_supporting_records_must_be_preserved")
     try:
@@ -177,6 +203,9 @@ def assemble_structure_hypothesis_for_mieds(
         evidence_hash=intake.snapshot.fusion.evidence_hash,
         snapshot_as_of_utc=intake.snapshot.as_of_utc,
         snapshot_record_ids=intake.snapshot.record_ids,
+        related_structural_hypothesis_ids=tuple(sorted(
+            item.hypothesis_id for item in canonical_structural_generation.hypotheses
+        )),
     )
 
 
@@ -191,6 +220,18 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
         raise TechnicalResearchPipelineError("technical_research_assembly_required")
     if result.execution_allowed or not result.human_review_required:
         raise TechnicalResearchPipelineError("assembly_authority_invariant_failed")
+    if (not isinstance(result.hypothesis, StructureHypothesis)
+            or not isinstance(result.assembly, OpportunityAssemblyResult)
+            or result.assembly.execution_allowed
+            or not result.assembly.human_review_required
+            or result.counter_evidence_reviewed is not True
+            or not isinstance(result.reviewer_ref, str) or not result.reviewer_ref.strip()
+            or not isinstance(result.evidence_hash, str) or len(result.evidence_hash) != 64
+            or not isinstance(result.snapshot_record_ids, tuple)
+            or len(result.snapshot_record_ids) != len(set(result.snapshot_record_ids))
+            or not isinstance(result.related_structural_hypothesis_ids, tuple)
+            or len(result.related_structural_hypothesis_ids) != len(set(result.related_structural_hypothesis_ids))):
+        raise TechnicalResearchPipelineError("assembly_audit_manifest_invalid")
     try:
         journal = store.phase3
     except AttributeError as exc:
@@ -235,6 +276,7 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
         "reviewer_ref": result.reviewer_ref,
         "recorded_snapshot_as_of_utc": result.snapshot_as_of_utc,
         "snapshot_record_ids": list(result.snapshot_record_ids),
+        "related_structural_hypothesis_ids": list(result.related_structural_hypothesis_ids),
         "gfimac_evidence_hash": result.evidence_hash,
         "human_review_required": True,
         "execution_allowed": False,

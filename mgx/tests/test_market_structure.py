@@ -24,6 +24,11 @@ class MarketStructureTests(unittest.TestCase):
         rows[2] = Candle(rows[2].timestamp_utc,10,9,8,10,1)
         with self.assertRaises(MarketStructureError): validate_candles(rows)
 
+    def test_boolean_ohlcv_values_rejected(self):
+        rows = make_rows([10,11,12,13,14],[8,9,10,11,12])
+        rows[2] = Candle(rows[2].timestamp_utc, True, 12, 10, 11, 100)
+        with self.assertRaises(MarketStructureError): validate_candles(rows)
+
     def test_naive_timestamp_rejected(self):
         rows = make_rows([10,11,12,13,14],[8,9,10,11,12])
         rows[0] = Candle("2026-01-01T00:00:00",9,10,8,9,1)
