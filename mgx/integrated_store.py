@@ -537,7 +537,9 @@ class MGXIntegratedStore:
         return event
 
 
-    def _resolve_account_guard_reference(self, account_guard_event_id, opportunity_id):
+    def _resolve_account_guard_reference(
+        self, account_guard_event_id, opportunity_id, opportunity_manifest=None,
+    ):
         """Resolve a prior persisted Account Survival pass for one exact opportunity."""
         from mgx.account_survival import PermissionStatus
 
@@ -595,6 +597,23 @@ class MGXIntegratedStore:
                 or any(state != "RECENT_SUCCESS_REPORTED"
                        for _, state in account.get("rules_source_health_states", []))):
             raise IntegratedStoreError("account_guard_pass_not_verified_for_opportunity")
+        if opportunity_manifest is not None:
+            strategy = row.get("strategy_validation")
+            council = row.get("pre_trade_council")
+            proposal = council.get("proposal") if isinstance(council, dict) else None
+            if (not isinstance(strategy, dict)
+                    or not isinstance(proposal, dict)
+                    or strategy.get("disposition") != "PASS_FOR_HUMAN_REVIEW"
+                    or strategy.get("strategy_id") != opportunity_manifest.get("strategy_id")
+                    or strategy.get("instrument_id") != opportunity_manifest.get("instrument_id")
+                    or strategy.get("as_of_utc") != opportunity_manifest.get("as_of_utc")
+                    or proposal.get("proposal_id") != opportunity_id
+                    or proposal.get("instrument_id") != opportunity_manifest.get("instrument_id")
+                    or proposal.get("side") != opportunity_manifest.get("direction")
+                    or proposal.get("timeframe") != opportunity_manifest.get("entry_timeframe")
+                    or proposal.get("as_of_utc") != opportunity_manifest.get("as_of_utc")
+                    or council.get("result", {}).get("status") != "READY_FOR_HUMAN_REVIEW"):
+                raise IntegratedStoreError("account_guard_opportunity_identity_mismatch")
         return {
             "event_id": event.event_id,
             "event_type": event.event_type,
@@ -703,6 +722,7 @@ class MGXIntegratedStore:
                 account_guard_references[opportunity.opportunity_id] = (
                     self._resolve_account_guard_reference(
                         account_guard_event_id, opportunity.opportunity_id,
+                        asdict(opportunity),
                     )
                 )
         source_revisions = tuple(
@@ -1059,7 +1079,7 @@ class MGXIntegratedStore:
                         "ready_research_account_guard_reference_required"
                     )
                 expected_guard_ref = self._resolve_account_guard_reference(
-                    guard_ref.get("event_id"), row.get("opportunity_id"),
+                    guard_ref.get("event_id"), row.get("opportunity_id"), opportunity,
                 )
                 if guard_ref != expected_guard_ref:
                     raise IntegratedStoreError(
