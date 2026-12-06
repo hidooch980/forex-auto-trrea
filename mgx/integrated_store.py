@@ -934,6 +934,25 @@ class MGXIntegratedStore:
             opportunity = by_id.get(row.get("opportunity_id"))
             if opportunity is None:
                 raise IntegratedStoreError("research_ranking_opportunity_reference_mismatch")
+            if row.get("research_disposition") == "READY_FOR_HUMAN_REVIEW":
+                ranking_report = payload.get("report")
+                scan_report = ranking_report.get("scan") if isinstance(ranking_report, dict) else None
+                best_opportunities = (
+                    scan_report.get("best_opportunities")
+                    if isinstance(scan_report, dict) else None
+                )
+                if not isinstance(best_opportunities, list):
+                    raise IntegratedStoreError("research_ranking_result_manifest_invalid")
+                ranked_candidates = [
+                    candidate for candidate in best_opportunities
+                    if isinstance(candidate, dict)
+                    and candidate.get("opportunity_id") == row.get("opportunity_id")
+                    and candidate.get("disposition") == "CANDIDATE_FOR_HUMAN_REVIEW"
+                ]
+                if len(ranked_candidates) != 1:
+                    raise IntegratedStoreError(
+                        "ready_research_opportunity_not_ranked_for_human_review"
+                    )
             strategy = row.get("strategy_validation")
             if strategy is not None:
                 if (not isinstance(strategy, dict)

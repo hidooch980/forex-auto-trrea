@@ -574,6 +574,8 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
             draft = dataclasses.replace(
                 analyst_draft(hypothesis),
                 score=OpportunityScore(90.0, "UNVALIDATED_BASELINE", ()),
+                risk_gate="APPROVED",
+                prop_gate="NOT_APPLICABLE",
             )
             assembly = assemble_structure_hypothesis_for_mieds(
                 store, intake, hypothesis, draft,
@@ -616,6 +618,10 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
 
             ranking = persist_ranking()
             self.assertEqual(ranking.event.event_type, "analysis_run")
+            self.assertEqual(
+                ranking.report.scan.best_opportunities[0].disposition,
+                "CANDIDATE_FOR_HUMAN_REVIEW",
+            )
             self.assertFalse(ranking.event.payload["execution_allowed"])
 
             profile = AccountProfile(
