@@ -1,4 +1,5 @@
 import unittest
+import dataclasses
 from types import SimpleNamespace
 
 from mgx.gfimac import DataRecord, DataStatus, FreshnessPolicy, FusionResult, SourceStatus
@@ -220,6 +221,33 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertEqual(event["event_id"], replay["event_id"])
         self.assertEqual(event["idempotency_key"], replay["idempotency_key"])
         self.assertFalse(event["payload"]["execution_allowed"])
+
+    def test_forged_intake_report_cannot_bypass_snapshot_replay(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        forged = dataclasses.replace(
+            hypothesis, hypothesis_id="forged-but-injected",
+            supporting_record_ids=("fabricated-record",),
+        )
+        forged_generation = dataclasses.replace(self.intake.generation, hypotheses=(forged,))
+        forged_intake = dataclasses.replace(self.intake, generation=forged_generation)
+        with self.assertRaises(TechnicalResearchPipelineError):
+            assemble_structure_hypothesis_for_mieds(
+                self.store, forged_intake, forged, analyst_draft(forged),
+                supporting_record_ids=("fabricated-record",), counter_record_ids=(),
+                counter_evidence_reviewed=True, reviewer_ref="reviewer:forged",
+                session_definitions=session_defs(), now_utc=AS_OF, trigger_confirmed=True,
+            )
+
+    def test_duplicate_evidence_identifiers_rejected_before_assembly(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        duplicate_ids = hypothesis.supporting_record_ids + (hypothesis.supporting_record_ids[0],)
+        with self.assertRaises(TechnicalResearchPipelineError):
+            assemble_structure_hypothesis_for_mieds(
+                self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+                supporting_record_ids=duplicate_ids, counter_record_ids=(),
+                counter_evidence_reviewed=True, reviewer_ref="reviewer:1",
+                session_definitions=session_defs(), now_utc=AS_OF, trigger_confirmed=True,
+            )
 
     def test_hypothesis_not_from_report_rejected(self):
         forged = StructureHypothesis(

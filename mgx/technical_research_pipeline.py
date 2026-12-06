@@ -142,6 +142,15 @@ def assemble_structure_hypothesis_for_mieds(
         raise TechnicalResearchPipelineError("persisted_snapshot_not_ready")
     if hypothesis not in intake.generation.hypotheses:
         raise TechnicalResearchPipelineError("hypothesis_not_in_generation_report")
+    try:
+        canonical_generation = generate_structure_hypotheses(intake.snapshot)
+        canonical_structural_generation = generate_structural_hypotheses_from_snapshot(
+            intake.snapshot
+        )
+    except (HypothesisGenerationError, StructuralHypothesisError) as exc:
+        raise TechnicalResearchPipelineError("persisted_snapshot_replay_failed") from exc
+    if hypothesis not in canonical_generation.hypotheses:
+        raise TechnicalResearchPipelineError("hypothesis_not_reproduced_from_snapshot")
     if not isinstance(analyst_draft, Opportunity):
         raise TechnicalResearchPipelineError("analyst_authored_mieds_draft_required")
     if analyst_draft.opportunity_id != hypothesis.hypothesis_id:
@@ -162,8 +171,12 @@ def assemble_structure_hypothesis_for_mieds(
         raise TechnicalResearchPipelineError("explicit_counter_evidence_review_required")
     if not isinstance(reviewer_ref, str) or not reviewer_ref.strip():
         raise TechnicalResearchPipelineError("reviewer_attribution_required")
-    if not isinstance(supporting_record_ids, tuple) or not isinstance(counter_record_ids, tuple):
-        raise TechnicalResearchPipelineError("evidence_ids_must_be_tuples")
+    if (not isinstance(supporting_record_ids, tuple) or not isinstance(counter_record_ids, tuple)
+            or any(not isinstance(item, str) or not item.strip()
+                   for item in supporting_record_ids + counter_record_ids)
+            or len(supporting_record_ids) != len(set(supporting_record_ids))
+            or len(counter_record_ids) != len(set(counter_record_ids))):
+        raise TechnicalResearchPipelineError("evidence_ids_must_be_unique_nonempty_string_tuples")
     if not set(hypothesis.supporting_record_ids).issubset(set(supporting_record_ids)):
         raise TechnicalResearchPipelineError("generated_supporting_records_must_be_preserved")
     try:
@@ -191,8 +204,7 @@ def assemble_structure_hypothesis_for_mieds(
         snapshot_as_of_utc=intake.snapshot.as_of_utc,
         snapshot_record_ids=intake.snapshot.record_ids,
         related_structural_hypothesis_ids=tuple(sorted(
-            item.hypothesis_id for item in
-            (intake.structural_generation.hypotheses if intake.structural_generation else ())
+            item.hypothesis_id for item in canonical_structural_generation.hypotheses
         )),
     )
 
