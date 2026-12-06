@@ -763,7 +763,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
             self.assertLess(account_guard_event.sequence, ranking_event.sequence)
             self.assertLess(ranking_event.sequence, final_event.sequence)
             self.assertEqual(
-                ranking_event.payload["account_guard_references"]["technical-hypothesis-1"]["event_hash"],
+                ranking_event.payload["account_guard_references"][opportunity.opportunity_id]["event_hash"],
                 account_guard_event.event_hash,
             )
             self.assertEqual(
