@@ -713,6 +713,8 @@ class MGXIntegratedStore:
                 validity_age = (valid_time - snapshot_time).total_seconds()
             except (TypeError, ValueError) as exc:
                 raise IntegratedStoreError("account_guard_timestamp_invalid") from exc
+            if valid_time < account_recorded_time:
+                raise IntegratedStoreError("account_guard_finalization_precedes_decision")
             if (validity_age < 0
                     or not isinstance(account, dict)
                     or isinstance(account.get("max_snapshot_age_seconds"), bool)
