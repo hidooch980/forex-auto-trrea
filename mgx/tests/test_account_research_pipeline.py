@@ -80,9 +80,9 @@ def strategy_validation_report():
     )
 
 
-def council_envelope():
+def council_envelope(proposal_id="opp-account-1"):
     proposal = TradeProposal(
-        proposal_id="opp-account-1", instrument_id="EURUSD", hall_id="H01",
+        proposal_id=proposal_id, instrument_id="EURUSD", hall_id="H01",
         side=TradeSide.BUY, timeframe="M5",
         as_of_utc="2026-12-05T00:00:00Z",
         expires_at_utc="2026-12-05T00:10:00Z",
@@ -416,6 +416,59 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             item = report.evaluations[0]
             self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
             self.assertIn("account_guard:snapshot_stale_or_future", item.gate_result.reasons)
+
+    def test_batch_fails_closed_for_multiple_candidates_on_same_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_all_account_sources(store)
+            first = opportunity()
+            second = replace(first, opportunity_id="opp-account-2")
+            first_item = scan().best_opportunities[0]
+            second_item = replace(first_item, opportunity_id=second.opportunity_id)
+            batch_scan = replace(
+                scan(), best_opportunities=(first_item, second_item),
+            )
+            second_request = account_trade_request()
+            second_request = replace(
+                second_request,
+                proposal=replace(
+                    second_request.proposal, order_id=second.opportunity_id,
+                ),
+            )
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=batch_scan):
+                report = store.evaluate_account_research_pipeline(
+                    (first, second), now_utc="2026-12-05T00:00:10Z",
+                    trigger_confirmations={},
+                    fusion_by_opportunity_id={
+                        first.opportunity_id: fusion(), second.opportunity_id: fusion(),
+                    },
+                    research_packets_by_opportunity_id={
+                        first.opportunity_id: packet(), second.opportunity_id: packet(),
+                    },
+                    account_risk_contexts={
+                        first.opportunity_id: account_context(),
+                        second.opportunity_id: account_context(trade_request=second_request),
+                    },
+                    strategy_validation_reports={
+                        first.opportunity_id: strategy_validation_report(),
+                        second.opportunity_id: strategy_validation_report(),
+                    },
+                    pre_trade_council_envelopes={
+                        first.opportunity_id: council_envelope(first.opportunity_id),
+                        second.opportunity_id: council_envelope(second.opportunity_id),
+                    },
+                )
+            self.assertEqual(len(report.evaluations), 2)
+            for item in report.evaluations:
+                self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+                self.assertIn(
+                    "account_source_registry_or_health_gate_failed",
+                    item.gate_result.reasons,
+                )
+                self.assertIn(
+                    "multiple_candidates_same_account_requires_aggregate_risk_gate",
+                    item.account_risk.source_validation_reasons,
+                )
 
     def test_account_guard_persistence_rejects_incomplete_source_lineage(self):
         with tempfile.TemporaryDirectory() as tmp:
