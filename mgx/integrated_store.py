@@ -327,6 +327,7 @@ class MGXIntegratedStore:
             raise IntegratedStoreError("account_risk_contexts_must_be_mapping")
         if "defer_account_risk_gate" in scan_options:
             raise IntegratedStoreError("account_risk_gate_deferral_is_store_managed")
+        rows = tuple(opportunities)
         registry, health, revisions = self.gfimac_snapshot_details(as_of_utc=now_utc)
         verified_contexts = {}
         for opportunity_id, context in account_risk_contexts.items():
@@ -418,7 +419,28 @@ class MGXIntegratedStore:
                 rules_source_validation_reasons=tuple(sorted(set(rules_source_failures))),
             )
 
-        rows = tuple(opportunities)
+        # Do not approve multiple simultaneous candidates against the same
+        # caller-supplied remaining-risk budget. No persistent reservation or
+        # batch portfolio allocator exists yet, so duplicate account allocation
+        # is deliberately held for an explicit aggregate-risk stage.
+        account_candidates = {}
+        for candidate in rows:
+            context = verified_contexts.get(candidate.opportunity_id)
+            if isinstance(context, AccountRiskContext):
+                account_key = context.profile.account_id.casefold()
+                account_candidates.setdefault(account_key, []).append(candidate.opportunity_id)
+        for candidate_ids in account_candidates.values():
+            if len(candidate_ids) > 1:
+                for candidate_id in candidate_ids:
+                    context = verified_contexts[candidate_id]
+                    reasons = tuple(sorted(set(
+                        context.source_validation_reasons
+                        + ("multiple_candidates_same_account_requires_aggregate_risk_gate",)
+                    )))
+                    verified_contexts[candidate_id] = replace(
+                        context, source_validation_reasons=reasons,
+                    )
+
         scan_report = self._scan_account_gate_opportunities(
             rows, now_utc=now_utc,
             trigger_confirmations=trigger_confirmations,
