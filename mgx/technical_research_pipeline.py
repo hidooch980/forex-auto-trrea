@@ -59,6 +59,8 @@ class TechnicalResearchAssembly:
     evidence_hash: str
     snapshot_as_of_utc: str
     snapshot_record_ids: tuple[str, ...]
+    snapshot: PersistedEvidenceSnapshot
+    trigger_confirmed: bool
     related_structural_hypothesis_ids: tuple[str, ...] = ()
     human_review_required: bool = True
     execution_allowed: bool = False
@@ -203,6 +205,8 @@ def assemble_structure_hypothesis_for_mieds(
         evidence_hash=intake.snapshot.fusion.evidence_hash,
         snapshot_as_of_utc=intake.snapshot.as_of_utc,
         snapshot_record_ids=intake.snapshot.record_ids,
+        snapshot=intake.snapshot,
+        trigger_confirmed=trigger_confirmed,
         related_structural_hypothesis_ids=tuple(sorted(
             item.hypothesis_id for item in canonical_structural_generation.hypotheses
         )),
@@ -229,6 +233,19 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
             or not isinstance(result.evidence_hash, str) or len(result.evidence_hash) != 64
             or not isinstance(result.snapshot_record_ids, tuple)
             or len(result.snapshot_record_ids) != len(set(result.snapshot_record_ids))
+            or not isinstance(result.snapshot, PersistedEvidenceSnapshot)
+            or result.snapshot.disposition != "READY_FOR_ANALYST_ASSEMBLY"
+            or result.snapshot.execution_allowed is not False
+            or result.snapshot.human_review_required is not True
+            or result.snapshot.fusion is None
+            or result.snapshot.fusion.status != "VALID"
+            or result.snapshot.fusion.warning_record_ids
+            or result.snapshot.fusion.rejected_record_ids
+            or result.snapshot.fusion.conflicts
+            or result.snapshot_record_ids != result.snapshot.record_ids
+            or result.snapshot_as_of_utc != result.snapshot.as_of_utc
+            or result.evidence_hash != result.snapshot.fusion.evidence_hash
+            or not isinstance(result.trigger_confirmed, bool)
             or not isinstance(result.related_structural_hypothesis_ids, tuple)
             or len(result.related_structural_hypothesis_ids) != len(set(result.related_structural_hypothesis_ids))):
         raise TechnicalResearchPipelineError("assembly_audit_manifest_invalid")
@@ -237,7 +254,37 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
     except AttributeError as exc:
         raise TechnicalResearchPipelineError("phase3_journal_unavailable") from exc
 
+    snapshot = result.snapshot
+    try:
+        canonical_generation = generate_structure_hypotheses(snapshot)
+        canonical_structural_generation = generate_structural_hypotheses_from_snapshot(snapshot)
+    except (HypothesisGenerationError, StructuralHypothesisError) as exc:
+        raise TechnicalResearchPipelineError("persisted_snapshot_replay_failed_at_persistence") from exc
+    if result.hypothesis not in canonical_generation.hypotheses:
+        raise TechnicalResearchPipelineError("persisted_hypothesis_replay_mismatch")
+    canonical_structural_ids = tuple(sorted(item.hypothesis_id for item in canonical_structural_generation.hypotheses))
+    if result.related_structural_hypothesis_ids != canonical_structural_ids:
+        raise TechnicalResearchPipelineError("structural_hypothesis_manifest_mismatch")
+    if (snapshot.symbol != result.hypothesis.instrument_id
+            or snapshot.asset_class != result.hypothesis.asset_class
+            or snapshot.market_scope != result.hypothesis.market_scope):
+        raise TechnicalResearchPipelineError("hypothesis_snapshot_scope_mismatch")
+
     opportunity = result.assembly.opportunity
+    if (opportunity.opportunity_id != result.hypothesis.hypothesis_id
+            or opportunity.instrument_id != result.hypothesis.instrument_id
+            or opportunity.direction != result.hypothesis.direction
+            or opportunity.setup_type != result.hypothesis.setup_type
+            or opportunity.entry_timeframe != result.hypothesis.timeframe
+            or opportunity.as_of_utc != snapshot.as_of_utc):
+        raise TechnicalResearchPipelineError("opportunity_snapshot_identity_mismatch")
+    supporting_ids = tuple(item.evidence_id for item in opportunity.supporting_evidence)
+    counter_ids = tuple(item.evidence_id for item in opportunity.contradictory_evidence)
+    if (not supporting_ids or len(supporting_ids) != len(set(supporting_ids))
+            or len(counter_ids) != len(set(counter_ids))
+            or set(supporting_ids).intersection(counter_ids)
+            or set(supporting_ids).union(counter_ids).difference(snapshot.record_ids)):
+        raise TechnicalResearchPipelineError("opportunity_evidence_snapshot_manifest_mismatch")
     # Persist the exact point-in-time GFIMAC evidence manifest alongside the
     # hypothesis and analyst counter-review attestation.
     evidence_ids = tuple(sorted(
@@ -278,6 +325,9 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
         "snapshot_record_ids": list(result.snapshot_record_ids),
         "related_structural_hypothesis_ids": list(result.related_structural_hypothesis_ids),
         "gfimac_evidence_hash": result.evidence_hash,
+        "asset_class": snapshot.asset_class,
+        "market_scope": snapshot.market_scope,
+        "trigger_confirmed": result.trigger_confirmed,
         "human_review_required": True,
         "execution_allowed": False,
     }

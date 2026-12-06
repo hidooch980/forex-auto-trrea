@@ -87,15 +87,28 @@ class MGXIntegratedStore:
 
     def scan_opportunities(self, opportunities, *, now_utc: str, **options):
         """Run MIEDS with the source-health map from one verified point-in-time snapshot."""
-        forbidden = {"source_health_state_by_id", "require_source_health"}
+        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate"}
         if forbidden.intersection(options):
-            raise IntegratedStoreError("mieds_source_health_inputs_are_store_managed")
+            raise IntegratedStoreError("mieds_source_health_and_account_gate_inputs_are_store_managed")
         from mgx.mieds import scan_opportunities
 
         _, health = self.gfimac_snapshot(as_of_utc=now_utc)
         return scan_opportunities(
             opportunities, now_utc=now_utc, source_health_state_by_id=health,
             require_source_health=True, **options,
+        )
+
+    def _scan_account_gate_opportunities(self, opportunities, *, now_utc: str, **options):
+        """Internal scanner path: defer pending risk labels only before mandatory Account Survival."""
+        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate"}
+        if forbidden.intersection(options):
+            raise IntegratedStoreError("account_gate_scanner_inputs_are_store_managed")
+        from mgx.mieds import scan_opportunities
+
+        _, health = self.gfimac_snapshot(as_of_utc=now_utc)
+        return scan_opportunities(
+            opportunities, now_utc=now_utc, source_health_state_by_id=health,
+            require_source_health=True, defer_account_risk_gate=True, **options,
         )
 
     def gfimac_snapshot_details(self, *, as_of_utc: str):
@@ -140,6 +153,7 @@ class MGXIntegratedStore:
     def persist_research_pipeline_report(
         self, report, *, actor_ref: str, recorded_at_utc: str,
         event_id: str, idempotency_key: str, ranking_event_id: str | None = None,
+        technical_research_event_id: str | None = None,
     ):
         """Append one idempotent audit event for a non-executing research gate report.
 
@@ -233,12 +247,20 @@ class MGXIntegratedStore:
                     "dataset_hash": account.dataset_hash,
                     "source_ids": list(account.source_ids),
                     "evidence_ids": list(account.evidence_ids),
-                    "guard_status": account.guard.compliance_status if account.guard else None,
-                    "guard_blockers": list(account.guard.blockers) if account.guard else [],
-                    "permission_status": (
-                        account.permission_decision.status.value
-                        if account.permission_decision else None
+                    "source_revisions": [list(row) for row in account.source_revisions],
+                    "source_health_states": [list(row) for row in account.source_health_states],
+                    "source_validation_reasons": list(account.source_validation_reasons),
+                    "rules_source_ids": list(account.rules_source_ids),
+                    "rules_source_revisions": [list(row) for row in account.rules_source_revisions],
+                    "rules_source_health_states": [list(row) for row in account.rules_source_health_states],
+                    "rules_source_validation_reasons": list(account.rules_source_validation_reasons),
+                    "twin": asdict(account.twin) if account.twin is not None else None,
+                    "guard": asdict(account.guard) if account.guard is not None else None,
+                    "permission_decision": (
+                        asdict(account.permission_decision)
+                        if account.permission_decision is not None else None
                     ),
+                    "maximum_permitted_position_size": account.maximum_permitted_position_size,
                 } if account is not None else None),
             })
 
@@ -252,12 +274,19 @@ class MGXIntegratedStore:
             self._resolve_research_ranking_reference(ranking_event_id, evaluations)
             if ranking_event_id is not None else None
         )
+        technical_reference = (
+            self._resolve_technical_research_reference(technical_research_event_id, evaluations)
+            if technical_research_event_id is not None else None
+        )
+        if technical_research_event_id is not None and len(evaluations) != 1:
+            raise IntegratedStoreError("technical_research_reference_requires_single_evaluation")
         payload = {
             "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
             "evaluation_count": len(evaluations),
             "human_approval_required": True,
             "execution_allowed": False,
             "ranking_reference": ranking_reference,
+            "technical_research_reference": technical_reference,
             "evaluations": evaluations,
         }
         if not self.verify():
@@ -293,6 +322,8 @@ class MGXIntegratedStore:
 
         if not isinstance(account_risk_contexts, Mapping):
             raise IntegratedStoreError("account_risk_contexts_must_be_mapping")
+        if "defer_account_risk_gate" in scan_options:
+            raise IntegratedStoreError("account_risk_gate_deferral_is_store_managed")
         registry, health, revisions = self.gfimac_snapshot_details(as_of_utc=now_utc)
         verified_contexts = {}
         for opportunity_id, context in account_risk_contexts.items():
@@ -375,7 +406,7 @@ class MGXIntegratedStore:
             )
 
         rows = tuple(opportunities)
-        scan_report = self.scan_opportunities(
+        scan_report = self._scan_account_gate_opportunities(
             rows, now_utc=now_utc,
             trigger_confirmations=trigger_confirmations,
             **scan_options,
@@ -772,6 +803,96 @@ class MGXIntegratedStore:
             after_sequence=after_sequence, limit=limit,
         )
         return batches
+
+    def _resolve_technical_research_reference(self, technical_event_id, evaluation_rows):
+        """Validate the exact persisted technical assembly linked to one gate decision."""
+        import re
+
+        if not isinstance(technical_event_id, str) or not technical_event_id.strip():
+            raise IntegratedStoreError("technical_research_event_id_required")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        try:
+            event = self.phase3.get_event(technical_event_id)
+        except Phase3StoreError as exc:
+            raise IntegratedStoreError("technical_research_event_lookup_failed") from exc
+        if event is None:
+            raise IntegratedStoreError("technical_research_event_not_found")
+        payload = event.payload
+        opportunity_id = payload.get("opportunity_id")
+        hypothesis = payload.get("hypothesis")
+        snapshot_ids = payload.get("snapshot_record_ids")
+        supporting_ids = payload.get("supporting_record_ids")
+        counter_ids = payload.get("counter_evidence_record_ids")
+        evidence_hash = payload.get("gfimac_evidence_hash")
+        if (event.event_type != "analysis_run"
+                or event.event_id != technical_event_id
+                or event.subject_id != opportunity_id
+                or payload.get("schema_version") != "mgx.technical_research_assembly.v1"
+                or payload.get("human_review_required") is not True
+                or payload.get("execution_allowed") is not False
+                or not isinstance(opportunity_id, str) or not opportunity_id.strip()
+                or not isinstance(hypothesis, dict)
+                or hypothesis.get("hypothesis_id") != opportunity_id
+                or not isinstance(hypothesis.get("instrument_id"), str)
+                or not hypothesis.get("instrument_id").strip()
+                or not isinstance(snapshot_ids, list) or not snapshot_ids
+                or any(not isinstance(value, str) or not value.strip() for value in snapshot_ids)
+                or len(snapshot_ids) != len(set(snapshot_ids))
+                or not isinstance(supporting_ids, list) or not supporting_ids
+                or any(not isinstance(value, str) or not value.strip() for value in supporting_ids)
+                or len(supporting_ids) != len(set(supporting_ids))
+                or not isinstance(counter_ids, list)
+                or any(not isinstance(value, str) or not value.strip() for value in counter_ids)
+                or len(counter_ids) != len(set(counter_ids))
+                or set(supporting_ids).intersection(counter_ids)
+                or set(supporting_ids).union(counter_ids).difference(snapshot_ids)
+                or not isinstance(evidence_hash, str)
+                or not re.fullmatch(r"[0-9a-fA-F]{64}", evidence_hash)):
+            raise IntegratedStoreError("technical_research_event_invalid")
+        if not isinstance(evaluation_rows, list) or len(evaluation_rows) != 1:
+            raise IntegratedStoreError("technical_research_reference_requires_single_evaluation")
+        row = evaluation_rows[0]
+        if not isinstance(row, dict) or row.get("opportunity_id") != opportunity_id:
+            raise IntegratedStoreError("technical_research_opportunity_reference_mismatch")
+        account = row.get("account_risk")
+        if not isinstance(account, dict):
+            raise IntegratedStoreError("technical_research_account_risk_reference_missing")
+        council = row.get("pre_trade_council")
+        if council is not None and (
+            council.get("proposal_id") != opportunity_id
+            or council.get("instrument_id") != hypothesis.get("instrument_id")
+            or council.get("side") != hypothesis.get("direction")
+            or council.get("timeframe") != hypothesis.get("timeframe")
+            or council.get("as_of_utc") != payload.get("recorded_snapshot_as_of_utc")
+            or council.get("dataset_hash") != evidence_hash
+        ):
+            raise IntegratedStoreError("technical_research_council_reference_mismatch")
+        strategy = row.get("strategy_validation")
+        if strategy is not None and (
+            strategy.get("instrument_id") != hypothesis.get("instrument_id")
+            or strategy.get("as_of_utc") != payload.get("recorded_snapshot_as_of_utc")
+        ):
+            raise IntegratedStoreError("technical_research_strategy_reference_mismatch")
+        if row.get("research_disposition") == "READY_FOR_HUMAN_REVIEW":
+            if (account.get("guard") is None
+                    or account["guard"].get("compliance_status") not in {"PASS", "PASS_VERIFIED_RULESET"}
+                    or account["guard"].get("blockers")
+                    or account.get("permission_decision") is None
+                    or account["permission_decision"].get("status") not in {"APPROVED", "APPROVED_WITH_LIMITS"}):
+                raise IntegratedStoreError("technical_research_ready_without_account_survival_pass")
+        return {
+            "event_id": event.event_id,
+            "event_type": event.event_type,
+            "sequence": event.sequence,
+            "event_hash": event.event_hash,
+            "opportunity_id": opportunity_id,
+            "hypothesis_id": hypothesis["hypothesis_id"],
+            "instrument_id": hypothesis["instrument_id"],
+            "snapshot_as_of_utc": payload.get("recorded_snapshot_as_of_utc"),
+            "snapshot_record_ids": snapshot_ids,
+            "gfimac_evidence_hash": evidence_hash,
+        }
 
     def _resolve_technical_research_reference(self, technical_event_id, evaluation_rows):
         """Validate the exact persisted technical assembly linked to one gate decision."""
