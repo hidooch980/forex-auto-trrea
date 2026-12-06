@@ -1352,6 +1352,7 @@ class MGXIntegratedStore:
                 expected = self._resolve_research_ranking_reference(
                     ranking_reference.get("event_id"),
                     decision.payload.get("evaluations", []),
+                    finalized_at_utc=decision.recorded_at_utc,
                 )
                 if expected["sequence"] >= decision.sequence:
                     raise IntegratedStoreError("research_ranking_reference_not_prior_to_decision")
