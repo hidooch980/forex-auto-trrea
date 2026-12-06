@@ -36,7 +36,7 @@ def validate_candles(candles: Iterable[Candle]) -> tuple[Candle, ...]:
         if dt.tzinfo is None or dt.utcoffset() != timezone.utc.utcoffset(dt):
             raise MarketStructureError(f"candle {i}: timestamp must be UTC")
         values = (row.open, row.high, row.low, row.close, row.volume)
-        if any(not isinstance(v, (int, float)) for v in values):
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
             raise MarketStructureError(f"candle {i}: OHLCV values must be numeric")
         if any(v != v or abs(v) == float("inf") for v in values):
             raise MarketStructureError(f"candle {i}: OHLCV values must be finite")
