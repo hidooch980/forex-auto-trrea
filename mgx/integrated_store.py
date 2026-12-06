@@ -272,7 +272,9 @@ class MGXIntegratedStore:
         if ranking_event_id is None and has_ready_decision:
             raise IntegratedStoreError("ready_research_requires_ranking_event_reference")
         ranking_reference = (
-            self._resolve_research_ranking_reference(ranking_event_id, evaluations)
+            self._resolve_research_ranking_reference(
+                ranking_event_id, evaluations, finalized_at_utc=recorded_at_utc,
+            )
             if ranking_event_id is not None else None
         )
         technical_reference = (
@@ -615,7 +617,7 @@ class MGXIntegratedStore:
 
     def _resolve_account_guard_reference(
         self, account_guard_event_id, opportunity_id, opportunity_manifest=None,
-        expected_recorded_at_utc=None,
+        expected_recorded_at_utc=None, valid_at_utc=None,
     ):
         """Resolve a prior persisted Account Survival pass for one exact opportunity."""
         from mgx.account_survival import PermissionStatus
@@ -678,6 +680,18 @@ class MGXIntegratedStore:
             account_snapshot_age = (account_recorded_time - snapshot_time).total_seconds()
         except (TypeError, ValueError) as exc:
             raise IntegratedStoreError("account_guard_timestamp_invalid") from exc
+        if valid_at_utc is not None:
+            try:
+                valid_time = self._parse_utc(valid_at_utc, "account_guard_valid_at_utc")
+                validity_age = (valid_time - snapshot_time).total_seconds()
+            except (TypeError, ValueError) as exc:
+                raise IntegratedStoreError("account_guard_timestamp_invalid") from exc
+            if (validity_age < 0
+                    or not isinstance(account, dict)
+                    or isinstance(account.get("max_snapshot_age_seconds"), bool)
+                    or not isinstance(account.get("max_snapshot_age_seconds"), int)
+                    or validity_age > account.get("max_snapshot_age_seconds")):
+                raise IntegratedStoreError("account_guard_proof_expired_before_finalization")
         if (row.get("research_disposition") != "READY_FOR_HUMAN_REVIEW"
                 or row.get("human_approval_required") is not True
                 or row.get("execution_allowed") is not False
@@ -861,6 +875,7 @@ class MGXIntegratedStore:
                     self._resolve_account_guard_reference(
                         account_guard_event_id, opportunity.opportunity_id,
                         asdict(opportunity), expected_recorded_at_utc=now_utc,
+                        valid_at_utc=now_utc,
                     )
                 )
         source_revisions = tuple(
@@ -1148,7 +1163,9 @@ class MGXIntegratedStore:
             "gfimac_evidence_hash": evidence_hash,
         }
 
-    def _resolve_research_ranking_reference(self, ranking_event_id, evaluation_rows):
+    def _resolve_research_ranking_reference(
+        self, ranking_event_id, evaluation_rows, *, finalized_at_utc=None,
+    ):
         """Validate an immutable analysis_run reference and exact opportunity identity."""
         if not isinstance(ranking_event_id, str) or not ranking_event_id.strip():
             raise IntegratedStoreError("research_ranking_event_id_required")
@@ -1219,6 +1236,7 @@ class MGXIntegratedStore:
                 expected_guard_ref = self._resolve_account_guard_reference(
                     guard_ref.get("event_id"), row.get("opportunity_id"), opportunity,
                     expected_recorded_at_utc=payload.get("as_of_utc"),
+                    valid_at_utc=finalized_at_utc or payload.get("as_of_utc"),
                 )
                 if guard_ref != expected_guard_ref:
                     raise IntegratedStoreError(
