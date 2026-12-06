@@ -529,7 +529,7 @@ class MGXIntegratedStore:
                     account_eval_time = None
                     recorded_time = None
                 if (account_eval_time is None or recorded_time is None
-                        or account_eval_time != recorded_time
+                        or account_eval_time > recorded_time
                         or snapshot_age < 0
                         or snapshot_age > account.max_snapshot_age_seconds):
                     lineage_invalid = True
@@ -663,6 +663,21 @@ class MGXIntegratedStore:
         guard = account.get("guard") if isinstance(account, dict) else None
         twin = account.get("twin") if isinstance(account, dict) else None
         permission = account.get("permission_decision") if isinstance(account, dict) else None
+        try:
+            account_eval_time = self._parse_utc(
+                account.get("evaluation_time_utc") if isinstance(account, dict) else None,
+                "account_guard_evaluation_time",
+            )
+            account_recorded_time = self._parse_utc(
+                event.recorded_at_utc, "account_guard_recorded_at_utc",
+            )
+            snapshot_time = self._parse_utc(
+                twin.get("as_of_utc") if isinstance(twin, dict) else None,
+                "account_guard_snapshot_time",
+            )
+            account_snapshot_age = (account_recorded_time - snapshot_time).total_seconds()
+        except (TypeError, ValueError) as exc:
+            raise IntegratedStoreError("account_guard_timestamp_invalid") from exc
         if (row.get("research_disposition") != "READY_FOR_HUMAN_REVIEW"
                 or row.get("human_approval_required") is not True
                 or row.get("execution_allowed") is not False
@@ -713,15 +728,12 @@ class MGXIntegratedStore:
                     account.get("rules_source_ids") or account.get("rules_source_health_states")
                     or account.get("rules_source_revisions")
                 ))
-                or not isinstance(account.get("evaluation_time_utc"), str)
-                or account.get("evaluation_time_utc") != event.recorded_at_utc
+                or account_eval_time > account_recorded_time
                 or isinstance(account.get("max_snapshot_age_seconds"), bool)
                 or not isinstance(account.get("max_snapshot_age_seconds"), int)
                 or account.get("max_snapshot_age_seconds") < 0
-                or (lambda age: age < 0 or age > account.get("max_snapshot_age_seconds"))(
-                    (self._parse_utc(event.recorded_at_utc, "account_guard_time")
-                     - self._parse_utc(twin.get("as_of_utc"), "account_snapshot_time")).total_seconds()
-                )):
+                or account_snapshot_age < 0
+                or account_snapshot_age > account.get("max_snapshot_age_seconds")):
             raise IntegratedStoreError("account_guard_pass_not_verified_for_opportunity")
         if opportunity_manifest is not None:
             strategy = row.get("strategy_validation")
