@@ -76,3 +76,9 @@ or incomplete permission prevents ranking. A passing account whose MTF/news/
 cost/freshness ranking context fails receives a WAIT/REJECT/INSUFFICIENT_DATA
 final disposition, not READY_FOR_HUMAN_REVIEW. The ranking context remains
 caller-supplied and is not proof of independent live MTF/news feeds.
+
+
+Scanner hard stops are retained as final audit decisions even when they are
+excluded from the Account Survival candidate set. A MIEDS BLOCKED/VETO result,
+pre-account WAIT, or expired setup is converted to a typed non-ready
+`research_gate_decision`; no ranking event is fabricated for it.

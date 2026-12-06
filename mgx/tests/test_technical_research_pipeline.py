@@ -474,6 +474,10 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertFalse(linked.execution_allowed)
         self.assertTrue(linked.human_review_required)
         self.assertIsNone(linked.ranking_event)
+        self.assertEqual(
+            linked.research_report.evaluations[0].gate_result.disposition,
+            ResearchDisposition.INSUFFICIENT_DATA,
+        )
 
 
     def test_real_sqlite_end_to_end_ranking_technical_account_gate_and_replay(self):

@@ -420,7 +420,9 @@ def evaluate_and_persist_technical_account_research(
     from mgx.financial_intelligence_architecture import ResearchPacket, ResearchDisposition, ResearchGateResult
     from mgx.gfimac import FusionResult
     from mgx.pre_trade_council import PreTradeCouncilEnvelope
-    from mgx.research_pipeline import AccountRiskContext
+    from mgx.research_pipeline import (
+        AccountRiskContext, ResearchPipelineItem, ResearchPipelineReport,
+    )
     from mgx.research_opportunity_ranker import ResearchRankingContext
     from mgx.strategy_validation import StrategyValidationReport
 
@@ -515,11 +517,47 @@ def evaluate_and_persist_technical_account_research(
         session_open_by_opportunity={opportunity_id: True},
     )
     if (not isinstance(getattr(report, "evaluations", None), tuple)
-            or len(report.evaluations) != 1
-            or report.evaluations[0].opportunity_id != opportunity_id
             or report.execution_allowed is not False
             or report.human_approval_required is not True):
         raise TechnicalResearchPipelineError("technical_account_gate_did_not_return_one_safe_evaluation")
+    if len(report.evaluations) == 0:
+        # MIEDS hard vetoes, pre-account WAIT states and expired setups are
+        # deliberately absent from the Account Survival candidate set. Preserve
+        # their actual scanner disposition as an auditable final decision.
+        scan = getattr(report, "scan_report", None)
+        if scan is None:
+            raise TechnicalResearchPipelineError("technical_account_gate_scan_report_missing")
+        rejected = [row for row in scan.rejected_opportunities
+                    if row.opportunity_id == opportunity_id]
+        waiting = [row for row in scan.waiting_for_confirmation
+                   if row.opportunity_id == opportunity_id]
+        no_trade = [row for row in scan.no_trade_candidates
+                    if row.opportunity_id == opportunity_id]
+        if rejected:
+            scanner_row = rejected[0]
+            disposition = (
+                ResearchDisposition.BLOCKED_BY_RISK
+                if scanner_row.reason == "risk_or_prop_veto"
+                else ResearchDisposition.REJECT
+            )
+        elif no_trade:
+            scanner_row = no_trade[0]
+            disposition = ResearchDisposition.REJECT
+        elif waiting:
+            scanner_row = waiting[0]
+            disposition = ResearchDisposition.WAIT
+        else:
+            raise TechnicalResearchPipelineError("technical_account_gate_opportunity_not_evaluated")
+        report = ResearchPipelineReport(
+            scan_report=scan,
+            evaluations=(ResearchPipelineItem(
+                opportunity_id, scanner_row.disposition,
+                ResearchGateResult(disposition, (scanner_row.reason,)),
+            ),),
+        )
+    if (len(report.evaluations) != 1
+            or report.evaluations[0].opportunity_id != opportunity_id):
+        raise TechnicalResearchPipelineError("technical_account_gate_opportunity_mismatch")
 
     # Account Survival is deliberately evaluated before ranking. Only a
     # verified account permission may be reflected into the MIEDS risk fields
