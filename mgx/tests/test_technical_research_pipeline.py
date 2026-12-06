@@ -766,6 +766,26 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                 ranking_event.payload["account_guard_references"][opportunity.opportunity_id]["event_hash"],
                 account_guard_event.event_hash,
             )
+            original_item = linked.research_report.evaluations[0]
+            cross_account_risk = dataclasses.replace(
+                original_item.account_risk, account_id="different-account",
+            )
+            cross_account_item = dataclasses.replace(
+                original_item, account_risk=cross_account_risk,
+            )
+            cross_account_report = dataclasses.replace(
+                linked.research_report, evaluations=(cross_account_item,),
+            )
+            with self.assertRaisesRegex(
+                ValueError, "research_account_guard_identity_mismatch",
+            ):
+                store.persist_research_pipeline_report(
+                    cross_account_report, actor_ref="reviewer:e2e",
+                    recorded_at_utc=AS_OF, event_id="cross-account-final-gate",
+                    idempotency_key="cross-account-final-gate-idempotency",
+                    ranking_event_id=ranking_event.event_id,
+                    technical_research_event_id=technical_event.event_id,
+                )
             with self.assertRaisesRegex(
                 ValueError, "account_guard_proof_not_fresh_for_ranking_cutoff",
             ):
