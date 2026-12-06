@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+from dataclasses import replace
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -16,7 +17,7 @@ from mgx.source_health import ObservationOutcome
 from mgx.integrated_store import MGXIntegratedStore
 from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScanItem,
-    OpportunityScanReport, OpportunityScore,
+    OpportunityScanReport, OpportunityScore, build_entry_map, scan_opportunities,
 )
 from mgx.research_pipeline import AccountRiskContext, AccountTradeRequest, evaluate_research_pipeline
 from mgx.strategy_validation import (
@@ -270,6 +271,53 @@ def evaluate(contexts, *, require=True, research_packet=None):
 
 
 class AccountSurvivalResearchGateTests(unittest.TestCase):
+    def test_pending_mieds_risk_labels_are_deferred_only_to_mandatory_account_gate(self):
+        pending = replace(
+            opportunity(), risk_gate="WAIT", prop_gate="RULE_UNVERIFIED",
+            entry_map=build_entry_map(
+                side="BUY", entry_low=1.1, entry_high=1.101,
+                ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
+                take_profits=(1.103,), transaction_cost_price=0.0001,
+                setup_expires_at_utc="2026-12-05T00:10:00Z",
+            ),
+        )
+        common = dict(
+            now_utc="2026-12-05T00:00:10Z",
+            trigger_confirmations={pending.opportunity_id: True},
+            source_health_state_by_id={"market-feed": "RECENT_SUCCESS_REPORTED"},
+            session_open_by_opportunity={pending.opportunity_id: True},
+        )
+        ordinary = scan_opportunities((pending,), **common)
+        self.assertEqual(len(ordinary.best_opportunities), 0)
+        self.assertEqual(ordinary.waiting[0].reason, "prop_rules_unverified")
+
+        deferred = scan_opportunities(
+            (pending,), defer_account_risk_gate=True, **common,
+        )
+        self.assertEqual(len(deferred.best_opportunities), 1)
+        self.assertEqual(deferred.best_opportunities[0].disposition,
+                         "CANDIDATE_FOR_HUMAN_REVIEW")
+
+        hard_block = replace(pending, risk_gate="BLOCKED")
+        blocked = scan_opportunities(
+            (hard_block,), defer_account_risk_gate=True, **common,
+        )
+        self.assertEqual(len(blocked.rejected), 1)
+        self.assertEqual(blocked.rejected[0].reason, "risk_or_prop_veto")
+
+    def test_account_pipeline_cannot_accept_caller_controlled_gate_deferral(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            with self.assertRaisesRegex(ValueError, "account_risk_gate_deferral_is_store_managed"):
+                store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={},
+                    research_packets_by_opportunity_id={}, account_risk_contexts={},
+                    strategy_validation_reports={}, pre_trade_council_envelopes={},
+                    defer_account_risk_gate=False,
+                )
+
+
     def test_healthy_verified_account_reaches_human_review_only(self):
         item = evaluate({"opp-account-1": account_context()})
         self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)

@@ -16,3 +16,14 @@ The function delegates to the existing store-owned MIEDS source-health/session s
 - No network provider, scheduler, polling service, market data credentials, broker account connector, UI or live execution is added.
 - The reviewer reference is not an authenticated identity. Production approval, signed authorization, MFA and independent veto remain external blockers.
 - A MIEDS scan candidate is only an internal research-stage result, never a trade recommendation or permission.
+
+
+## Account Survival and final research-gate bridge
+
+`evaluate_and_persist_technical_account_research()` is the only supported bridge from a persisted technical assembly into the account-aware final research gate. It requires the exact persisted market snapshot, its clean GFIMAC fusion, an evidence-pinned ResearchPacket, typed strategy validation and pre-trade council reports, and a typed AccountRiskContext with a trade request pinned to the same opportunity ID, instrument and side.
+
+The bridge reuses `MGXIntegratedStore.evaluate_account_research_pipeline()`; it does not calculate a second risk model. The integrated account path may defer only MIEDS's pending `WAIT` / `RULE_UNVERIFIED` labels until Account Survival evaluates the registered account snapshot, version-pinned prop rules, drawdown, margin, position size, portfolio risk and emergency lock. Hard `BLOCKED` / `VETO` labels remain hard stops. Unknown labels remain waiting. This deferral flag is store-managed and callers cannot override it.
+
+The final `research_gate_decision` links the exact technical `analysis_run` event (event sequence and hash) as well as the existing persisted ranking event. A ready decision is rejected unless the linked account guard passes without blockers and the permission gateway returns `APPROVED` or `APPROVED_WITH_LIMITS`. Account risk details, source/rule health revisions, guard state and maximum permitted size are included in the audit payload.
+
+The bridge persists the technical assembly first, then evaluates and persists the account-aware research gate. These are separate idempotent journal events, not one SQLite transaction; if the second stage fails, the first event remains as a truthful technical-research record and no approval or order is created. A successful result is still human-review-only with `execution_allowed=False`. Account snapshots and official prop rules remain caller-supplied and their source health is operator-reported, not a live authenticated broker or prop-firm API.

@@ -217,6 +217,9 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertEqual(event["payload"]["counter_evidence_record_ids"], ["ohlc-3"])
         self.assertEqual(event["payload"]["gfimac_evidence_hash"], result.evidence_hash)
         self.assertEqual(event["payload"]["snapshot_record_ids"], list(result.snapshot_record_ids))
+        self.assertEqual(event["payload"]["asset_class"], result.snapshot.asset_class)
+        self.assertEqual(event["payload"]["market_scope"], result.snapshot.market_scope)
+        self.assertTrue(event["payload"]["trigger_confirmed"])
         self.assertEqual(event["payload"]["related_structural_hypothesis_ids"], list(result.related_structural_hypothesis_ids))
         self.assertEqual(event["event_id"], replay["event_id"])
         self.assertEqual(event["idempotency_key"], replay["idempotency_key"])
@@ -251,6 +254,23 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                 counter_evidence_reviewed=True, reviewer_ref="reviewer:1",
                 session_definitions=session_defs(), now_utc=AS_OF, trigger_confirmed=True,
             )
+
+    def test_persistence_rejects_tampered_snapshot_manifest(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        result = assemble_structure_hypothesis_for_mieds(
+            self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+            supporting_record_ids=hypothesis.supporting_record_ids,
+            counter_record_ids=("ohlc-3",), counter_evidence_reviewed=True,
+            reviewer_ref="analyst:review-17", session_definitions=session_defs(),
+            now_utc=AS_OF, trigger_confirmed=True,
+        )
+        tampered_snapshot = dataclasses.replace(
+            result.snapshot, record_ids=("tampered-record",),
+        )
+        forged = dataclasses.replace(result, snapshot=tampered_snapshot)
+        with self.assertRaisesRegex(TechnicalResearchPipelineError,
+                                    "assembly_audit_manifest_invalid"):
+            persist_technical_research_assembly(self.store, forged)
 
     def test_hypothesis_not_from_report_rejected(self):
         forged = StructureHypothesis(

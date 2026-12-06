@@ -294,3 +294,148 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
         idempotency_key=f"mgx-technical-research:{identity}",
         payload=payload,
     )
+
+
+@dataclass(frozen=True)
+class TechnicalAccountResearchResult:
+    """Linked technical, account-survival and final research-gate outcome."""
+    technical_event: object
+    research_report: object
+    research_gate_event: object
+    human_review_required: bool = True
+    execution_allowed: bool = False
+
+
+def evaluate_and_persist_technical_account_research(
+    store,
+    result: TechnicalResearchAssembly,
+    account_risk_context,
+    research_packet,
+    strategy_validation_report,
+    pre_trade_council_envelope,
+    *,
+    now_utc: str,
+    research_gate_event_id: str,
+    idempotency_key: str,
+    ranking_event_id: str | None = None,
+) -> TechnicalAccountResearchResult:
+    """Run the canonical Account Survival and final gate for one persisted technical assembly.
+
+    MIEDS's pending risk/prop labels are deferred only inside the mandatory
+    Account Survival path. Hard BLOCKED/VETO labels remain hard stops. The
+    market snapshot, packet, strategy report, council, account context and
+    account trade request must all refer to this same opportunity. The final
+    research-gate event links both the ranking run and this technical event.
+    """
+    from datetime import datetime, timezone
+    from mgx.account_survival import AccountGuardError
+    from mgx.financial_intelligence_architecture import ResearchPacket
+    from mgx.gfimac import FusionResult
+    from mgx.pre_trade_council import PreTradeCouncilEnvelope
+    from mgx.research_pipeline import AccountRiskContext
+    from mgx.strategy_validation import StrategyValidationReport
+
+    if not isinstance(result, TechnicalResearchAssembly):
+        raise TechnicalResearchPipelineError("technical_research_assembly_required")
+    if result.execution_allowed is not False or result.human_review_required is not True:
+        raise TechnicalResearchPipelineError("technical_research_authority_invariant_failed")
+    if not isinstance(account_risk_context, AccountRiskContext):
+        raise TechnicalResearchPipelineError("account_risk_context_required")
+    if not isinstance(research_packet, ResearchPacket):
+        raise TechnicalResearchPipelineError("research_packet_required")
+    if not isinstance(strategy_validation_report, StrategyValidationReport):
+        raise TechnicalResearchPipelineError("strategy_validation_report_required")
+    if not isinstance(pre_trade_council_envelope, PreTradeCouncilEnvelope):
+        raise TechnicalResearchPipelineError("pre_trade_council_envelope_required")
+    if not isinstance(research_gate_event_id, str) or not research_gate_event_id.strip():
+        raise TechnicalResearchPipelineError("research_gate_event_id_required")
+    if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+        raise TechnicalResearchPipelineError("research_gate_idempotency_key_required")
+    if result.trigger_confirmed is not True:
+        raise TechnicalResearchPipelineError("entry_trigger_not_confirmed")
+    opportunity = result.assembly.opportunity
+    snapshot = result.snapshot
+    if not isinstance(snapshot, PersistedEvidenceSnapshot) or not isinstance(snapshot.fusion, FusionResult):
+        raise TechnicalResearchPipelineError("persisted_market_fusion_required")
+    if snapshot.fusion.evidence_hash != result.evidence_hash or snapshot.fusion.status != "VALID":
+        raise TechnicalResearchPipelineError("technical_snapshot_fusion_mismatch")
+    evidence_rows = opportunity.supporting_evidence + opportunity.contradictory_evidence
+    evidence_ids = tuple(sorted(row.evidence_id for row in evidence_rows))
+    source_ids = tuple(sorted({source_id for row in evidence_rows for source_id in row.source_ids}))
+    if (not evidence_ids or len(evidence_ids) != len(set(evidence_ids))
+            or set(evidence_ids).difference(snapshot.fusion.accepted_record_ids)
+            or not source_ids or any(not isinstance(value, str) or not value.strip() for value in source_ids)):
+        raise TechnicalResearchPipelineError("technical_opportunity_evidence_not_in_clean_fusion")
+    if (research_packet.instrument_id != opportunity.instrument_id
+            or research_packet.timeframe != opportunity.entry_timeframe
+            or research_packet.as_of_utc != opportunity.as_of_utc
+            or research_packet.dataset_hash != snapshot.fusion.evidence_hash
+            or not isinstance(research_packet.source_ids, tuple)
+            or tuple(sorted(research_packet.source_ids)) != source_ids
+            or len(research_packet.source_ids) != len(set(research_packet.source_ids))
+            or not isinstance(research_packet.evidence_ids, tuple)
+            or tuple(sorted(research_packet.evidence_ids)) != evidence_ids
+            or len(research_packet.evidence_ids) != len(set(research_packet.evidence_ids))):
+        raise TechnicalResearchPipelineError("research_packet_not_pinned_to_technical_snapshot")
+    try:
+        account_risk_context.validate()
+    except (AccountGuardError, TypeError, ValueError) as exc:
+        raise TechnicalResearchPipelineError("account_risk_context_invalid") from exc
+    trade_request = account_risk_context.trade_request
+    if (trade_request is None
+            or trade_request.proposal.order_id != opportunity.opportunity_id
+            or trade_request.proposal.instrument_id != opportunity.instrument_id
+            or trade_request.proposal.side != opportunity.direction):
+        raise TechnicalResearchPipelineError("account_trade_request_not_pinned_to_technical_opportunity")
+    try:
+        now = datetime.fromisoformat(now_utc.replace("Z", "+00:00"))
+        session_time = datetime.fromisoformat(
+            result.assembly.session_snapshot.as_of_utc.replace("Z", "+00:00")
+        )
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise TechnicalResearchPipelineError("technical_session_timestamp_invalid") from exc
+    if (now.tzinfo is None or session_time.tzinfo is None
+            or now.utcoffset() != timezone.utc.utcoffset(now)
+            or session_time.utcoffset() != timezone.utc.utcoffset(session_time)
+            or now.astimezone(timezone.utc) != session_time.astimezone(timezone.utc)):
+        raise TechnicalResearchPipelineError("account_gate_time_must_match_technical_session_snapshot")
+    if not result.assembly.session_snapshot.open_session_ids:
+        raise TechnicalResearchPipelineError("technical_session_not_open")
+    if not hasattr(store, "evaluate_account_research_pipeline") or not hasattr(store, "persist_research_pipeline_report"):
+        raise TechnicalResearchPipelineError("integrated_account_research_store_required")
+
+    # Persist the technical evidence first. Any later failure leaves a truthful,
+    # idempotent research record but never creates an approval or order.
+    technical_event = persist_technical_research_assembly(store, result)
+    opportunity_id = opportunity.opportunity_id
+    report = store.evaluate_account_research_pipeline(
+        (opportunity,),
+        now_utc=now_utc,
+        trigger_confirmations={opportunity_id: True},
+        fusion_by_opportunity_id={opportunity_id: snapshot.fusion},
+        research_packets_by_opportunity_id={opportunity_id: research_packet},
+        account_risk_contexts={opportunity_id: account_risk_context},
+        strategy_validation_reports={opportunity_id: strategy_validation_report},
+        pre_trade_council_envelopes={opportunity_id: pre_trade_council_envelope},
+        session_open_by_opportunity={opportunity_id: True},
+    )
+    if (not isinstance(getattr(report, "evaluations", None), tuple)
+            or len(report.evaluations) != 1
+            or report.evaluations[0].opportunity_id != opportunity_id
+            or report.execution_allowed is not False
+            or report.human_approval_required is not True):
+        raise TechnicalResearchPipelineError("technical_account_gate_did_not_return_one_safe_evaluation")
+    gate_event = store.persist_research_pipeline_report(
+        report,
+        actor_ref=result.reviewer_ref,
+        recorded_at_utc=now_utc,
+        event_id=research_gate_event_id,
+        idempotency_key=idempotency_key,
+        ranking_event_id=ranking_event_id,
+        technical_research_event_id=technical_event.event_id,
+    )
+    return TechnicalAccountResearchResult(
+        technical_event=technical_event,
+        research_report=report,
+        research_gate_event=gate_event,
+    )
