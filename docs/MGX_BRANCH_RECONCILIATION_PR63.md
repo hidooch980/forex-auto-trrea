@@ -56,3 +56,23 @@ research-gate persistence, redacted API authorization and pagination, plus the
 PR62 ranking and source-health tests. A successful CI run validates source
 and test behavior only; it does not establish production readiness or live
 data connectivity.
+
+
+## Account Survival before opportunity ranking
+
+The canonical persisted technical/account path now enforces this order:
+1. Persist the exact technical assembly and its accepted-evidence manifest.
+2. Run the store-owned Account Survival gate with registry-bound account
+   snapshot provenance, applicable rules, sizing and trade-permission checks.
+3. Only when the account guard passes and the permission decision is
+   `APPROVED` or `APPROVED_WITH_LIMITS`, derive the MIEDS risk/prop status
+   from that verified result and persist the research ranking event.
+4. Persist the final research-gate decision, linked to the technical event and,
+   when ranking ran, the later ranking event.
+
+Caller-supplied `risk_gate` / `prop_gate` values are never promoted to make a
+candidate rankable. An account WAIT, veto, unverified ruleset, missing evidence,
+or incomplete permission prevents ranking. A passing account whose MTF/news/
+cost/freshness ranking context fails receives a WAIT/REJECT/INSUFFICIENT_DATA
+final disposition, not READY_FOR_HUMAN_REVIEW. The ranking context remains
+caller-supplied and is not proof of independent live MTF/news feeds.

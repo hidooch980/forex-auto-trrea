@@ -382,10 +382,11 @@ def persist_technical_research_assembly(store, result: TechnicalResearchAssembly
 
 @dataclass(frozen=True)
 class TechnicalAccountResearchResult:
-    """Linked technical, account-survival and final research-gate outcome."""
+    """Linked technical, account-survival, ranking and final research-gate outcome."""
     technical_event: object
     research_report: object
     research_gate_event: object
+    ranking_event: object | None = None
     human_review_required: bool = True
     execution_allowed: bool = False
 
@@ -401,7 +402,9 @@ def evaluate_and_persist_technical_account_research(
     now_utc: str,
     research_gate_event_id: str,
     idempotency_key: str,
-    ranking_event_id: str | None = None,
+    ranking_context,
+    ranking_event_id: str,
+    ranking_idempotency_key: str,
 ) -> TechnicalAccountResearchResult:
     """Run the canonical Account Survival and final gate for one persisted technical assembly.
 
@@ -412,11 +415,13 @@ def evaluate_and_persist_technical_account_research(
     research-gate event links both the ranking run and this technical event.
     """
     from datetime import datetime, timezone
-    from mgx.account_survival import AccountGuardError
-    from mgx.financial_intelligence_architecture import ResearchPacket
+    from dataclasses import replace
+    from mgx.account_survival import AccountGuardError, AccountType, PermissionStatus
+    from mgx.financial_intelligence_architecture import ResearchPacket, ResearchDisposition, ResearchGateResult
     from mgx.gfimac import FusionResult
     from mgx.pre_trade_council import PreTradeCouncilEnvelope
     from mgx.research_pipeline import AccountRiskContext
+    from mgx.research_opportunity_ranker import ResearchRankingContext
     from mgx.strategy_validation import StrategyValidationReport
 
     if not isinstance(result, TechnicalResearchAssembly):
@@ -435,6 +440,12 @@ def evaluate_and_persist_technical_account_research(
         raise TechnicalResearchPipelineError("research_gate_event_id_required")
     if not isinstance(idempotency_key, str) or not idempotency_key.strip():
         raise TechnicalResearchPipelineError("research_gate_idempotency_key_required")
+    if not isinstance(ranking_context, ResearchRankingContext):
+        raise TechnicalResearchPipelineError("research_ranking_context_required")
+    if not isinstance(ranking_event_id, str) or not ranking_event_id.strip():
+        raise TechnicalResearchPipelineError("research_ranking_event_id_required")
+    if not isinstance(ranking_idempotency_key, str) or not ranking_idempotency_key.strip():
+        raise TechnicalResearchPipelineError("research_ranking_idempotency_key_required")
     if result.trigger_confirmed is not True:
         raise TechnicalResearchPipelineError("entry_trigger_not_confirmed")
     opportunity = result.assembly.opportunity
@@ -509,17 +520,94 @@ def evaluate_and_persist_technical_account_research(
             or report.execution_allowed is not False
             or report.human_approval_required is not True):
         raise TechnicalResearchPipelineError("technical_account_gate_did_not_return_one_safe_evaluation")
+
+    # Account Survival is deliberately evaluated before ranking. Only a
+    # verified account permission may be reflected into the MIEDS risk fields
+    # consumed by the ranking scanner; caller-provided opportunity flags are
+    # never promoted.
+    ranking_event = None
+    account_item = report.evaluations[0]
+    if account_item.gate_result.disposition is ResearchDisposition.READY_FOR_HUMAN_REVIEW:
+        account = account_item.account_risk
+        permission = getattr(account, "permission_decision", None)
+        if (account is None or account.guard is None
+                or account.guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}
+                or permission is None
+                or permission.status not in {
+                    PermissionStatus.APPROVED, PermissionStatus.APPROVED_WITH_LIMITS,
+                }):
+            raise TechnicalResearchPipelineError("account_survival_ready_without_verified_permission")
+        account_status = permission.status.value
+        prop_status = (
+            account_status
+            if account_risk_context.profile.account_type is AccountType.PROP
+            else "NOT_APPLICABLE"
+        )
+        account_gated_opportunity = replace(
+            opportunity, risk_gate=account_status, prop_gate=prop_status,
+        )
+        if not hasattr(store, "rank_and_persist_research_opportunities"):
+            raise TechnicalResearchPipelineError("persisted_research_ranker_store_required")
+        ranking = store.rank_and_persist_research_opportunities(
+            (account_gated_opportunity,),
+            contexts_by_opportunity={opportunity_id: ranking_context},
+            now_utc=now_utc,
+            trigger_confirmations={opportunity_id: True},
+            session_open_by_opportunity={opportunity_id: True},
+            actor_ref=result.reviewer_ref,
+            event_id=ranking_event_id,
+            idempotency_key=ranking_idempotency_key,
+        )
+        ranking_event = ranking.event
+        ranked_ids = {
+            row.opportunity_id for row in ranking.report.scan.best_opportunities
+            if row.disposition == "CANDIDATE_FOR_HUMAN_REVIEW"
+        }
+        if opportunity_id not in ranked_ids:
+            wait_rows = [
+                row for row in ranking.report.scan.waiting_for_confirmation
+                if row.opportunity_id == opportunity_id
+            ]
+            rejected_rows = [
+                row for row in ranking.report.scan.rejected_opportunities
+                if row.opportunity_id == opportunity_id
+            ]
+            no_trade_rows = [
+                row for row in ranking.report.scan.no_trade_candidates
+                if row.opportunity_id == opportunity_id
+            ]
+            if wait_rows:
+                disposition = ResearchDisposition.WAIT
+                reason = "research_ranking_wait:" + wait_rows[0].reason
+            elif rejected_rows:
+                disposition = ResearchDisposition.REJECT
+                reason = "research_ranking_rejected:" + rejected_rows[0].reason
+            elif no_trade_rows:
+                disposition = ResearchDisposition.REJECT
+                reason = "research_ranking_no_trade:" + no_trade_rows[0].reason
+            else:
+                disposition = ResearchDisposition.INSUFFICIENT_DATA
+                reason = "research_ranking_result_missing_opportunity"
+            report = replace(
+                report,
+                evaluations=(replace(
+                    account_item,
+                    gate_result=ResearchGateResult(disposition, (reason,)),
+                ),),
+            )
+
     gate_event = store.persist_research_pipeline_report(
         report,
         actor_ref=result.reviewer_ref,
         recorded_at_utc=now_utc,
         event_id=research_gate_event_id,
         idempotency_key=idempotency_key,
-        ranking_event_id=ranking_event_id,
+        ranking_event_id=ranking_event.event_id if ranking_event is not None else None,
         technical_research_event_id=technical_event.event_id,
     )
     return TechnicalAccountResearchResult(
         technical_event=technical_event,
         research_report=report,
         research_gate_event=gate_event,
+        ranking_event=ranking_event,
     )
