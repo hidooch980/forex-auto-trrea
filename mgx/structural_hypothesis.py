@@ -26,6 +26,8 @@ class StructuralHypothesisError(ValueError):
 class StructuralHypothesis:
     hypothesis_id: str
     instrument_id: str
+    asset_class: str | None
+    market_scope: str | None
     timeframe: str
     side_bias: str
     status: str
@@ -49,6 +51,8 @@ class StructuralHypothesis:
 @dataclass(frozen=True)
 class StructuralHypothesisReport:
     instrument_id: str
+    asset_class: str | None
+    market_scope: str | None
     timeframe: str
     dataset_id: str
     dataset_hash: str
@@ -166,6 +170,8 @@ def generate_structural_hypotheses(
     source_ids: tuple[str, ...],
     evidence_ids: tuple[str, ...],
     candle_evidence_manifest: tuple[dict, ...],
+    asset_class: str | None = None,
+    market_scope: str | None = None,
     as_of_index: int | None = None,
     pivot_left: int = 2,
     pivot_right: int = 2,
@@ -180,6 +186,10 @@ def generate_structural_hypotheses(
     Callers must still obtain and verify it from an accepted GFIMAC snapshot.
     """
     instrument = _identity(instrument_id, "instrument_id")
+    asset = _identity(asset_class, "asset_class") if asset_class is not None else None
+    scope = _identity(market_scope, "market_scope") if market_scope is not None else None
+    if asset == "UNSPECIFIED" or scope == "UNSPECIFIED":
+        raise StructuralHypothesisError("asset_class_and_market_scope_must_be_explicit")
     tf = _identity(timeframe, "timeframe")
     dataset = _identity(dataset_id, "dataset_id")
     digest = _identity(dataset_hash, "dataset_hash")
@@ -225,7 +235,8 @@ def generate_structural_hypotheses(
         status = "INVALIDATED" if item["status"] == "invalidated" else "RESEARCH_CANDIDATE"
         structure_payload = {
             "dataset_id": dataset, "dataset_hash": digest,
-            "instrument_id": instrument, "timeframe": tf,
+            "instrument_id": instrument, "asset_class": asset,
+            "market_scope": scope, "timeframe": tf,
             "direction": direction, "origin_index": origin,
             "displacement_index": displacement, "as_of_index": cutoff,
             "zone_low": item["zone_low"], "zone_high": item["zone_high"],
@@ -254,6 +265,8 @@ def generate_structural_hypotheses(
         output.append(StructuralHypothesis(
             hypothesis_id=candidate_id,
             instrument_id=instrument,
+            asset_class=asset,
+            market_scope=scope,
             timeframe=tf,
             side_bias="BUY" if direction == "bullish" else "SELL",
             status=status,
@@ -273,7 +286,8 @@ def generate_structural_hypotheses(
         ))
     output.sort(key=lambda row: (row.as_of_utc, row.displacement_time_utc, row.side_bias, row.hypothesis_id))
     return StructuralHypothesisReport(
-        instrument_id=instrument, timeframe=tf, dataset_id=dataset,
+        instrument_id=instrument, asset_class=asset, market_scope=scope,
+        timeframe=tf, dataset_id=dataset,
         dataset_hash=digest, as_of_index=cutoff,
         as_of_utc=rows[cutoff].timestamp_utc,
         hypotheses=tuple(output),
@@ -420,5 +434,6 @@ def generate_structural_hypotheses_from_snapshot(
         candles, instrument_id=snapshot.symbol, timeframe=timeframe,
         dataset_id=dataset_id, dataset_hash=digest, source_ids=sources,
         evidence_ids=evidence, candle_evidence_manifest=manifest,
+        asset_class=snapshot.asset_class, market_scope=snapshot.market_scope,
         pivot_left=pivot_left, pivot_right=pivot_right, lookback=lookback,
     )

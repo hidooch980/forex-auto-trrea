@@ -163,6 +163,9 @@ class StructuralHypothesisTests(unittest.TestCase):
             fusion=fusion, disposition="READY_FOR_ANALYST_ASSEMBLY", reasons=())
         report = generate_structural_hypotheses_from_snapshot(snapshot, pivot_left=1, pivot_right=1, lookback=3)
         self.assertEqual(report.as_of_index, 7)
+        self.assertEqual(report.asset_class, "FX")
+        self.assertEqual(report.market_scope, "SPOT")
+        self.assertTrue(all(item.asset_class == "FX" and item.market_scope == "SPOT" for item in report.hypotheses))
         self.assertTrue(all(item.supporting_source_ids == ("source-reviewed-1",) for item in report.hypotheses))
         wrong_scope = dataclasses.replace(snapshot, market_scope="UNSPECIFIED")
         with self.assertRaises(StructuralHypothesisError):
