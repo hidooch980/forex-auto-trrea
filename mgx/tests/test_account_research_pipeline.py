@@ -323,6 +323,56 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                 )
 
 
+    def test_real_store_scanner_defers_pending_risk_to_account_survival_and_reaches_human_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_all_account_sources(store)
+            market_source = SourceContract(
+                "market-feed", "Reviewed Test Market Feed", "LOCAL_TEST_FEED",
+                "https://example.invalid/market-feed", ("ohlc_candles",),
+                "test-only reviewed OHLC contract", CostClass.FREE,
+                "test observation every 60 seconds", ("EURUSD",), "none", 60,
+                SourceStatus.REVIEWED, "2026-12-04T20:00:00Z",
+            )
+            store.sources.register(
+                market_source, event_id="market-feed-register",
+                actor_ref="test-operator", recorded_at_utc="2026-12-04T23:59:50Z",
+                idempotency_key="market-feed-register",
+            )
+            store.sources.observe(
+                source_id="market-feed", outcome=ObservationOutcome.SUCCESS,
+                observed_at_utc="2026-12-04T23:59:55Z", latency_ms=15,
+                event_id="market-feed-health", actor_ref="test-operator",
+                recorded_at_utc="2026-12-04T23:59:56Z",
+                idempotency_key="market-feed-health",
+            )
+            candidate = replace(
+                opportunity(), risk_gate="WAIT", prop_gate="RULE_UNVERIFIED",
+                entry_map=build_entry_map(
+                    side="BUY", entry_low=1.1, entry_high=1.101,
+                    ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
+                    take_profits=(1.103,), transaction_cost_price=0.0001,
+                    setup_expires_at_utc="2026-12-05T00:10:00Z",
+                ),
+            )
+            report = store.evaluate_account_research_pipeline(
+                (candidate,), now_utc="2026-12-05T00:00:10Z",
+                trigger_confirmations={candidate.opportunity_id: True},
+                fusion_by_opportunity_id={candidate.opportunity_id: fusion()},
+                research_packets_by_opportunity_id={candidate.opportunity_id: packet()},
+                account_risk_contexts={candidate.opportunity_id: account_context()},
+                strategy_validation_reports={candidate.opportunity_id: strategy_validation_report()},
+                pre_trade_council_envelopes={candidate.opportunity_id: council_envelope()},
+            )
+            self.assertEqual(len(report.evaluations), 1)
+            item = report.evaluations[0]
+            self.assertEqual(item.scan_disposition, "CANDIDATE_FOR_HUMAN_REVIEW")
+            self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+            self.assertEqual(item.account_risk.guard.compliance_status, "PASS_VERIFIED_RULESET")
+            self.assertTrue(item.gate_result.human_approval_required)
+            self.assertFalse(item.gate_result.execution_allowed)
+            self.assertFalse(report.execution_allowed)
+
     def test_healthy_verified_account_reaches_human_review_only(self):
         item = evaluate({"opp-account-1": account_context()})
         self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
