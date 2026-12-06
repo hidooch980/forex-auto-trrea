@@ -536,12 +536,17 @@ class MGXIntegratedStore:
                         or snapshot_age > account.max_snapshot_age_seconds):
                     lineage_invalid = True
                 if (lineage_invalid
+                        or not isinstance(account.account_id, str)
+                        or not account.account_id.strip()
                         or account.guard is None
                         or account.guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}
                         or account.guard.blockers
                         or account.twin is None
+                        or account.twin.account_id != account.account_id
                         or account.twin.account_survival_status != "HEALTHY"
                         or account.permission_decision is None
+                        or account.permission_decision.order_id != item.opportunity_id
+                        or account.maximum_permitted_position_size != account.twin.maximum_permitted_position_size
                         or account.permission_decision.status not in {
                             PermissionStatus.APPROVED, PermissionStatus.APPROVED_WITH_LIMITS,
                         }
@@ -700,7 +705,12 @@ class MGXIntegratedStore:
                 or guard.get("blockers") not in ([], ())
                 or not isinstance(twin, dict)
                 or twin.get("account_survival_status") != "HEALTHY"
+                or not isinstance(account.get("account_id"), str)
+                or not account.get("account_id")
+                or twin.get("account_id") != account.get("account_id")
                 or not isinstance(permission, dict)
+                or permission.get("order_id") != opportunity_id
+                or account.get("maximum_permitted_position_size") != twin.get("maximum_permitted_position_size")
                 or permission.get("status") not in {
                     PermissionStatus.APPROVED.value,
                     PermissionStatus.APPROVED_WITH_LIMITS.value,
