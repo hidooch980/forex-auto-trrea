@@ -71,6 +71,68 @@ def _unique_ids(values: tuple[str, ...], field: str) -> tuple[str, ...]:
     return tuple(sorted(values))
 
 
+def _validate_candle_evidence_manifest(
+    rows: tuple[Candle, ...],
+    manifest: tuple[dict, ...],
+    *,
+    dataset_id: str,
+    instrument_id: str,
+    timeframe: str,
+    dataset_hash: str,
+    source_ids: tuple[str, ...],
+    evidence_ids: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Bind every supplied candle to one ordered, content-addressed evidence row.
+
+    This proves internal consistency of the caller-provided manifest only. It
+    does not authenticate the manifest against SQLite/GFIMAC or a provider.
+    """
+    if not isinstance(manifest, tuple) or len(manifest) != len(rows):
+        raise StructuralHypothesisError("candle_manifest_must_cover_every_candle")
+    required = {"record_id", "source_id", "timestamp_utc", "open", "high", "low", "close", "volume"}
+    record_ids = []
+    manifest_rows = []
+    manifest_sources = set()
+    for index, (candle, item) in enumerate(zip(rows, manifest)):
+        if not isinstance(item, dict) or set(item) != required:
+            raise StructuralHypothesisError("candle_manifest_schema_invalid")
+        record_id = _identity(item["record_id"], "candle_record_id")
+        source_id = _identity(item["source_id"], "candle_source_id")
+        if item["timestamp_utc"] != candle.timestamp_utc:
+            raise StructuralHypothesisError("candle_manifest_timestamp_mismatch")
+        for field in ("open", "high", "low", "close", "volume"):
+            value = item[field]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise StructuralHypothesisError("candle_manifest_numeric_value_invalid")
+            if float(value) != float(getattr(candle, field)):
+                raise StructuralHypothesisError("candle_manifest_ohlcv_mismatch")
+        record_ids.append(record_id)
+        manifest_sources.add(source_id)
+        manifest_rows.append({
+            "record_id": record_id, "source_id": source_id,
+            "timestamp_utc": candle.timestamp_utc,
+            "open": float(candle.open), "high": float(candle.high),
+            "low": float(candle.low), "close": float(candle.close),
+            "volume": float(candle.volume),
+        })
+    if len(record_ids) != len(set(record_ids)):
+        raise StructuralHypothesisError("candle_record_ids_must_be_unique")
+    if tuple(sorted(manifest_sources)) != tuple(sorted(source_ids)):
+        raise StructuralHypothesisError("candle_manifest_source_ids_mismatch")
+    if tuple(sorted(record_ids)) != tuple(sorted(evidence_ids)):
+        raise StructuralHypothesisError("candle_manifest_evidence_ids_mismatch")
+    payload = {
+        "dataset_id": dataset_id, "instrument_id": instrument_id,
+        "timeframe": timeframe, "candles": manifest_rows,
+    }
+    actual_hash = hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()).hexdigest()
+    if actual_hash != dataset_hash:
+        raise StructuralHypothesisError("dataset_hash_manifest_mismatch")
+    return tuple(record_ids)
+
+
 def generate_structural_hypotheses(
     candles: Iterable[Candle],
     *,
@@ -80,6 +142,7 @@ def generate_structural_hypotheses(
     dataset_hash: str,
     source_ids: tuple[str, ...],
     evidence_ids: tuple[str, ...],
+    candle_evidence_manifest: tuple[dict, ...],
     as_of_index: int | None = None,
     pivot_left: int = 2,
     pivot_right: int = 2,
@@ -87,10 +150,11 @@ def generate_structural_hypotheses(
 ) -> StructuralHypothesisReport:
     """Generate bounded OB hypotheses from confirmed swing breaks.
 
-    All evidence IDs must identify the persisted dataset/candle evidence supplied
-    by the caller. This function validates identifiers and dataset hash format,
-    but cannot independently authenticate the journal or provider. Callers must
-    build inputs from an accepted point-in-time GFIMAC snapshot.
+    Every candle must have an ordered manifest row containing its exact record ID,
+    source ID, timestamp and OHLCV values. dataset_hash is recomputed over that
+    manifest. This detects omissions, swaps and tampering within the supplied
+    payload, but does not authenticate the manifest against a journal/provider.
+    Callers must still obtain and verify it from an accepted GFIMAC snapshot.
     """
     instrument = _identity(instrument_id, "instrument_id")
     tf = _identity(timeframe, "timeframe")
@@ -105,6 +169,11 @@ def generate_structural_hypotheses(
     sources = _unique_ids(source_ids, "source_ids")
     evidence = _unique_ids(evidence_ids, "evidence_ids")
     rows = validate_candles(candles)
+    _validate_candle_evidence_manifest(
+        rows, candle_evidence_manifest, dataset_id=dataset,
+        instrument_id=instrument, timeframe=tf, dataset_hash=digest,
+        source_ids=sources, evidence_ids=evidence,
+    )
     cutoff = len(rows) - 1 if as_of_index is None else as_of_index
     if isinstance(cutoff, bool) or not isinstance(cutoff, int) or cutoff < 4 or cutoff >= len(rows):
         raise StructuralHypothesisError("as_of_index_out_of_range")
@@ -183,7 +252,7 @@ def generate_structural_hypotheses(
         hypotheses=tuple(output),
         rejected_structure_count=sum(1 for row in structures if row["status"] == "invalidated"),
         limitations=(
-            "Requires caller-supplied persisted, accepted point-in-time candle evidence; provenance is not independently authenticated here.",
+            "The content-addressed per-candle manifest proves internal payload consistency only; caller/GFIMAC authenticity is not independently verified here.",
             "Order-block heuristics are descriptive hypotheses, not validated predictive edges.",
             "No entry trigger, entry/stop/target levels, score, probability, position size or risk/prop approval is generated.",
             "OHLC candles cannot reveal tick-level path, order flow, executable liquidity or broker fills.",

@@ -1,4 +1,6 @@
 import unittest
+import hashlib
+import json
 
 from mgx.market_structure import Candle
 from mgx.structural_hypothesis import StructuralHypothesisError, generate_structural_hypotheses
@@ -15,10 +17,31 @@ def rows():
 
 
 def build(**overrides):
+    candles = rows()
+    manifest = tuple({
+        "record_id": f"record-{i}", "source_id": "source-reviewed-1",
+        "timestamp_utc": row.timestamp_utc, "open": row.open,
+        "high": row.high, "low": row.low, "close": row.close,
+        "volume": row.volume,
+    } for i, row in enumerate(candles))
+    payload = {
+        "dataset_id": "dataset-1", "instrument_id": "EURUSD",
+        "timeframe": "M5", "candles": [{
+            "record_id": item["record_id"], "source_id": item["source_id"],
+            "timestamp_utc": item["timestamp_utc"], "open": float(item["open"]),
+            "high": float(item["high"]), "low": float(item["low"]),
+            "close": float(item["close"]), "volume": float(item["volume"]),
+        } for item in manifest],
+    }
+    digest = hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()).hexdigest()
     args = dict(
-        candles=rows(), instrument_id="EURUSD", timeframe="M5",
-        dataset_id="dataset-1", dataset_hash="a" * 64,
-        source_ids=("source-reviewed-1",), evidence_ids=("record-1", "record-2"),
+        candles=candles, instrument_id="EURUSD", timeframe="M5",
+        dataset_id="dataset-1", dataset_hash=digest,
+        source_ids=("source-reviewed-1",),
+        evidence_ids=tuple(item["record_id"] for item in manifest),
+        candle_evidence_manifest=manifest,
         pivot_left=1, pivot_right=1, lookback=3,
     )
     args.update(overrides)
@@ -61,6 +84,36 @@ class StructuralHypothesisTests(unittest.TestCase):
     def test_invalid_dataset_hash_rejected(self):
         with self.assertRaises(StructuralHypothesisError):
             build(dataset_hash="not-a-hash")
+
+    def test_manifest_ohlcv_tampering_rejected(self):
+        report_args = None
+        candles = rows()
+        manifest = list(build().hypotheses and tuple({
+            "record_id": f"record-{i}", "source_id": "source-reviewed-1",
+            "timestamp_utc": row.timestamp_utc, "open": row.open,
+            "high": row.high, "low": row.low, "close": row.close,
+            "volume": row.volume,
+        } for i, row in enumerate(candles)))
+        manifest[0] = dict(manifest[0], close=999.0)
+        with self.assertRaises(StructuralHypothesisError):
+            build(candle_evidence_manifest=tuple(manifest))
+
+    def test_manifest_missing_or_duplicate_record_rejected(self):
+        manifest = list(build() and tuple({
+            "record_id": f"record-{i}", "source_id": "source-reviewed-1",
+            "timestamp_utc": row.timestamp_utc, "open": row.open,
+            "high": row.high, "low": row.low, "close": row.close,
+            "volume": row.volume,
+        } for i, row in enumerate(rows())))
+        with self.assertRaises(StructuralHypothesisError):
+            build(candle_evidence_manifest=tuple(manifest[:-1]))
+        manifest[1] = dict(manifest[1], record_id=manifest[0]["record_id"])
+        with self.assertRaises(StructuralHypothesisError):
+            build(candle_evidence_manifest=tuple(manifest))
+
+    def test_manifest_evidence_id_mismatch_rejected(self):
+        with self.assertRaises(StructuralHypothesisError):
+            build(evidence_ids=("unrelated-record",))
 
     def test_boolean_cutoff_rejected(self):
         with self.assertRaises(StructuralHypothesisError):
