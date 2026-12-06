@@ -1,4 +1,5 @@
 import unittest
+import dataclasses
 from types import SimpleNamespace
 
 from mgx.gfimac import DataRecord, DataStatus, FreshnessPolicy, FusionResult, SourceStatus
@@ -129,6 +130,11 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertEqual(len(self.store.fused), 7)
         self.assertEqual(self.intake.generation.status, "HYPOTHESES_FOR_HUMAN_REVIEW")
         self.assertEqual(len(self.intake.generation.hypotheses), 1)
+        self.assertIsNotNone(self.intake.structural_generation)
+        self.assertEqual(self.intake.structural_generation.instrument_id, "EURUSD")
+        self.assertEqual(self.intake.structural_generation.asset_class, "FX")
+        self.assertEqual(self.intake.structural_generation.market_scope, "SPOT")
+        self.assertFalse(self.intake.structural_generation.execution_allowed)
         self.assertFalse(self.intake.execution_allowed)
 
     def test_unhealthy_source_blocks_discovery(self):
@@ -140,6 +146,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         )
         self.assertEqual(intake.generation.status, "BLOCKED")
         self.assertEqual(intake.generation.hypotheses, ())
+        self.assertIsNone(intake.structural_generation)
         self.assertIsNone(store.fused)
 
     def test_assembly_requires_generated_support_and_counter_review(self):
@@ -210,9 +217,80 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertEqual(event["payload"]["counter_evidence_record_ids"], ["ohlc-3"])
         self.assertEqual(event["payload"]["gfimac_evidence_hash"], result.evidence_hash)
         self.assertEqual(event["payload"]["snapshot_record_ids"], list(result.snapshot_record_ids))
+        self.assertEqual(event["payload"]["asset_class"], result.snapshot.asset_class)
+        self.assertEqual(event["payload"]["market_scope"], result.snapshot.market_scope)
+        self.assertTrue(event["payload"]["trigger_confirmed"])
+        self.assertEqual(event["payload"]["related_structural_hypothesis_ids"], list(result.related_structural_hypothesis_ids))
         self.assertEqual(event["event_id"], replay["event_id"])
         self.assertEqual(event["idempotency_key"], replay["idempotency_key"])
         self.assertFalse(event["payload"]["execution_allowed"])
+        forged_authority = dataclasses.replace(result, execution_allowed=True)
+        with self.assertRaises(TechnicalResearchPipelineError):
+            persist_technical_research_assembly(self.store, forged_authority)
+
+    def test_forged_intake_report_cannot_bypass_snapshot_replay(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        forged = dataclasses.replace(
+            hypothesis, hypothesis_id="forged-but-injected",
+            supporting_record_ids=("fabricated-record",),
+        )
+        forged_generation = dataclasses.replace(self.intake.generation, hypotheses=(forged,))
+        forged_intake = dataclasses.replace(self.intake, generation=forged_generation)
+        with self.assertRaises(TechnicalResearchPipelineError):
+            assemble_structure_hypothesis_for_mieds(
+                self.store, forged_intake, forged, analyst_draft(forged),
+                supporting_record_ids=("fabricated-record",), counter_record_ids=(),
+                counter_evidence_reviewed=True, reviewer_ref="reviewer:forged",
+                session_definitions=session_defs(), now_utc=AS_OF, trigger_confirmed=True,
+            )
+
+    def test_duplicate_evidence_identifiers_rejected_before_assembly(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        duplicate_ids = hypothesis.supporting_record_ids + (hypothesis.supporting_record_ids[0],)
+        with self.assertRaises(TechnicalResearchPipelineError):
+            assemble_structure_hypothesis_for_mieds(
+                self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+                supporting_record_ids=duplicate_ids, counter_record_ids=(),
+                counter_evidence_reviewed=True, reviewer_ref="reviewer:1",
+                session_definitions=session_defs(), now_utc=AS_OF, trigger_confirmed=True,
+            )
+
+    def test_persistence_reloads_snapshot_from_journal_and_rejects_tampered_ohlc(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        result = assemble_structure_hypothesis_for_mieds(
+            self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+            supporting_record_ids=hypothesis.supporting_record_ids,
+            counter_record_ids=("ohlc-3",), counter_evidence_reviewed=True,
+            reviewer_ref="analyst:review-18", session_definitions=session_defs(),
+            now_utc=AS_OF, trigger_confirmed=True,
+        )
+        records = list(result.snapshot.records)
+        first = records[0]
+        changed_value = dict(first.value)
+        changed_value["close"] = float(changed_value["close"]) + 0.01
+        records[0] = dataclasses.replace(first, value=changed_value)
+        tampered_snapshot = dataclasses.replace(result.snapshot, records=tuple(records))
+        forged = dataclasses.replace(result, snapshot=tampered_snapshot)
+        with self.assertRaisesRegex(TechnicalResearchPipelineError,
+                                    "persisted_snapshot_store_replay_mismatch"):
+            persist_technical_research_assembly(self.store, forged)
+
+    def test_persistence_rejects_tampered_snapshot_manifest(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        result = assemble_structure_hypothesis_for_mieds(
+            self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+            supporting_record_ids=hypothesis.supporting_record_ids,
+            counter_record_ids=("ohlc-3",), counter_evidence_reviewed=True,
+            reviewer_ref="analyst:review-17", session_definitions=session_defs(),
+            now_utc=AS_OF, trigger_confirmed=True,
+        )
+        tampered_snapshot = dataclasses.replace(
+            result.snapshot, record_ids=("tampered-record",),
+        )
+        forged = dataclasses.replace(result, snapshot=tampered_snapshot)
+        with self.assertRaisesRegex(TechnicalResearchPipelineError,
+                                    "assembly_audit_manifest_invalid"):
+            persist_technical_research_assembly(self.store, forged)
 
     def test_hypothesis_not_from_report_rejected(self):
         forged = StructureHypothesis(
@@ -231,6 +309,157 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                 session_definitions=session_defs(), now_utc=AS_OF, trigger_confirmed=True,
             )
 
+
+    def test_technical_assembly_routes_through_account_survival_and_links_final_gate(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+
+        from mgx.account_survival import (
+            AccountProfile, AccountSnapshot, AccountType, AccountLimitPolicy,
+            DrawdownMode, LimitKind, MeasurementBasis, PositionSizeRequest,
+            TradeProposal as AccountTradeProposal,
+        )
+        from mgx.financial_intelligence_architecture import (
+            ResearchDisposition, ResearchGateResult, ResearchPacket,
+        )
+        from mgx.pre_trade_council import (
+            CouncilResult, CouncilStatus, PreTradeCouncilEnvelope,
+            TradeProposal as CouncilTradeProposal, TradeSide,
+        )
+        from mgx.research_pipeline import (
+            AccountRiskContext, AccountTradeRequest, AccountRiskEvaluation,
+            ResearchPipelineItem, ResearchPipelineReport,
+        )
+        from mgx.strategy_validation import (
+            StrategyValidationReport, ValidationDisposition,
+        )
+        from mgx.technical_research_pipeline import (
+            evaluate_and_persist_technical_account_research,
+        )
+
+        hypothesis = self.intake.generation.hypotheses[0]
+        draft = replace(
+            analyst_draft(hypothesis),
+            score=OpportunityScore(90.0, "UNVALIDATED_BASELINE", ()),
+        )
+        result = assemble_structure_hypothesis_for_mieds(
+            self.store, self.intake, hypothesis, draft,
+            supporting_record_ids=hypothesis.supporting_record_ids,
+            counter_record_ids=("ohlc-3",), counter_evidence_reviewed=True,
+            reviewer_ref="analyst:bridge-test", session_definitions=session_defs(),
+            now_utc=AS_OF, trigger_confirmed=True,
+        )
+        opportunity = result.assembly.opportunity
+        evidence_rows = opportunity.supporting_evidence + opportunity.contradictory_evidence
+        evidence_ids = tuple(sorted(row.evidence_id for row in evidence_rows))
+        source_ids = tuple(sorted({source_id for row in evidence_rows for source_id in row.source_ids}))
+
+        profile = AccountProfile(
+            "real-account-1", AccountType.REAL, "Example Broker", "USD",
+            "UTC", "00:00", 10000, 100, 50, "real-rules-v1",
+        )
+        rules = AccountLimitPolicy(
+            "real-rules-v1", "Example Broker", "v1",
+            "https://broker.example/rules", "2026-12-05T10:30:00Z",
+            "2026-12-05T10:00:00Z", "UTC", "00:00",
+            LimitKind.AMOUNT, 200, MeasurementBasis.EQUITY,
+            LimitKind.AMOUNT, 500, MeasurementBasis.EQUITY,
+            DrawdownMode.STATIC, "reviewer-record-1",
+        )
+        account_snapshot = AccountSnapshot(
+            "real-account-1", "2026-12-05T10:39:00Z", 10000, 10000,
+            10000, 10000, "2026-12-05T00:00:00Z", 10000, 10000,
+            1000, 0, 0, 0,
+        )
+        proposal = AccountTradeProposal(
+            opportunity.opportunity_id, "real-account-1", opportunity.instrument_id,
+            opportunity.direction, 0.1, 0.001, 1000, 0, 1000, "FX_MAJOR",
+            True, True,
+        )
+        sizing = PositionSizeRequest(
+            500, 0.001, 1000, 0, 1000,
+            volume_step=0.01, minimum_volume=0.01, maximum_volume=10,
+        )
+        account_context = AccountRiskContext(
+            profile, account_snapshot, rules, (), AS_OF,
+            ("account-feed",), ("account-record-1",), "b" * 64,
+            trade_request=AccountTradeRequest(proposal, sizing, 2, 500),
+        )
+        packet = ResearchPacket(
+            "bridge-packet", opportunity.instrument_id, opportunity.entry_timeframe,
+            opportunity.as_of_utc, source_ids, evidence_ids, result.evidence_hash,
+            "PASS", True, "PASS", "PASS", "risk-reviewer", "analyst",
+            adversarial_review_complete=True,
+            strategy_validation_hash="d" * 64,
+            pre_trade_council_hash="c" * 64,
+        )
+        strategy = StrategyValidationReport(
+            opportunity.strategy_id, "d" * 64, opportunity.instrument_id,
+            opportunity.as_of_utc, ValidationDisposition.PASS_FOR_HUMAN_REVIEW,
+            (), 1, (), None, ("strategy-dataset",), source_ids, evidence_ids,
+            "d" * 64, "e" * 64,
+        )
+        council_proposal = CouncilTradeProposal(
+            opportunity.opportunity_id, opportunity.instrument_id, "H01",
+            TradeSide.BUY if opportunity.direction == "BUY" else TradeSide.SELL,
+            opportunity.entry_timeframe, opportunity.as_of_utc,
+            "2026-12-05T10:50:00Z", "market-dataset", source_ids, evidence_ids,
+            "PASS", "analyst", 0.1, 0.2, result.evidence_hash,
+        )
+        council_result = CouncilResult(
+            opportunity.opportunity_id, CouncilStatus.READY_FOR_HUMAN_REVIEW,
+            "READY_FOR_HUMAN_REVIEW", 1, 1, 0, 0, 1.0, 0.9, (), evidence_ids,
+        )
+        council = PreTradeCouncilEnvelope(
+            council_proposal, (), None, AS_OF, council_result, "c" * 64,
+        )
+
+        class JournalEvent(dict):
+            @property
+            def event_id(self):
+                return self["event_id"]
+
+        self.store.phase3.append = lambda **kwargs: JournalEvent(kwargs)
+        risk_evaluation = AccountRiskEvaluation(
+            opportunity.opportunity_id, profile.account_id, None, None,
+            account_context.source_ids, account_context.evidence_ids,
+            account_context.dataset_hash,
+        )
+        report = ResearchPipelineReport(
+            None,
+            (ResearchPipelineItem(
+                opportunity.opportunity_id, "CANDIDATE_FOR_HUMAN_REVIEW",
+                ResearchGateResult(ResearchDisposition.INSUFFICIENT_DATA, ("bridge_test_block",)),
+                risk_evaluation, strategy, council,
+            ),),
+        )
+        captured = {}
+        def fake_evaluate(opportunities, **kwargs):
+            captured["opportunities"] = opportunities
+            captured["evaluate_kwargs"] = kwargs
+            return report
+        def fake_persist(report_arg, **kwargs):
+            captured["persist_kwargs"] = kwargs
+            return SimpleNamespace(event_id=kwargs["event_id"])
+        self.store.evaluate_account_research_pipeline = fake_evaluate
+        self.store.persist_research_pipeline_report = fake_persist
+
+        linked = evaluate_and_persist_technical_account_research(
+            self.store, result, account_context, packet, strategy, council,
+            now_utc=AS_OF, research_gate_event_id="bridge-gate-event",
+            idempotency_key="bridge-gate-idempotency",
+        )
+        self.assertEqual(len(captured["opportunities"]), 1)
+        self.assertIs(captured["evaluate_kwargs"]["fusion_by_opportunity_id"][opportunity.opportunity_id],
+                      result.snapshot.fusion)
+        self.assertIs(captured["evaluate_kwargs"]["account_risk_contexts"][opportunity.opportunity_id],
+                      account_context)
+        self.assertEqual(
+            captured["persist_kwargs"]["technical_research_event_id"],
+            linked.technical_event.event_id,
+        )
+        self.assertFalse(linked.execution_allowed)
+        self.assertTrue(linked.human_review_required)
 
 if __name__ == "__main__":
     unittest.main()

@@ -267,6 +267,87 @@ class IntegratedStoreTests(unittest.TestCase):
                 ranking_event_id="ranking-run-wrong",
             )
 
+    def test_technical_research_reference_requires_exact_opportunity_and_manifest(self):
+        payload = {
+            "schema_version": "mgx.technical_research_assembly.v1",
+            "opportunity_id": "technical-candidate-1",
+            "hypothesis": {
+                "hypothesis_id": "technical-candidate-1",
+                "instrument_id": "EURUSD",
+                "direction": "BUY",
+                "timeframe": "M5",
+            },
+            "supporting_record_ids": ["record-1"],
+            "counter_evidence_record_ids": ["record-2"],
+            "recorded_snapshot_as_of_utc": "2026-12-05T00:00:10Z",
+            "snapshot_record_ids": ["record-1", "record-2"],
+            "gfimac_evidence_hash": "a" * 64,
+            "human_review_required": True,
+            "execution_allowed": False,
+        }
+        event = self.store.phase3.append(
+            event_id="technical-assembly-1", event_type="analysis_run",
+            subject_id="technical-candidate-1", actor_ref="test-reviewer",
+            recorded_at_utc="2026-12-05T00:00:10Z",
+            idempotency_key="technical-assembly-1", payload=payload,
+        )
+        rows = [{
+            "opportunity_id": "technical-candidate-1",
+            "research_disposition": ResearchDisposition.INSUFFICIENT_DATA.value,
+            "account_risk": {},
+            "strategy_validation": None,
+            "pre_trade_council": None,
+        }]
+        reference = self.store._resolve_technical_research_reference(
+            event.event_id, rows,
+        )
+        self.assertEqual(reference["event_id"], event.event_id)
+        self.assertEqual(reference["event_hash"], event.event_hash)
+        self.assertEqual(reference["gfimac_evidence_hash"], "a" * 64)
+
+        wrong_rows = [dict(rows[0], opportunity_id="different-candidate")]
+        with self.assertRaisesRegex(IntegratedStoreError,
+                                    "technical_research_opportunity_reference_mismatch"):
+            self.store._resolve_technical_research_reference(event.event_id, wrong_rows)
+
+    def test_technical_reference_ready_disposition_requires_account_survival_pass(self):
+        payload = {
+            "schema_version": "mgx.technical_research_assembly.v1",
+            "opportunity_id": "technical-candidate-2",
+            "hypothesis": {
+                "hypothesis_id": "technical-candidate-2",
+                "instrument_id": "EURUSD",
+                "direction": "BUY",
+                "timeframe": "M5",
+            },
+            "supporting_record_ids": ["record-1"],
+            "counter_evidence_record_ids": [],
+            "recorded_snapshot_as_of_utc": "2026-12-05T00:00:10Z",
+            "snapshot_record_ids": ["record-1"],
+            "gfimac_evidence_hash": "b" * 64,
+            "human_review_required": True,
+            "execution_allowed": False,
+        }
+        event = self.store.phase3.append(
+            event_id="technical-assembly-2", event_type="analysis_run",
+            subject_id="technical-candidate-2", actor_ref="test-reviewer",
+            recorded_at_utc="2026-12-05T00:00:10Z",
+            idempotency_key="technical-assembly-2", payload=payload,
+        )
+        rows = [{
+            "opportunity_id": "technical-candidate-2",
+            "research_disposition": ResearchDisposition.READY_FOR_HUMAN_REVIEW.value,
+            "account_risk": {
+                "guard": {"compliance_status": "BLOCKED", "blockers": ["daily_drawdown_limit_reached"]},
+                "permission_decision": {"status": "BLOCKED"},
+            },
+            "strategy_validation": None,
+            "pre_trade_council": None,
+        }]
+        with self.assertRaisesRegex(IntegratedStoreError,
+                                    "technical_research_ready_without_account_survival_pass"):
+            self.store._resolve_technical_research_reference(event.event_id, rows)
+
     def test_research_gate_replay_rejects_forward_ranking_reference(self):
         from mgx.research_pipeline import ResearchPipelineReport, ResearchPipelineItem
         from mgx.financial_intelligence_architecture import ResearchGateResult

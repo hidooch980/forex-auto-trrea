@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+from dataclasses import replace
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -16,7 +17,7 @@ from mgx.source_health import ObservationOutcome
 from mgx.integrated_store import MGXIntegratedStore
 from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScanItem,
-    OpportunityScanReport, OpportunityScore,
+    OpportunityScanReport, OpportunityScore, build_entry_map, scan_opportunities,
 )
 from mgx.research_pipeline import AccountRiskContext, AccountTradeRequest, evaluate_research_pipeline
 from mgx.strategy_validation import (
@@ -241,7 +242,7 @@ def run_integrated_account_pipeline(context):
     with tempfile.TemporaryDirectory() as tmp:
         store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
         register_all_account_sources(store)
-        with patch.object(store, "scan_opportunities", return_value=scan()):
+        with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
             report = store.evaluate_account_research_pipeline(
                 (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                 trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -270,6 +271,108 @@ def evaluate(contexts, *, require=True, research_packet=None):
 
 
 class AccountSurvivalResearchGateTests(unittest.TestCase):
+    def test_pending_mieds_risk_labels_are_deferred_only_to_mandatory_account_gate(self):
+        pending = replace(
+            opportunity(), risk_gate="WAIT", prop_gate="RULE_UNVERIFIED",
+            entry_map=build_entry_map(
+                side="BUY", entry_low=1.1, entry_high=1.101,
+                ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
+                take_profits=(1.103,), transaction_cost_price=0.0001,
+                setup_expires_at_utc="2026-12-05T00:10:00Z",
+            ),
+        )
+        common = dict(
+            now_utc="2026-12-05T00:00:10Z",
+            trigger_confirmations={pending.opportunity_id: True},
+            source_health_state_by_id={"market-feed": "RECENT_SUCCESS_REPORTED"},
+            session_open_by_opportunity={pending.opportunity_id: True},
+        )
+        ordinary = scan_opportunities((pending,), **common)
+        self.assertEqual(len(ordinary.best_opportunities), 0)
+        self.assertEqual(ordinary.waiting_for_confirmation[0].reason, "prop_rules_unverified")
+
+        deferred = scan_opportunities(
+            (pending,), defer_account_risk_gate=True, **common,
+        )
+        self.assertEqual(len(deferred.best_opportunities), 1)
+        self.assertEqual(deferred.best_opportunities[0].disposition,
+                         "CANDIDATE_FOR_HUMAN_REVIEW")
+
+        hard_block = replace(pending, risk_gate="BLOCKED")
+        blocked = scan_opportunities(
+            (hard_block,), defer_account_risk_gate=True, **common,
+        )
+        self.assertEqual(len(blocked.rejected_opportunities), 1)
+        self.assertEqual(blocked.rejected_opportunities[0].reason, "risk_or_prop_veto")
+
+    def test_account_pipeline_cannot_accept_caller_controlled_gate_deferral(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            with self.assertRaisesRegex(ValueError, "account_risk_gate_deferral_is_store_managed"):
+                store.evaluate_account_research_pipeline(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={}, fusion_by_opportunity_id={},
+                    research_packets_by_opportunity_id={}, account_risk_contexts={},
+                    strategy_validation_reports={}, pre_trade_council_envelopes={},
+                    defer_account_risk_gate=False,
+                )
+            with self.assertRaisesRegex(ValueError, "account_gate_inputs_are_store_managed|mieds_source_health_and_account_gate_inputs_are_store_managed"):
+                store.scan_opportunities(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={}, defer_account_risk_gate=True,
+                )
+
+
+    def test_real_store_scanner_defers_pending_risk_to_account_survival_and_reaches_human_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            register_all_account_sources(store)
+            market_source = SourceContract(
+                "market-feed", "Reviewed Test Market Feed", "LOCAL_TEST_FEED",
+                "https://example.invalid/market-feed", ("ohlc_candles",),
+                "test-only reviewed OHLC contract", CostClass.FREE,
+                "test observation every 60 seconds", ("EURUSD",), "none", 60,
+                SourceStatus.REVIEWED, "2026-12-04T20:00:00Z",
+            )
+            store.sources.register(
+                market_source, event_id="market-feed-register",
+                actor_ref="test-operator", recorded_at_utc="2026-12-04T23:59:50Z",
+                idempotency_key="market-feed-register",
+            )
+            store.sources.observe(
+                source_id="market-feed", outcome=ObservationOutcome.SUCCESS,
+                observed_at_utc="2026-12-04T23:59:55Z", latency_ms=15,
+                event_id="market-feed-health", actor_ref="test-operator",
+                recorded_at_utc="2026-12-04T23:59:56Z",
+                idempotency_key="market-feed-health",
+            )
+            candidate = replace(
+                opportunity(), risk_gate="WAIT", prop_gate="RULE_UNVERIFIED",
+                entry_map=build_entry_map(
+                    side="BUY", entry_low=1.1, entry_high=1.101,
+                    ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
+                    take_profits=(1.103,), transaction_cost_price=0.0001,
+                    setup_expires_at_utc="2026-12-05T00:10:00Z",
+                ),
+            )
+            report = store.evaluate_account_research_pipeline(
+                (candidate,), now_utc="2026-12-05T00:00:10Z",
+                trigger_confirmations={candidate.opportunity_id: True},
+                fusion_by_opportunity_id={candidate.opportunity_id: fusion()},
+                research_packets_by_opportunity_id={candidate.opportunity_id: packet()},
+                account_risk_contexts={candidate.opportunity_id: account_context()},
+                strategy_validation_reports={candidate.opportunity_id: strategy_validation_report()},
+                pre_trade_council_envelopes={candidate.opportunity_id: council_envelope()},
+            )
+            self.assertEqual(len(report.evaluations), 1)
+            item = report.evaluations[0]
+            self.assertEqual(item.scan_disposition, "CANDIDATE_FOR_HUMAN_REVIEW")
+            self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+            self.assertEqual(item.account_risk.guard.compliance_status, "PASS_VERIFIED_RULESET")
+            self.assertTrue(item.gate_result.human_approval_required)
+            self.assertFalse(item.gate_result.execution_allowed)
+            self.assertFalse(report.execution_allowed)
+
     def test_healthy_verified_account_reaches_human_review_only(self):
         item = evaluate({"opp-account-1": account_context()})
         self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
@@ -324,7 +427,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_account_source(store)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -348,7 +451,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                 store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
                 register_account_source(store)
                 register_prop_rules_source(store, **source_options)
-                with patch.object(store, "scan_opportunities", return_value=scan()):
+                with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                     report = store.evaluate_account_research_pipeline(
                         (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                         trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -366,7 +469,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store, rules_outcome=ObservationOutcome.FAILURE)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -383,7 +486,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
     def test_unregistered_account_source_fails_closed_in_integrated_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -404,7 +507,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store, account_outcome=ObservationOutcome.FAILURE)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -422,7 +525,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -606,7 +709,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -657,7 +760,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
-            with patch.object(store, "scan_opportunities", return_value=scan()):
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, fusion_by_opportunity_id={"opp-account-1": fusion()},
