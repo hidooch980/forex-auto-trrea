@@ -766,6 +766,13 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                 ranking_event.payload["account_guard_references"][opportunity.opportunity_id]["event_hash"],
                 account_guard_event.event_hash,
             )
+            with self.assertRaisesRegex(
+                ValueError, "account_guard_proof_not_fresh_for_ranking_cutoff",
+            ):
+                store._resolve_account_guard_reference(
+                    account_guard_event.event_id, opportunity.opportunity_id,
+                    expected_recorded_at_utc="2026-12-05T10:41:00Z",
+                )
             self.assertEqual(
                 final_event.payload["ranking_reference"]["event_hash"],
                 ranking_event.event_hash,
