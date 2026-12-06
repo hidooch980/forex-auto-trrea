@@ -82,3 +82,16 @@ Scanner hard stops are retained as final audit decisions even when they are
 excluded from the Account Survival candidate set. A MIEDS BLOCKED/VETO result,
 pre-account WAIT, or expired setup is converted to a typed non-ready
 `research_gate_decision`; no ranking event is fabricated for it.
+
+
+## Account-guard evidence required for READY
+
+A ranking event can be created for exploratory research without an account
+proof, but it cannot support a final `READY_FOR_HUMAN_REVIEW` decision unless
+its payload links a prior `account_guard_decision` event. The resolver checks
+the exact opportunity, event type/schema, sequence/hash, healthy Account Twin,
+empty guard blockers, passing compliance state, approved trade-permission
+status, and clean account/rules source-validation states. The canonical
+technical flow persists the account-guard event after Account Survival and
+before ranking. Direct ranking calls without that reference remain
+research-only and cannot be promoted by the final-gate resolver.

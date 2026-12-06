@@ -386,6 +386,7 @@ class TechnicalAccountResearchResult:
     technical_event: object
     research_report: object
     research_gate_event: object
+    account_guard_event: object | None = None
     ranking_event: object | None = None
     human_review_required: bool = True
     execution_allowed: bool = False
@@ -403,6 +404,8 @@ def evaluate_and_persist_technical_account_research(
     research_gate_event_id: str,
     idempotency_key: str,
     ranking_context,
+    account_guard_event_id: str,
+    account_guard_idempotency_key: str,
     ranking_event_id: str,
     ranking_idempotency_key: str,
     ranking_max_age_seconds: int,
@@ -449,6 +452,10 @@ def evaluate_and_persist_technical_account_research(
         raise TechnicalResearchPipelineError("research_ranking_event_id_required")
     if not isinstance(ranking_idempotency_key, str) or not ranking_idempotency_key.strip():
         raise TechnicalResearchPipelineError("research_ranking_idempotency_key_required")
+    if not isinstance(account_guard_event_id, str) or not account_guard_event_id.strip():
+        raise TechnicalResearchPipelineError("account_guard_event_id_required")
+    if not isinstance(account_guard_idempotency_key, str) or not account_guard_idempotency_key.strip():
+        raise TechnicalResearchPipelineError("account_guard_idempotency_key_required")
     if (isinstance(ranking_max_age_seconds, bool)
             or not isinstance(ranking_max_age_seconds, int)
             or ranking_max_age_seconds < 0):
@@ -564,6 +571,19 @@ def evaluate_and_persist_technical_account_research(
             or report.evaluations[0].opportunity_id != opportunity_id):
         raise TechnicalResearchPipelineError("technical_account_gate_opportunity_mismatch")
 
+    account_guard_event = None
+    account_item = report.evaluations[0]
+    if account_item.account_risk is not None:
+        if not hasattr(store, "persist_account_research_report"):
+            raise TechnicalResearchPipelineError("persisted_account_guard_store_required")
+        account_guard_event = store.persist_account_research_report(
+            report,
+            actor_ref=result.reviewer_ref,
+            recorded_at_utc=now_utc,
+            event_id=account_guard_event_id,
+            idempotency_key=account_guard_idempotency_key,
+        )
+
     # Account Survival is deliberately evaluated before ranking. Only a
     # verified account permission may be reflected into the MIEDS risk fields
     # consumed by the ranking scanner; caller-provided opportunity flags are
@@ -580,6 +600,8 @@ def evaluate_and_persist_technical_account_research(
                     PermissionStatus.APPROVED, PermissionStatus.APPROVED_WITH_LIMITS,
                 }):
             raise TechnicalResearchPipelineError("account_survival_ready_without_verified_permission")
+        if account_guard_event is None:
+            raise TechnicalResearchPipelineError("account_guard_event_missing_before_ranking")
         account_status = permission.status.value
         prop_status = (
             account_status
@@ -600,6 +622,7 @@ def evaluate_and_persist_technical_account_research(
             actor_ref=result.reviewer_ref,
             event_id=ranking_event_id,
             idempotency_key=ranking_idempotency_key,
+            account_guard_event_id=account_guard_event.event_id,
             max_age_seconds=ranking_max_age_seconds,
         )
         ranking_event = ranking.event
@@ -653,5 +676,6 @@ def evaluate_and_persist_technical_account_research(
         technical_event=technical_event,
         research_report=report,
         research_gate_event=gate_event,
+        account_guard_event=account_guard_event,
         ranking_event=ranking_event,
     )

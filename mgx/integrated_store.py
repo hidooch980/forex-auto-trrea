@@ -435,7 +435,10 @@ class MGXIntegratedStore:
         does not authenticate actor_ref or independently verify account data.
         One report is one atomic Phase 3 journal event.
         """
-        from mgx.financial_intelligence_architecture import assert_no_execution_authority
+        from mgx.financial_intelligence_architecture import (
+            ResearchDisposition, assert_no_execution_authority,
+        )
+        from mgx.account_survival import PermissionStatus
         from mgx.research_pipeline import ResearchPipelineReport
         from mgx.strategy_validation import (
             StrategyValidationReport,
@@ -457,6 +460,23 @@ class MGXIntegratedStore:
             account = item.account_risk
             if account is None:
                 raise IntegratedStoreError("account_risk_evaluation_required_for_persistence")
+            if item.gate_result.disposition is ResearchDisposition.READY_FOR_HUMAN_REVIEW:
+                if (account.guard is None
+                        or account.guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}
+                        or account.guard.blockers
+                        or account.twin is None
+                        or account.twin.account_survival_status != "HEALTHY"
+                        or account.permission_decision is None
+                        or account.permission_decision.status not in {
+                            PermissionStatus.APPROVED, PermissionStatus.APPROVED_WITH_LIMITS,
+                        }
+                        or account.source_validation_reasons
+                        or account.rules_source_validation_reasons
+                        or any(state != "RECENT_SUCCESS_REPORTED"
+                               for _, state in account.source_health_states)
+                        or any(state != "RECENT_SUCCESS_REPORTED"
+                               for _, state in account.rules_source_health_states)):
+                    raise IntegratedStoreError("account_guard_ready_evaluation_not_verified")
             if not isinstance(item.strategy_validation, StrategyValidationReport):
                 raise IntegratedStoreError("strategy_validation_report_required_for_persistence")
             assert_no_strategy_execution_authority(item.strategy_validation)
@@ -517,10 +537,77 @@ class MGXIntegratedStore:
         return event
 
 
+    def _resolve_account_guard_reference(self, account_guard_event_id, opportunity_id):
+        """Resolve a prior persisted Account Survival pass for one exact opportunity."""
+        from mgx.account_survival import PermissionStatus
+
+        if not isinstance(account_guard_event_id, str) or not account_guard_event_id.strip():
+            raise IntegratedStoreError("account_guard_event_id_required")
+        if not isinstance(opportunity_id, str) or not opportunity_id.strip():
+            raise IntegratedStoreError("account_guard_opportunity_id_required")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        try:
+            event = self.phase3.get_event(account_guard_event_id)
+        except Phase3StoreError as exc:
+            raise IntegratedStoreError("account_guard_event_lookup_failed") from exc
+        if event is None:
+            raise IntegratedStoreError("account_guard_event_not_found")
+        payload = event.payload
+        if (event.event_type != "account_guard_decision"
+                or event.event_id != account_guard_event_id
+                or event.subject_id != account_guard_event_id
+                or payload.get("schema_version") != "MGX_ACCOUNT_RESEARCH_GATE_V1"
+                or payload.get("human_approval_required") is not True
+                or payload.get("execution_allowed") is not False):
+            raise IntegratedStoreError("account_guard_event_invalid")
+        evaluations = payload.get("evaluations")
+        if not isinstance(evaluations, list):
+            raise IntegratedStoreError("account_guard_evaluations_invalid")
+        matches = [
+            row for row in evaluations
+            if isinstance(row, dict) and row.get("opportunity_id") == opportunity_id
+        ]
+        if len(matches) != 1:
+            raise IntegratedStoreError("account_guard_opportunity_reference_mismatch")
+        row = matches[0]
+        account = row.get("account_risk")
+        guard = account.get("guard") if isinstance(account, dict) else None
+        twin = account.get("twin") if isinstance(account, dict) else None
+        permission = account.get("permission_decision") if isinstance(account, dict) else None
+        if (row.get("research_disposition") != "READY_FOR_HUMAN_REVIEW"
+                or row.get("human_approval_required") is not True
+                or row.get("execution_allowed") is not False
+                or not isinstance(guard, dict)
+                or guard.get("compliance_status") not in {"PASS", "PASS_VERIFIED_RULESET"}
+                or guard.get("blockers") not in ([], ())
+                or not isinstance(twin, dict)
+                or twin.get("account_survival_status") != "HEALTHY"
+                or not isinstance(permission, dict)
+                or permission.get("status") not in {
+                    PermissionStatus.APPROVED.value,
+                    PermissionStatus.APPROVED_WITH_LIMITS.value,
+                }
+                or account.get("source_validation_reasons")
+                or account.get("rules_source_validation_reasons")
+                or any(state != "RECENT_SUCCESS_REPORTED"
+                       for _, state in account.get("source_health_states", []))
+                or any(state != "RECENT_SUCCESS_REPORTED"
+                       for _, state in account.get("rules_source_health_states", []))):
+            raise IntegratedStoreError("account_guard_pass_not_verified_for_opportunity")
+        return {
+            "event_id": event.event_id,
+            "event_type": event.event_type,
+            "sequence": event.sequence,
+            "event_hash": event.event_hash,
+        }
+
+
     def rank_and_persist_research_opportunities(
         self, opportunities, *, contexts_by_opportunity, now_utc: str,
         trigger_confirmations, actor_ref: str, event_id: str,
-        idempotency_key: str, **rank_options,
+        idempotency_key: str, account_guard_event_id: str | None = None,
+        **rank_options,
     ) -> PersistedResearchRankingResult:
         """Rank from store-owned source health and append one replayable audit event.
 
@@ -610,6 +697,14 @@ class MGXIntegratedStore:
         if report.human_review_required is not True or report.execution_allowed is not False:
             raise IntegratedStoreError("research_ranking_execution_authority_invalid")
 
+        account_guard_references = {}
+        if account_guard_event_id is not None:
+            for opportunity in rows:
+                account_guard_references[opportunity.opportunity_id] = (
+                    self._resolve_account_guard_reference(
+                        account_guard_event_id, opportunity.opportunity_id,
+                    )
+                )
         source_revisions = tuple(
             (source_id, revisions[source_id])
             for source_id in sorted(used_source_ids)
@@ -627,6 +722,7 @@ class MGXIntegratedStore:
             "context_count": len(contexts_by_opportunity),
             "source_revisions": [list(row) for row in source_revisions],
             "source_health_states": [list(row) for row in source_health_states],
+            "account_guard_references": account_guard_references,
             "evidence_ids": sorted({
                 evidence.evidence_id
                 for opportunity in rows
@@ -952,6 +1048,26 @@ class MGXIntegratedStore:
                 if len(ranked_candidates) != 1:
                     raise IntegratedStoreError(
                         "ready_research_opportunity_not_ranked_for_human_review"
+                    )
+                guard_refs = payload.get("account_guard_references")
+                guard_ref = (
+                    guard_refs.get(row.get("opportunity_id"))
+                    if isinstance(guard_refs, dict) else None
+                )
+                if not isinstance(guard_ref, dict):
+                    raise IntegratedStoreError(
+                        "ready_research_account_guard_reference_required"
+                    )
+                expected_guard_ref = self._resolve_account_guard_reference(
+                    guard_ref.get("event_id"), row.get("opportunity_id"),
+                )
+                if guard_ref != expected_guard_ref:
+                    raise IntegratedStoreError(
+                        "ready_research_account_guard_reference_integrity_mismatch"
+                    )
+                if expected_guard_ref["sequence"] >= event.sequence:
+                    raise IntegratedStoreError(
+                        "research_account_guard_reference_not_prior_to_ranking"
                     )
             strategy = row.get("strategy_validation")
             if strategy is not None:

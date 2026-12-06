@@ -444,6 +444,9 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
             return SimpleNamespace(event_id=kwargs["event_id"])
         self.store.evaluate_account_research_pipeline = fake_evaluate
         self.store.persist_research_pipeline_report = fake_persist
+        self.store.persist_account_research_report = lambda *args, **kwargs: SimpleNamespace(
+            event_id=kwargs["event_id"]
+        )
         self.store.rank_and_persist_research_opportunities = lambda *args, **kwargs: self.fail(
             "ranking must not run when Account Survival does not pass"
         )
@@ -459,6 +462,8 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                 evidence_observed_at_utc={row.evidence_id: row.observed_at_utc
                     for row in opportunity.supporting_evidence + opportunity.contradictory_evidence},
             ),
+            account_guard_event_id="bridge-account-guard-event",
+            account_guard_idempotency_key="bridge-account-guard-idempotency",
             ranking_event_id="bridge-ranking-event",
             ranking_idempotency_key="bridge-ranking-idempotency",
             ranking_max_age_seconds=3600,
@@ -474,6 +479,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         )
         self.assertFalse(linked.execution_allowed)
         self.assertTrue(linked.human_review_required)
+        self.assertEqual(linked.account_guard_event.event_id, "bridge-account-guard-event")
         self.assertIsNone(linked.ranking_event)
         self.assertEqual(
             linked.research_report.evaluations[0].gate_result.disposition,
@@ -727,6 +733,8 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                     now_utc=AS_OF, research_gate_event_id="e2e-final-gate",
                     idempotency_key="e2e-final-gate-idempotency",
                     ranking_context=ranking_context,
+                    account_guard_event_id="e2e-account-guard",
+                    account_guard_idempotency_key="e2e-account-guard-idempotency",
                     ranking_event_id="e2e-ranking-run",
                     ranking_idempotency_key="e2e-ranking-idempotency",
                     ranking_max_age_seconds=3600,
@@ -748,10 +756,16 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
             )
 
             ranking_event = store.phase3.get_event(linked.ranking_event.event_id)
+            account_guard_event = store.phase3.get_event(linked.account_guard_event.event_id)
             technical_event = store.phase3.get_event(linked.technical_event.event_id)
             final_event = store.phase3.get_event(linked.research_gate_event.event_id)
-            self.assertLess(technical_event.sequence, ranking_event.sequence)
+            self.assertLess(technical_event.sequence, account_guard_event.sequence)
+            self.assertLess(account_guard_event.sequence, ranking_event.sequence)
             self.assertLess(ranking_event.sequence, final_event.sequence)
+            self.assertEqual(
+                ranking_event.payload["account_guard_references"]["technical-hypothesis-1"]["event_hash"],
+                account_guard_event.event_hash,
+            )
             self.assertEqual(
                 final_event.payload["ranking_reference"]["event_hash"],
                 ranking_event.event_hash,
@@ -783,6 +797,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
             count_before_retry = store.phase3.count
             linked_retry = evaluate_and_persist()
             self.assertEqual(linked_retry.ranking_event.event_id, ranking_event.event_id)
+            self.assertEqual(linked_retry.account_guard_event.event_id, account_guard_event.event_id)
             self.assertEqual(linked_retry.technical_event.event_id, technical_event.event_id)
             self.assertEqual(linked_retry.research_gate_event.event_id, final_event.event_id)
             self.assertEqual(store.phase3.count, count_before_retry)

@@ -187,6 +187,22 @@ class PersistedResearchRankingTests(unittest.TestCase):
                 }],
             )
 
+    def test_ready_final_gate_requires_persisted_account_guard_reference(self):
+        ranking = self.evaluate()
+        with self.assertRaisesRegex(
+            IntegratedStoreError,
+            "ready_research_account_guard_reference_required",
+        ):
+            self.store._resolve_research_ranking_reference(
+                ranking.event.event_id,
+                [{
+                    "opportunity_id": "opp-1",
+                    "research_disposition": "READY_FOR_HUMAN_REVIEW",
+                    "strategy_validation": None,
+                    "pre_trade_council": None,
+                }],
+            )
+
     def test_identical_retry_is_idempotent_and_does_not_duplicate_audit(self):
         first = self.evaluate()
         count = self.store.phase3.count
