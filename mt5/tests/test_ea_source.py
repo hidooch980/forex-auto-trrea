@@ -384,6 +384,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED && (sparam==buttonToggle || sparam==buttonClose))", event)
         self.assertIn("EXECUTION_BUILD_LOCKED", EA)
         self.assertIn("MGX_EXECUTION_BUILD_ENABLED && stateHealthy", EA)
+        self.assertIn('"EXECUTION LOCKED"', EA)
 
     def test_no_martingale_grid_or_remote_runtime(self):
         self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
