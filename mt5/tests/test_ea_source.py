@@ -303,6 +303,31 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         ):
             self.assertIn(token, EA)
 
+    def test_cross_chart_entry_mutex_is_fail_closed_and_compare_and_swap_owned(self):
+        start = EA.index("bool PlaceEntry(bool isBuy,double atr)")
+        end = EA.index("void ManagePositions()", start)
+        entry = EA[start:end]
+        self.assertIn('StateKey("ENTRY_LOCK")', entry)
+        self.assertIn("if(current>0.0)", entry)
+        self.assertIn("Do not reclaim a non-zero lock by timeout", entry)
+        self.assertIn("GlobalVariableSetOnCondition(lockKey,lockToken,0.0)", entry)
+        self.assertIn("GlobalVariableSetOnCondition(lockKey,0.0,lockToken)", entry)
+        self.assertIn("AggregateOpenRiskAllowed(0.0)", entry)
+        self.assertIn("CountOwnPositions()<InpMaxPositionsPerSymbol", entry)
+        self.assertIn("CountAccountPositions()<InpMaxTotalPositions", entry)
+
+    def test_daily_rollover_mutex_rechecks_state_and_commits_day_marker_last(self):
+        start = EA.index("bool EnsureDailyState(")
+        end = EA.index("bool SaveRiskState()", start)
+        rollover = EA[start:end]
+        self.assertIn('StateKey("DAY_ROLLOVER_LOCK")', rollover)
+        self.assertIn("if(current>0.0)", rollover)
+        self.assertIn("Never steal a rollover lock based on elapsed wall-clock time", rollover)
+        self.assertIn("Re-read every shared component after acquiring the lease", rollover)
+        self.assertIn("GlobalVariableSet(dayKey,(double)today)==0", rollover)
+        self.assertIn("DAY is the commit marker and is written last", rollover)
+        self.assertIn("GlobalVariableSetOnCondition(dayRolloverLockKey,0.0,token)", rollover)
+
     def test_local_audit_and_broker_constraints(self):
         for token in (
             "MGX_Audit_", "TRADE_TRANSACTION_DEAL_ADD",
