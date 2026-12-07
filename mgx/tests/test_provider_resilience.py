@@ -100,5 +100,33 @@ class CircuitPermissionTests(unittest.TestCase):
             circuit_permission(CircuitPolicy(), state, now_utc="2026-12-07T12:00:30Z")
 
 
+class ProviderHealthGateTests(unittest.TestCase):
+    def test_only_recent_success_report_is_allowed(self):
+        from mgx.provider_resilience import provider_health_permission
+        result = provider_health_permission("RECENT_SUCCESS_REPORTED")
+        self.assertTrue(result.allowed)
+        self.assertEqual(result.reason, "RECENT_SUCCESS_REPORTED")
+
+    def test_all_known_unhealthy_states_fail_closed(self):
+        from mgx.provider_resilience import provider_health_permission
+        for state in ("NO_OBSERVATION", "SOURCE_UNREVIEWED", "OBSERVATION_STALE",
+                      "FAILURE_REPORTED", "DISABLED"):
+            with self.subTest(state=state):
+                result = provider_health_permission(state)
+                self.assertFalse(result.allowed)
+                self.assertEqual(result.reason, state)
+
+    def test_unknown_or_missing_state_fails_closed(self):
+        from mgx.provider_resilience import provider_health_permission
+        for state in ("", None, "HEALTHY", "LIVE_CONNECTED"):
+            with self.subTest(state=state):
+                result = provider_health_permission(state)
+                self.assertFalse(result.allowed)
+                self.assertEqual(
+                    result.reason,
+                    "HEALTH_STATE_MISSING" if state in ("", None) else "UNKNOWN_HEALTH_STATE",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
