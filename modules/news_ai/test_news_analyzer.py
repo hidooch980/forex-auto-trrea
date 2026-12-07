@@ -43,7 +43,8 @@ def test_future_naive_and_invalid_impact_articles_are_excluded():
          "published_at": now, "impact": "high"},
     ], now=now)
     assert not result["available"]
-    assert result["articles_stale_or_undated"] == 4
+    assert result["articles_stale_or_undated"] == 2
+    assert result["articles_invalid"] == 2
 
 
 def test_news_age_policy_rejects_invalid_values_and_naive_now():

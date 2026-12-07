@@ -60,7 +60,7 @@ def analyze_news(articles, now=None, max_age_hours=24):
         raise ValueError("now must be timezone-aware")
     now = now.astimezone(timezone.utc)
     totals, weights = {}, {}
-    used = stale = 0
+    used = stale = invalid = 0
     for item in articles:
         published = item.get("published_at")
         if not isinstance(published, datetime) or published.tzinfo is None or published.utcoffset() is None:
@@ -73,7 +73,7 @@ def analyze_news(articles, now=None, max_age_hours=24):
         currency_values = item.get("currencies")
         if (not isinstance(currency_values, (list, tuple, set))
                 or any(not isinstance(value, str) for value in currency_values)):
-            stale += 1
+            invalid += 1
             continue
         currencies = {value.strip().upper() for value in currency_values} & CURRENCIES
         if not currencies:
@@ -81,7 +81,7 @@ def analyze_news(articles, now=None, max_age_hours=24):
         impact = str(item.get("impact", "")).lower()
         impact_weight = {"high": 2.0, "medium": 1.0, "low": 0.5}.get(impact)
         if impact_weight is None:
-            stale += 1
+            invalid += 1
             continue
         weight = impact_weight * max(0.1, 1.0 - max(0.0, age) / max_age_hours)
         score = score_article(item.get("title", ""), item.get("summary", ""))
@@ -91,7 +91,8 @@ def analyze_news(articles, now=None, max_age_hours=24):
             weights[currency] = weights.get(currency, 0.0) + weight
     values = {c: round(totals[c] / weights[c], 4) for c in sorted(totals) if weights[c]}
     return {"sentiment_by_currency": values, "articles_used": used,
-            "articles_stale_or_undated": stale, "available": bool(values),
+            "articles_stale_or_undated": stale, "articles_invalid": invalid,
+            "available": bool(values),
             "as_of": now.isoformat(),
             "disclaimer": "Lexicon baseline only; validate sources and model quality."}
 
