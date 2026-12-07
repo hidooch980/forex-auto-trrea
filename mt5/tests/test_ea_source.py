@@ -90,6 +90,16 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertNotIn("GlobalVariableSet(lockKey,0.0);", lock_function)
         self.assertIn("MathFloor(current)", lock_function)
 
+    def test_risk_sizing_uses_broker_calculated_account_currency_loss(self):
+        start = EA.index("double CalculateLots(bool isBuy,double entryPrice,double stopPrice)")
+        end = EA.index("bool SessionAllowed()", start)
+        sizing = EA[start:end]
+        self.assertIn("OrderCalcProfit(orderType,_Symbol,1.0,entryPrice,stopPrice,lossForOneLot)", sizing)
+        self.assertIn("MathAbs(lossForOneLot)", sizing)
+        self.assertIn("return(0.0)", sizing)
+        self.assertNotIn("SYMBOL_TRADE_TICK_VALUE", sizing)
+        self.assertIn("CalculateLots(isBuy,entry,sl)", EA)
+
     def test_position_close_requires_timed_second_confirmation(self):
         self.assertIn('CONFIRM CLOSE (10s)', EA)
         self.assertIn('CLOSE_CONFIRM_REQUIRED', EA)
