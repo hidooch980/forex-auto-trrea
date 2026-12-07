@@ -74,7 +74,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
                         refresh.index("EnsureDailyState(today,equity)"))
 
     def test_global_variable_expiry_can_recover_from_durable_snapshot(self):
-        self.assertIn("GlobalVariableSet(StateKey(\"PEAK_EQ\"),savedPeak)", EA)
+        self.assertIn("GlobalVariableSet(peakKey,savedPeak)", EA)
         self.assertIn("if(!durableStateLoaded || !sharedRiskKeysPresent)", EA)
         self.assertIn("DURABLE_RISK_STATE_RELOAD_FAILED", EA)
 
