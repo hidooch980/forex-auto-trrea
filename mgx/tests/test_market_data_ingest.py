@@ -35,9 +35,9 @@ class MarketDataIngestTests(unittest.TestCase):
         self.csv_path = Path(self.temp.name) / "quotes.csv"
         self.journal = Phase3Journal.create_new(Path(self.temp.name) / "journal.sqlite")
 
-    def write_rows(self, rows):
+    def write_rows(self, rows, fields=FIELDS):
         with self.csv_path.open("w", newline="", encoding="utf-8") as stream:
-            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer = csv.DictWriter(stream, fieldnames=fields)
             writer.writeheader()
             writer.writerows(rows)
 
@@ -53,6 +53,26 @@ class MarketDataIngestTests(unittest.TestCase):
         self.assertEqual(event.payload["volume_semantics"],
                          "source_value_only_not_assumed_exchange_volume")
         self.assertTrue(self.journal.verify())
+
+    def test_timer_sampled_quote_is_normalized_and_journaled(self):
+        self.write_rows([row(capture_mode="POLL_LATEST")])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.quotes_accepted, 1)
+        self.assertEqual(result.rows_rejected, 0)
+        event = self.journal.list_events()[0]
+        self.assertEqual(event.event_type, "market_data_quote")
+        self.assertEqual(event.payload["capture_mode"], "POLL_LATEST")
+
+    def test_privacy_minimized_collector_schema_without_broker_identity_is_accepted(self):
+        data = row()
+        data.pop("broker_server")
+        fields = [field for field in FIELDS if field != "broker_server"]
+        self.write_rows([data], fields=fields)
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.quotes_accepted, 1)
+        event = self.journal.list_events()[0]
+        self.assertEqual(event.subject_id, "MT5_TERMINAL:EURUSD")
+        self.assertEqual(event.payload["broker_server"], "")
 
     def test_replay_is_idempotent(self):
         self.write_rows([row()])

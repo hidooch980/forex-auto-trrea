@@ -1,0 +1,28 @@
+from pathlib import Path
+import unittest
+
+SCRIPT = Path("mt5/scripts/compile_local.ps1").read_text(encoding="utf-8")
+
+
+class LocalMetaEditorCompileScriptTests(unittest.TestCase):
+    def test_compiles_both_experts_by_default(self):
+        self.assertIn("MGX_Risk_Manager.mq5", SCRIPT)
+        self.assertIn("MGX_TITAN_FX_Collector.mq5", SCRIPT)
+        self.assertIn("foreach ($sourcePath in $SourcePaths)", SCRIPT)
+
+    def test_requires_zero_exit_code_exact_zero_error_summary_and_ex5_output(self):
+        self.assertIn("$process.ExitCode -ne 0", SCRIPT)
+        self.assertIn("$zeroErrorSummary", SCRIPT)
+        self.assertIn(r"^\s*(?:Result:\s*)?0\s+errors?\s*,\s*\d+\s+warnings?(?:\b.*)?$", SCRIPT)
+        self.assertNotIn("(?i)0\\s+errors?", SCRIPT)
+        self.assertIn("Test-Path -LiteralPath $compiledPath", SCRIPT)
+        self.assertIn("Get-FileHash -LiteralPath $destination -Algorithm SHA256", SCRIPT)
+
+    def test_does_not_deploy_or_connect_to_broker(self):
+        for forbidden in ("WebRequest(", "SocketConnect(", "OrderSend(",
+                          "Start-Process.*terminal", "https://"):
+            self.assertNotIn(forbidden, SCRIPT)
+
+
+if __name__ == "__main__":
+    unittest.main()

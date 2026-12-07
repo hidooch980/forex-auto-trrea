@@ -25,15 +25,179 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("InpRewardRiskRatio<=0.0", EA)
         self.assertNotRegex(EA, r"\bInpRewardRisk\b")
 
+    def test_durable_risk_snapshot_is_account_and_magic_scoped(self):
+        self.assertIn("MGX_RiskState_", EA)
+        self.assertIn("RiskStateFileName()", EA)
+        self.assertIn('fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN)', EA)
+        self.assertIn('fields[2]!=(string)InpMagicNumber', EA)
+        self.assertIn('fields[3]!=RiskScopeHash()', EA)
+
+    def test_durable_risk_snapshot_uses_checksum_and_atomic_replacement(self):
+        self.assertIn("RiskStateChecksum(payload)", EA)
+        self.assertIn("FileFlush(handle)", EA)
+        self.assertIn("FileMove(tempName,FILE_COMMON,RiskStateFileName(),FILE_COMMON|FILE_REWRITE)", EA)
+        self.assertIn("MGX_RISK_STATE_V1", EA)
+
+    def test_snapshot_restore_never_reduces_live_peak_or_clears_same_day_latch(self):
+        start = EA.index("bool LoadOrMigrateRiskSnapshot()")
+        end = EA.index("bool PersistRiskSnapshot()", start)
+        loader = EA[start:end]
+        self.assertIn("double livePeak=GlobalVariableGet(peakKey)", loader)
+        self.assertIn("if(MathIsValidNumber(livePeak) && livePeak>savedPeak)", loader)
+        self.assertIn("savedDailyLock=true", loader)
+        self.assertIn("if(liveDay==savedDay)", loader)
+        self.assertIn("GlobalVariableGet(dailyLockKey)>0.5", loader)
+        self.assertIn("if(ok && merged)", loader)
+        self.assertIn("WriteRiskSnapshotUnlocked()", loader)
+
+    def test_durable_snapshot_lock_is_exclusive_across_charts(self):
+        self.assertIn("RiskStateLockName()", EA)
+        self.assertIn("FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON", EA)
+        self.assertNotIn("FILE_SHARE_WRITE|FILE_COMMON", EA)
+
+    def test_missing_or_corrupt_durable_state_fails_closed(self):
+        self.assertIn("DURABLE_RISK_STATE_UNAVAILABLE", EA)
+        self.assertIn("dailyStateHealthy=false", EA)
+        self.assertIn("if(exists)", EA)
+        self.assertIn("else\n      ok=false", EA)
+        self.assertNotIn("legacyComplete=", EA)
+
+    def test_runtime_global_variable_expiry_reloads_durable_snapshot_before_rollover(self):
+        start = EA.index("void RefreshRiskState()")
+        end = EA.index("bool IsNewBar()", start)
+        refresh = EA[start:end]
+        self.assertIn("bool sharedRiskKeysPresent=", refresh)
+        for key in ("DAY", "DAY_EQ", "PEAK_EQ"):
+            self.assertIn('GlobalVariableCheck(StateKey("' + key + '"))', refresh)
+        self.assertIn("if(!durableStateLoaded || !sharedRiskKeysPresent)", refresh)
+        self.assertLess(refresh.index("LoadOrMigrateRiskSnapshot()"),
+                        refresh.index("EnsureDailyState(today,equity)"))
+
+    def test_global_variable_expiry_can_recover_from_durable_snapshot(self):
+        self.assertIn("GlobalVariableSet(peakKey,savedPeak)", EA)
+        self.assertIn("if(!durableStateLoaded || !sharedRiskKeysPresent)", EA)
+        self.assertIn("DURABLE_RISK_STATE_RELOAD_FAILED", EA)
+
     def test_daily_risk_state_is_shared_by_account_and_magic(self):
-        self.assertIn('return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);', EA)
+        self.assertIn("return(gvPrefix+RiskScopeHash()+\"_\"+suffix);", EA)
         self.assertNotIn('"_"+_Symbol+"_"+suffix', EA)
+
+    def test_global_risk_keys_are_broker_scoped(self):
+        self.assertIn("string RiskScopeHash()", EA)
+        self.assertIn("ulong hashA=2166136261", EA)
+        self.assertIn("ulong hashB=2246822519", EA)
+        self.assertIn("AccountInfoString(ACCOUNT_SERVER)", EA)
+        self.assertIn("return(gvPrefix+RiskScopeHash()+\"_\"+suffix);", EA)
+        self.assertIn("return(gvPrefix+RiskScopeHash()+\"_R_\"+(string)identifier);", EA)
+
+    def test_symbol_state_keys_stay_below_terminal_global_variable_name_limit(self):
+        self.assertIn("string SymbolStateHash()", EA)
+        self.assertIn("RiskScopeHash()+\"_S\"+SymbolStateHash()+\"_\"+suffix", EA)
+        self.assertIn("63-char limit", EA)
+
+    def test_broker_mismatch_cannot_load_another_brokers_snapshot(self):
+        self.assertIn("RiskScopeHash()+\".csv\"", EA)
+        self.assertIn("fields[3]!=RiskScopeHash()", EA)
+        self.assertIn("StringLen(AccountInfoString(ACCOUNT_SERVER))==0", EA)
+
+    def test_daily_risk_lock_is_latched_and_never_cleared_by_normal_refresh(self):
+        self.assertIn('dailyLockKey=StateKey("DAILY_LOCK")', EA)
+        self.assertIn("GlobalVariableSetOnCondition(dailyLockKey,1.0,0.0)", EA)
+        self.assertNotIn("GlobalVariableSet(dailyLockKey,dailyLock ? 1.0 : 0.0)", EA)
+        start = EA.index("bool SaveRiskState()")
+        end = EA.index("void LoadRiskState()", start)
+        save = EA[start:end]
+        self.assertIn("one-way latch during the broker-server day", save)
+        self.assertIn("if(dailyLock && !GlobalVariableSetOnCondition", save)
+
+    def test_daily_rollover_is_serialized_and_commits_day_marker_last(self):
+        start = EA.index("bool EnsureDailyState(")
+        end = EA.index("bool SaveRiskState()", start)
+        rollover = EA[start:end]
+        self.assertIn('dayRolloverLockKey=StateKey("DAY_ROLLOVER_LOCK")', EA)
+        self.assertIn("GlobalVariableSetOnCondition(dayRolloverLockKey,token,current)", rollover)
+        self.assertIn('GlobalVariableSet(dayEqKey,equity)', rollover)
+        self.assertIn('GlobalVariableSet(dailyLockKey,0.0)', rollover)
+        self.assertIn('GlobalVariableSet(dayKey,(double)today)', rollover)
+        self.assertIn("// DAY is the commit marker and is written last.", rollover)
+        self.assertIn("GlobalVariableSetOnCondition(dayRolloverLockKey,0.0,token)", rollover)
+
+    def test_peak_equity_update_uses_compare_and_swap_maximum(self):
+        start = EA.index("bool UpdateSharedMaximum(")
+        end = EA.index("bool EnsureDailyState(", start)
+        update = EA[start:end]
+        self.assertIn("GlobalVariableSetOnCondition(key,value,current)", update)
+        self.assertIn("if(current>=value)", update)
+        self.assertIn('UpdateSharedMaximum(StateKey("PEAK_EQ"),equityPeak)', EA)
+
+    def test_historical_peak_is_initialized_only_during_first_bootstrap(self):
+        start = EA.index("bool EnsureDailyState(")
+        end = EA.index("bool SaveRiskState()", start)
+        rollover = EA[start:end]
+        self.assertIn("GlobalVariableCheck(peakKey)", rollover)
+        self.assertIn("bool hasDayKey=GlobalVariableCheck(dayKey)", rollover)
+        self.assertIn("if(hasDayKey && !hasPeakKey)", rollover)
+        self.assertIn("A lost historical peak must never be silently reset", rollover)
+        self.assertIn("if(!alreadyToday && !hasDayKey)", rollover)
+        self.assertIn("GlobalVariableSet(peakKey,equity)", rollover)
+        self.assertIn("Preserve the existing all-time peak across day rollover", rollover)
+
+    def test_missing_historical_peak_blocks_entries_instead_of_resetting_drawdown(self):
+        start = EA.index("void LoadRiskState()")
+        end = EA.index("void RefreshRiskState()", start)
+        load = EA[start:end]
+        self.assertIn("PEAK_EQUITY_STATE_MISSING", load)
+        self.assertIn("stateHealthy=false", load)
+        self.assertNotIn(": equity;", load)
+
+    def test_invalid_broker_time_cannot_initialize_or_roll_back_daily_state(self):
+        start = EA.index("bool EnsureDailyState(")
+        end = EA.index("bool SaveRiskState()", start)
+        ensure = EA[start:end]
+        self.assertIn("today<20000101 || today>29991231", ensure)
+        load_start = EA.index("void LoadRiskState()")
+        load_end = EA.index("void RefreshRiskState()", load_start)
+        load = EA[load_start:load_end]
+        self.assertIn("datetime brokerNow=TimeCurrent()", load)
+        self.assertIn("if(brokerNow<=0)", load)
+        refresh_start = EA.index("void RefreshRiskState()")
+        refresh_end = EA.index("bool IsNewBar()", refresh_start)
+        refresh = EA[refresh_start:refresh_end]
+        self.assertIn("if(brokerNow<=0)", refresh)
+
+    def test_daily_state_failure_blocks_new_entries(self):
+        self.assertIn('DAILY_STATE_INIT_FAILED', EA)
+        self.assertIn('DAILY_STATE_REFRESH_FAILED', EA)
+        self.assertIn("stateHealthy=false", EA)
+
+    def test_transient_daily_rollover_contention_can_recover_without_enabling_entries(self):
+        self.assertIn("bool dailyStateHealthy=true;", EA)
+        start = EA.index("void RefreshRiskState()")
+        end = EA.index("bool IsNewBar()", start)
+        refresh = EA[start:end]
+        self.assertIn("dailyStateHealthy=false", refresh)
+        self.assertIn("dailyStateHealthy=true", refresh)
+        self.assertIn("until a later refresh succeeds", refresh)
+        tick_start = EA.index("void OnTick()")
+        tick_end = EA.index("void OnTradeTransaction(", tick_start)
+        tick = EA[tick_start:tick_end]
+        self.assertIn("!stateHealthy || !dailyStateHealthy", tick)
+        self.assertIn("!InpStartEnabled || !InpAllowNewEntries", tick)
 
     def test_daily_trade_counter_is_magic_scoped_across_symbols(self):
         self.assertIn("int CountTodayEntries()", EA)
         self.assertIn("DEAL_MAGIC", EA)
         self.assertNotIn('HistoryDealGetString(deal,DEAL_SYMBOL)!=_Symbol', EA)
         self.assertIn("return(-1); // Fail closed when account history is unavailable", EA)
+
+    def test_entry_mutex_rechecks_shared_daily_lock_not_only_local_cache(self):
+        start = EA.index("bool PlaceEntry(bool isBuy,double atr)")
+        end = EA.index("void ManagePositions()", start)
+        entry = EA[start:end]
+        self.assertIn("bool sharedDailyUnlocked=GlobalVariableCheck(dailyLockKey)", entry)
+        self.assertIn("GlobalVariableGet(dailyLockKey)<0.5", entry)
+        self.assertIn("stateHealthy && dailyStateHealthy && tradesToday>=0", entry)
+        self.assertNotIn("&& !dailyLock", entry)
 
     def test_shared_pause_and_permissions_fail_closed(self):
         for token in (
@@ -49,22 +213,69 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         ):
             self.assertIn(token, EA)
 
+    def test_panel_never_displays_armed_when_risk_state_is_unhealthy_or_locked(self):
+        start = EA.index("void UpdatePanel()")
+        end = EA.index("int OnInit()", start)
+        panel = EA[start:end]
+        self.assertIn("stateHealthy && dailyStateHealthy", panel)
+        self.assertIn("sharedDailyUnlocked", panel)
+        self.assertIn('"SAFE / PAUSED"', panel)
+        self.assertNotIn("!sharedPaused && !dailyLock ? \"ARMED\"", panel)
+
     def test_aggregate_open_risk_includes_proposed_order(self):
         self.assertIn("bool AggregateOpenRiskAllowed(double additionalRiskCash)", EA)
         self.assertIn("OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit)", EA)
         self.assertIn("AggregateOpenRiskAllowed(MathMax(0.0,-projectedProfit))", EA)
         self.assertIn("if(stopPrice<=0.0)", EA)
 
-    def test_initial_risk_is_persisted_by_position_identifier(self):
-        self.assertIn("POSITION_IDENTIFIER", EA)
-        self.assertIn("PositionRiskKey(identifier)", EA)
-        self.assertIn("GlobalVariableSet(riskKey", EA)
+    def test_aggregate_risk_is_account_wide_for_matching_magic_across_symbols(self):
+        start = EA.index("bool AggregateOpenRiskAllowed(double additionalRiskCash)")
+        end = EA.index("bool FreeMarginAllowed(", start)
+        aggregate = EA[start:end]
+        self.assertIn("PositionsTotal()", aggregate)
+        self.assertIn('PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber', aggregate)
+        self.assertIn('string symbol=PositionGetString(POSITION_SYMBOL)', aggregate)
+        self.assertNotIn('PositionGetString(POSITION_SYMBOL)!=_Symbol', aggregate)
+        self.assertIn("if(stopPrice<=0.0)", aggregate)
+        count_start = EA.index("int CountAccountPositions()")
+        count_end = EA.index("int CountTodayEntries()", count_start)
+        self.assertNotIn('PositionGetString(POSITION_SYMBOL)!=_Symbol', EA[count_start:count_end])
+
+    def test_initial_risk_is_bound_to_exact_deal_position_identifier(self):
+        self.assertIn("DEAL_POSITION_ID", EA)
+        self.assertIn("StoreInitialRiskForDeal(trade.ResultDeal())", EA)
+        self.assertIn("PositionRiskKey(positionIdentifier)", EA)
+        self.assertIn("GlobalVariableSet(key,actualRisk)", EA)
+        self.assertNotIn("StoreInitialRiskForLatestPosition", EA)
         self.assertIn("double rMultiple=profitDistance/risk;", EA)
+
+    def test_netting_position_preserves_original_risk_baseline(self):
+        start = EA.index("void StoreInitialRiskForDeal(ulong dealTicket)")
+        end = EA.index("int DayKey(datetime value)", start)
+        baseline = EA[start:end]
+        self.assertIn("DEAL_POSITION_ID", baseline)
+        self.assertIn("if(GlobalVariableCheck(key))", baseline)
+        self.assertIn("Preserve valid baselines and the missing-baseline sentinel", baseline)
+
+    def test_trade_event_does_not_overwrite_missing_risk_sentinel(self):
+        start = EA.index("void OnTradeTransaction(")
+        end = EA.index("void OnChartEvent(", start)
+        transaction = EA[start:end]
+        self.assertIn("if(!GlobalVariableCheck(riskKey))", transaction)
+        self.assertNotIn("GlobalVariableGet(riskKey)<=0.0", transaction)
+        self.assertIn("GlobalVariableSet(riskKey,-1.0)", transaction)
+
+    def test_exit_deals_never_reconstruct_initial_risk_from_current_stop(self):
+        start = EA.index("void OnTradeTransaction(")
+        end = EA.index("void OnChartEvent(", start)
+        transaction = EA[start:end]
+        self.assertIn("entryType==DEAL_ENTRY_IN || entryType==DEAL_ENTRY_INOUT", transaction)
+        self.assertIn("Exit/partial-close deals must never reconstruct R", transaction)
 
     def test_duplicate_bar_intent_and_cross_chart_mutex(self):
         for token in (
             'DUPLICATE_SUPPRESSED',
-            'GlobalVariableSetOnCondition(lockKey,now,current)',
+            'GlobalVariableSetOnCondition(lockKey,lockToken,current)',
             'GlobalVariableSet(intentKey,(double)TimeCurrent())',
             'SymbolStateKey("LAST_BAR")',
             'ENTRY_LOCK',
@@ -79,6 +290,78 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
             "ORDER_REJECTED", "SL_MODIFIED",
         ):
             self.assertIn(token, EA)
+
+    def test_entry_lock_release_is_owner_checked_compare_and_swap(self):
+        start = EA.index("bool PlaceEntry(bool isBuy,double atr)")
+        end = EA.index("void ManagePositions()", start)
+        lock_function = EA[start:end]
+        self.assertIn("ChartID()%1000000", lock_function)
+        self.assertIn("GlobalVariableSetOnCondition(lockKey,lockToken,current)", lock_function)
+        self.assertIn("GlobalVariableSetOnCondition(lockKey,0.0,lockToken)", lock_function)
+        self.assertNotIn("GlobalVariableSet(lockKey,0.0);", lock_function)
+        self.assertIn("MathFloor(current)", lock_function)
+
+    def test_risk_sizing_uses_broker_calculated_account_currency_loss(self):
+        start = EA.index("double CalculateLots(bool isBuy,double entryPrice,double stopPrice)")
+        end = EA.index("bool SessionAllowed()", start)
+        sizing = EA[start:end]
+        self.assertIn("OrderCalcProfit(orderType,_Symbol,1.0,entryPrice,stopPrice,lossForOneLot)", sizing)
+        self.assertIn("MathAbs(lossForOneLot)", sizing)
+        self.assertIn("return(0.0)", sizing)
+        self.assertNotIn("SYMBOL_TRADE_TICK_VALUE", sizing)
+        self.assertIn("CalculateLots(isBuy,entry,sl)", EA)
+
+    def test_missing_initial_risk_never_uses_tightened_current_stop_as_r_baseline(self):
+        self.assertIn("RISK_BASELINE_MISSING", EA)
+        self.assertIn("GlobalVariableSet(riskKey,-1.0)", EA)
+        self.assertIn("if(risk<=0.0)", EA)
+        self.assertNotIn("RISK_BASELINE_RECOVERED", EA)
+        self.assertIn("risk=GlobalVariableGet(riskKey)", EA)
+
+    def test_position_modify_and_close_require_broker_retcode_confirmation(self):
+        self.assertIn("modifyRetcode!=TRADE_RETCODE_DONE", EA)
+        self.assertIn("SL_MODIFY_NOT_CONFIRMED", EA)
+        self.assertIn("closeRetcode!=TRADE_RETCODE_DONE", EA)
+        self.assertIn("POSITION_CLOSE_NOT_CONFIRMED", EA)
+        self.assertIn("POSITION_CLOSE_REQUEST_ACCEPTED", EA)
+
+    def test_entry_spread_filter_rejects_crossed_quotes(self):
+        start = EA.index("bool SpreadAllowed()")
+        end = EA.index("int CountOwnPositions()", start)
+        spread_filter = EA[start:end]
+        self.assertIn("tick.ask<=0.0", spread_filter)
+        self.assertIn("tick.bid<=0.0", spread_filter)
+        self.assertIn("tick.ask<tick.bid", spread_filter)
+
+    def test_order_send_boundary_rechecks_quote_and_spread(self):
+        start = EA.index("bool PlaceEntryUnderLock(bool isBuy,double atr)")
+        end = EA.index("bool PlaceEntry(bool isBuy,double atr)", start)
+        send_gate = EA[start:end]
+        self.assertIn('AuditEvent("QUOTE_INVALID"', send_gate)
+        self.assertIn("tick.ask<tick.bid", send_gate)
+        self.assertIn("liveSpreadPoints>InpMaxSpreadPoints", send_gate)
+
+    def test_final_order_send_rechecks_shared_pause_daily_lock_and_permissions(self):
+        start = EA.index("bool PlaceEntryUnderLock(bool isBuy,double atr)")
+        end = EA.index("bool PlaceEntry(bool isBuy,double atr)", start)
+        send_gate = EA[start:end]
+        self.assertIn("FINAL_PERMISSION_RECHECK_BLOCK", send_gate)
+        self.assertIn("GlobalVariableGet(pauseKey)<0.5", send_gate)
+        self.assertIn("GlobalVariableGet(dailyLockKey)<0.5", send_gate)
+        self.assertIn("!stateHealthy || !dailyStateHealthy", send_gate)
+        self.assertIn("TERMINAL_CONNECTED", send_gate)
+        self.assertIn("ACCOUNT_TRADE_ALLOWED", send_gate)
+        self.assertLess(send_gate.index("FINAL_PERMISSION_RECHECK_BLOCK"),
+                        send_gate.index("ok=trade.Buy"))
+
+    def test_volume_precision_is_derived_from_broker_step(self):
+        start = EA.index("double NormalizeVolume(double volume)")
+        end = EA.index("double CalculateLots(", start)
+        normalizer = EA[start:end]
+        self.assertIn("scaledStep=step", normalizer)
+        self.assertIn("while(precision<8", normalizer)
+        self.assertIn("MathRound(scaledStep)", normalizer)
+        self.assertNotIn("precision=4", normalizer)
 
     def test_position_close_requires_timed_second_confirmation(self):
         self.assertIn('CONFIRM CLOSE (10s)', EA)

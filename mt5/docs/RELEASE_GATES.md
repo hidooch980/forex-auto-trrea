@@ -1,52 +1,96 @@
 # MGX MT5 EA — Release Gates and Verification Matrix
 
+## Durable risk-state persistence — source implementation, runtime verification pending
+
+- Account/Magic/broker-scoped snapshot: `MGX_RiskState_<login>_<magic>_<broker-scope-hash>.csv` in the MT5 common Files folder. Terminal Global Variable names use the same broker-scoped identity.
+- Snapshot schema contains account login, Magic Number, broker-scope hash, broker-day key, day-start equity, historical peak equity and daily lock, with version and rolling checksum.
+- Update path writes a temporary record, flushes it, then moves it into place with replacement; an exclusive lock file serializes chart instances.
+- On startup the EA restores terminal Global Variables from the snapshot. Unscoped legacy Global Variables are never imported automatically because they do not prove broker identity. Missing, corrupt, malformed, incomplete or account/Magic/broker-mismatched state fails closed.
+- A one-time initializer script is included for a genuinely new installation or reviewed migration. It requires a default-off confirmation toggle, an exact account/Magic/broker-specific phrase and a manually supplied historical peak; its initial daily-loss latch defaults ON; it refuses to overwrite an existing snapshot.
+- This is local durability, not an external backup or anti-rollback anchor. File system semantics, MQL5 compilation, terminal restart, long-shutdown, concurrent-chart and crash-recovery behavior still require MetaEditor/MT5 runtime tests. Do not mark the gate operationally verified from source CI alone.
+
 ## Release classification
-Current target: GitHub-only source package + local MetaTrader 5 Expert Advisor.
-Current evidence level: source implemented; latest EA source and Strategy Arena tests are committed. The MGX MT5 EA Source Validation workflow passed on commit `f29a3c3b001f8f051fe291dac68494cc098f64f3`; project-wide Python checks and the MGX registry tests also passed on the same commit. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted here.
+
+Current target: GitHub-only source package + local MetaTrader 5 terminal.
+
+Latest exact PR source/test head: `03b89aa7da917868b36a99053c57ba7a8c59e412`; PR77 remains Draft and unmerged.
+Exact-head checks passed:
+- Python project checks — PR #47783559640 and push #47783551290.
+- MT5 source validation #47783559667: 81 tests passed.
+- MGX Registry tests #47783559746.
+- MGX Broker Intelligence tests #47783559759.
+- Source artifact `MGX-MT5-EA-Source`: SHA-256 `001405ba3d9802b11307392a5613478a99abd09c95c179f014adf5f711f7023e`. The artifact is a source ZIP, not an EX5.
+
+No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted.
 
 ## Gate matrix
 
 | Gate | Required evidence | Current status |
 |---|---|---|
-| G0 Repository integrity | Branch, reviewed diff, no secrets | PR remains draft; final human review pending |
-| G1 Source contracts | Python tests for defaults, scope, risk gates, no remote runtime | Passed on `a91ae2235727aaf3a057e6e2a83d59740db383e7` for the EA-specific workflow |
-| G2 MQL5 compilation | MetaEditor build log, zero errors, warnings reviewed | Not run: requires MetaEditor on a Windows desktop; local helper added but not executed |
-| G3 Strategy Tester | Reproducible report, spread/commission/swap assumptions | Not run |
-| G4 Demo forward test | Broker demo evidence, restart and disconnect tests | Not run |
-| G5 Independent risk/security review | Review of sizing, account-wide caps, order states and recovery | Not run |
-| G6 Release packaging | Exact source revision, checksum, release notes; EX5 only if compiler evidence exists | Source ZIP only |
+| G0 Repository integrity | Branch, reviewed diff, no secrets | PR #77 remains Draft and unmerged; owner review and merge authorization pending |
+| G1 Source and integration contracts | Local-only collector, privacy-minimized CSV, timestamp contract, risk and order-state guards | Passed on preceding exact PR head `1b017d16beedb1d895f30e3f0854a4c2855d9f34`; latest source/test head awaits exact-head CI |
+| G2 MQL5 compilation | MetaEditor build log, zero exit code, exact zero-error summary, warnings reviewed, EX5 output | Not run; requires Windows desktop MetaEditor |
+| G3 Strategy Tester | Reproducible report, spread/commission/swap/slippage assumptions and holdout | Not run |
+| G4 Demo forward test | Broker demo evidence, restart, disconnect, partial-fill and emergency-pause tests | Not run |
+| G5 Independent risk/security review | Independent review of sizing, account-wide caps, order states and recovery | Not run |
+| G6 Release packaging | Exact source revision, checksum, release notes; EX5 only if compiler evidence exists | Source verification ZIP only; not a compiled EX5 |
 | G7 Live enablement | Explicit owner approval after G0-G6 and broker-specific checks | Disabled |
 
-## Additional research module
-- Offline Strategy Arena accepts normalized closed-trade CSV, calculates net expectancy/R, profit factor, realized drawdown and tail R, and always remains research-only. Synthetic unit tests are included. It does not execute trades or auto-promote a strategy.
-
 ## Architecture boundaries
-- GitHub is source control and CI artifact storage only.
-- The EA runs locally inside the user's MT5 terminal.
-- No VPS, domain, web host, remote DB, external API or cloud execution loop is required.
-- The baseline signal is EMA crossover + RSI confirmation on completed candles.
-- ATR is used for initial SL distance; RR multiplier determines TP.
-- Shared daily risk state, aggregate open SL risk (including projected new order risk), cross-chart entry mutex, processed-bar intent and initial-risk keys are local to one MT5 terminal and keyed by account login + Magic Number.
-- It is not globally shared between devices, separate MT5 installations, accounts or different Magic Numbers.
-- Existing positions are not force-liquidated when a daily/drawdown lock is reached; new entries are blocked.
-- Break-even/trailing requires a running terminal.
-- The chart close button only closes eligible positions for the current chart symbol.
 
-## Known limitations and risk review items
-- A local MetaEditor PowerShell helper is provided to compile, validate the log, copy EX5 to `dist/` and write a SHA-256 manifest. It has not been executed in this environment.
-1. This is a baseline rules strategy, not an empirically validated trading edge.
-2. MQL5 source static tests cannot detect all compiler errors or broker-specific runtime defects.
-3. Tick value and contract sizing can vary by symbol and account currency; confirm risk in Strategy Tester and demo.
-4. A terminal-local Global Variable is not a broker-side circuit breaker and can be removed or differ across terminals.
-5. Account-wide counts and aggregate open-risk are scoped to this EA Magic Number in one terminal; other EAs/manual trades and other MT5 installations are not included.
-6. Per-bar intent + mutex reduce duplicates but do not replace broker-side reconciliation after ambiguous responses. A position can lose more than planned due to gaps, slippage, rejected stop modifications or broker outages.
-7. News filters, external AI, social sentiment, order-flow feeds and broker auto-discovery are not connected.
-8. No strategy optimizer should write live parameters automatically. Candidate settings require frozen out-of-sample and walk-forward validation.
+- GitHub is source control and CI artifact storage only.
+- EAs run locally inside the user's MT5 terminal.
+- No VPS, domain, web host, remote DB, external API or cloud execution loop is required for the offline-core target.
+- TITAN collector is local CSV only and read-only; it does not collect account identity, server name or financial fields and does not use network egress.
+- Collector receive timestamps are emitted as ISO-8601 UTC strings accepted by the Python importer.
+- Existing CSV header is checked before appending. An incompatible legacy header is rejected rather than silently mixing rows with different column order.
+- CSV write failures pause collection and trigger a local file-handle reopen attempt before resuming.
+- The importer accepts the privacy-minimized schema and remains backward-compatible with older CSV rows containing `broker_server`.
+- Chart-symbol tick events are not overwritten by timer samples; other Market Watch symbols remain timer-sampled and may miss intermediate ticks. `POLL_LATEST` is not a complete tick tape.
+- Risk-percent lot sizing uses `OrderCalcProfit` from entry to stop in account currency. A failed calculation blocks the order.
+- Volume normalization follows broker volume min/max/step.
+- Quotes and spread are revalidated immediately before order submission.
+- Entry-lock release is owner-checked compare-and-swap.
+- Initial R baseline is associated with the exact deal's position identifier. Missing baseline is represented by a sentinel and never reconstructed from a tightened current stop; exit/partial-close deals cannot overwrite it.
+- Daily-loss lock is persisted as a one-way latch and synchronized across charts sharing account and Magic Number; the entry mutex re-reads this shared latch immediately before order send, and the Control Panel reports SAFE / PAUSED when either risk-state subsystem is unhealthy; rollover is serialized with a commit marker written last; shared equity peak uses compare-and-swap maximum. The all-time peak is initialized only during first-ever bootstrap and preserved across day rollover; if historical peak state is missing, new entries remain blocked rather than resetting drawdown. Transient rollover contention blocks new entries but can recover on a later refresh; persistent state errors remain fail-closed.
+- Trade modification/close audit events distinguish accepted retcodes from unconfirmed/rejected operations.
+- New entries remain disabled by default.
+- These source checks do not prove MQL5 compiler correctness, Strategy Tester behavior or broker execution.
+
+## Two-stage completion policy
+
+### Stage A — offline core completion target
+
+Complete and audit the source-level system without requiring paid or external infrastructure:
+- all committed MGX modules have explicit status, contracts, ownership and integration paths;
+- no advertised engine or role blueprint is misrepresented as a running autonomous agent;
+- data, strategy, risk, account and EA boundaries are typed, fail-closed and auditable;
+- deterministic source, unit, integration, regression and safety tests pass on the exact final revision;
+- offline EA package, local importer, documentation and reproducible build helper are complete;
+- all known source defects are fixed or explicitly recorded as external blockers;
+- live order execution remains disabled until separate operational acceptance.
+
+The EA is not yet a full runtime adapter for every MGX research engine. Its embedded strategy is a baseline EMA/RSI/ATR implementation; research engines remain separately governed until their typed data, evidence and human-review gates are integrated and tested.
+
+### Stage B — infrastructure and operational enablement (deferred)
+
+Add incrementally, only when approved and available:
+1. MetaEditor compile, EX5 artifact and checksum.
+2. Local Strategy Tester with realistic trading costs and frozen holdout/out-of-sample review.
+3. Broker demo forward test, including restart, disconnect, partial fills, rejection and emergency pause.
+4. Approved live market-data provider and persistent scheduler.
+5. Authenticated broker account snapshots, MFA and account isolation.
+6. External backup plus independently anchored anti-rollback evidence.
+7. Operational Control Center, monitoring, incident response and restore drill.
+8. Independent risk/security review and explicit owner acceptance.
+
+Stage A reaching 100% must never be reported as Stage B completion, production readiness or authorization to trade.
 
 ## Acceptance criteria
-- All source-contract tests pass on the final PR head.
-- MetaEditor compile succeeds with zero errors and reviewed warnings.
-- Strategy Tester runs on multiple symbols/timeframes with costs and out-of-sample separation.
+
+- All source-contract and integration tests pass on the final PR head.
+- MetaEditor compile succeeds with zero exit code, exact zero-error summary and reviewed warnings before claiming an EX5 build.
+- Strategy Tester runs on multiple symbols/timeframes with costs and out-of-sample separation before claiming strategy validation.
 - Demo tests cover netting/hedging, partial fills, rejection, restart, connection loss, stop-level restrictions and emergency pause.
 - Risk sizing is independently checked against broker contract specifications.
 - PR review is complete; no merge or live enablement is automatic.

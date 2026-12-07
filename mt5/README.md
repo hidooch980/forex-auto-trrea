@@ -1,103 +1,65 @@
 # MGX MetaTrader 5 Expert Advisor — GitHub-only, local terminal
 
-**Product model:** GitHub stores source, documentation, tests and downloadable source artifacts. The Expert Advisor runs locally inside the user's MetaTrader 5 terminal. No VPS, web host, domain, remote database, API service or always-on cloud process is required.
+**Product model:** GitHub stores source, documentation, tests and downloadable source artifacts. Expert Advisors run locally inside the user's MT5 terminal. No VPS, web host, domain, remote database, API service or always-on cloud process is required for the offline core.
 
-## MGX TITAN read-only FX market collector
+## Durable account-risk state
 
-- Source: `mt5/Experts/MGX_TITAN_FX_Collector.mq5`
-- Local journal importer: `mgx/market_data_ingest.py` (explicitly invoked; not a background daemon).
-- It captures the attached chart symbol through `OnTick` and samples selected Market Watch FX symbols on a configurable timer.
-- Output: `MQL5/Files/MGX/market_data/quotes.csv`.
-- It is read-only and contains no order placement or position-management functions.
-- Timer sampling of other symbols can miss intermediate ticks; those records are explicitly labelled `POLL_LATEST`, not a complete tick tape. Attach per-symbol event-driven instances for complete OnTick capture where needed.
-- MetaEditor compilation and a local terminal test are still required; CI source-contract checks are not a compile.
+The EA now maintains an account-and-Magic-scoped snapshot in the MT5 common Files folder:
+`MGX_RiskState_<account-login>_<magic>_<broker-scope-hash>.csv`. It stores the broker-day key, day-start equity, all-time peak equity and the daily-loss latch. The record includes a schema identifier and checksum; updates use a temporary file followed by a same-folder move. A separate lock file is opened without shared-access flags so simultaneous charts cannot write the snapshot concurrently. Terminal Global Variables remain a fast shared cache only; they are restored from the durable snapshot after their four-week inactivity expiry.
 
-## Main deliverable
+Risk state is scoped to account login, Magic Number and broker-server identity; broker identity is hashed into both the terminal-global-variable namespace and the local snapshot filename. Unscoped legacy Global Variables are never imported automatically because they cannot prove which broker account they belonged to. A missing, corrupt, incomplete or identity-mismatched snapshot blocks new entries. For a genuinely new installation or a reviewed migration, run `Scripts/MGX_Initialize_Risk_State.mq5` manually once. The script requires a confirmation toggle, an exact account/Magic/broker-specific approval phrase and a manually supplied historical peak equity; it refuses to overwrite an existing state file. Its initial daily-loss lock defaults to ON; clearing that lock requires an explicit operator setting. Set the peak to current equity only for a genuinely new risk history. If historical peak evidence is unavailable, do not reinitialize until the account history has been reviewed.
 
-- EA source: `mt5/Experts/MGX_Risk_Manager.mq5`
-- Persian user guide: `mt5/docs/USER_GUIDE_FA.md`
-- Source-contract tests: `mt5/tests/test_ea_source.py`
-- GitHub Actions source workflow: `.github/workflows/mgx-mt5-ea.yml`
-- Local MetaEditor build helper: `mt5/scripts/compile_local.ps1`
-- Offline Strategy Arena: `mt5/strategy_arena.py` with deterministic tests and CSV input contract.
-- Broker Intelligence foundation: `mgx/brokers.py`; due-diligence output is documented in docs/MGX_BROKER_INTELLIGENCE.md and is not yet consumed by the EA.
+The snapshot is local terminal storage, not an independent external backup or anti-rollback anchor. MetaEditor compilation and real multi-chart/restart testing are still required; source tests do not establish MQL5 runtime correctness.
 
-## Implemented source features
+## Included MT5 source
 
-- EMA crossover + RSI confirmation using completed candles.
-- ATR-based SL/TP, risk-percent or fixed-lot sizing, broker volume-step normalization.
-- Daily equity loss and peak drawdown guards.
-- Same-terminal account + Magic Number shared state across chart symbols: total-position cap, daily entry cap, aggregate open SL risk and projected risk of a new order.
-- Spread, session, free-margin and symbol trade-mode filters.
-- Tick-size price normalization and stops/freeze-level checks against current quote sides.
-- Atomic cross-chart entry mutex, persistent processed-bar timestamp and per-bar request-intent guard.
-- Initial risk stored by position identifier for stable R-multiple break-even/trailing calculations.
-- Break-even and ATR trailing-stop management.
-- Shared pause switch for chart instances using the same account + Magic Number in one terminal.
-- Two-click, 10-second confirmation before closing this EA's positions on the current chart symbol.
-- Local CSV audit events for order intent/result, deals, risk locks, pause changes and SL modifications.
-- Offline Strategy Arena to compare normalized closed-trade CSVs using net expectancy, R multiples, profit factor, drawdown and tail-loss metrics; it is research-only and cannot promote or execute strategies.
+- `MGX_Risk_Manager.mq5` — baseline EMA/RSI/ATR strategy and local account-risk guard. New entries remain disabled by default.
+- `MGX_TITAN_FX_Collector.mq5` — read-only local market-data collector.
+- The collector writes CSV under `MQL5/Files/MGX/market_data/quotes.csv`; it does not transmit data over a network.
+- The collector records market quote fields, symbol metadata, source tick time and ISO-8601 UTC receive time. It does not read account identity, server name, balance, equity, margin, login, leverage or profit fields.
+- The attached chart symbol is captured through `OnTick`; other selected Market Watch symbols are sampled on a timer. Timer sampling can miss intermediate ticks and is labelled `POLL_LATEST`, not a complete tick tape.
+- Existing CSV headers are validated before append. A legacy/incompatible header causes a safe refusal to append, preventing column shifts; rename the old file or choose a new `InpOutputFile`.
+- If a CSV write fails, collection pauses, the file handle is closed and reopening is retried on the timer. Collection resumes only after a successful reopen.
 
-## Important boundaries
+## Risk Manager safeguards
 
-- New entries are disabled by default using two independent inputs; the shared pause starts closed.
-- Account-wide controls apply only inside one MT5 terminal, for one account login and one Magic Number. They exclude manual trades, other Magic Numbers, other terminals/devices and other MT5 installations.
-- The aggregate open-risk ceiling is calculated from existing stop-losses and the proposed new order with `OrderCalcProfit`. If a matching-Magic position has no SL or conversion fails, new entries are blocked.
-- Daily loss/drawdown lock blocks new entries; it does not automatically liquidate existing positions.
-- Persistent per-bar intent and mutex reduce duplicate submissions but do not replace broker reconciliation after an ambiguous response.
-- Local Global Variables and CSV logs are not cryptographically immutable or cross-device synchronized.
-- The close button acts only on this EA's Magic Number on the current chart symbol.
-- No remote AI, news/calendar provider, sentiment feed, external market-data API or cloud signal bridge is connected. Broker Intelligence is a separate research module; it does not connect an account or alter EA execution.
-- EMA/RSI/ATR is a transparent baseline, not evidence of a validated edge or profitability.
-- No compiled `.ex5` is claimed until MetaEditor actually compiles the exact source.
+- Risk-percent sizing uses `OrderCalcProfit` in account currency; failed or invalid calculations block entry.
+- Volume normalization follows broker volume min/max/step.
+- Aggregate open stop-risk is checked before sending an order; a position without a valid SL or a failed risk calculation blocks new entries.
+- Quote validity and spread are rechecked at the order-send boundary, not only earlier in the tick flow.
+- The cross-chart entry lock uses compare-and-swap and owner-checked release.
+- The original R baseline is associated with the exact deal's position identifier. Missing baselines are never reconstructed from a tightened stop; exit/partial-close deals cannot overwrite the missing-baseline sentinel.
+- Daily-loss lock and equity peak are persisted in a local account/Magic/broker-scoped snapshot; terminal Global Variables are only a cache.
+- Order, modify and close events are logged locally; accepted broker retcodes are distinguished from confirmed fills/changes.
+- This is not a full connection to all MGX research engines. The EA's embedded signal remains a baseline strategy; MGX research modules remain separately governed until their typed data and review gates are connected and tested.
 
-## Install and compile
+## Build and verification
 
-1. Install desktop MetaTrader 5 and open **File → Open Data Folder**.
-2. Copy `mt5/Experts/MGX_Risk_Manager.mq5` into `MQL5/Experts/`.
-3. Open MetaEditor, open the file and press **F7**.
-4. Alternatively, from the repository root run:
+- The current PR check page is the source of truth for exact-head CI status; this README intentionally avoids pinning a commit or run IDs that become stale after documentation-only commits.
+- Source artifact is a ZIP, not a compiled EX5. Exact-head artifact digest: `sha256:001405ba3d9802b11307392a5613478a99abd09c95c179f014adf5f711f7023e`.
+- Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts by default, requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output, then writes SHA-256 manifests.
+- The helper has not been run here. MetaEditor is a Windows desktop application; MQL5 compile, Strategy Tester and demo-terminal verification remain mandatory before any release.
+
+## Install / compile on Windows
+
+1. Install desktop MetaTrader 5 and open File → Open Data Folder.
+2. Copy the two `.mq5` files from `mt5/Experts/` into `MQL5/Experts/`.
+3. Open each source in MetaEditor and compile with F7, or run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File mt5/scripts/compile_local.ps1 -MetaEditorPath "C:\Path\To\metaeditor64.exe"
 ```
 
-5. The helper checks the MetaEditor log for zero errors, copies the generated EX5 to `dist/`, and writes a SHA-256 build manifest. Review all compiler warnings and retain the log.
-6. In MT5 refresh Navigator and attach the EA to a demo chart.
-7. Keep `InpStartEnabled=false` and `InpAllowNewEntries=false` during initial testing.
+4. Review compiler warnings and retain the generated logs and build manifests.
+5. For initial EA tests, keep `InpStartEnabled=false` and `InpAllowNewEntries=false` and use a demo account.
+6. Attach the collector only when local CSV market-data capture is needed.
 
-The PowerShell helper has not been executed in this environment. It requires a local Windows desktop installation of MetaEditor. MT5 mobile cannot compile MQL5 source.
+## Release gates still required
 
-## Offline Strategy Arena
-
-Use the standard-library Python module with a normalized closed-trade CSV (net PnL after commission/swap/fees, initial cash risk and timezone-aware exit timestamp):
-
-```bash
-python mt5/strategy_arena.py path/to/closed_trades.csv --starting-equity 10000 --min-sample 30
-```
-
-See [Strategy Arena specification](docs/STRATEGY_ARENA.md). Results below the sample threshold are marked insufficient; all results remain research-only.
-
-## Verification status
-
-GitHub Actions runs deterministic Python source-contract tests and packages a source ZIP. This does **not** compile MQL5 or validate broker execution. The EA source-validation workflow passed on commit `a91ae2235727aaf3a057e6e2a83d59740db383e7`, including Strategy Arena unit tests. Project-wide Python checks are tracked separately.
-
-Still required:
 - MetaEditor compile with zero errors and reviewed warnings.
-- Strategy Tester runs with realistic spread, commission, swap and slippage assumptions.
-- Demo tests for netting/hedging, partial fills, ambiguous responses, restarts, disconnections, daily rollover, broker stop/freeze rules and cross-chart concurrency.
-- Independent security/risk review.
+- Strategy Tester with realistic spread, commission, swap and slippage assumptions, plus frozen out-of-sample review.
+- Demo tests for netting/hedging, partial fills, ambiguous responses, restarts, disconnections, daily rollover, stop/freeze rules and concurrency.
+- Independent security/risk review and explicit owner approval.
+- Live trading remains disabled until all operational gates are satisfied.
 
-## Safety rules
-
-- No martingale, grid, averaging-down or recovery multiplier.
-- Live trading remains off until every release gate passes and the owner explicitly approves.
-- Broker fills, commissions, swaps, gaps, slippage and execution policies can differ from backtest assumptions.
-- Use a demo account first. No EA guarantees returns.
-
-See [the product completion plan](../../docs/MGX_MT5_PRODUCT_COMPLETION_PLAN.md), [the technical audit](../../docs/MGX_MT5_TECHNICAL_AUDIT.md), [the release gates](docs/RELEASE_GATES.md) and [the Persian user guide](docs/USER_GUIDE_FA.md).
-
-
-## Legacy source warning
-
-`Experts/ForexAIHybridScalper.mq5` is a legacy AI-bridge EA and is not the canonical MGX Risk Manager release. It contains an opt-in live-order path and is not included in the MGX source artifact. Do not enable `InpEnableLiveTrading` or use this legacy EA for live trading. The supported source artifact contains only `Experts/MGX_Risk_Manager.mq5` and its matching guide, tests and local compile helper.
+No EA guarantees returns. Static Python tests do not prove compiler correctness, broker compatibility or profitability.
