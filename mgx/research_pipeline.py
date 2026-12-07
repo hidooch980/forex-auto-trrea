@@ -460,6 +460,11 @@ def evaluate_research_pipeline(
 
         strategy_validation = None
         strategy_veto = None
+        if not require_strategy_validation:
+            strategy_veto = _blocked(
+                ResearchDisposition.INSUFFICIENT_DATA,
+                "strategy_validation_gate_not_enabled",
+            )
         if require_strategy_validation:
             strategy_validation = strategy_validation_reports.get(scanned.opportunity_id)
             if not isinstance(strategy_validation, StrategyValidationReport):
@@ -494,6 +499,11 @@ def evaluate_research_pipeline(
 
         pre_trade_council = None
         council_veto = None
+        if not require_pre_trade_council:
+            council_veto = _blocked(
+                ResearchDisposition.INSUFFICIENT_DATA,
+                "pre_trade_council_gate_not_enabled",
+            )
         if require_pre_trade_council:
             pre_trade_council = pre_trade_council_envelopes.get(scanned.opportunity_id)
             if not isinstance(pre_trade_council, PreTradeCouncilEnvelope):
