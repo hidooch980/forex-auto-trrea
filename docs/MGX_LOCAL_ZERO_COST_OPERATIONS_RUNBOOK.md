@@ -131,6 +131,20 @@ No claim of a live feed should be made solely because MT5 displays quotes. The l
 - Verify a backup by restoring it to a separate test folder and checking that the application can read it.
 - A local backup on the same disk is not protection against disk failure or theft. This zero-cost profile does not provide independent off-site recovery.
 
+
+### Stale terminal-lock recovery (operator-controlled; fail-closed)
+
+The EA deliberately does not reclaim an entry or daily-rollover mutex by timeout. A chart that appears frozen may resume later; automatically stealing its lock could allow two chart instances to submit orders or reset the daily equity baseline concurrently. A non-zero mutex therefore blocks new entries until an operator has established that every MGX chart instance is stopped.
+
+1. Stop all MGX Expert Advisors on every chart in the affected MT5 terminal. Confirm no second terminal instance is connected to the same trading account. If uncertain, close MT5 completely.
+2. Preserve the terminal's Bases, MQL5/Files, MQL5/Logs and MQL5/Profiles evidence plus the MGX durable risk snapshot. Do not delete, rename or edit the snapshot to clear a mutex.
+3. Reopen MT5 without attaching the EA. In Tools → Global Variables (F3), inspect the MGX keys only after confirming the account/server/Magic scope from the EA inputs and terminal. Do not alter DAY, DAY_EQ, PEAK_EQ, DAILY_LOCK, DD_LOCK or any risk-state snapshot field.
+4. If the entry mutex is non-zero, verify from the terminal that all MGX instances are stopped and that no order request is pending. Record the key name, value, timestamp and relevant terminal logs. Only the exact ENTRY_LOCK mutex may be reset to 0 after this verification; never reset DAY_ROLLOVER_LOCK by guesswork. If the key identity or state is ambiguous, leave it unchanged and keep the EA detached.
+5. A non-zero DAY_ROLLOVER_LOCK, missing risk keys, malformed snapshot, or disagreement between terminal Global Variables and the durable snapshot is a hard stop. Do not manually clear it. Preserve evidence and require a reviewed recovery/migration procedure before restarting the EA.
+6. Restart one chart only with new entries disabled. Confirm the panel reports a safe/paused state, durable risk state loads, broker identity matches, and the audit log has no recovery errors. Only then may ordinary demo-only validation resume; this procedure does not authorize enabling live entries.
+
+Never use the Risk State Initializer or Reset Drawdown Lock script as a shortcut for stale mutex recovery. Those tools can alter risk history and require a separate, evidence-based migration or approval process.
+
 ## 8. Acceptance gates and current limitations
 
 | Gate | Evidence needed | Status before workstation validation |
