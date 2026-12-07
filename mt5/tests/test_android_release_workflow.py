@@ -60,5 +60,14 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
             self.assertRegex(action, r"^[^@]+@[0-9a-f]{40}$")
 
 
+    def test_gradle_distribution_is_sha256_verified_before_android_build(self):
+        expected = "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab"
+        self.assertIn(expected, WORKFLOW)
+        self.assertIn("sha256sum --check --strict -", WORKFLOW)
+        self.assertIn("https://services.gradle.org/distributions/gradle-8.9-bin.zip", WORKFLOW)
+        self.assertNotIn("gradle/actions/setup-gradle@", WORKFLOW)
+        self.assertEqual(WORKFLOW.count('"$MGX_GRADLE_BIN" --no-daemon -p android'), 2)
+        self.assertEqual(WORKFLOW.count("Install checksum-verified Gradle 8.9"), 2)
+
 if __name__ == "__main__":
     unittest.main()
