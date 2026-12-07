@@ -281,3 +281,28 @@ These are deterministic unit tests; they are not proof of provider clock correct
 5. **Availability:** a local-only system stops when the workstation or MT5 terminal stops; no 24/7 service is claimed.
 
 **Release disposition remains unchanged:** local zero-cost research preparation only; no live provider, broker account, external account-data transmission or live-order permission. No progress percentage is increased by test additions alone.
+
+
+---
+
+## 11. Follow-up audit — PR #143 to #145
+
+**Operating profile unchanged:** local Windows + MT5, GitHub source/CI, $0/month, no hosting, no paid provider, no live-order activation.
+
+### Merged changes and exact CI evidence
+
+| PR | Merge result | Change | Exact-head CI |
+|---|---|---|---|
+| #143 | Merged | MIEDS quote freshness regression coverage for future receive times, generation/receive clock inversion and invalid freshness ceilings | Run `47942507565` — success, 97 steps |
+| #144 | Merged | Geometry validation hardening; volume-confirmed breakout requires matching explicit volume semantics; malformed line equations, baselines and pivots rejected | Run `47943945190` — success, 97 steps |
+| #145 | Merged | Source-scoped news deduplication; conflicting payloads for the same identity quarantined; malformed non-object rows counted invalid | Run `47944066261` — success, 97 steps |
+
+### Scope and remaining boundaries
+
+- MIEDS and geometry remain research-only. The geometry engine still lacks full Fibonacci, channel, order-block, FVG, full retest/failure lifecycle, renderer and complete strategy call-site wiring.
+- News analysis remains an offline lexicon baseline. Deduplication reduces repeated weighting and identity collisions; it does not authenticate publishers, validate factual claims, prove licensing or provide affected-symbol attribution.
+- No live news provider or network adapter was enabled. No sample news is represented as live.
+- The EA compile-time execution lock remains false; no broker account or order path is activated.
+- Exact-head CI is source/unit-test evidence only. MetaEditor EX5 compilation, MT5 Strategy Tester, demo forward validation, terminal restart/recovery and independent release sign-off remain local gates.
+
+**Progress accounting remains unchanged:** overall 83%; operational readiness 12%. The merged source-level improvements do not justify increasing operational readiness or claiming production verification.
