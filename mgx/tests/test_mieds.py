@@ -50,7 +50,7 @@ class MIEDSDataTests(unittest.TestCase):
             journal=Phase3Journal.create_new(root/"mieds.sqlite")
             ingest=ingest_mt5_csv(csv_path,journal)
             self.assertEqual(ingest.quotes_accepted,1)
-            mapped=load_quotes_from_phase3_journal(journal,feed_contracts={
+            mapped=load_quotes_from_phase3_journal(journal,now_utc="2026-12-04T12:00:02Z",max_age_seconds=5,feed_contracts={
                 "Demo-Server:EURUSD":MarketFeedContract("FX:EURUSD",MarketKind.SPOT_FX,
                     "DEMO-EURUSD-SPOT","mt5-csv-v1","owner-approved-local-terminal")})
             self.assertEqual(len(mapped.quotes),1)
@@ -68,7 +68,7 @@ class MIEDSDataTests(unittest.TestCase):
                 payload={"quality":"VALID","broker_server":"Demo-Server","symbol":"EURUSD",
                     "source":"MT5_TERMINAL","source_time_utc":"2026-12-04T10:00:00Z",
                     "received_utc":"2026-12-04T10:00:01Z","bid":1.1,"ask":1.1002})
-            result=load_quotes_from_phase3_journal(journal,feed_contracts={
+            result=load_quotes_from_phase3_journal(journal,now_utc="2026-12-04T10:00:02Z",max_age_seconds=5,feed_contracts={
                 "Demo-Server:EURUSD":MarketFeedContract("FX:EURUSD",MarketKind.SPOT_FX,
                     "DEMO-EURUSD-SPOT","mt5-csv-v1","owner-approved-local-terminal")})
             self.assertEqual(len(result.quotes),1)
@@ -77,6 +77,23 @@ class MIEDSDataTests(unittest.TestCase):
             self.assertEqual(verdict,DataVerdict.PASS)
             self.assertEqual(reasons,())
 
+    def test_phase3_mt5_quote_adapter_rejects_stale_quotes_before_returning_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal=Phase3Journal.create_new(Path(tmp)/"mieds.sqlite")
+            journal.append(event_id="stale-q",event_type="market_data_quote",
+                subject_id="Demo-Server:EURUSD",actor_ref="test",
+                recorded_at_utc="2026-12-04T10:00:01Z",idempotency_key="stale-q",
+                payload={"quality":"VALID","broker_server":"Demo-Server","symbol":"EURUSD",
+                    "source":"MT5_TERMINAL","source_time_utc":"2026-12-04T10:00:00Z",
+                    "received_utc":"2026-12-04T10:00:01Z","bid":1.1,"ask":1.1002})
+            result=load_quotes_from_phase3_journal(journal,
+                now_utc="2026-12-04T10:01:00Z",max_age_seconds=5,
+                feed_contracts={"Demo-Server:EURUSD":MarketFeedContract("FX:EURUSD",MarketKind.SPOT_FX,
+                    "DEMO-EURUSD-SPOT","mt5-csv-v1","owner-approved-local-terminal")})
+            self.assertEqual(result.quotes,())
+            self.assertEqual(result.rows_skipped,1)
+            self.assertIn("quote_stale",result.skip_reasons[0])
+
     def test_phase3_adapter_fails_closed_when_journal_integrity_is_unverified(self):
         class CorruptJournal:
             def verify(self):
@@ -84,8 +101,8 @@ class MIEDSDataTests(unittest.TestCase):
         contract=MarketFeedContract("FX:EURUSD",MarketKind.SPOT_FX,
             "EURUSD-SPOT","v1","owner-approved-local-terminal")
         with self.assertRaisesRegex(MIEDSError,"phase3_journal_integrity_check_failed"):
-            load_quotes_from_phase3_journal(CorruptJournal(),
-                feed_contracts={"Demo-Server:EURUSD":contract})
+            load_quotes_from_phase3_journal(CorruptJournal(),now_utc="2026-12-04T10:00:02Z",
+                max_age_seconds=5,feed_contracts={"Demo-Server:EURUSD":contract})
 
     def test_phase3_mt5_quote_adapter_skips_unmapped_feed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -96,7 +113,8 @@ class MIEDSDataTests(unittest.TestCase):
                 payload={"quality":"VALID","broker_server":"Demo-Server","symbol":"EURUSD",
                     "source":"MT5_TERMINAL","source_time_utc":"2026-12-04T10:00:00Z",
                     "received_utc":"2026-12-04T10:00:01Z","bid":1.1,"ask":1.1002})
-            result=load_quotes_from_phase3_journal(journal,feed_contracts={
+            result=load_quotes_from_phase3_journal(journal,now_utc="2026-12-04T10:00:02Z",
+                max_age_seconds=5,feed_contracts={
                 "Demo-Server:GBPUSD":MarketFeedContract("FX:GBPUSD",MarketKind.SPOT_FX,
                     "DEMO-GBPUSD-SPOT","mt5-csv-v1","owner-approved-local-terminal")})
             self.assertEqual(result.quotes,())

@@ -276,13 +276,16 @@ def _positive(value: float, field: str) -> float:
 
 def load_quotes_from_phase3_journal(
     journal, *, feed_contracts: Mapping[str, MarketFeedContract],
+    now_utc: str, max_age_seconds: int,
     after_sequence: int = 0, page_size: int = 500,
 ) -> JournalQuoteLoadResult:
-    """Adapt already-ingested local MT5 quote events into explicit MIEDS contracts.
+    """Load only fresh, validated local MT5 quotes into explicit MIEDS contracts.
 
-    The caller must map each exact broker_server:symbol to a canonical
-    instrument and contract. Market kind, rights basis and source version are
-    never inferred from a symbol string or silently defaulted.
+    The caller must provide an explicit evaluation time and freshness ceiling.
+    The exact broker_server:symbol must map to a canonical instrument and
+    contract. Market kind, rights basis and source version are never inferred.
+    Stale, future-dated, incomplete or otherwise invalid observations are
+    skipped and cannot enter the returned quote collection.
     """
     if not isinstance(after_sequence, int) or isinstance(after_sequence, bool) or after_sequence < 0:
         raise MIEDSError("after_sequence_must_be_nonnegative_integer")
@@ -290,6 +293,9 @@ def load_quotes_from_phase3_journal(
         raise MIEDSError("page_size_out_of_range")
     if not feed_contracts:
         raise MIEDSError("explicit_feed_contract_mapping_required")
+    now = _utc(now_utc, "now_utc")
+    if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or max_age_seconds < 0:
+        raise MIEDSError("max_age_seconds_must_be_nonnegative_integer")
     verify = getattr(journal, "verify", None)
     if not callable(verify) or verify() is not True:
         raise MIEDSError("phase3_journal_integrity_check_failed")
@@ -340,6 +346,13 @@ def load_quotes_from_phase3_journal(
                     bid=payload["bid"], ask=payload["ask"],
                     quality=DataVerdict.PASS, complete=True,
                 )
+                verdict, reasons = validate_quote(
+                    quote, now_utc=now.isoformat().replace("+00:00", "Z"),
+                    max_age_seconds=max_age_seconds,
+                )
+                if verdict is not DataVerdict.PASS:
+                    skipped.extend(f"{event.sequence}:{reason}" for reason in reasons)
+                    continue
                 quotes.append(quote)
             except (KeyError, TypeError, ValueError) as exc:
                 skipped.append(f"{event.sequence}:invalid_ingested_quote:{type(exc).__name__}")
