@@ -149,7 +149,7 @@ def _news_item(record: DataRecord, symbol: str) -> NewsItem:
     impact = value["impact"].upper()
     if impact not in ("LOW", "MEDIUM", "HIGH", "CRITICAL"):
         raise MarketIntelligenceBoardError("news_impact_not_in_supported_scale")
-    affected = value.get("affected_symbols", (symbol,))
+    affected = value.get("affected_symbols")
     if (not isinstance(affected, (tuple, list)) or not affected
             or any(not isinstance(item, str) or not item.strip() for item in affected)):
         raise MarketIntelligenceBoardError("news_affected_symbols_invalid")
