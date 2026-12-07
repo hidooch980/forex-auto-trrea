@@ -278,7 +278,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
     def test_duplicate_bar_intent_and_cross_chart_mutex(self):
         for token in (
             'DUPLICATE_SUPPRESSED',
-            'GlobalVariableSetOnCondition(lockKey,lockToken,current)',
+            'GlobalVariableSetOnCondition(lockKey,lockToken,0.0)',
             'GlobalVariableSet(intentKey,(double)TimeCurrent())',
             'SymbolStateKey("LAST_BAR")',
             'ENTRY_LOCK',
