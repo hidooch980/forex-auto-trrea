@@ -341,6 +341,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("InpMaxDailyLossPercent>100.0", init)
         self.assertIn("InpMaxEquityDrawdownPercent>100.0", init)
         self.assertIn("InpMaxAggregateOpenRiskPercent>100.0", init)
+        self.assertIn("(InpLotMode!=MGX_LOT_FIXED && InpLotMode!=MGX_LOT_RISK_PERCENT)", init)
         self.assertIn("InpDeviationPoints<0", init)
         self.assertIn("InpMinStopPoints<1", init)
         self.assertIn("InpBreakEvenOffsetPoints<0", init)
