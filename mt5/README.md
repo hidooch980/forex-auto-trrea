@@ -35,8 +35,7 @@ The snapshot is local terminal storage, not an independent external backup or an
 
 ## Build and verification
 
-- Latest exact PR head: `03b89aa7da917868b36a99053c57ba7a8c59e412`.
-- Exact-head GitHub checks passed: Python PR #47783559640, Python push #47783551290, MT5 source validation #47783559667 (81 tests), MGX Registry #47783559746 and MGX Broker Intelligence #47783559759.
+- The current PR check page is the source of truth for exact-head CI status; this README intentionally avoids pinning a commit or run IDs that become stale after documentation-only commits.
 - Source artifact is a ZIP, not a compiled EX5. Exact-head artifact digest: `sha256:001405ba3d9802b11307392a5613478a99abd09c95c179f014adf5f711f7023e`.
 - Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts by default, requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output, then writes SHA-256 manifests.
 - The helper has not been run here. MetaEditor is a Windows desktop application; MQL5 compile, Strategy Tester and demo-terminal verification remain mandatory before any release.
