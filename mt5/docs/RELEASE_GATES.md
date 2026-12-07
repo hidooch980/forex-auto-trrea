@@ -27,8 +27,8 @@ No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report 
 
 | Gate | Required evidence | Current status |
 |---|---|---|
-| G0 Repository integrity | Branch, reviewed diff, no secrets | PR #77 remains Draft and unmerged; owner review and merge authorization pending |
-| G1 Source and integration contracts | Local-only collector, privacy-minimized CSV, timestamp contract, risk and order-state guards | Passed on preceding exact PR head `1b017d16beedb1d895f30e3f0854a4c2855d9f34`; latest source/test head awaits exact-head CI |
+| G0 Repository integrity | Branch, reviewed diff, no secrets | PR #77 merged to main; exact merge-commit Python and MT5 source workflows passed |
+| G1 Source and integration contracts | Local-only collector, privacy-minimized CSV, timestamp contract, risk and order-state guards | Source-level checks passed on merge commit; MetaEditor compile and terminal runtime remain unverified |
 | G2 MQL5 compilation | MetaEditor build log, zero exit code, exact zero-error summary, warnings reviewed, EX5 output | Not run; requires Windows desktop MetaEditor |
 | G3 Strategy Tester | Reproducible report, spread/commission/swap/slippage assumptions and holdout | Not run |
 | G4 Demo forward test | Broker demo evidence, restart, disconnect, partial-fill and emergency-pause tests | Not run |
@@ -94,3 +94,7 @@ Stage A reaching 100% must never be reported as Stage B completion, production r
 - Demo tests cover netting/hedging, partial fills, rejection, restart, connection loss, stop-level restrictions and emergency pause.
 - Risk sizing is independently checked against broker contract specifications.
 - PR review is complete; no merge or live enablement is automatic.
+
+## Mainline merge status — 2026-12-07
+
+PR77 is merged to `main` as `93f7075d392a2f9d5cbda4613a5ac074a885376d`. Main push Python checks #47784441613 and MT5 EA Source Validation #47784441315 passed. Artifact `MGX-MT5-EA-Source` is source ZIP only (SHA-256 `dd2de151901bc2f1dbd76bfc93fd788822fdc32551ddcdc9e144ca244b159a28`), not compiled EX5. MetaEditor compilation, runtime file-lock/restart/long-shutdown/multi-chart tests, Strategy Tester and broker demo remain mandatory external gates. Live trading remains disabled.
