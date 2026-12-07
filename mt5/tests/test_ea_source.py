@@ -535,5 +535,56 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertNotIn("InpRewardRisk", used)
 
 
+    def test_daily_state_rejects_future_or_malformed_day_before_rollover(self):
+        helper_start = EA.index("bool IsValidRiskDayValue(")
+        helper_end = EA.index("bool IsValidDailyLockValue(", helper_start)
+        day_validator = EA[helper_start:helper_end]
+        ensure_start = EA.index("bool EnsureDailyState(")
+        ensure_end = EA.index("bool SaveRiskState()", ensure_start)
+        ensure = EA[ensure_start:ensure_end]
+        self.assertIn("MathFloor(value)!=value", day_validator)
+        self.assertIn("month<1 || month>12 || day<1 || day>31", day_validator)
+        self.assertIn("(int)storedDayValue>today", ensure)
+        self.assertIn("IsValidRiskDayValue(storedDayValue)", ensure)
+
+    def test_daily_state_never_rebuilds_partial_existing_state(self):
+        start = EA.index("bool EnsureDailyState(")
+        end = EA.index("bool SaveRiskState()", start)
+        ensure = EA[start:end]
+        self.assertIn("!hasDayEqKey || !hasPeakKey || !hasDailyLockKey", ensure)
+        self.assertIn("else if(hasDayEqKey || hasPeakKey || hasDailyLockKey)", ensure)
+        self.assertIn("Partial state without a day marker is ambiguous", ensure)
+
+    def test_daily_lock_value_must_be_finite_and_exact_zero_or_one(self):
+        start = EA.index("bool IsValidDailyLockValue(")
+        end = EA.index("bool EnsureDailyState(", start)
+        validator = EA[start:end]
+        self.assertIn("MathIsValidNumber(value)", validator)
+        self.assertIn("(value==0.0 || value==1.0)", validator)
+        ensure_start = EA.index("bool EnsureDailyState(")
+        ensure_end = EA.index("bool SaveRiskState()", ensure_start)
+        self.assertIn("!IsValidDailyLockValue(storedLock)", EA[ensure_start:ensure_end])
+
+    def test_snapshot_writer_rejects_invalid_day_equity_peak_and_lock(self):
+        start = EA.index("bool WriteRiskSnapshotUnlocked()")
+        end = EA.index("bool LoadOrMigrateRiskSnapshot()", start)
+        writer = EA[start:end]
+        for token in (
+            "IsValidRiskDayValue(savedDayValue)",
+            "MathIsValidNumber(savedDayEquity)",
+            "MathIsValidNumber(savedPeak)",
+            "IsValidDailyLockValue(savedLockValue)",
+        ):
+            self.assertIn(token, writer)
+
+    def test_daily_rollover_is_forward_only_and_preserves_peak(self):
+        start = EA.index("bool EnsureDailyState(")
+        end = EA.index("bool SaveRiskState()", start)
+        ensure = EA[start:end]
+        self.assertIn("Forward-only rollover", ensure)
+        self.assertIn("GlobalVariableSet(dayKey,(double)today)", ensure)
+        self.assertIn("GlobalVariableSet(peakKey,equity)", ensure)
+
+
 if __name__ == "__main__":
     unittest.main()
