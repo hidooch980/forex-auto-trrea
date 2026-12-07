@@ -13,6 +13,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("GRADLE_SHA256: " + expected, WORKFLOW)
         self.assertIn("https://services.gradle.org/distributions/gradle-8.9-bin.zip", WORKFLOW)
         self.assertIn("sha256sum --check --status", WORKFLOW)
+        self.assertIn('grep -Fx "Gradle 8.9"', WORKFLOW)
         self.assertIn("--proto-redir '=https'", WORKFLOW)
         self.assertNotIn("gradle/actions/setup-gradle@", WORKFLOW)
 
