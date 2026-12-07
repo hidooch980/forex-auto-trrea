@@ -31,10 +31,10 @@ This ledger records source-level security work for Stage A (offline/research-onl
 | Anti-rollback | Snapshot is local; no independent monotonic counter or external immutable anchor exists. | Protected monotonic state or separately controlled external anchor, restore/rollback tests. |
 | Local file protection | Risk snapshots and audit files are local terminal files. Their confidentiality and access control depend on the host OS/user profile. | Documented restrictive OS ACLs, encryption-at-rest decision, backup/restore and multi-user tests. |
 | MT5 compilation/runtime | No MetaEditor compile, EX5 artifact, terminal restart, Strategy Tester or broker demo test has been completed. | Exact-source MetaEditor compile with zero errors, artifact hash/manifest, terminal tests and demo forward validation. |
-| CI supply chain | Main workflows pin actions to immutable full commit SHAs and disable persisted checkout credentials. Python dependencies are not yet version-pinned on main and no artifact hashes are enforced. | Merge reviewed dependency pinning, then add a hash-verified `--require-hashes` lock and artifact provenance. |
+| CI supply chain | Main workflows pin actions to immutable full commit SHAs and disable persisted checkout credentials. Python dependencies are exactly version-pinned and installed binary-only; wheel hashes are not yet enforced. | Commit a platform-scoped hash lock and enforce `--require-hashes`; then add artifact provenance. |
 | External bridge proposals | Legacy PR #1 and PR #6 contain a fixed external MT5 destination and account/market data payload; they are not part of main and must not be merged as-is. | Rebuild only with explicit endpoint allow-listing, TLS verification, data minimization, credential protection, replay protection, authenticated identity, audit and explicit user approval. |
 | Android release controls | Protected environment reviewers, environment signing secrets/fingerprint, and restricted `v*` tag creation are not configured or independently verified. | Configure and verify `mgx-production-release`, required reviewers, environment-only secrets, certificate fingerprint variable, and tag ruleset before any signed release. |
-| Android dependency integrity | Gradle dependency verification metadata and Gradle distribution checksum enforcement are not configured. | Generate and review Gradle SHA-256 verification metadata and enforce the Gradle distribution checksum. |
+| Android dependency integrity | Gradle 8.9 binary distribution is now pinned to the official SHA-256 in the Stage A integrity PR; Gradle dependency verification metadata is still absent. | Verify exact-head CI for the checksum gate, then generate/review and enforce Gradle SHA-256 dependency verification metadata. |
 | Independent review | No independent security/risk reviewer has signed off the complete EA, storage and CI threat model. | Independent review with findings and closure evidence. |
 
 ## Non-negotiable Stage A rules
@@ -54,8 +54,8 @@ This ledger records source-level security work for Stage A (offline/research-onl
 - PR #89: malformed CSV row and rejected-identity hardening merged as `db0deaa5ae1822b6cae469e14822d2ec631718b4`; exact-head Python, Registry and Broker Intelligence checks passed.
 - PR #90: immutable action pins and checkout credential hardening merged as `7a0fdbba300f655fb0e6a791c1ddf4bad5d9985c`; Python, Registry, Broker Intelligence and MT5 source validation passed.
 - PR #91: superseded by PR #92; do not merge the stale, diverged branch.
-- PR #92: current rebased security changes are Draft on top of main (`a6ad53e2404322b8e73a8144877fb66050a94db6`), head `432f8adb422822ff5531a51037e08117d0c972ae`; 14 commits ahead, zero behind. Exact-head Python, Registry, Broker Intelligence and MT5 source validation passed. Android Debug APK job passed and signed-release job was skipped as intended. The workflow run itself was still finalizing at the time of this ledger update.
-- PR #92 is not merged while final CI run completion and review remain pending. Repository environment reviewers, release secrets/fingerprint, and tag protections are unverified. These source controls are not a substitute for compiled terminal and demo validation.
+- PR #92: merged into main on 2026-12-07 as `88575c88125f52d004ecec8fddb3e06f7b111e81`. The rebased Stage A release/security hardening is now on main. Post-merge Python checks completed 50/50 steps successfully; MT5 source validation succeeded; Android Debug APK build and artifact upload succeeded. Signed release was skipped by design.
+- PR #92 merge does not verify repository environment reviewers, release secrets/fingerprint, tag protections, Gradle dependency verification metadata, or real terminal execution. These remain explicit external/next-stage gates.
 
 ## PR #91 security hardening carried forward to v4
 
@@ -64,3 +64,10 @@ This ledger records source-level security work for Stage A (offline/research-onl
 - MT5 risk state: durable snapshot recovery validates identity and risk inputs; corrupt or incomplete lock state fails closed; daily-lock state without a day marker remains latched until validated rollover. Local checksum is non-cryptographic and does not provide authenticity or anti-rollback.
 - Regression coverage added for release workflow controls, supply-chain pins, risk lock recovery and market-data validation. The predecessor branch passed exact-head Python CI; this v4 branch requires fresh exact-head checks.
 - This ledger does not claim that GitHub environment secrets/reviewers, tag rulesets, branch protection, Gradle verification, MetaEditor compilation, terminal runtime tests, Strategy Tester, broker demo, or independent security review are complete.
+
+
+## Stage A supply-chain hardening follow-up
+
+- Branch `mgx/supply-chain-integrity-stage-a-v1` adds a pinned Gradle 8.9 distribution download and SHA-256 verification using the official Gradle release checksum. The checksum is sourced from the Gradle release-checksums reference; exact-head Android CI must still prove the download/build path.
+- The branch also adds a deterministic wheelhouse-to-requirements hash-lock generator. CI first emits a short-lived candidate lock artifact from the exact Linux/Python 3.11 binary wheels used by the runner. This candidate is not yet the enforced install lock; the final lock must be reviewed, committed, and installed with `--require-hashes` before the Python hash-lock blocker is closed.
+- No Android signed release is authorized. No live trading, broker execution, or external account-data transmission is enabled.
