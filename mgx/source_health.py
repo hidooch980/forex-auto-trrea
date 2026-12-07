@@ -12,6 +12,7 @@ from enum import Enum
 import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 import sqlite3
@@ -150,11 +151,15 @@ class PersistentSourceRegistry:
     are still required for production-grade tamper resistance.
     """
 
-    def __init__(self, path: str | Path, *, timeout_seconds: float = 10.0,
-                 initialize: bool = False):
+    def __init__(self, path: str | Path, *, timeout_seconds: float = 10.0):
         self.path = str(path)
         if self.path == ":memory:":
             raise SourceHealthError("file_backed_database_required")
+        self.timeout_seconds = self._validated_timeout(timeout_seconds)
+        self._assert_schema()
+
+    @staticmethod
+    def _validated_timeout(timeout_seconds: float) -> float:
         if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)):
             raise SourceHealthError("timeout_seconds_must_be_positive_finite_number")
         try:
@@ -163,20 +168,29 @@ class PersistentSourceRegistry:
             raise SourceHealthError("timeout_seconds_must_be_positive_finite_number") from exc
         if not math.isfinite(timeout) or timeout <= 0:
             raise SourceHealthError("timeout_seconds_must_be_positive_finite_number")
-        self.timeout_seconds = timeout
-        if initialize:
-            Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
-            self._initialize()
-        else:
-            self._assert_schema()
+        return timeout
+
+    @classmethod
+    def _bootstrap_on_existing_file(cls, path: str | Path, *, timeout_seconds: float = 10.0) -> "PersistentSourceRegistry":
+        """Internal schema bootstrap used only after an exclusive new-file create."""
+        obj = cls.__new__(cls)
+        obj.path = str(Path(path).expanduser().resolve())
+        obj.timeout_seconds = cls._validated_timeout(timeout_seconds)
+        obj._initialize()
+        obj._assert_schema()
+        return obj
 
     @classmethod
     def create_new(cls, path: str | Path, *, timeout_seconds: float = 10.0) -> "PersistentSourceRegistry":
-        """Explicitly create a new registry; normal opens never bootstrap missing state."""
+        """Exclusively create a new registry; existing files are never bootstrapped."""
         target = Path(path).expanduser().resolve()
-        if target.exists():
-            raise SourceHealthError("source_registry_already_exists_refusing_reinitialize")
-        return cls(target, timeout_seconds=timeout_seconds, initialize=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(str(target), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+        except FileExistsError as exc:
+            raise SourceHealthError("source_registry_already_exists_refusing_reinitialize") from exc
+        os.close(fd)
+        return cls._bootstrap_on_existing_file(target, timeout_seconds=timeout_seconds)
 
     def _connect(self) -> sqlite3.Connection:
         database_uri = f"{Path(self.path).expanduser().resolve().as_uri()}?mode=rw"
@@ -205,12 +219,7 @@ class PersistentSourceRegistry:
             raise SourceHealthError("journal_integrity_failed")
 
     def _initialize(self) -> None:
-        with closing(sqlite3.connect(self.path, timeout=self.timeout_seconds,
-                                     isolation_level=None)) as conn:
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA foreign_keys=ON")
-            conn.execute(f"PRAGMA busy_timeout={int(self.timeout_seconds * 1000)}")
-            conn.execute("PRAGMA synchronous=FULL")
+        with closing(self._connect()) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS source_events (

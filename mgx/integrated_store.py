@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import os
 import re
 from pathlib import Path
 import shutil
@@ -69,11 +70,14 @@ class MGXIntegratedStore:
     def create_new(cls, path: str | Path) -> "MGXIntegratedStore":
         """Explicitly bootstrap both journals in a brand-new shared database."""
         target = Path(path).expanduser().resolve()
-        if target.exists():
-            raise IntegratedStoreError("integrated_store_already_exists_refusing_reinitialize")
         target.parent.mkdir(parents=True, exist_ok=True)
-        Phase3Journal(target, initialize=True)
-        PersistentSourceRegistry(target, initialize=True)
+        try:
+            fd = os.open(str(target), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+        except FileExistsError as exc:
+            raise IntegratedStoreError("integrated_store_already_exists_refusing_reinitialize") from exc
+        os.close(fd)
+        Phase3Journal._bootstrap_on_existing_file(target)
+        PersistentSourceRegistry._bootstrap_on_existing_file(target)
         return cls(target)
 
     def verify(self) -> bool:
