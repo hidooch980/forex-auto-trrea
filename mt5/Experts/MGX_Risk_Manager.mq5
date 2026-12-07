@@ -82,7 +82,6 @@ bool dailyLock=false;
 bool stateHealthy=true;
 datetime lastBarTime=0;
 datetime closeConfirmUntil=0;
-double initialRiskDistance=0.0;
 string buttonToggle="MGX_EA_TOGGLE";
 string buttonClose="MGX_EA_CLOSE";
 string gvPrefix="MGX_EA_";
@@ -124,49 +123,54 @@ void AuditEvent(string eventName,string details)
    FileClose(handle);
   }
 //+------------------------------------------------------------------+
-void StoreInitialRiskForLatestPosition(double stopDistance)
+void StoreInitialRiskForDeal(ulong dealTicket)
   {
-   long latestTime=0;
-   ulong latestIdentifier=0;
-   ulong latestTicket=0;
+   // Bind the risk baseline to the exact deal's position identifier. Selecting
+   // the newest chart position is ambiguous when two hedged entries share a
+   // millisecond timestamp or a netting position already exists.
+   if(dealTicket==0 || !HistoryDealSelect(dealTicket))
+      return; // OnTradeTransaction remains the authoritative retry path.
+
+   if((ulong)HistoryDealGetInteger(dealTicket,DEAL_MAGIC)!=InpMagicNumber ||
+      HistoryDealGetString(dealTicket,DEAL_SYMBOL)!=_Symbol)
+      return;
+
+   ulong positionIdentifier=(ulong)HistoryDealGetInteger(dealTicket,DEAL_POSITION_ID);
+   if(positionIdentifier==0)
+      return;
+
    for(int i=PositionsTotal()-1;i>=0;i--)
      {
       ulong ticket=PositionGetTicket(i);
       if(ticket==0 || !PositionSelectByTicket(ticket))
          continue;
-      if(PositionGetString(POSITION_SYMBOL)!=_Symbol ||
-         (ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
+      if((ulong)PositionGetInteger(POSITION_IDENTIFIER)!=positionIdentifier)
          continue;
-      long opened=(long)PositionGetInteger(POSITION_TIME_MSC);
-      if(opened>=latestTime)
+
+      string key=PositionRiskKey(positionIdentifier);
+      if(GlobalVariableCheck(key) && GlobalVariableGet(key)>0.0)
+         return; // Preserve the original baseline for an existing netting position.
+
+      double actualOpen=PositionGetDouble(POSITION_PRICE_OPEN);
+      double actualSL=PositionGetDouble(POSITION_SL);
+      if(actualSL<=0.0)
         {
-         latestTime=opened;
-         latestIdentifier=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
-          latestTicket=ticket;
+         stateHealthy=false;
+         AuditEvent("INITIAL_RISK_UNAVAILABLE","Position has no stop loss; initial R baseline not stored");
+         return;
         }
-     }
-   if(latestIdentifier>0)
-     {
-      string key=PositionRiskKey(latestIdentifier);
-      if((!GlobalVariableCheck(key) || GlobalVariableGet(key)<=0.0) &&
-         PositionSelectByTicket(latestTicket))
+
+      double actualRisk=MathAbs(actualOpen-actualSL);
+      if(!MathIsValidNumber(actualRisk) || actualRisk<=0.0 ||
+         GlobalVariableSet(key,actualRisk)==0)
         {
-         double actualOpen=PositionGetDouble(POSITION_PRICE_OPEN);
-         double actualSL=PositionGetDouble(POSITION_SL);
-         if(actualSL<=0.0)
-           {
-            stateHealthy=false;
-            AuditEvent("INITIAL_RISK_UNAVAILABLE","New position has no stop loss; initial R baseline not stored");
-            return;
-           }
-         double actualRisk=MathAbs(actualOpen-actualSL);
-         if(GlobalVariableSet(key,actualRisk)==0)
-           {
-            stateHealthy=false;
-            AuditEvent("STATE_WRITE_FAILED","Could not persist initial position risk");
-           }
+         stateHealthy=false;
+         AuditEvent("STATE_WRITE_FAILED","Could not persist initial position risk for deal");
         }
+      return;
      }
+   // The position may not be visible yet for an asynchronous broker response.
+   // The exact position/deal transaction callback will retry when it appears.
   }
 //+------------------------------------------------------------------+
 int DayKey(datetime value)
@@ -566,8 +570,7 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
                   trade.ResultRetcode(),trade.ResultRetcodeDescription());
       return(false);
      }
-   initialRiskDistance=stopDistance;
-   StoreInitialRiskForLatestPosition(stopDistance);
+   StoreInitialRiskForDeal(trade.ResultDeal());
    AuditEvent("ORDER_ACCEPTED",StringFormat("side=%s lots=%.3f sl=%.*f tp=%.*f",
               isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp));
    PrintFormat("MGX: order accepted by terminal. side=%s lots=%.3f SL=%.*f TP=%.*f",
