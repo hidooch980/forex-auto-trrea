@@ -80,11 +80,19 @@ bool OpenOutput()
 
    if(FileSize(g_file)==0)
      {
-      FileWrite(g_file,
+      uint headerWritten=FileWrite(g_file,
                 "schema_version","source","symbol",
                 "calc_mode","source_time_msc","received_utc",
                 "bid","ask","last","volume","volume_real","flags",
                 "digits","point","tick_size","quality","capture_mode");
+      if(headerWritten==0)
+        {
+         int writeError=GetLastError();
+         FileClose(g_file);
+         g_file=INVALID_HANDLE;
+         Print("MGX collector: CSV header write failed. Error=",writeError);
+         return(false);
+        }
       FileFlush(g_file);
      }
    FileSeek(g_file,0,SEEK_END);
