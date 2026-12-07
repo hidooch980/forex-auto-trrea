@@ -35,31 +35,7 @@ foreach ($sourcePath in $SourcePaths) {
         throw "MetaEditor did not produce a compile log for $baseName."
     }
     $logText = Get-Content -LiteralPath $logPath -Raw
-    $zeroErrorSummary = '(?im)^\s*(?:Result:\s*)?0\s+errors?\s*,\s*\d+\s+warnings?(?:\b.*)?
-    if ($logText -notmatch $zeroErrorSummary) {
-        throw "Compile log does not contain an exact zero-error summary for $baseName. Review: $logPath"
-    }
-    if (-not (Test-Path -LiteralPath $compiledPath)) {
-        throw "MetaEditor did not create the expected EX5 for $baseName."
-    }
-
-    Copy-Item -LiteralPath $compiledPath -Destination $destination -Force
-    $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
-    @(
-        "source=$source"
-        "metaeditor=$editor"
-        "process_exit_code=$($process.ExitCode)"
-        "compiled_at_utc=$([DateTime]::UtcNow.ToString('o'))"
-        "ex5_sha256=$hash"
-        "compile_log=$logPath"
-    ) | Set-Content -LiteralPath $manifestPath -Encoding UTF8
-
-    Write-Host "EX5 compile output: $destination"
-    Write-Host "SHA256: $hash"
-    Write-Host "Manifest: $manifestPath"
-    Write-Host "Review compiler warnings in: $logPath"
-}
-
+    $zeroErrorSummary = '(?im)^\s*(?:Result:\s*)?0\s+errors?\s*,\s*\d+\s+warnings?(?:\b.*)?$'
     if ($logText -notmatch $zeroErrorSummary) {
         throw "Compile log does not contain an exact zero-error summary for $baseName. Review: $logPath"
     }
