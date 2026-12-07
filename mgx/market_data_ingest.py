@@ -186,17 +186,16 @@ def ingest_mt5_csv(
             else:
                 reasons.append(reason)
                 payload = {
-                    "source": clean.get("source", ""),
-                    "broker_server": clean.get("broker_server", ""),
-                    "symbol": clean.get("symbol", ""),
                     "reason": reason,
-                    # Never persist raw input values from rejected rows.
-                    # The digest supports deduplication without retaining
-                    # untrusted or potentially sensitive source fields.
+                    # Do not persist any untrusted rejected-row field, including
+                    # source, broker identity or symbol. The digest supports
+                    # idempotency without copying attacker-controlled values.
                     "raw_row_hash": row_hash,
                 }
                 event_type = "market_data_rejected"
-                subject = f"{clean.get('broker_server') or 'MT5_TERMINAL'}:{clean.get('symbol', 'unknown')}"
+                # A rejected row is never allowed to control journal subject
+                # text, preventing control-character and log-display injection.
+                subject = "MT5_TERMINAL:REJECTED"
 
             # A row without a trustworthy UTC receive timestamp cannot be
             # journaled; retain the rejection in the returned report.
