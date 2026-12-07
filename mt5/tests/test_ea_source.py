@@ -409,7 +409,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
     def test_missing_initial_risk_never_uses_tightened_current_stop_as_r_baseline(self):
         self.assertIn("RISK_BASELINE_MISSING", EA)
         self.assertIn("GlobalVariableSet(riskKey,-1.0)", EA)
-        self.assertIn("if(risk<=0.0)", EA)
+        self.assertIn("!MathIsValidNumber(risk) || risk<=0.0", EA)
         self.assertNotIn("RISK_BASELINE_RECOVERED", EA)
         self.assertIn("risk=GlobalVariableGet(riskKey)", EA)
 
@@ -753,7 +753,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         manage_end = EA.index("void OnTick()", manage_start)
         manage = EA[manage_start:manage_end]
         self.assertIn("RISK_BASELINE_MISSING", manage)
-        self.assertIn("if(risk<=0.0)", manage)
+        self.assertIn("!MathIsValidNumber(risk) || risk<=0.0", manage)
         self.assertIn("R-based management skipped", manage)
 
 
