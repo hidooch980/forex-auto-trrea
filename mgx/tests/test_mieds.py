@@ -113,7 +113,8 @@ class MIEDSDataTests(unittest.TestCase):
                 payload={"quality":"VALID","broker_server":"Demo-Server","symbol":"EURUSD",
                     "source":"MT5_TERMINAL","source_time_utc":"2026-12-04T10:00:00Z",
                     "received_utc":"2026-12-04T10:00:01Z","bid":1.1,"ask":1.1002})
-            result=load_quotes_from_phase3_journal(journal,feed_contracts={
+            result=load_quotes_from_phase3_journal(journal,now_utc="2026-12-04T10:00:02Z",
+                max_age_seconds=5,feed_contracts={
                 "Demo-Server:GBPUSD":MarketFeedContract("FX:GBPUSD",MarketKind.SPOT_FX,
                     "DEMO-GBPUSD-SPOT","mt5-csv-v1","owner-approved-local-terminal")})
             self.assertEqual(result.quotes,())
