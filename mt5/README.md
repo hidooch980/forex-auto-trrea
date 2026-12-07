@@ -16,7 +16,7 @@ The snapshot is local terminal storage, not an independent external backup or an
 - `MGX_Risk_Manager.mq5` — baseline EMA/RSI/ATR strategy and local account-risk guard. New entries remain disabled by default.
 - `MGX_TITAN_FX_Collector.mq5` — read-only local market-data collector.
 - The collector writes CSV under `MQL5/Files/MGX/market_data/quotes.csv`; it does not transmit data over a network.
-- The collector records market quote fields, symbol metadata, source tick time and ISO-8601 UTC receive time. It does not read account identity, server name, balance, equity, margin, login, leverage or profit fields.
+- The collector writes CSV schema version 2. Each row records the broker-server tick timestamp, the contemporaneous `server_utc_offset_seconds` (`TimeTradeServer() - TimeGMT()`), and the ISO-8601 UTC receive time. The Python importer normalizes the source tick timestamp to UTC before freshness checks and preserves the offset in the evidence payload. Schema v1 files are rejected; archive/rename them before starting a new v2 file. The collector does not read account identity, server name, balance, equity, margin, login, leverage or profit fields.
 - The attached chart symbol is captured through `OnTick`; other selected Market Watch symbols are sampled on a timer. Timer sampling can miss intermediate ticks and is labelled `POLL_LATEST`, not a complete tick tape.
 - Existing CSV headers are validated before append. A legacy/incompatible header causes a safe refusal to append, preventing column shifts; rename the old file or choose a new `InpOutputFile`.
 - If a CSV write fails, collection pauses, the file handle is closed and reopening is retried on the timer. Collection resumes only after a successful reopen.
