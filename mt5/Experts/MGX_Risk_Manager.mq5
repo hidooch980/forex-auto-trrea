@@ -867,8 +867,11 @@ void UpdatePanel()
    double dailyLoss=dayStartEquity>0.0 ? (dayStartEquity-equity)/dayStartEquity*100.0 : 0.0;
    double drawdown=equityPeak>0.0 ? (equityPeak-equity)/equityPeak*100.0 : 0.0;
    bool sharedPaused=(!GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5);
-   string mode=runtimeEnabled && InpStartEnabled && InpAllowNewEntries &&
-               !sharedPaused && !dailyLock ? "ARMED" : "SAFE / PAUSED";
+   bool sharedDailyUnlocked=GlobalVariableCheck(dailyLockKey) &&
+                            GlobalVariableGet(dailyLockKey)<0.5;
+   string mode=stateHealthy && dailyStateHealthy &&
+               runtimeEnabled && InpStartEnabled && InpAllowNewEntries &&
+               !sharedPaused && sharedDailyUnlocked ? "ARMED" : "SAFE / PAUSED";
    Comment("MGX MT5 RISK MANAGER\n",
            "Mode: ",mode," | Symbol: ",_Symbol," | TF: ",EnumToString(InpSignalTimeframe),"\n",
            "Equity: ",DoubleToString(equity,2)," | Daily loss: ",DoubleToString(dailyLoss,2),"%\n",
@@ -877,7 +880,9 @@ void UpdatePanel()
            "Daily lock: ",dailyLock ? "YES" : "NO"," | Magic: ",(string)InpMagicNumber,
            "\nReminder: test on demo; no profitability guarantee.");
    ObjectSetString(0,buttonToggle,OBJPROP_TEXT,
-                   (!sharedPaused && runtimeEnabled && InpStartEnabled && InpAllowNewEntries) ?
+                   (stateHealthy && dailyStateHealthy && !sharedPaused &&
+                    sharedDailyUnlocked && runtimeEnabled &&
+                    InpStartEnabled && InpAllowNewEntries) ?
                    "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES");
   }
 //+------------------------------------------------------------------+
