@@ -1,0 +1,110 @@
+"""Local polling loop: ingest stable MT5 CSV rows and refresh a JSON quote report.
+
+No network calls, broker credentials, account reads or order functions.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+import time
+
+from mgx.live_reports import build_live_market_report
+from mgx.market_data_ingest import ingest_mt5_csv
+from mgx.phase3_runtime import Phase3Journal
+
+
+def _atomic_json(path: Path, value: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                         encoding="utf-8")
+    temporary.replace(path)
+
+
+def _read_checkpoint(path: Path, csv_path: Path) -> tuple[int, int]:
+    if not path.exists():
+        return 0, 0
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("csv_path") != str(csv_path):
+        raise ValueError("checkpoint_csv_path_mismatch")
+    next_line, last_size = data.get("next_line"), data.get("last_size_bytes")
+    if (isinstance(next_line, bool) or not isinstance(next_line, int) or next_line < 0
+            or isinstance(last_size, bool) or not isinstance(last_size, int) or last_size < 0):
+        raise ValueError("checkpoint_fields_invalid")
+    return next_line, last_size
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Continuously refresh local MGX quote reports from MT5 CSV.")
+    parser.add_argument("--csv", required=True, help="MT5 collector CSV path.")
+    parser.add_argument("--journal", required=True, help="Local Phase 3 SQLite journal path.")
+    parser.add_argument("--report", required=True, help="Output JSON report path.")
+    parser.add_argument("--checkpoint", required=True, help="Local checkpoint JSON path.")
+    parser.add_argument("--poll-seconds", type=float, default=2.0)
+    parser.add_argument("--max-age-seconds", type=int, default=30)
+    args = parser.parse_args()
+    if not 1 <= args.poll_seconds <= 60:
+        parser.error("--poll-seconds must be between 1 and 60")
+
+    csv_path = Path(args.csv).expanduser().resolve()
+    report_path = Path(args.report).expanduser().resolve()
+    checkpoint_path = Path(args.checkpoint).expanduser().resolve()
+    journal = Phase3Journal(Path(args.journal).expanduser().resolve())
+    next_line, previous_size = _read_checkpoint(checkpoint_path, csv_path)
+    stable_size = None
+
+    print("MGX local report watcher started; Ctrl+C stops it. No network or execution.", flush=True)
+    try:
+        while True:
+            size = csv_path.stat().st_size
+            if size < previous_size:
+                raise RuntimeError("collector_csv_shrank_or_was_rotated_checkpoint_reset_requires_operator_review")
+            # Wait for the append-only CSV to remain unchanged across polls,
+            # avoiding ingestion of a row while MT5 is still writing it.
+            if stable_size == size:
+                result = ingest_mt5_csv(
+                    csv_path, journal, after_line=next_line, max_rows=10000
+                )
+                next_line = result.next_line
+                previous_size = size
+                _atomic_json(checkpoint_path, {
+                    "csv_path": str(csv_path),
+                    "next_line": next_line,
+                    "last_size_bytes": previous_size,
+                    "updated_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                    "rows_seen_last_poll": result.rows_seen,
+                    "quotes_accepted_last_poll": result.quotes_accepted,
+                    "rows_rejected_last_poll": result.rows_rejected,
+                })
+                report = build_live_market_report(
+                    journal,
+                    now_utc=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                    max_age_seconds=args.max_age_seconds,
+                )
+                report["ingestion"] = {
+                    "mode": "LOCAL_POLLING",
+                    "next_csv_data_row": next_line,
+                    "rows_seen_last_poll": result.rows_seen,
+                    "quotes_accepted_last_poll": result.quotes_accepted,
+                    "rows_rejected_last_poll": result.rows_rejected,
+                    "rejection_reasons_last_poll": list(result.rejection_reasons),
+                }
+                _atomic_json(report_path, report)
+                stable_size = None
+            else:
+                stable_size = size
+            time.sleep(args.poll_seconds)
+    except KeyboardInterrupt:
+        print("MGX local report watcher stopped by operator.", flush=True)
+        return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"MGX local report watcher stopped safely: {type(exc).__name__}: {exc}", file=sys.stderr)
+        raise SystemExit(2)
