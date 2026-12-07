@@ -16,10 +16,15 @@ string RiskScopeHash()
   {
    string identity=(string)AccountInfoInteger(ACCOUNT_LOGIN)+"|"+
                    (string)InpMagicNumber+"|"+AccountInfoString(ACCOUNT_SERVER);
-   ulong hash=2166136261;
+   ulong hashA=2166136261;
+   ulong hashB=2246822519;
    for(int i=0;i<StringLen(identity);i++)
-      hash=(hash*16777619+(ulong)StringGetCharacter(identity,i))%4294967291;
-   return((string)hash);
+     {
+      ulong ch=(ulong)StringGetCharacter(identity,i);
+      hashA=(hashA*16777619+ch)%4294967291;
+      hashB=(hashB*3266489917+ch)%4294967279;
+     }
+   return((string)hashA+"_"+(string)hashB);
   }
 
 ulong RiskStateChecksum(const string payload)
