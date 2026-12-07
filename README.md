@@ -6,12 +6,14 @@ This repository is for source control, documentation, deterministic tests and do
 
 ## Verified repository status — 2026-12-08
 
-- Mainline source revision at the start of this documentation refresh: `5f56521daf8e80d42b1c769e1563fcfad8843234`.
-- Mainline Python CI run `47946623326` (run #2858) completed successfully.
-- PRs #150–#153 are merged; no open PRs or open issues were returned by the repository queries at the time of this check.
-- Latest source changes include geometry input-boundary hardening (#151) and order-independent quarantine of conflicting news identities (#152); #153 records the audit evidence.
-- The current exact source and CI status must always be checked on GitHub before downloading/building; documentation commits will move the main SHA.
-- Operational status remains **research-only / not locally commissioned**. MetaEditor compilation, MT5 Strategy Tester, demo forward, restart/recovery and independent risk/security sign-off have not been evidenced here. No EX5 or production readiness is claimed.
+- Current mainline revision after PR #155: `038dc944983ffbcb63445bd23855789639b123aa`.
+- PRs #150–#155 are merged. Repository queries returned no open PRs or issues at this check.
+- PR #155 added the local MT5 live-quote report engine, CSV polling watcher, local checkpointing, JSON report output, and authenticated Control Center endpoint `GET /api/mgx/live-report`.
+- Exact PR-head CI for #155: Python checks run `47947756110` — success; MGX Broker Intelligence run `47947755997` — success; MGX Registry run `47947756015` — success. The push-triggered Python run `47947710535` also completed successfully on the PR head.
+- The report shows only latest validated quotes, Bid/Ask, spread, source/receive timestamps, age and freshness. It explicitly returns `execution_allowed=false` and `trade_signal=NO_TRADE`.
+- The local watcher is not running on the user's Windows device yet. No actual user-market quote has been received in this session. A fresh quote report requires the local MT5 collector, watcher, journal and Control Center to be started on Windows.
+- Trend, candle patterns, chart lines, Fibonacci, order blocks, FVG, live news and account-risk reports remain unavailable until their own validated inputs are integrated.
+- Operational status remains research-only / not locally commissioned. MetaEditor compilation, MT5 Strategy Tester, demo forward, restart/recovery and independent risk/security sign-off remain outstanding.
 - Operating boundary remains local Windows + MT5, GitHub source/CI, monthly cost ceiling $0; no hosted runtime, paid provider, broker credential connection or live-order activation.
 
 
