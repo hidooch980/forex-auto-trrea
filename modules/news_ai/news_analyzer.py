@@ -1,6 +1,8 @@
 """Explainable news sentiment features; no network access or order execution."""
 from datetime import datetime, timezone
 from math import isfinite
+import hashlib
+import json
 import re
 
 POSITIVE = {
@@ -60,8 +62,44 @@ def analyze_news(articles, now=None, max_age_hours=24):
         raise ValueError("now must be timezone-aware")
     now = now.astimezone(timezone.utc)
     totals, weights = {}, {}
-    used = stale = invalid = 0
+    used = stale = invalid = duplicates = identity_conflicts = 0
+    seen_identities = {}
     for item in articles:
+        if not isinstance(item, dict):
+            invalid += 1
+            continue
+        source = item.get("source")
+        article_id = item.get("id")
+        article_url = item.get("url")
+        identity_value = article_id if isinstance(article_id, str) and article_id.strip() else (
+            article_url if isinstance(article_url, str) and article_url.strip() else None
+        )
+        if identity_value is not None:
+            identity = (str(source).strip().casefold(), "id" if identity_value is article_id else "url",
+                        identity_value.strip())
+            published_value = item.get("published_at")
+            fingerprint_payload = {
+                "title": item.get("title", ""),
+                "summary": item.get("summary", ""),
+                "published_at": published_value.isoformat() if isinstance(published_value, datetime) else str(published_value),
+                "currencies": sorted(str(x).strip().upper() for x in item.get("currencies", [])
+                                     if isinstance(x, str) and x.strip())
+                    if isinstance(item.get("currencies", []), (list, tuple, set)) else str(item.get("currencies")),
+                "impact": str(item.get("impact", "")).lower(),
+            }
+            fingerprint = hashlib.sha256(json.dumps(
+                fingerprint_payload, sort_keys=True, ensure_ascii=False,
+                separators=(",", ":"), default=str
+            ).encode("utf-8")).hexdigest()
+            previous = seen_identities.get(identity)
+            if previous is not None:
+                if previous == fingerprint:
+                    duplicates += 1
+                else:
+                    identity_conflicts += 1
+                    invalid += 1
+                continue
+            seen_identities[identity] = fingerprint
         published = item.get("published_at")
         if not isinstance(published, datetime) or published.tzinfo is None or published.utcoffset() is None:
             stale += 1
@@ -92,6 +130,8 @@ def analyze_news(articles, now=None, max_age_hours=24):
     values = {c: round(totals[c] / weights[c], 4) for c in sorted(totals) if weights[c]}
     return {"sentiment_by_currency": values, "articles_used": used,
             "articles_stale_or_undated": stale, "articles_invalid": invalid,
+            "articles_duplicate": duplicates,
+            "articles_identity_conflicts": identity_conflicts,
             "available": bool(values),
             "as_of": now.isoformat(),
             "disclaimer": "Lexicon baseline only; validate sources and model quality."}
