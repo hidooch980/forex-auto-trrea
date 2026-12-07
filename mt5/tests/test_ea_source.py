@@ -322,6 +322,29 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
             self.assertNotIn("lockStarted", block)
             self.assertNotIn("TimeLocal()-", block)
 
+
+    def test_oninit_rejects_nonfinite_and_out_of_range_risk_inputs(self):
+        start = EA.index("int OnInit()")
+        end = EA.index("void OnDeinit(", start)
+        init = EA[start:end]
+        for name in (
+            "InpRiskPercent", "InpFixedLots", "InpMaxLots",
+            "InpMinFreeMarginPercent", "InpMaxDailyLossPercent",
+            "InpMaxEquityDrawdownPercent", "InpMaxAggregateOpenRiskPercent",
+            "InpRSIBuyMin", "InpRSIBuyMax", "InpRSISellMin",
+            "InpRSISellMax", "InpATRStopMultiplier",
+            "InpRewardRiskRatio", "InpBreakEvenAtR",
+            "InpTrailingStartR", "InpTrailingATRMultiplier",
+        ):
+            self.assertIn("MathIsValidNumber(" + name + ")", init)
+        self.assertIn("InpRiskPercent>100.0", init)
+        self.assertIn("InpMaxDailyLossPercent>100.0", init)
+        self.assertIn("InpMaxEquityDrawdownPercent>100.0", init)
+        self.assertIn("InpMaxAggregateOpenRiskPercent>100.0", init)
+        self.assertIn("InpDeviationPoints<0", init)
+        self.assertIn("InpMinStopPoints<1", init)
+        self.assertIn("InpBreakEvenOffsetPoints<0", init)
+
     def test_risk_sizing_uses_broker_calculated_account_currency_loss(self):
         start = EA.index("double CalculateLots(bool isBuy,double entryPrice,double stopPrice)")
         end = EA.index("bool SessionAllowed()", start)
