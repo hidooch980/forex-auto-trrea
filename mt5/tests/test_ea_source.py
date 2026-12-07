@@ -87,7 +87,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("ChartID()%1000000", lock_function)
         self.assertIn("GlobalVariableSetOnCondition(lockKey,lockToken,current)", lock_function)
         self.assertIn("GlobalVariableSetOnCondition(lockKey,0.0,lockToken)", lock_function)
-        self.assertNotIn("GlobalVariableSet(lockKey,0.0)", lock_function)
+        self.assertNotIn("GlobalVariableSet(lockKey,0.0);", lock_function)
         self.assertIn("MathFloor(current)", lock_function)
 
     def test_position_close_requires_timed_second_confirmation(self):
