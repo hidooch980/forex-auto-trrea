@@ -68,10 +68,18 @@ class MultiTimeframeConfluenceTests(unittest.TestCase):
             build_multi_timeframe_brief((snapshot(), snapshot()), tolerance_fraction=True)
 
     def test_build_rejects_mismatched_identity_and_cutoff(self):
-        with self.assertRaisesRegex(MultiTimeframeError, "symbol_asset_or_market_scope"):
-            build_multi_timeframe_brief((snapshot(), snapshot(symbol="GBPUSD")))
-        with self.assertRaisesRegex(MultiTimeframeError, "mixed_point_in_time"):
-            build_multi_timeframe_brief((snapshot(), snapshot(as_of="2026-12-07T10:01:00Z")))
+        with patch(
+            "mgx.multi_timeframe_confluence.analyze_symbol_snapshots",
+            return_value=brief("M5"),
+        ):
+            with self.assertRaisesRegex(MultiTimeframeError, "symbol_asset_or_market_scope"):
+                build_multi_timeframe_brief((snapshot(), snapshot(symbol="GBPUSD")))
+        with patch(
+            "mgx.multi_timeframe_confluence.analyze_symbol_snapshots",
+            return_value=brief("M5"),
+        ):
+            with self.assertRaisesRegex(MultiTimeframeError, "mixed_point_in_time"):
+                build_multi_timeframe_brief((snapshot(), snapshot(as_of="2026-12-07T10:01:00Z")))
 
     def test_build_rejects_duplicate_derived_timeframe_and_keeps_review_only(self):
         with patch(
