@@ -470,6 +470,9 @@ bool UpdateSharedMaximum(const string key,const double value)
 //+------------------------------------------------------------------+
 bool EnsureDailyState(const int today,const double equity)
   {
+   if(today<20000101 || today>29991231 ||
+      !MathIsValidNumber(equity) || equity<=0.0)
+      return(false);
    string dayKey=StateKey("DAY");
    string dayEqKey=StateKey("DAY_EQ");
    string peakKey=StateKey("PEAK_EQ");
@@ -563,7 +566,14 @@ bool SaveRiskState()
 //+------------------------------------------------------------------+
 void LoadRiskState()
   {
+   datetime brokerNow=TimeCurrent();
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   if(brokerNow<=0)
+     {
+      dailyStateHealthy=false;
+      AuditEvent("BROKER_TIME_UNAVAILABLE","Risk state initialization blocked until valid broker server time is available");
+      return;
+     }
    pauseKey=StateKey("PAUSED");
    dailyLockKey=StateKey("DAILY_LOCK");
    dayRolloverLockKey=StateKey("DAY_ROLLOVER_LOCK");
@@ -581,7 +591,7 @@ void LoadRiskState()
       return;
      }
 
-   dailyStateHealthy=EnsureDailyState(DayKey(TimeCurrent()),equity);
+   dailyStateHealthy=EnsureDailyState(DayKey(brokerNow),equity);
    if(!dailyStateHealthy)
       AuditEvent("DAILY_STATE_INIT_FAILED",
                  "Could not safely initialize shared daily risk state; new entries disabled until a later refresh succeeds");
@@ -618,7 +628,14 @@ void RefreshRiskState()
       equityPeak=MathMax(equityPeak,recoveredPeak);
      }
    bool wasLocked=dailyLock;
-   int today=DayKey(TimeCurrent());
+   datetime brokerNow=TimeCurrent();
+   if(brokerNow<=0)
+     {
+      dailyStateHealthy=false;
+      AuditEvent("BROKER_TIME_UNAVAILABLE","Risk refresh blocked; daily rollover cannot use an invalid server timestamp");
+      return;
+     }
+   int today=DayKey(brokerNow);
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    if(!EnsureDailyState(today,equity))
      {
