@@ -432,3 +432,31 @@ Repository queries at this check returned no open pull requests and no open issu
 **Progress estimate remains unchanged:** overall 83%; architecture 92%; technical implementation 98%; security 99%; integration 99%; automated tests/audit 99%; operational readiness 12%. These are engineering estimates, not measured completion scores. No percentage is increased solely by documentation or source-test changes.
 
 **Operating model remains unchanged:** local Windows + MT5, GitHub for source/CI/artifacts, monthly cost ceiling $0. No hosting, paid provider, remote scheduler, live account connection or live-order enablement was introduced.
+
+
+---
+
+## 15. Local live quote reporting — PR #155 (2026-12-08)
+
+**Mainline after merge:** `038dc944983ffbcb63445bd23855789639b123aa`.
+
+### Delivered
+- `mgx/live_reports.py`: integrity-checked, freshness-aware latest-quote snapshot from validated Phase 3 `market_data_quote` events.
+- `mgx/live_report_watch.py`: local polling process that reads the MT5 collector CSV after a stable-size observation, imports appended rows, maintains a local checkpoint and atomically refreshes a JSON report.
+- `mgx/live_report_cli.py`: one-shot local JSON report.
+- `apps/control_center/backend/app.py`: authenticated `GET /api/mgx/live-report?max_age_seconds=30`.
+- Tests: `mgx/tests/test_live_reports.py`.
+- Runbook, README and TITAN data architecture updated with Windows setup and explicit coverage limits.
+
+### Exact-head CI evidence
+- Python checks `47947756110` — success.
+- MGX Broker Intelligence Tests `47947755997` — success.
+- MGX Registry Tests `47947756015` — success.
+- Push-triggered Python checks `47947710535` — success.
+
+### Honest capability boundary
+This is the first operational report-refresh path, not a fully live analytical terminal. It reports latest validated MT5 quotes, Bid/Ask, derived mid, spread, source/receive timestamps, age, freshness and rejected-event counts. It does not derive candle history or claim trend, support/resistance, chart lines, Fibonacci, order blocks, FVG, volatility regime, news impact or account-specific risk from a single quote. Those domains remain `NOT_ASSESSED` / unavailable until their own evidence pipelines are connected.
+
+The watcher is a local process and has not been started on the user's Windows device. No actual market quote or user account data was received during this GitHub task. The endpoint returns `execution_allowed=false` and `trade_signal=NO_TRADE`; no order functions, remote provider, hosting or costs were added.
+
+**Progress estimate unchanged:** overall 83%; operational readiness 12%. Local commissioning, MetaEditor compile, MT5 Strategy Tester, demo forward, restart/recovery and independent risk/security acceptance remain outstanding.
