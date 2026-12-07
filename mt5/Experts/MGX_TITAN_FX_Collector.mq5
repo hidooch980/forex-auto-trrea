@@ -131,6 +131,14 @@ bool OpenOutput()
    return(true);
   }
 
+string UtcTimestamp(datetime value)
+  {
+   string timestamp=TimeToString(value,TIME_DATE|TIME_SECONDS);
+   StringReplace(timestamp,".","-");
+   StringReplace(timestamp," ","T");
+   return(timestamp+"Z");
+  }
+
 string TickSignature(const MqlTick &tick,const string symbol)
   {
    int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
@@ -179,7 +187,7 @@ void CaptureSymbol(const string symbol,const string capture_mode)
    uint written=FileWrite(g_file,
       "1","MT5_TERMINAL",symbol,
       (string)calc_mode,(string)tick.time_msc,
-      TimeToString(TimeGMT(),TIME_DATE|TIME_SECONDS),
+      UtcTimestamp(TimeGMT()),
       DoubleToString(tick.bid,digits),DoubleToString(tick.ask,digits),
       DoubleToString(tick.last,digits),(string)tick.volume,
       DoubleToString(tick.volume_real,8),(string)tick.flags,
