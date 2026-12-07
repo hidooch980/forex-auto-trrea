@@ -30,6 +30,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("RiskStateFileName()", EA)
         self.assertIn('fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN)', EA)
         self.assertIn('fields[2]!=(string)InpMagicNumber', EA)
+        self.assertIn('fields[3]!=RiskScopeHash()', EA)
 
     def test_durable_risk_snapshot_uses_checksum_and_atomic_replacement(self):
         self.assertIn("RiskStateChecksum(payload)", EA)
@@ -57,8 +58,9 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
     def test_missing_or_corrupt_durable_state_fails_closed(self):
         self.assertIn("DURABLE_RISK_STATE_UNAVAILABLE", EA)
         self.assertIn("dailyStateHealthy=false", EA)
-        self.assertIn("legacyComplete=GlobalVariableCheck(StateKey(\"DAY\"))", EA)
-        self.assertIn("GlobalVariableCheck(StateKey(\"PEAK_EQ\"))", EA)
+        self.assertIn("if(exists)", EA)
+        self.assertIn("else\n      ok=false", EA)
+        self.assertNotIn("legacyComplete=", EA)
 
     def test_runtime_global_variable_expiry_reloads_durable_snapshot_before_rollover(self):
         start = EA.index("void RefreshRiskState()")
@@ -77,8 +79,19 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("DURABLE_RISK_STATE_RELOAD_FAILED", EA)
 
     def test_daily_risk_state_is_shared_by_account_and_magic(self):
-        self.assertIn('return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);', EA)
+        self.assertIn("return(gvPrefix+RiskScopeHash()+\"_\"+suffix);", EA)
         self.assertNotIn('"_"+_Symbol+"_"+suffix', EA)
+
+    def test_global_risk_keys_are_broker_scoped(self):
+        self.assertIn("string RiskScopeHash()", EA)
+        self.assertIn("AccountInfoString(ACCOUNT_SERVER)", EA)
+        self.assertIn("return(gvPrefix+RiskScopeHash()+\"_\"+suffix);", EA)
+        self.assertIn("return(gvPrefix+RiskScopeHash()+\"_R_\"+(string)identifier);", EA)
+
+    def test_broker_mismatch_cannot_load_another_brokers_snapshot(self):
+        self.assertIn("RiskScopeHash()+\".csv\"", EA)
+        self.assertIn("fields[3]!=RiskScopeHash()", EA)
+        self.assertIn("StringLen(AccountInfoString(ACCOUNT_SERVER))==0", EA)
 
     def test_daily_risk_lock_is_latched_and_never_cleared_by_normal_refresh(self):
         self.assertIn('dailyLockKey=StateKey("DAILY_LOCK")', EA)
