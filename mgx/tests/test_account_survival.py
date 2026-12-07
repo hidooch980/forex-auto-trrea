@@ -229,10 +229,11 @@ class PositionSizingTests(unittest.TestCase):
             evaluation_time_utc="2026-12-04T10:00:05Z")
         request = PositionSizeRequest(500, 0.01, 10000, 0, 1000,
             commission_per_lot=5, swap_per_lot=2, spread_cost_per_lot=3,
-            slippage_cost_per_lot=4, volume_step=0.01)
+            slippage_cost_per_lot=4, funding_cost_per_lot=2,
+            market_impact_cost_per_lot=4, volume_step=0.01)
         size = calculate_position_size(profile(), snapshot(open_stop_risk=0), guard, request,
             account_risk_cap_pct=2, portfolio_remaining_risk=500)
-        self.assertEqual(size, 1.7)
+        self.assertEqual(size, 1.61)
 
     def test_bad_cost_or_size_inputs_rejected(self):
         with self.assertRaises(ValueError):
@@ -297,6 +298,21 @@ class PermissionGatewayTests(unittest.TestCase):
         self.assertEqual(gateway.evaluate(bad_data, profile=self.profile,
             snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
             rules=self.rules).status, PermissionStatus.INSUFFICIENT_DATA)
+
+    def test_funding_and_market_impact_are_bound_into_permission_hash(self):
+        first = self.gateway.evaluate(self.proposal, profile=self.profile,
+            snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
+            rules=self.rules)
+        changed = TradeProposal(**{
+            **self.proposal.__dict__, "funding_cost_per_lot": 2.0,
+            "market_impact_cost_per_lot": 1.0,
+        })
+        mismatch = self.gateway.evaluate(changed, profile=self.profile,
+            snapshot=self.snapshot, guard=self.guard, maximum_volume=0.2,
+            rules=self.rules)
+        self.assertEqual(first.status, PermissionStatus.APPROVED)
+        self.assertEqual(mismatch.status, PermissionStatus.BLOCKED)
+        self.assertEqual(mismatch.reason, "duplicate_order_id_payload_mismatch")
 
     def test_duplicate_order_is_idempotent_and_payload_mismatch_blocks(self):
         first = self.gateway.evaluate(self.proposal, profile=self.profile,

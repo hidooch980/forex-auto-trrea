@@ -275,6 +275,8 @@ class PositionSizeRequest:
     swap_per_lot: float = 0.0
     spread_cost_per_lot: float = 0.0
     slippage_cost_per_lot: float = 0.0
+    funding_cost_per_lot: float = 0.0
+    market_impact_cost_per_lot: float = 0.0
     volume_step: float = 0.01
     minimum_volume: float = 0.01
     maximum_volume: float = 100.0
@@ -285,7 +287,8 @@ class PositionSizeRequest:
         _number("value_per_price_per_lot", self.value_per_price_per_lot, positive=True)
         _number("transaction_cost_per_lot", self.transaction_cost_per_lot, minimum=0)
         _number("margin_per_lot", self.margin_per_lot, positive=True)
-        for name in ("commission_per_lot", "swap_per_lot", "spread_cost_per_lot", "slippage_cost_per_lot"):
+        for name in ("commission_per_lot", "swap_per_lot", "spread_cost_per_lot",
+                     "slippage_cost_per_lot", "funding_cost_per_lot", "market_impact_cost_per_lot"):
             _number(name, getattr(self, name), minimum=0)
         _number("volume_step", self.volume_step, positive=True)
         _number("minimum_volume", self.minimum_volume, positive=True)
@@ -537,7 +540,8 @@ def calculate_position_size(
         remaining_caps.append(guard.maximum_drawdown_remaining)
     remaining = min(remaining_caps) - guard.open_risk
     total_cost_per_lot = (request.transaction_cost_per_lot + request.commission_per_lot
-        + request.swap_per_lot + request.spread_cost_per_lot + request.slippage_cost_per_lot)
+        + request.swap_per_lot + request.spread_cost_per_lot + request.slippage_cost_per_lot
+        + request.funding_cost_per_lot + request.market_impact_cost_per_lot)
     risk_per_lot = request.stop_distance_price * request.value_per_price_per_lot + total_cost_per_lot
     if risk_per_lot <= 0:
         raise AccountGuardError("risk_per_lot_must_be_positive")
@@ -568,6 +572,8 @@ class TradeProposal:
     swap_per_lot: float = 0.0
     spread_cost_per_lot: float = 0.0
     slippage_cost_per_lot: float = 0.0
+    funding_cost_per_lot: float = 0.0
+    market_impact_cost_per_lot: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -608,7 +614,9 @@ class TradePermissionGateway:
             raise AccountGuardError("max_rules_age_days_invalid")
         for name in ("stop_distance_price", "value_per_price_per_lot", "margin_per_lot"):
             _number(name, getattr(proposal, name), positive=True)
-        for name in ("transaction_cost_per_lot", "commission_per_lot", "swap_per_lot", "spread_cost_per_lot", "slippage_cost_per_lot"):
+        for name in ("transaction_cost_per_lot", "commission_per_lot", "swap_per_lot",
+                     "spread_cost_per_lot", "slippage_cost_per_lot",
+                     "funding_cost_per_lot", "market_impact_cost_per_lot"):
             _number(name, getattr(proposal, name), minimum=0)
         if not isinstance(proposal.trigger_confirmed, bool) or not isinstance(proposal.source_data_valid, bool):
             raise AccountGuardError("proposal_validation_flags_must_be_boolean")
@@ -627,6 +635,8 @@ class TradePermissionGateway:
             "swap_per_lot": proposal.swap_per_lot,
             "spread_cost_per_lot": proposal.spread_cost_per_lot,
             "slippage_cost_per_lot": proposal.slippage_cost_per_lot,
+            "funding_cost_per_lot": proposal.funding_cost_per_lot,
+            "market_impact_cost_per_lot": proposal.market_impact_cost_per_lot,
             "trigger_confirmed": proposal.trigger_confirmed,
             "source_data_valid": proposal.source_data_valid,
         }
