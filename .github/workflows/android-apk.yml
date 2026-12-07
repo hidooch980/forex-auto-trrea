@@ -26,11 +26,23 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
-        with:
-          gradle-version: "8.9"
+      - name: Install checksum-verified Gradle 8.9
+        shell: bash
+        run: |
+          set -euo pipefail
+          GRADLE_ZIP="$RUNNER_TEMP/gradle-8.9-bin.zip"
+          GRADLE_HOME="$RUNNER_TEMP/gradle-8.9"
+          EXPECTED_SHA256="d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab"
+          curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 --retry 3 \
+            "https://services.gradle.org/distributions/gradle-8.9-bin.zip" \
+            --output "$GRADLE_ZIP"
+          printf '%s  %s\\n' "$EXPECTED_SHA256" "$GRADLE_ZIP" | sha256sum --check --strict -
+          unzip -q "$GRADLE_ZIP" -d "$RUNNER_TEMP"
+          test -x "$GRADLE_HOME/bin/gradle"
+          printf 'MGX_GRADLE_BIN=%s\\n' "$GRADLE_HOME/bin/gradle" >> "$GITHUB_ENV"
+          "$GRADLE_HOME/bin/gradle" --version
       - name: Build debug APK
-        run: gradle --no-daemon -p android :app:assembleDebug
+        run: "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleDebug
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: forex-ai-android-debug
@@ -75,9 +87,21 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
-        with:
-          gradle-version: "8.9"
+      - name: Install checksum-verified Gradle 8.9
+        shell: bash
+        run: |
+          set -euo pipefail
+          GRADLE_ZIP="$RUNNER_TEMP/gradle-8.9-bin.zip"
+          GRADLE_HOME="$RUNNER_TEMP/gradle-8.9"
+          EXPECTED_SHA256="d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab"
+          curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 --retry 3 \
+            "https://services.gradle.org/distributions/gradle-8.9-bin.zip" \
+            --output "$GRADLE_ZIP"
+          printf '%s  %s\\n' "$EXPECTED_SHA256" "$GRADLE_ZIP" | sha256sum --check --strict -
+          unzip -q "$GRADLE_ZIP" -d "$RUNNER_TEMP"
+          test -x "$GRADLE_HOME/bin/gradle"
+          printf 'MGX_GRADLE_BIN=%s\\n' "$GRADLE_HOME/bin/gradle" >> "$GITHUB_ENV"
+          "$GRADLE_HOME/bin/gradle" --version
       - name: Validate environment-scoped release signing secrets
         env:
           KEYSTORE_B64: ${{ secrets.MGX_RELEASE_KEYSTORE_BASE64 }}
@@ -116,7 +140,7 @@ jobs:
           set -euo pipefail
           VERSION="${RELEASE_VERSION#v}"
           VERSION_CODE="$(git rev-list --count HEAD)"
-          gradle --no-daemon -p android :app:assembleRelease -PappVersionName="$VERSION" -PappVersionCode="$VERSION_CODE"
+          "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleRelease -PappVersionName="$VERSION" -PappVersionCode="$VERSION_CODE"
           APK="android/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           APKSIGNER="$(find "${ANDROID_HOME:?}" -name apksigner -perm -u+x | sort -V | tail -n 1)"
