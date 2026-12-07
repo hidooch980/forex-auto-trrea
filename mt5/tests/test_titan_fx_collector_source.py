@@ -39,6 +39,12 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
         self.assertIn("FileSeek(g_file,0,SEEK_END)", COLLECTOR)
         self.assertIn("FileFlush(g_file)", COLLECTOR)
 
+    def test_timer_does_not_consume_chart_symbol_on_tick_signature(self):
+        timer = COLLECTOR[COLLECTOR.index("void OnTimer()"):]
+        self.assertIn("if(InpCollectChartSymbol && symbol==_Symbol)", timer)
+        self.assertNotIn('CaptureSymbol(_Symbol,"POLL_LATEST")', timer)
+        self.assertIn('CaptureSymbol(_Symbol,"ON_TICK")', COLLECTOR)
+
     def test_sampling_limit_is_explicit(self):
         self.assertIn("InpPollMilliseconds=250", COLLECTOR)
         self.assertIn("POLL_LATEST", COLLECTOR)
