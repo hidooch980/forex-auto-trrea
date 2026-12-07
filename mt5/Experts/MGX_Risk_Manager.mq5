@@ -171,13 +171,17 @@ bool WriteRiskSnapshotUnlocked()
    if(!GlobalVariableCheck(dayKey) || !GlobalVariableCheck(dayEqKey) ||
       !GlobalVariableCheck(peakKey) || !GlobalVariableCheck(dailyLockKey))
       return(false);
-   int savedDay=(int)GlobalVariableGet(dayKey);
+   double savedDayValue=GlobalVariableGet(dayKey);
    double savedDayEquity=GlobalVariableGet(dayEqKey);
    double savedPeak=GlobalVariableGet(peakKey);
-   bool savedDailyLock=GlobalVariableGet(dailyLockKey)>0.5;
-   if(savedDay<20000101 || savedDayEquity<=0.0 || savedPeak<=0.0 ||
-      !MathIsValidNumber(savedDayEquity) || !MathIsValidNumber(savedPeak))
+   double savedLockValue=GlobalVariableGet(dailyLockKey);
+   if(!IsValidRiskDayValue(savedDayValue) ||
+      !MathIsValidNumber(savedDayEquity) || savedDayEquity<=0.0 ||
+      !MathIsValidNumber(savedPeak) || savedPeak<=0.0 ||
+      !IsValidDailyLockValue(savedLockValue))
       return(false);
+   int savedDay=(int)savedDayValue;
+   bool savedDailyLock=(savedLockValue==1.0);
 
    string payload="MGX_RISK_STATE_V1|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
                   "|"+(string)InpMagicNumber+"|"+RiskScopeHash()+"|"+(string)savedDay+
@@ -524,33 +528,87 @@ bool UpdateSharedMaximum(const string key,const double value)
    return(false);
   }
 //+------------------------------------------------------------------+
+bool IsValidRiskDayValue(const double value)
+  {
+   if(!MathIsValidNumber(value) || value<20000101.0 ||
+      value>29991231.0 || MathFloor(value)!=value)
+      return(false);
+   int dayKey=(int)value;
+   int year=dayKey/10000;
+   int month=(dayKey/100)%100;
+   int day=dayKey%100;
+   if(month<1 || month>12 || day<1 || day>31)
+      return(false);
+   MqlDateTime parts;
+   parts.year=year;
+   parts.mon=month;
+   parts.day=day;
+   parts.hour=0;
+   parts.min=0;
+   parts.sec=0;
+   datetime stamp=StructToTime(parts);
+   MqlDateTime normalized;
+   if(stamp<=0 || !TimeToStruct(stamp,normalized))
+      return(false);
+   return(normalized.year==year && normalized.mon==month &&
+          normalized.day==day);
+  }
+//+------------------------------------------------------------------+
+bool IsValidDailyLockValue(const double value)
+  {
+   return(MathIsValidNumber(value) && (value==0.0 || value==1.0));
+  }
+//+------------------------------------------------------------------+
 bool EnsureDailyState(const int today,const double equity)
   {
-   if(today<20000101 || today>29991231 ||
+   if(!IsValidRiskDayValue((double)today) ||
       !MathIsValidNumber(equity) || equity<=0.0)
       return(false);
+
    string dayKey=StateKey("DAY");
    string dayEqKey=StateKey("DAY_EQ");
    string peakKey=StateKey("PEAK_EQ");
-   if(GlobalVariableCheck(dayKey) && (int)GlobalVariableGet(dayKey)==today &&
-      GlobalVariableCheck(dayEqKey) && GlobalVariableCheck(dailyLockKey) &&
-      GlobalVariableCheck(peakKey))
+   bool hasDayKey=GlobalVariableCheck(dayKey);
+   bool hasDayEqKey=GlobalVariableCheck(dayEqKey);
+   bool hasPeakKey=GlobalVariableCheck(peakKey);
+   bool hasDailyLockKey=GlobalVariableCheck(dailyLockKey);
+
+   // Existing state is never silently rebuilt from current equity. A missing
+   // component could hide a historical peak or a previously latched loss.
+   if(hasDayKey)
      {
-      currentDayKey=today;
-      dayStartEquity=GlobalVariableGet(dayEqKey);
-      dailyLock=GlobalVariableGet(dailyLockKey)>0.5;
-      return(dayStartEquity>0.0);
+      double storedDayValue=GlobalVariableGet(dayKey);
+      if(!IsValidRiskDayValue(storedDayValue) ||
+         (int)storedDayValue>today ||
+         !hasDayEqKey || !hasPeakKey || !hasDailyLockKey)
+         return(false);
+
+      double storedDayEquity=GlobalVariableGet(dayEqKey);
+      double storedPeak=GlobalVariableGet(peakKey);
+      double storedLock=GlobalVariableGet(dailyLockKey);
+      if(!MathIsValidNumber(storedDayEquity) || storedDayEquity<=0.0 ||
+         !MathIsValidNumber(storedPeak) || storedPeak<=0.0 ||
+         !IsValidDailyLockValue(storedLock))
+         return(false);
+
+      if((int)storedDayValue==today)
+        {
+         currentDayKey=today;
+         dayStartEquity=storedDayEquity;
+         equityPeak=MathMax(equityPeak,storedPeak);
+         dailyLock=(storedLock==1.0);
+         return(true);
+        }
      }
+   else if(hasDayEqKey || hasPeakKey || hasDailyLockKey)
+      return(false); // Partial state without a day marker is ambiguous.
 
    // Serialize the once-per-day reset so one chart cannot overwrite another
    // chart's newly-triggered daily lock or establish a different equity base.
-   double current=0.0;
-   if(!GlobalVariableCheck(dayRolloverLockKey))
-     {
-      if(GlobalVariableSet(dayRolloverLockKey,0.0)==0)
-         return(false);
-     }
-   current=GlobalVariableGet(dayRolloverLockKey);
+   if(!GlobalVariableCheck(dayRolloverLockKey) &&
+      GlobalVariableSet(dayRolloverLockKey,0.0)==0)
+      return(false);
+   double current=GlobalVariableGet(dayRolloverLockKey);
    if(!MathIsValidNumber(current) || current<0.0)
       return(false);
    // Never steal a rollover lock based on elapsed wall-clock time. A paused
@@ -564,45 +622,81 @@ bool EnsureDailyState(const int today,const double equity)
       return(false);
 
    bool ok=true;
-   // Re-check after obtaining the lease; another chart may have completed it.
-   bool hasDayKey=GlobalVariableCheck(dayKey);
-   bool hasPeakKey=GlobalVariableCheck(peakKey);
-   bool alreadyToday=hasDayKey && (int)GlobalVariableGet(dayKey)==today &&
-                     GlobalVariableCheck(dayEqKey) &&
-                     GlobalVariableCheck(dailyLockKey) && hasPeakKey;
-   if(hasDayKey && !hasPeakKey)
-      ok=false; // A lost historical peak must never be silently reset.
-   else if(!alreadyToday && !hasDayKey)
+   // Re-read every shared component after acquiring the lease. Another chart
+   // may have completed the rollover while this instance was waiting.
+   hasDayKey=GlobalVariableCheck(dayKey);
+   hasDayEqKey=GlobalVariableCheck(dayEqKey);
+   hasPeakKey=GlobalVariableCheck(peakKey);
+   hasDailyLockKey=GlobalVariableCheck(dailyLockKey);
+
+   if(hasDayKey)
      {
-      // First-ever bootstrap only: initialize the peak while holding the
-      // rollover lease so simultaneous charts cannot overwrite a higher peak.
-      if(equity<=0.0 || !MathIsValidNumber(equity) ||
-         GlobalVariableSet(peakKey,equity)==0 ||
-         GlobalVariableSet(dayEqKey,equity)==0 ||
-         GlobalVariableSet(dailyLockKey,0.0)==0 ||
-         GlobalVariableSet(dayKey,(double)today)==0)
+      double storedDayValue=GlobalVariableGet(dayKey);
+      if(!IsValidRiskDayValue(storedDayValue) ||
+         (int)storedDayValue>today ||
+         !hasDayEqKey || !hasPeakKey || !hasDailyLockKey)
+         ok=false;
+      else
+        {
+         double storedDayEquity=GlobalVariableGet(dayEqKey);
+         double storedPeak=GlobalVariableGet(peakKey);
+         double storedLock=GlobalVariableGet(dailyLockKey);
+         if(!MathIsValidNumber(storedDayEquity) || storedDayEquity<=0.0 ||
+            !MathIsValidNumber(storedPeak) || storedPeak<=0.0 ||
+            !IsValidDailyLockValue(storedLock))
+            ok=false;
+         else if((int)storedDayValue==today)
+           {
+            currentDayKey=today;
+            dayStartEquity=storedDayEquity;
+            equityPeak=MathMax(equityPeak,storedPeak);
+            dailyLock=(storedLock==1.0);
+           }
+         else
+           {
+            // Forward-only rollover: preserve the historical peak, and only
+            // clear the daily latch after validating a strictly older day.
+            if(GlobalVariableSet(dayEqKey,equity)==0 ||
+               GlobalVariableSet(dailyLockKey,0.0)==0 ||
+               GlobalVariableSet(dayKey,(double)today)==0)
+               ok=false; // DAY is the commit marker and is written last.
+           }
+        }
+     }
+   else
+     {
+      if(hasDayEqKey || hasPeakKey || hasDailyLockKey)
+         ok=false;
+      else if(GlobalVariableSet(peakKey,equity)==0 ||
+              GlobalVariableSet(dayEqKey,equity)==0 ||
+              GlobalVariableSet(dailyLockKey,0.0)==0 ||
+              GlobalVariableSet(dayKey,(double)today)==0)
          ok=false; // DAY is the commit marker and is written last.
      }
-   else if(!alreadyToday && hasDayKey)
-     {
-      if(equity<=0.0 || !MathIsValidNumber(equity) ||
-         GlobalVariableSet(dayEqKey,equity)==0 ||
-         GlobalVariableSet(dailyLockKey,0.0)==0 ||
-         GlobalVariableSet(dayKey,(double)today)==0)
-         ok=false; // Preserve the existing all-time peak across day rollover.
-     }
+
    if(!GlobalVariableSetOnCondition(dayRolloverLockKey,0.0,token))
       ok=false;
-
    if(!ok)
       return(false);
-   if(!GlobalVariableCheck(dayKey) || (int)GlobalVariableGet(dayKey)!=today ||
-      !GlobalVariableCheck(dayEqKey) || !GlobalVariableCheck(dailyLockKey))
+
+   if(!GlobalVariableCheck(dayKey) || !GlobalVariableCheck(dayEqKey) ||
+      !GlobalVariableCheck(peakKey) || !GlobalVariableCheck(dailyLockKey))
       return(false);
+   double finalDay=GlobalVariableGet(dayKey);
+   double finalDayEquity=GlobalVariableGet(dayEqKey);
+   double finalPeak=GlobalVariableGet(peakKey);
+   double finalLock=GlobalVariableGet(dailyLockKey);
+   if(!IsValidRiskDayValue(finalDay) || (int)finalDay!=today ||
+      !MathIsValidNumber(finalDayEquity) || finalDayEquity<=0.0 ||
+      !MathIsValidNumber(finalPeak) || finalPeak<=0.0 ||
+      !IsValidDailyLockValue(finalLock))
+      return(false);
+
    currentDayKey=today;
-   dayStartEquity=GlobalVariableGet(dayEqKey);
-   dailyLock=GlobalVariableGet(dailyLockKey)>0.5;
-   return(dayStartEquity>0.0);
+   dayStartEquity=finalDayEquity;
+   equityPeak=MathMax(equityPeak,finalPeak);
+   dailyLock=(finalLock==1.0);
+   return(true);
   }
 //+------------------------------------------------------------------+
 bool SaveRiskState()
