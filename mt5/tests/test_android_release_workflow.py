@@ -71,7 +71,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("sha256sum --check --strict -", WORKFLOW)
         self.assertIn("https://services.gradle.org/distributions/gradle-8.9-bin.zip", WORKFLOW)
         self.assertNotIn("gradle/actions/setup-gradle@", WORKFLOW)
-        self.assertEqual(WORKFLOW.count('"$MGX_GRADLE_BIN" --no-daemon -p android'), 2)
+        self.assertEqual(WORKFLOW.count('"$MGX_GRADLE_BIN" --no-daemon -p android'), 3)
         self.assertEqual(WORKFLOW.count("Install checksum-verified Gradle 8.9"), 2)
 
 if __name__ == "__main__":
