@@ -37,6 +37,18 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("FileMove(tempName,FILE_COMMON,RiskStateFileName(),FILE_COMMON|FILE_REWRITE)", EA)
         self.assertIn("MGX_RISK_STATE_V1", EA)
 
+    def test_snapshot_restore_never_reduces_live_peak_or_clears_same_day_latch(self):
+        start = EA.index("bool LoadOrMigrateRiskSnapshot()")
+        end = EA.index("bool PersistRiskSnapshot()", start)
+        loader = EA[start:end]
+        self.assertIn("double livePeak=GlobalVariableGet(peakKey)", loader)
+        self.assertIn("if(livePeak>savedPeak)", loader)
+        self.assertIn("savedDailyLock=true", loader)
+        self.assertIn("if(liveDay==savedDay)", loader)
+        self.assertIn("GlobalVariableGet(dailyLockKey)>0.5", loader)
+        self.assertIn("if(ok && merged)", loader)
+        self.assertIn("WriteRiskSnapshotUnlocked()", loader)
+
     def test_durable_snapshot_lock_is_exclusive_across_charts(self):
         self.assertIn("RiskStateLockName()", EA)
         self.assertIn("FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON", EA)
