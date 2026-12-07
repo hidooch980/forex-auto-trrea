@@ -18,7 +18,7 @@ class Phase3BackupTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.live_path = self.root / "live.sqlite3"
-        self.journal = Phase3Journal(self.live_path)
+        self.journal = Phase3Journal.create_new(self.live_path)
         self.journal.append(
             event_id="backup-event-1",
             event_type="research_artifact",
