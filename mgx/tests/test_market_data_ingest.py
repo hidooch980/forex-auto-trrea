@@ -111,12 +111,39 @@ class MarketDataIngestTests(unittest.TestCase):
             ({"symbol": "EUR/USD"}, "instrument_symbol_invalid"),
             ({"calc_mode": "999"}, "calc_mode_out_of_range"),
             ({"flags": "-1"}, "tick_flags_out_of_range"),
+            ({"broker_server": "=HYPERLINK(\"https://example.invalid\")"}, "broker_server_identity_invalid"),
+            ({"broker_server": "Demo-Server\\nInjected"}, "broker_server_identity_invalid"),
         ):
             with self.subTest(overrides=overrides):
                 self.write_rows([row(**overrides)])
                 result = ingest_mt5_csv(self.csv_path, self.journal)
                 self.assertEqual(result.rows_rejected, 1)
                 self.assertIn(expected, result.rejection_reasons)
+
+    def test_unknown_sensitive_columns_are_rejected_before_ingest(self):
+        data = row()
+        data["account_balance"] = "987654.32"
+        fields = FIELDS + ["account_balance"]
+        self.write_rows([data], fields=fields)
+        with self.assertRaisesRegex(ValueError, "mt5_csv_header_contains_unsupported_fields"):
+            ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(self.journal.count, 0)
+
+    def test_rejected_rows_do_not_persist_raw_input_values(self):
+        self.write_rows([row(ask="1.09900")])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.rows_rejected, 1)
+        payload = self.journal.list_events()[0].payload
+        self.assertNotIn("raw_row", payload)
+        self.assertNotIn("1.09900", repr(payload))
+        self.assertEqual(payload["reason"], "crossed_quote")
+
+    def test_duplicate_csv_headers_are_rejected(self):
+        fields = FIELDS + ["symbol"]
+        self.write_rows([row()], fields=fields)
+        with self.assertRaisesRegex(ValueError, "mt5_csv_header_duplicate_fields"):
+            ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(self.journal.count, 0)
 
     def test_bad_receive_time_is_not_journaled_as_quote(self):
         self.write_rows([row(received_utc="not-a-time")])

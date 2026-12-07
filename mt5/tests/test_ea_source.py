@@ -387,6 +387,37 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn('"EXECUTION LOCKED"', EA)
         self.assertIn('"POSITION ACTIONS LOCKED"', EA)
 
+    def test_every_trade_mutation_is_inside_stage_a_locked_boundary(self):
+        # Fail if a future developer adds a new broker mutation path outside
+        # the functions guarded by the immutable Stage A build constant.
+        self.assertEqual(EA.count("trade.Buy("), 1)
+        self.assertEqual(EA.count("trade.Sell("), 1)
+        self.assertEqual(EA.count("trade.PositionModify("), 1)
+        self.assertEqual(EA.count("trade.PositionClose("), 1)
+
+        entry_start = EA.index("bool PlaceEntryUnderLock(")
+        entry_end = EA.index("bool PlaceEntry(", entry_start)
+        entry = EA[entry_start:entry_end]
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", entry)
+        self.assertLess(entry.index("if(!MGX_EXECUTION_BUILD_ENABLED)"),
+                        entry.index("trade.Buy("))
+        self.assertLess(entry.index("if(!MGX_EXECUTION_BUILD_ENABLED)"),
+                        entry.index("trade.Sell("))
+
+        manage_start = EA.index("void ManagePositions()")
+        manage_end = EA.index("void CreateButton(", manage_start)
+        manage = EA[manage_start:manage_end]
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", manage)
+        self.assertLess(manage.index("if(!MGX_EXECUTION_BUILD_ENABLED)"),
+                        manage.index("trade.PositionModify("))
+
+        event_start = EA.index("void OnChartEvent(")
+        event = EA[event_start:]
+        lock_check = event.index("if(!MGX_EXECUTION_BUILD_ENABLED && (sparam==buttonToggle || sparam==buttonClose))")
+        close_call = event.index("trade.PositionClose(")
+        self.assertLess(lock_check, close_call)
+        self.assertIn("return;", event[lock_check:close_call])
+
     def test_no_martingale_grid_or_remote_runtime(self):
         self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
         self.assertNotRegex(EA.lower(), r"https?://|webrequest\s*\(|socketcreate\s*\(")
