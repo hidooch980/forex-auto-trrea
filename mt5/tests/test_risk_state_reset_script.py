@@ -2,6 +2,13 @@ from pathlib import Path
 import unittest
 
 SCRIPT = Path("mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5").read_text(encoding="utf-8")
+EA = Path("mt5/Experts/MGX_Risk_Manager.mq5").read_text(encoding="utf-8")
+
+
+def function_block(source, signature):
+    start = source.index(signature)
+    end = source.index("\\n  }", start) + len("\\n  }")
+    return source[start:end]
 
 
 class DrawdownLockResetScriptTests(unittest.TestCase):
@@ -30,8 +37,13 @@ class DrawdownLockResetScriptTests(unittest.TestCase):
         self.assertIn("FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON", SCRIPT)
         self.assertIn("FileCopy(stateName,FILE_COMMON,backupName,FILE_COMMON)", SCRIPT)
         self.assertIn("FileIsExist(backupName,FILE_COMMON)", SCRIPT)
+        self.assertLess(SCRIPT.index("FileCopy(stateName"), SCRIPT.index("FileMove(tempName"))
         self.assertIn("FileFlush(out)", SCRIPT)
         self.assertIn("FileMove(tempName,FILE_COMMON,stateName,FILE_COMMON|FILE_REWRITE)", SCRIPT)
+
+    def test_reset_script_uses_same_scope_and_checksum_as_ea(self):
+        for signature in ("string RiskScopeHash()", "ulong RiskStateChecksum(const string payload)"):
+            self.assertEqual(function_block(EA, signature), function_block(SCRIPT, signature))
 
     def test_has_no_network_or_order_execution(self):
         for forbidden in ("WebRequest(", "SocketCreate(", "SocketConnect(",
