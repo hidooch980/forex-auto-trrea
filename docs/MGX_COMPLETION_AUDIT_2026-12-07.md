@@ -20,17 +20,18 @@ This document supersedes the earlier snapshot in this file that described PR66 a
 
 ## PR77 exact-head verification
 
-- Latest PR77 source/test head at this audit: `c65a5c6f061b8b9ef067f3256a31ec4a590f2262`; it includes serialized daily rollover, a one-way shared daily-loss latch, monotonic peak-equity updates, recovery from transient rollover contention, and fail-closed handling if the historical equity peak is missing. The immediately preceding exact code/test head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` passed all five listed workflows below. Subsequent exact-head changes additionally recheck the shared daily-lock latch under the entry mutex, require healthy daily-state before order entry, verify account-wide risk aggregation across symbols, and ensure the panel shows SAFE / PAUSED whenever risk state is unhealthy or locked. CI for this latest exact head must pass before this revision is considered verified.
-- GitHub Actions checks on the immediately preceding exact code/test head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` all passed:
-  - Python project checks #47777012005.
-  - MT5 source validation #47777012046.
-  - MGX Registry tests #47777012052.
-  - MGX Broker Intelligence tests #47777012081.
-  - Python push checks #47777003796.
-- The latest source code includes a final permission recheck immediately before OrderSend, in addition to the cross-chart entry gate and fail-safe panel; exact-head CI must pass before this revision is considered verified.
-- Source ZIP generated for the identical EA source revision (code commit `3691c4bc99b9115be1416f34d94aae44f143b794`) has SHA-256 `384fc4a895fb040be23e1d8b05c3bd2573aa4252bbb57a731dcb18ce83e0c658`. This is not an EX5.
-- PR77 changed 13 files; it remains Draft and unmerged pending owner review. No automatic merge has occurred.
-
+- Latest PR77 source/test head: `03b89aa7da917868b36a99053c57ba7a8c59e412`. PR77 remains Draft, open, unmerged and mergeable; mainline is unchanged.
+- Exact-head GitHub Actions checks all passed:
+  - Python project checks — pull request #47783559640.
+  - Python project checks — push #47783551290.
+  - MT5 source validation #47783559667; 81 source-contract tests passed.
+  - MGX Registry tests #47783559746.
+  - MGX Broker Intelligence tests #47783559759.
+- Source ZIP artifact for this exact head: `MGX-MT5-EA-Source`, SHA-256 `001405ba3d9802b11307392a5613478a99abd09c95c179f014adf5f711f7023e`. It is a source ZIP, not an EX5.
+- The EA persists account risk state in a local versioned snapshot, scoped by account login, Magic Number and broker-server identity. The EA and initializer share the same dual-hash identity algorithm. Snapshot updates use a temporary file, flush and same-folder move, guarded by an exclusive lock file.
+- The snapshot preserves broker-day key, day-start equity, observed all-time peak and daily-loss latch. Terminal Global Variables are a cache and are restored after inactivity expiry. Restore merges live chart state without reducing a newer peak or clearing a same-day lock.
+- Missing, corrupt, incomplete or account/Magic/broker-mismatched state fails closed. Unscoped legacy Global Variables are not auto-imported. The manual initializer requires explicit confirmation, an exact identity-specific approval phrase and a manually supplied historical peak; initial daily lock defaults ON and existing snapshots cannot be overwritten.
+- PR77 changes 17 files. No merge, EX5 compilation, terminal deployment or live trading has occurred.
 ## Source defects found and addressed in PR77
 
 1. MT5 source validation is triggered on main pushes and includes both EA and collector sources/tests in its verification package.
