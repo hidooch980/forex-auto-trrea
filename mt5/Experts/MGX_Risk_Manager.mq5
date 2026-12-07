@@ -80,6 +80,7 @@ int atrHandle=INVALID_HANDLE;
 bool runtimeEnabled=false;
 bool dailyLock=false;
 bool stateHealthy=true;
+bool dailyStateHealthy=true;
 datetime lastBarTime=0;
 datetime closeConfirmUntil=0;
 string buttonToggle="MGX_EA_TOGGLE";
@@ -292,11 +293,9 @@ void LoadRiskState()
       stateHealthy=false; // fail-safe: all charts start paused
    if(!GlobalVariableCheck(dailyLockKey) && GlobalVariableSet(dailyLockKey,0.0)==0)
       stateHealthy=false;
-   if(!EnsureDailyState(DayKey(TimeCurrent()),equity))
-     {
-      stateHealthy=false;
-      AuditEvent("DAILY_STATE_INIT_FAILED","Could not safely initialize shared daily risk state; new entries disabled");
-     }
+   dailyStateHealthy=EnsureDailyState(DayKey(TimeCurrent()),equity);
+   if(!dailyStateHealthy)
+      AuditEvent("DAILY_STATE_INIT_FAILED","Could not safely initialize shared daily risk state; new entries disabled until a later refresh succeeds");
    string peakKey=StateKey("PEAK_EQ");
    equityPeak=GlobalVariableCheck(peakKey) ? MathMax(GlobalVariableGet(peakKey),equity) : equity;
    if(!SaveRiskState())
@@ -310,10 +309,11 @@ void RefreshRiskState()
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    if(!EnsureDailyState(today,equity))
      {
-      stateHealthy=false;
-      AuditEvent("DAILY_STATE_REFRESH_FAILED","Shared daily rollover or lock state unavailable; new entries disabled");
+      dailyStateHealthy=false;
+      AuditEvent("DAILY_STATE_REFRESH_FAILED","Shared daily rollover or lock state unavailable; new entries disabled until a later refresh succeeds");
       return;
      }
+   dailyStateHealthy=true;
 
    string sharedPeakKey=StateKey("PEAK_EQ");
    if(GlobalVariableCheck(sharedPeakKey))
@@ -921,7 +921,7 @@ void OnTick()
    ManagePositions();
    UpdatePanel();
 
-   if(!stateHealthy || !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
+   if(!stateHealthy || !dailyStateHealthy || !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
       !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5 || dailyLock)
       return;
    if(!TerminalInfoInteger(TERMINAL_CONNECTED) ||
