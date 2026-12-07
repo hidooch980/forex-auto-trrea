@@ -122,6 +122,15 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("tick.bid<=0.0", spread_filter)
         self.assertIn("tick.ask<tick.bid", spread_filter)
 
+    def test_volume_precision_is_derived_from_broker_step(self):
+        start = EA.index("double NormalizeVolume(double volume)")
+        end = EA.index("double CalculateLots(", start)
+        normalizer = EA[start:end]
+        self.assertIn("scaledStep=step", normalizer)
+        self.assertIn("while(precision<8", normalizer)
+        self.assertIn("MathRound(scaledStep)", normalizer)
+        self.assertNotIn("precision=4", normalizer)
+
     def test_position_close_requires_timed_second_confirmation(self):
         self.assertIn('CONFIRM CLOSE (10s)', EA)
         self.assertIn('CLOSE_CONFIRM_REQUIRED', EA)
