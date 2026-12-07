@@ -29,6 +29,16 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn('return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);', EA)
         self.assertNotIn('"_"+_Symbol+"_"+suffix', EA)
 
+    def test_daily_risk_lock_persists_across_restarts_and_is_shared(self):
+        self.assertIn('dailyLockKey=StateKey("DAILY_LOCK")', EA)
+        self.assertIn('dailyLock=GlobalVariableCheck(dailyLockKey) && GlobalVariableGet(dailyLockKey)>0.5', EA)
+        self.assertIn('GlobalVariableSet(dailyLockKey,dailyLock ? 1.0 : 0.0)', EA)
+        start = EA.index("void RefreshRiskState()")
+        end = EA.index("bool IsNewBar()", start)
+        refresh = EA[start:end]
+        self.assertIn("dailyLock=false", refresh)
+        self.assertIn("SaveRiskState();", refresh)
+
     def test_daily_trade_counter_is_magic_scoped_across_symbols(self):
         self.assertIn("int CountTodayEntries()", EA)
         self.assertIn("DEAL_MAGIC", EA)
