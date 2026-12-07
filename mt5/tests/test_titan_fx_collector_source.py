@@ -5,6 +5,9 @@ COLLECTOR = Path("mt5/Experts/MGX_TITAN_FX_Collector.mq5").read_text(encoding="u
 
 
 class TitanFXCollectorSourceTests(unittest.TestCase):
+    def test_source_braces_are_balanced(self):
+        self.assertEqual(COLLECTOR.count("{"), COLLECTOR.count("}"))
+
     def test_collector_is_read_only(self):
         for forbidden in ("OrderSend(", "CTrade", "PositionModify(", "PositionClose(",
                           "OrderDelete(", "TRADE_ACTION_DEAL", "TRADE_ACTION_PENDING"):
