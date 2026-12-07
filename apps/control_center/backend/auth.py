@@ -80,8 +80,6 @@ def init_auth(*, initialize: bool = False) -> None:
         raise RuntimeError("AUTH_DATABASE_ALREADY_EXISTS_REFUSING_REINITIALIZE")
     db = _connect(create=initialize)
     try:
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA synchronous=FULL")
         with db:
             if initialize:
                 db.execute("""
@@ -113,6 +111,8 @@ def init_auth(*, initialize: bool = False) -> None:
                 """)
             else:
                 _verify_schema(db)
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=FULL")
             db.execute("DELETE FROM sessions WHERE expires_at < ?", (int(time.time()),))
             # Bootstrap only when explicitly configured; never overwrite an existing user.
             username = os.getenv("ADMIN_USERNAME", "").strip()
