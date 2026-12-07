@@ -78,3 +78,33 @@ A passing CI run verifies repository tests only. It does not prove a live provid
 ## Completion definition
 
 MGX can be called production-ready only after all external gates are independently evidenced. Source implementation and green CI are necessary but insufficient. The system must continue to fail closed while any required gate is missing.
+
+
+## Addendum — exact verification on 2026-12-07 02:03 UTC
+
+- Current PR66 head: `af03874ed4a7e1909be4a4c83692282857ca4b04`.
+- Current PR66 remains open, Draft, unmerged.
+- Current branch comparison against `main`: diverged, 410 commits ahead and 2 behind; merge base remains `d767cb82b424aea97d83d173535af61be4412876`. The branch must not be merged as a single unreviewed 410-commit jump.
+- Open pull requests currently returned by GitHub search: 52. This count includes parallel and older work and is not a completion metric.
+
+### New durable-store regressions and exact-head CI
+
+The following two additional tests were committed in `mgx/tests/test_integrated_store.py`:
+- `test_integrated_open_rejects_zero_byte_database_without_recreating_schema`
+- `test_integrated_open_rejects_non_sqlite_corruption_without_reinitializing`
+
+GitHub Actions Python checks push run `47732961964` completed successfully on the exact head above. Its job `146346329907` completed with all steps successful. The log reports:
+- Main MGX suite: 725 tests, all passed.
+- Phase 3 journal suite: 24 tests, all passed.
+- Pre-trade council suite: 20 tests, all passed.
+- Control Center tests and all other named compile, integration, safety, risk, account, provider, strategy and API test steps passed.
+- Both newly added zero-byte/corrupt-database regressions passed.
+
+**CI scope qualification:** the exact latest head has a successful Python checks push run. Separate Registry Tests and Broker Intelligence Tests were successful on the immediately preceding code baseline, but were not observed rerun on this exact latest head. Do not describe all three workflows as exact-head verified until they are rerun.
+
+### Remaining hard blockers — unchanged
+
+- 52 open PRs require dependency-aware consolidation. PR66 is not a safe direct merge candidate while it is 410 commits ahead and 2 behind main.
+- External identity/MFA, trusted human approval identity, live licensed market provider, supervised continuous scheduler, authenticated broker/account snapshots, off-host backup and independent hash anchor, real MT5 compilation/terminal evidence, real-data walk-forward/frozen-holdout validation, and operational deployment/monitoring remain unverified.
+- No live provider, paid service, VPS, broker account, deployment, release or order route was activated.
+- Live trading remains disabled; final research outputs remain human-review-only.
