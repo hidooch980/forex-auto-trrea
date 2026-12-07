@@ -262,6 +262,10 @@ def evaluate(contexts, *, require=True, research_packet=None):
         },
         account_risk_contexts=contexts,
         require_account_context=require,
+        strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+        require_strategy_validation=True,
+        pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+        require_pre_trade_council=True,
     ).evaluations[0]
 
 
@@ -308,6 +312,10 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         item = evaluate_research_pipeline(
             scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
             research_packets_by_opportunity_id={"opp-account-1": packet()},
+            strategy_validation_reports={"opp-account-1": strategy_validation_report()},
+            require_strategy_validation=True,
+            pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+            require_pre_trade_council=True,
         ).evaluations[0]
         self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
         self.assertIsNone(item.account_risk)
@@ -510,6 +518,8 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             account_risk_contexts={"opp-account-1": account_context()},
             require_account_context=True, strategy_validation_reports={},
             require_strategy_validation=True,
+            pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+            require_pre_trade_council=True,
         ).evaluations[0]
         self.assertEqual(missing.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("strategy_validation_report_missing", missing.gate_result.reasons)
@@ -524,6 +534,8 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             require_account_context=True,
             strategy_validation_reports={"opp-account-1": report},
             require_strategy_validation=True,
+            pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+            require_pre_trade_council=True,
         ).evaluations[0]
         self.assertEqual(mismatch.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("research_packet_not_pinned_to_strategy_validation_report",
@@ -539,6 +551,8 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             require_account_context=True,
             strategy_validation_reports={"opp-account-1": report},
             require_strategy_validation=True,
+            pre_trade_council_envelopes={"opp-account-1": council_envelope()},
+            require_pre_trade_council=True,
         ).evaluations[0]
         self.assertEqual(result.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("strategy_validation_report_integrity_invalid", result.gate_result.reasons)

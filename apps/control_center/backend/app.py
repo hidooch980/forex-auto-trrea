@@ -456,7 +456,7 @@ def mgx_list_provider_batches(
 ):
     require_role(request, "admin", "trader", "analyst", "viewer")
     try:
-        events = MGX_STORE.list_provider_batches(
+        events, next_after_sequence, has_more = MGX_STORE.list_provider_batches_page(
             after_sequence=after_sequence, limit=limit,
         )
     except (IntegratedStoreError, Phase3StoreError) as exc:
@@ -477,7 +477,93 @@ def mgx_list_provider_batches(
             }
             for event in events
         ],
+        "next_after_sequence": next_after_sequence,
+        "has_more": has_more,
         "live_data_available": False,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/research-gate-decisions")
+def mgx_list_research_gate_decisions(
+    request: Request, after_sequence: int = 0, limit: int = 100,
+):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        events, next_after_sequence, has_more = MGX_STORE.list_research_gate_decisions_page(
+            after_sequence=after_sequence, limit=limit,
+        )
+        decisions = []
+        for event in events:
+            payload = event.payload
+            rows = payload.get("evaluations")
+            if (payload.get("schema_version") != "MGX_RESEARCH_GATE_DECISION_V1"
+                    or not isinstance(rows, list)):
+                raise IntegratedStoreError("research_gate_decision_payload_invalid")
+            if (payload.get("human_approval_required") is not True
+                    or payload.get("execution_allowed") is not False):
+                raise IntegratedStoreError("research_gate_authority_flags_invalid")
+            summaries = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise IntegratedStoreError("research_gate_decision_item_invalid")
+                if (row.get("human_approval_required") is not True
+                        or row.get("execution_allowed") is not False):
+                    raise IntegratedStoreError("research_gate_authority_flags_invalid")
+                strategy = row.get("strategy_validation")
+                council = row.get("pre_trade_council")
+                account = row.get("account_risk")
+                for name, value in (("strategy_validation", strategy),
+                                    ("pre_trade_council", council),
+                                    ("account_risk", account)):
+                    if value is not None and not isinstance(value, dict):
+                        raise IntegratedStoreError(f"research_gate_{name}_invalid")
+                summaries.append({
+                    "opportunity_id": row.get("opportunity_id"),
+                    "scan_disposition": row.get("scan_disposition"),
+                    "research_disposition": row.get("research_disposition"),
+                    "reasons": row.get("reasons", []),
+                    "strategy_validation_hash": (
+                        strategy.get("report_hash") if strategy else None
+                    ),
+                    "strategy_id": strategy.get("strategy_id") if strategy else None,
+                    "pre_trade_council_hash": (
+                        council.get("report_hash") if council else None
+                    ),
+                    "council_status": council.get("status") if council else None,
+                    "account_guard_status": (
+                        account.get("guard_status") if account else None
+                    ),
+                    "human_approval_required": True,
+                    "execution_allowed": False,
+                })
+            ranking_reference = payload.get("ranking_reference")
+            if ranking_reference is not None:
+                if (not isinstance(ranking_reference, dict)
+                        or set(ranking_reference) != {"event_id", "event_type", "sequence", "event_hash"}
+                        or ranking_reference.get("event_type") != "analysis_run"
+                        or not isinstance(ranking_reference.get("event_id"), str)
+                        or isinstance(ranking_reference.get("sequence"), bool)
+                        or not isinstance(ranking_reference.get("sequence"), int)
+                        or not isinstance(ranking_reference.get("event_hash"), str)):
+                    raise IntegratedStoreError("research_ranking_reference_invalid")
+            decisions.append({
+                "sequence": event.sequence,
+                "event_id": event.event_id,
+                "recorded_at_utc": event.recorded_at_utc,
+                "event_hash": event.event_hash,
+                "ranking_reference": ranking_reference,
+                "evaluations": summaries,
+            })
+    except (IntegratedStoreError, Phase3StoreError) as exc:
+        if str(exc) in {"after_sequence_must_be_nonnegative_integer", "limit_out_of_range"}:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail="Research gate audit journal unavailable or invalid.") from exc
+    return {
+        "decisions": decisions,
+        "next_after_sequence": next_after_sequence,
+        "has_more": has_more,
+        "human_approval_required": True,
         "execution_allowed": False,
     }
 
