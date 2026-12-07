@@ -2,7 +2,7 @@ name: MGX MT5 EA Source Validation
 
 on:
   push:
-    branches: ["mgx/metatrader-ea-offline-v1"]
+    branches: ["main", "mgx/metatrader-ea-offline-v1"]
     paths:
       - "mt5/**"
       - ".github/workflows/mgx-mt5-ea.yml"
@@ -25,13 +25,13 @@ jobs:
           python-version: "3.12"
       - name: Validate EA safety contracts
         run: python -m unittest discover -s mt5/tests -v
-      - name: Package source (not a compiled EX5)
+      - name: Package reviewed source (not a compiled EX5)
         run: |
           mkdir -p dist/package/mt5/Experts dist/package/mt5/docs dist/package/mt5/tests dist/package/mt5/scripts
-          cp mt5/Experts/MGX_Risk_Manager.mq5 dist/package/mt5/Experts/
+          cp mt5/Experts/MGX_Risk_Manager.mq5 mt5/Experts/MGX_TITAN_FX_Collector.mq5 dist/package/mt5/Experts/
           cp mt5/README.md dist/package/mt5/
           cp mt5/docs/RELEASE_GATES.md mt5/docs/USER_GUIDE_FA.md dist/package/mt5/docs/
-          cp mt5/tests/test_ea_source.py dist/package/mt5/tests/
+          cp mt5/tests/test_ea_source.py mt5/tests/test_titan_fx_collector_source.py dist/package/mt5/tests/
           cp mt5/scripts/compile_local.ps1 dist/package/mt5/scripts/
           (cd dist/package && zip -r ../MGX_MT5_EA_Source.zip mt5)
       - uses: actions/upload-artifact@v4
