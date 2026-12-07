@@ -35,8 +35,9 @@ foreach ($sourcePath in $SourcePaths) {
         throw "MetaEditor did not produce a compile log for $baseName."
     }
     $logText = Get-Content -LiteralPath $logPath -Raw
-    if ($logText -notmatch '(?i)0\s+errors?') {
-        throw "Compile log does not confirm zero errors for $baseName. Review: $logPath"
+    $zeroErrorSummary = '(?im)^\s*0\s+errors?\s*,\s*\d+\s+warnings?\s*$'
+    if ($logText -notmatch $zeroErrorSummary) {
+        throw "Compile log does not contain an exact zero-error summary for $baseName. Review: $logPath"
     }
     if (-not (Test-Path -LiteralPath $compiledPath)) {
         throw "MetaEditor did not create the expected EX5 for $baseName."
