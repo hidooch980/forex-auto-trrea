@@ -30,7 +30,7 @@ jobs:
           cp mt5/Scripts/MGX_Initialize_Risk_State.mq5 dist/package/mt5/Scripts/
           cp mt5/README.md dist/package/mt5/
           cp mt5/docs/RELEASE_GATES.md mt5/docs/USER_GUIDE_FA.md dist/package/mt5/docs/
-          cp mt5/tests/test_ea_source.py mt5/tests/test_titan_fx_collector_source.py mt5/tests/test_mql5_compile_script.py mt5/tests/test_risk_state_initializer.py dist/package/mt5/tests/
+          cp mt5/tests/test_ea_source.py mt5/tests/test_titan_fx_collector_source.py mt5/tests/test_mql5_compile_script.py mt5/tests/test_risk_state_initializer.py mt5/tests/test_android_release_workflow.py dist/package/mt5/tests/
           cp mt5/scripts/compile_local.ps1 dist/package/mt5/scripts/
           (cd dist/package && zip -r ../MGX_MT5_Source_Verification.zip mt5)
       - name: Upload MT5 source verification bundle
