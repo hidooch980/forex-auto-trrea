@@ -255,12 +255,11 @@ bool LoadOrMigrateRiskSnapshot()
          double unknownDayLock=GlobalVariableGet(dailyLockKey);
          // Missing day context or malformed lock state must never clear a
          // persisted loss latch.
-         if(!MathIsValidNumber(unknownDayLock) || unknownDayLock<0.0 ||
-            unknownDayLock>1.0 || unknownDayLock>0.5)
-           {
-            savedDailyLock=true;
-            merged=true;
-           }
+         // Without the day marker, even a zero lock value has no trustworthy
+         // same-day context. Preserve safety by latching until a validated
+         // rollover establishes the current day.
+         savedDailyLock=true;
+         merged=true;
         }
       if(liveDayExists)
         {
