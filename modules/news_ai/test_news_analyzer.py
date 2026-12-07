@@ -30,6 +30,37 @@ def test_stale_and_undated_articles_are_excluded():
     assert result["articles_stale_or_undated"] == 2
 
 
+def test_future_naive_and_invalid_impact_articles_are_excluded():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    result = analyze_news([
+        {"title": "Strong growth", "currencies": ["USD"],
+         "published_at": now + timedelta(minutes=1), "impact": "high"},
+        {"title": "Strong growth", "currencies": ["USD"],
+         "published_at": datetime(2026, 1, 1), "impact": "high"},
+        {"title": "Strong growth", "currencies": ["USD"],
+         "published_at": now, "impact": "unknown"},
+        {"title": "Strong growth", "currencies": "USD",
+         "published_at": now, "impact": "high"},
+    ], now=now)
+    assert not result["available"]
+    assert result["articles_stale_or_undated"] == 4
+
+
+def test_news_age_policy_rejects_invalid_values_and_naive_now():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for value in (0, -1, float("nan"), float("inf"), True):
+        try:
+            analyze_news([], now=now, max_age_hours=value)
+            assert False, f"invalid age policy accepted: {value}"
+        except ValueError:
+            pass
+    try:
+        analyze_news([], now=datetime(2026, 1, 1))
+        assert False, "naive now must be rejected"
+    except ValueError as exc:
+        assert "timezone-aware" in str(exc)
+
+
 def test_unknown_currency_is_ignored():
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     result = analyze_news([{"title": "Strong growth", "currencies": ["ABC"],
