@@ -4,9 +4,9 @@
 
 - Repository: `hidooch980/forex-auto-trrea`
 - Audited work branch: `mgx/unified-research-pipeline-and-audit-v1`
-- Audited revision: `ea8cd56562a7412d100e9b20a2318ba634bd991b`
+- Audited revision: `b60caed4e850901572ca2bbe3f364c8c3bed72b4`
 - PR: #66, Draft, not merged.
-- CI on the audited revision: Python checks, MGX Registry Tests, and MGX Broker Intelligence Tests all completed successfully for both push and pull-request events.
+- CI on the audited revision `b60caed4e850901572ca2bbe3f364c8c3bed72b4`: Python checks, MGX Registry Tests, and MGX Broker Intelligence Tests all completed successfully for both push and pull-request events.
 - CI verifies deterministic source-level and simulated tests. It does not prove a live provider, terminal, broker account, deployment, or production operation.
 
 ## Ranked work plan
@@ -17,7 +17,7 @@
 | P0 | Identity and security | Password hashing, opaque sessions, CSRF checks, route role guards, fail-closed missing auth DB, independent IP/account login throttles, restrictive POSIX DB permissions, bounded session TTL | MFA, independently verified owner-approval workflow, deployment-grade secret management and TLS verification |
 | P0 | Real market data | MT5 local CSV intake, strict collector schema/source checks, quote validation, persisted provenance, OHLCV quality gates and strict news timestamp/impact checks | Approved live provider adapter, server-side polling/scheduler, real source probes, operational freshness monitoring |
 | P0 | Account and broker connectivity | Offline account/prop rules, account twin, portfolio risk and trade permission gates exist; broker handoff remains disabled | Real broker account snapshots, terminal/device validation, independently verified account/rules data |
-| P1 | Analysis engines | Pivot/trendline/support-resistance, ATR/RSI/Fibonacci/cumulative-window VWAP, multi-timeframe confluence, news evidence mapping and structural hypothesis components exist | Full engine implementations and validation; session VWAP/volume-profile/Gann/Andrews coverage where required; calibrated model evaluation |
+| P1 | Analysis engines | Pivot/trendline/support-resistance, ATR/RSI/Fibonacci/cumulative-window VWAP, multi-timeframe confluence, news evidence mapping, structural hypotheses and a deterministic validated-strategy selector exist | Full engine implementations and validation; Monte Carlo sampler, adaptive regime model, session VWAP/volume-profile/Gann/Andrews coverage where required; calibrated model evaluation |
 | P1 | Research ranking and final gate | Persisted ranking, cost completeness checks, Account Guard lineage and final research audit links exist; human review required and execution denied | Real-data walk-forward/OOS evidence, calibrated expectancy, independently reproducible validation and trusted reviewer identity |
 | P1 | Cross-module integration | PR66 connects persisted technical research, account guard, ranking and final audit records | Consolidated canonical branch, full integration regression after approved merges |
 | P1 | Quality assurance | Exact-revision CI suites pass; regression tests cover restart, integrity, RBAC, data quality, risk, ranking and API boundaries | MT5 MetaEditor compile, terminal/device tests, external restore drill, performance/load/security penetration tests |
@@ -57,6 +57,7 @@ The assessor never grants production or execution authority by itself. Missing o
 - MT5 CSV ingestion: schema version, source label, capture mode, symbol, broker identity, calculation mode and tick flags are validated.
 - OHLCV quality: non-finite/boolean volume and spread values and invalid policy parameters are rejected.
 - News analysis: naive/future timestamps and unknown impact classifications are excluded; malformed metadata is counted separately from stale/undated articles.
+- Strategy selection: added a deterministic selector requiring matching immutable strategy version, PASS_FOR_HUMAN_REVIEW validation, frozen-holdout metrics, regime match, account/prop guard pass and risk-budget fit; it returns human-review nominations only and is included in CI.
 
 ## Completion rule
 
