@@ -238,3 +238,46 @@ These checks validate source-level contracts and offline Python tests. They do n
 6. Independent risk/security review before any release decision.
 
 **Progress accounting:** no percentage increase is awarded for these added source tests because operational gates remain unexecuted. The current estimate remains 83% overall and 12% operational readiness. Production verification and live execution remain disabled.
+
+
+---
+
+## 10. Follow-up data-freshness and Stage-A safety audit
+
+This addendum records additional regression coverage for the existing MIEDS quote-validation boundary. It does not claim that a live provider, news feed, MetaEditor compiler or MT5 runtime has been connected.
+
+### Data and market-analysis controls reviewed
+
+- The MT5 CSV importer accepts only schema v2, the MT5 terminal source label, supported capture modes and Forex calculation modes; it rejects unsupported columns, duplicate headers, malformed rows, crossed quotes, invalid timestamps and untrusted identity fields.
+- Importer rows are idempotently journaled with a stable row digest. Rejected rows retain a reason and digest rather than raw hostile input.
+- The MIEDS journal bridge requires a verified Phase 3 hash-chain journal, explicit broker-server/symbol-to-contract mapping, explicit rights basis, source version, evaluation timestamp and maximum age.
+- MIEDS validates both source-generation time and receive time. It rejects stale observations, receive times in the future, generation times later than receive times, incomplete observations and invalid source/contract evidence.
+- Multi-timeframe assessment preserves conflicts, rejects unfinished candles and future observations, and reports missing required timeframes as insufficient data.
+- Opportunity scanning requires source-health evidence and explicit trigger/session context. Risk and prop vetoes retain precedence. The final decision layer does not issue trade instructions.
+
+### Additional regression tests in this change
+
+- A quote whose receive timestamp is later than the evaluation clock is rejected.
+- A quote whose source-generation timestamp is later than its receive timestamp is rejected.
+- Boolean and negative freshness ceilings are rejected rather than silently coerced.
+
+These are deterministic unit tests; they are not proof of provider clock correctness or market-data accuracy.
+
+### Stage-A technical safety boundary reviewed
+
+- `MGX_EXECUTION_BUILD_ENABLED` remains a compile-time `false`.
+- New entries remain disabled by default through independent input gates.
+- Position modification/close and entry mutation paths remain behind the Stage-A execution lock.
+- Risk state, daily rollover, broker/account/Magic scoping, initial-risk baseline and history-unavailable paths have source-level regression coverage.
+- The MT5 collector is read-only and the importer is local; neither establishes a connected live feed.
+- CI source validation does not compile MQL5 to EX5 and does not simulate broker fills, terminal restarts, concurrency or Strategy Tester behavior.
+
+### Remaining limitations — not safe to mark complete
+
+1. **Coverage:** the active local collector is Forex-only and depends on the symbols present in the user's MT5 Market Watch. It is not a universal all-assets feed.
+2. **News:** no verified news provider or local news ingestion pipeline is connected. News-driven analysis must remain unavailable/WAIT until source, timestamp, licensing and provenance are verified.
+3. **Chart geometry:** chart-line/structure primitives are research-only and partial; complete drawing-family coverage and full strategy/risk wiring remain outstanding.
+4. **Operations:** local Windows commissioning, MetaEditor compilation, MT5 Strategy Tester, demo forward run, restart/recovery drill and independent risk/security sign-off remain unexecuted.
+5. **Availability:** a local-only system stops when the workstation or MT5 terminal stops; no 24/7 service is claimed.
+
+**Release disposition remains unchanged:** local zero-cost research preparation only; no live provider, broker account, external account-data transmission or live-order permission. No progress percentage is increased by test additions alone.
