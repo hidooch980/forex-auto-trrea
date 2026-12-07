@@ -142,7 +142,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("GlobalVariableSet(riskKey,-1.0)", EA)
         self.assertIn("if(risk<=0.0)", EA)
         self.assertNotIn("RISK_BASELINE_RECOVERED", EA)
-        self.assertIn("GlobalVariableGet(riskKey)<=0.0", EA)
+        self.assertIn("risk=GlobalVariableGet(riskKey)", EA)
 
     def test_position_modify_and_close_require_broker_retcode_confirmation(self):
         self.assertIn("modifyRetcode!=TRADE_RETCODE_DONE", EA)
