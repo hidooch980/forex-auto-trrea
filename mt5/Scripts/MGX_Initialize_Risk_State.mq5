@@ -7,8 +7,19 @@
 #property version "1.00"
 
 input ulong InpMagicNumber=63012026;
+input double InpHistoricalPeakEquity=0.0; // Must be manually confirmed; set to current equity for a genuinely new account.
 input bool InpConfirmInitialState=false;
 input string InpBootstrapApprovalPhrase="";
+
+string RiskScopeHash()
+  {
+   string identity=(string)AccountInfoInteger(ACCOUNT_LOGIN)+"|"+
+                   (string)InpMagicNumber+"|"+AccountInfoString(ACCOUNT_SERVER);
+   ulong hash=2166136261;
+   for(int i=0;i<StringLen(identity);i++)
+      hash=(hash*16777619+(ulong)StringGetCharacter(identity,i))%4294967291;
+   return((string)hash);
+  }
 
 ulong RiskStateChecksum(const string payload)
   {
@@ -21,7 +32,7 @@ ulong RiskStateChecksum(const string payload)
 void OnStart()
   {
    string approval="MGX_INITIALIZE_RISK_STATE_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
-                   "_"+(string)InpMagicNumber;
+                   "_"+(string)InpMagicNumber+"_"+RiskScopeHash();
    if(!InpConfirmInitialState || InpBootstrapApprovalPhrase!=approval)
      {
       Print("MGX: initialization refused. Explicit confirmation and exact approval phrase are required.");
@@ -30,14 +41,16 @@ void OnStart()
 
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    if(!MathIsValidNumber(equity) || equity<=0.0 ||
-      AccountInfoInteger(ACCOUNT_LOGIN)<=0 || InpMagicNumber==0)
+      !MathIsValidNumber(InpHistoricalPeakEquity) || InpHistoricalPeakEquity<equity ||
+      AccountInfoInteger(ACCOUNT_LOGIN)<=0 || InpMagicNumber==0 ||
+      StringLen(AccountInfoString(ACCOUNT_SERVER))==0)
      {
       Print("MGX: initialization refused. Account identity or equity is invalid.");
       return;
      }
 
    string base="MGX_RiskState_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
-               (string)InpMagicNumber;
+               (string)InpMagicNumber+"_"+RiskScopeHash();
    string stateName=base+".csv";
    string lockName=base+".lock";
    string tempName=stateName+".tmp";
@@ -58,8 +71,8 @@ void OnStart()
    TimeToStruct(TimeCurrent(),dt);
    int today=dt.year*10000+dt.mon*100+dt.day;
    string payload="MGX_RISK_STATE_V1|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
-                  "|"+(string)InpMagicNumber+"|"+(string)today+"|"+
-                  DoubleToString(equity,8)+"|"+DoubleToString(equity,8)+"|0";
+                  "|"+(string)InpMagicNumber+"|"+RiskScopeHash()+"|"+(string)today+"|"+
+                  DoubleToString(equity,8)+"|"+DoubleToString(InpHistoricalPeakEquity,8)+"|0";
    FileDelete(tempName,FILE_COMMON);
    int handle=FileOpen(tempName,FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
    if(handle==INVALID_HANDLE)
@@ -70,8 +83,8 @@ void OnStart()
      }
    uint written=FileWrite(handle,"MGX_RISK_STATE_V1",
                           (string)AccountInfoInteger(ACCOUNT_LOGIN),
-                          (string)InpMagicNumber,(string)today,
-                          DoubleToString(equity,8),DoubleToString(equity,8),"0",
+                          (string)InpMagicNumber,RiskScopeHash(),(string)today,
+                          DoubleToString(equity,8),DoubleToString(InpHistoricalPeakEquity,8),"0",
                           (string)RiskStateChecksum(payload));
    FileFlush(handle);
    FileClose(handle);
@@ -86,5 +99,5 @@ void OnStart()
      }
    Print("MGX: durable risk-state initialized for account ",(string)AccountInfoInteger(ACCOUNT_LOGIN),
          " and Magic Number ",(string)InpMagicNumber,
-         ". Historical peak starts at current equity; confirm this is a genuinely new risk history.");
+         ". Historical peak set to the manually supplied value; verify it against prior account history.");
   }
