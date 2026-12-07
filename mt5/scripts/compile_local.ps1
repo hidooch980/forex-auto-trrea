@@ -28,8 +28,11 @@ foreach ($sourcePath in $SourcePaths) {
     $arguments = @('/compile:"' + $source + '"', '/log:"' + $logPath + '"')
     $process = Start-Process -FilePath $editor -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
 
+    if ($process.ExitCode -ne 0) {
+        throw "MetaEditor returned non-zero exit code $($process.ExitCode) for $baseName."
+    }
     if (-not (Test-Path -LiteralPath $logPath)) {
-        throw "MetaEditor did not produce a compile log for $baseName. Exit code: $($process.ExitCode)"
+        throw "MetaEditor did not produce a compile log for $baseName."
     }
     $logText = Get-Content -LiteralPath $logPath -Raw
     if ($logText -notmatch '(?i)0\s+errors?') {
