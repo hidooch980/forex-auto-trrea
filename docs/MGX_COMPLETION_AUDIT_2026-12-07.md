@@ -20,8 +20,8 @@ This document supersedes the earlier snapshot in this file that described PR66 a
 
 ## PR77 exact-head verification
 
-- Latest PR77 head at this audit: `d5a14861c3b1953bada13c2885c2414d7cc7560f`.
-- Exact-head GitHub Actions checks all passed:
+- Latest PR77 documentation head at this audit: `0ebd3ccfb3b672082aefb6c3fc82a1628a83f243`; the latest fully tested code/test head is `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`, and intervening commits are documentation-only.
+- Exact-head GitHub Actions checks on the latest fully tested code/test head all passed:
   - Python project checks #47777012005.
   - MT5 source validation #47777012046.
   - MGX Registry tests #47777012052.
