@@ -1,0 +1,36 @@
+from pathlib import Path
+import unittest
+
+SCRIPT = Path("mt5/Scripts/MGX_Initialize_Risk_State.mq5").read_text(encoding="utf-8")
+
+
+class RiskStateInitializerTests(unittest.TestCase):
+    def test_requires_two_explicit_confirmation_inputs(self):
+        self.assertIn("InpConfirmInitialState=false", SCRIPT)
+        self.assertIn("InpBootstrapApprovalPhrase", SCRIPT)
+        self.assertIn("if(!InpConfirmInitialState || InpBootstrapApprovalPhrase!=approval)", SCRIPT)
+
+    def test_state_is_scoped_to_account_and_magic(self):
+        self.assertIn("ACCOUNT_LOGIN", SCRIPT)
+        self.assertIn("InpMagicNumber", SCRIPT)
+        self.assertIn("MGX_RiskState_", SCRIPT)
+
+    def test_existing_state_is_never_overwritten(self):
+        self.assertIn("FileIsExist(stateName,FILE_COMMON)", SCRIPT)
+        self.assertIn("initialization refused. A durable risk-state file already exists", SCRIPT)
+        self.assertIn("FileMove(tempName,FILE_COMMON,stateName,FILE_COMMON)", SCRIPT)
+        self.assertNotIn("FILE_REWRITE", SCRIPT)
+
+    def test_uses_exclusive_lock_checksum_and_flush(self):
+        self.assertIn("FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON", SCRIPT)
+        self.assertIn("RiskStateChecksum(payload)", SCRIPT)
+        self.assertIn("FileFlush(handle)", SCRIPT)
+
+    def test_has_no_network_or_order_execution(self):
+        for forbidden in ("WebRequest(", "SocketCreate(", "SocketConnect(",
+                          "OrderSend(", "trade.Buy(", "trade.Sell(", "https://"):
+            self.assertNotIn(forbidden, SCRIPT)
+
+
+if __name__ == "__main__":
+    unittest.main()
