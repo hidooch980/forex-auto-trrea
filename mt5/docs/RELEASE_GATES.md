@@ -2,15 +2,21 @@
 
 ## Release classification
 Current target: GitHub-only source package + local MetaTrader 5 terminal.
-Latest exact PR-head source validation and project-wide Python CI passed on commit `589f81860c599d1e11532ce7e652de9b2adc2f4b`. The MT5 source workflow run `47763083384` and project-wide CI run `47763083411` both completed successfully on that exact commit. The source verification artifact was uploaded successfully. No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted.
+
+Latest source and integration revision verified: `797015f5282bb77a24cec97d56bbc90c592d3738`.
+- MT5 source validation run `47764357715`: passed.
+- Full project Python CI run `47764357660`: passed.
+- Broker Intelligence workflow run `47764357686`: passed.
+- The source verification artifact was uploaded successfully as `MGX-MT5-EA-Source`, SHA-256 `eefd6751d7b0de8616b0264254bf19152154292320aa9a13242a76637cbc9682`.
+- No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted.
 
 ## Gate matrix
 
 | Gate | Required evidence | Current status |
 |---|---|---|
 | G0 Repository integrity | Branch, reviewed diff, no secrets | PR #77 is Draft; final human review and merge approval pending |
-| G1 Source contracts | Python tests for defaults, scope, risk gates, local-only collector and compile helper | Passed on exact PR head `589f81860c599d1e11532ce7e652de9b2adc2f4b`; MT5 workflow and full project CI passed |
-| G2 MQL5 compilation | MetaEditor build log, zero exit code, zero errors, warnings reviewed | Not run; requires Windows desktop MetaEditor |
+| G1 Source and integration contracts | Local-only collector, no account identity/financial fields, write recovery, backward-compatible CSV ingestion, compile-helper contract | Passed on `797015f5282bb77a24cec97d56bbc90c592d3738`; source, full project and broker workflows passed |
+| G2 MQL5 compilation | MetaEditor build log, zero exit code, exact zero-error summary, warnings reviewed, EX5 output | Not run; requires Windows desktop MetaEditor |
 | G3 Strategy Tester | Reproducible report, spread/commission/swap assumptions | Not run |
 | G4 Demo forward test | Broker demo evidence, restart and disconnect tests | Not run |
 | G5 Independent risk/security review | Review of sizing, account-wide caps, order states and recovery | Not run |
@@ -21,14 +27,16 @@ Latest exact PR-head source validation and project-wide Python CI passed on comm
 - GitHub is source control and CI artifact storage only.
 - EAs run locally inside the user's MT5 terminal.
 - No VPS, domain, web host, remote DB, external API or cloud execution loop is required.
-- The TITAN collector is local CSV only and read-only; it does not collect account financial or identity fields and does not use network egress.
+- The TITAN collector is local CSV only and read-only; it does not collect account identity, server name or financial fields and does not use network egress.
+- CSV write failures pause collection and trigger a local file-handle reopen attempt before resuming.
+- The local MGX importer accepts the privacy-minimized schema and remains backward-compatible with older CSV rows containing broker_server.
 - Timer sampling of other symbols can miss intermediate ticks; POLL_LATEST is not a complete tick tape.
 - New entries remain disabled by default in the Risk Manager EA.
 - CI source-contract checks are not a MetaEditor compile, Strategy Tester run or broker execution test.
 
 ## Acceptance criteria
-- All source-contract tests pass on the final PR head.
-- MetaEditor compile succeeds with zero exit code, zero errors and reviewed warnings.
+- All source-contract and integration tests pass on the final PR head.
+- MetaEditor compile succeeds with zero exit code, an exact zero-error summary and reviewed warnings.
 - Strategy Tester runs on multiple symbols/timeframes with costs and out-of-sample separation.
 - Demo tests cover netting/hedging, partial fills, rejection, restart, connection loss, stop-level restrictions and emergency pause.
 - Risk sizing is independently checked against broker contract specifications.
