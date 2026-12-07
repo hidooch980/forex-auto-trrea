@@ -20,7 +20,7 @@ This document supersedes the earlier snapshot in this file that described PR66 a
 
 ## PR77 exact-head verification
 
-- Latest PR77 code/test head at this audit: `b933ffc758d16eaa805b24f3dd849d8f56a53870`; it includes serialized daily rollover, a one-way shared daily-loss latch, monotonic peak-equity updates and recovery from transient rollover contention. The immediately preceding exact code/test head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` passed all five listed workflows below. CI for `b933ffc758d16eaa805b24f3dd849d8f56a53870` was queued/in progress at the time of this documentation update; do not treat prior-head results as current-head verification.
+- Latest PR77 code/test head at this audit: `06219dc461ed6ac3e34949c6bfaab4ba7511e772`; it includes serialized daily rollover, a one-way shared daily-loss latch, monotonic peak-equity updates, recovery from transient rollover contention, and fail-closed handling if the historical equity peak is missing. The immediately preceding exact code/test head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` passed all five listed workflows below. CI for the latest head must pass before this revision is considered verified.
 - GitHub Actions checks on the immediately preceding exact code/test head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` all passed:
   - Python project checks #47777012005.
   - MT5 source validation #47777012046.
@@ -43,7 +43,7 @@ This document supersedes the earlier snapshot in this file that described PR66 a
 8. Quotes and spread are revalidated at the actual order-send boundary.
 9. Initial R baseline is associated with exact `DEAL_POSITION_ID`; exit/partial-close deals cannot reconstruct the baseline from a tightened stop.
 10. Missing-risk sentinel is preserved; R-based management remains skipped if original risk evidence is unavailable.
-11. Daily-loss lock is persisted and synchronized across charts sharing account and Magic Number; shared equity peak is kept monotonic.
+11. Daily-loss lock is persisted and synchronized across charts sharing account and Magic Number; shared equity peak is kept monotonic; it is initialized only during first-ever state bootstrap, preserved across day rollover, and a missing historical peak blocks new entries rather than silently resetting drawdown.
 12. Position modify/close results are audited against broker retcodes.
 
 ## What this does not prove
@@ -98,6 +98,6 @@ Deferred until approved and available:
 
 ### Final exact-head CI confirmation
 
-- Preceding verified PR77 head: `1b017d16beedb1d895f30e3f0854a4c2855d9f34`; latest source head `b933ffc758d16eaa805b24f3dd849d8f56a53870` awaits exact-head CI.
+- Preceding verified PR77 head: `1b017d16beedb1d895f30e3f0854a4c2855d9f34`; latest source/test head `06219dc461ed6ac3e34949c6bfaab4ba7511e772` awaits exact-head CI.
 - Exact-head checks all passed: Python #47777302721, MT5 source validation #47777302771, Registry #47777302709 and Broker Intelligence #47777302725; push Python #47777295918 also passed.
 - No executable source changed after the already-tested EA code revision. The latest changes are documentation and audit alignment.
