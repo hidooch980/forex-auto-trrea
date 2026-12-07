@@ -110,7 +110,7 @@ class ProviderHealthGateTests(unittest.TestCase):
     def test_all_known_unhealthy_states_fail_closed(self):
         from mgx.provider_resilience import provider_health_permission
         for state in ("NO_OBSERVATION", "SOURCE_UNREVIEWED", "OBSERVATION_STALE",
-                      "FAILURE_REPORTED", "DISABLED"):
+                      "FAILURE_REPORTED", "INVALID_FUTURE_OBSERVATION", "DISABLED"):
             with self.subTest(state=state):
                 result = provider_health_permission(state)
                 self.assertFalse(result.allowed)
