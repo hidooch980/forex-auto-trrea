@@ -29,3 +29,13 @@ cross-language calibration remain limitations.
 No live news provider is configured by this change. The article contract and
 dashboard news experience are foundations only; do not display sample records
 as live market news.
+
+
+## Local evidence safeguards added
+
+- Repeated articles with the same source-scoped ID or URL are counted once.
+- Reuse of the same source-scoped identity with a different payload is quarantined as an identity conflict and counted invalid; the first observed payload remains the only one considered in that analysis run.
+- Records that are not mappings are counted invalid rather than crashing the analysis batch.
+- The analysis result reports duplicate and identity-conflict counts separately.
+
+These checks reduce accidental double weighting and feed collisions. They do not authenticate a publisher, verify article truth, establish symbol attribution, or create a live provider connection. Provider onboarding, licensing review, source allowlisting, article chronology and symbol-level evidence mapping remain separate gates.
