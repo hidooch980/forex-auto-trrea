@@ -50,6 +50,13 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
         self.assertIn("POLL_LATEST", COLLECTOR)
         self.assertIn("ON_TICK", COLLECTOR)
 
+    def test_csv_header_write_failure_closes_handle_and_fails_open(self):
+        self.assertIn("uint headerWritten=FileWrite(g_file", COLLECTOR)
+        self.assertIn("if(headerWritten==0)", COLLECTOR)
+        self.assertIn("FileClose(g_file)", COLLECTOR)
+        self.assertIn("g_file=INVALID_HANDLE", COLLECTOR)
+        self.assertIn("return(false)", COLLECTOR)
+
     def test_write_failure_closes_and_reopens_file_before_resuming(self):
         self.assertIn("g_write_failed=true", COLLECTOR)
         self.assertIn("FileClose(g_file)", COLLECTOR)
