@@ -1,0 +1,90 @@
+//+------------------------------------------------------------------+
+//| MGX one-time risk-state initializer                               |
+//| Run manually only after reviewing the account and Magic Number.  |
+//+------------------------------------------------------------------+
+#property strict
+#property script_show_inputs
+#property version "1.00"
+
+input ulong InpMagicNumber=63012026;
+input bool InpConfirmInitialState=false;
+input string InpBootstrapApprovalPhrase="";
+
+ulong RiskStateChecksum(const string payload)
+  {
+   ulong hash=2166136261;
+   for(int i=0;i<StringLen(payload);i++)
+      hash=(hash*16777619+(ulong)StringGetCharacter(payload,i))%4294967291;
+   return(hash);
+  }
+
+void OnStart()
+  {
+   string approval="MGX_INITIALIZE_RISK_STATE_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
+                   "_"+(string)InpMagicNumber;
+   if(!InpConfirmInitialState || InpBootstrapApprovalPhrase!=approval)
+     {
+      Print("MGX: initialization refused. Explicit confirmation and exact approval phrase are required.");
+      return;
+     }
+
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   if(!MathIsValidNumber(equity) || equity<=0.0 ||
+      AccountInfoInteger(ACCOUNT_LOGIN)<=0 || InpMagicNumber==0)
+     {
+      Print("MGX: initialization refused. Account identity or equity is invalid.");
+      return;
+     }
+
+   string base="MGX_RiskState_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
+               (string)InpMagicNumber;
+   string stateName=base+".csv";
+   string lockName=base+".lock";
+   string tempName=stateName+".tmp";
+   int lockHandle=FileOpen(lockName,FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON);
+   if(lockHandle==INVALID_HANDLE)
+     {
+      Print("MGX: initialization refused. Risk-state lock is busy or unavailable.");
+      return;
+     }
+   if(FileIsExist(stateName,FILE_COMMON))
+     {
+      FileClose(lockHandle);
+      Print("MGX: initialization refused. A durable risk-state file already exists; it will never be overwritten.");
+      return;
+     }
+
+   MqlDateTime dt;
+   TimeToStruct(TimeCurrent(),dt);
+   int today=dt.year*10000+dt.mon*100+dt.day;
+   string payload="MGX_RISK_STATE_V1|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
+                  "|"+(string)InpMagicNumber+"|"+(string)today+"|"+
+                  DoubleToString(equity,8)+"|"+DoubleToString(equity,8)+"|0";
+   FileDelete(tempName,FILE_COMMON);
+   int handle=FileOpen(tempName,FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
+   if(handle==INVALID_HANDLE)
+     {
+      FileClose(lockHandle);
+      Print("MGX: initialization failed. Could not create temporary state file.");
+      return;
+     }
+   uint written=FileWrite(handle,"MGX_RISK_STATE_V1",
+                          (string)AccountInfoInteger(ACCOUNT_LOGIN),
+                          (string)InpMagicNumber,(string)today,
+                          DoubleToString(equity,8),DoubleToString(equity,8),"0",
+                          (string)RiskStateChecksum(payload));
+   FileFlush(handle);
+   FileClose(handle);
+   bool moved=(written>0 &&
+               FileMove(tempName,FILE_COMMON,stateName,FILE_COMMON) &&
+               FileIsExist(stateName,FILE_COMMON));
+   FileClose(lockHandle);
+   if(!moved)
+     {
+      Print("MGX: initialization failed. No existing risk-state file was overwritten.");
+      return;
+     }
+   Print("MGX: durable risk-state initialized for account ",(string)AccountInfoInteger(ACCOUNT_LOGIN),
+         " and Magic Number ",(string)InpMagicNumber,
+         ". Historical peak starts at current equity; confirm this is a genuinely new risk history.");
+  }
