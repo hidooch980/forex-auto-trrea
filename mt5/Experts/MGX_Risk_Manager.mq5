@@ -209,8 +209,10 @@ bool EnsureDailyState(const int today,const double equity)
   {
    string dayKey=StateKey("DAY");
    string dayEqKey=StateKey("DAY_EQ");
+   string peakKey=StateKey("PEAK_EQ");
    if(GlobalVariableCheck(dayKey) && (int)GlobalVariableGet(dayKey)==today &&
-      GlobalVariableCheck(dayEqKey) && GlobalVariableCheck(dailyLockKey))
+      GlobalVariableCheck(dayEqKey) && GlobalVariableCheck(dailyLockKey) &&
+      GlobalVariableCheck(peakKey))
      {
       currentDayKey=today;
       dayStartEquity=GlobalVariableGet(dayEqKey);
@@ -236,17 +238,31 @@ bool EnsureDailyState(const int today,const double equity)
 
    bool ok=true;
    // Re-check after obtaining the lease; another chart may have completed it.
-   bool alreadyToday=GlobalVariableCheck(dayKey) &&
-                     (int)GlobalVariableGet(dayKey)==today &&
+   bool hasDayKey=GlobalVariableCheck(dayKey);
+   bool hasPeakKey=GlobalVariableCheck(peakKey);
+   bool alreadyToday=hasDayKey && (int)GlobalVariableGet(dayKey)==today &&
                      GlobalVariableCheck(dayEqKey) &&
-                     GlobalVariableCheck(dailyLockKey);
-   if(!alreadyToday)
+                     GlobalVariableCheck(dailyLockKey) && hasPeakKey;
+   if(hasDayKey && !hasPeakKey)
+      ok=false; // A lost historical peak must never be silently reset.
+   else if(!alreadyToday && !hasDayKey)
+     {
+      // First-ever bootstrap only: initialize the peak while holding the
+      // rollover lease so simultaneous charts cannot overwrite a higher peak.
+      if(equity<=0.0 || !MathIsValidNumber(equity) ||
+         GlobalVariableSet(peakKey,equity)==0 ||
+         GlobalVariableSet(dayEqKey,equity)==0 ||
+         GlobalVariableSet(dailyLockKey,0.0)==0 ||
+         GlobalVariableSet(dayKey,(double)today)==0)
+         ok=false; // DAY is the commit marker and is written last.
+     }
+   else if(!alreadyToday && hasDayKey)
      {
       if(equity<=0.0 || !MathIsValidNumber(equity) ||
          GlobalVariableSet(dayEqKey,equity)==0 ||
          GlobalVariableSet(dailyLockKey,0.0)==0 ||
          GlobalVariableSet(dayKey,(double)today)==0)
-         ok=false; // DAY is the commit marker and is written last.
+         ok=false; // Preserve the existing all-time peak across day rollover.
      }
    if(!GlobalVariableSetOnCondition(dayRolloverLockKey,0.0,token))
       ok=false;
@@ -297,8 +313,14 @@ void LoadRiskState()
    if(!dailyStateHealthy)
       AuditEvent("DAILY_STATE_INIT_FAILED","Could not safely initialize shared daily risk state; new entries disabled until a later refresh succeeds");
    string peakKey=StateKey("PEAK_EQ");
-   equityPeak=GlobalVariableCheck(peakKey) ? MathMax(GlobalVariableGet(peakKey),equity) : equity;
-   if(!SaveRiskState())
+   if(GlobalVariableCheck(peakKey))
+      equityPeak=MathMax(GlobalVariableGet(peakKey),equity);
+   else
+     {
+      stateHealthy=false;
+      AuditEvent("PEAK_EQUITY_STATE_MISSING","Historical equity peak unavailable; new entries disabled");
+     }
+   if(stateHealthy && !SaveRiskState())
       stateHealthy=false;
   }
 //+------------------------------------------------------------------+
