@@ -36,7 +36,7 @@ The snapshot is local terminal storage, not an independent external backup or an
 ## Build and verification
 
 - The current PR check page is the source of truth for exact-head CI status; this README intentionally avoids pinning a commit or run IDs that become stale after documentation-only commits.
-- Source artifact is a ZIP, not a compiled EX5. Exact-head artifact digest: `sha256:001405ba3d9802b11307392a5613478a99abd09c95c179f014adf5f711f7023e`.
+- Mainline source artifact from merge commit `93f7075d392a2f9d5cbda4613a5ac074a885376d` is a ZIP, not a compiled EX5. SHA-256: `dd2de151901bc2f1dbd76bfc93fd788822fdc32551ddcdc9e144ca244b159a28`.
 - Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts by default, requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output, then writes SHA-256 manifests.
 - The helper has not been run here. MetaEditor is a Windows desktop application; MQL5 compile, Strategy Tester and demo-terminal verification remain mandatory before any release.
 
