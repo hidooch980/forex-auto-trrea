@@ -102,3 +102,13 @@ Deferred until approved and available:
 - Preceding verified PR77 head: `d6d92bbffc4e75d9e12a5161d578ee2dd3c709c4` passed all five checks; latest source/test head `b4ff0a569482f867888f63fdbd318def6324df15` awaits exact-head CI.
 - Exact-head checks all passed: Python #47777302721, MT5 source validation #47777302771, Registry #47777302709 and Broker Intelligence #47777302725; push Python #47777295918 also passed.
 - No executable source changed after the already-tested EA code revision. The latest changes are documentation and audit alignment.
+
+## PR77 durable-risk hardening addendum — 2026-12-07
+
+- PR77 now includes a local, account/Magic/broker-scoped durable risk snapshot, a versioned record and checksum, temporary-file replacement, and an exclusive common-file lock for cross-chart serialization.
+- Terminal Global Variables are treated as a cache; runtime refresh checks required keys and restores from the durable snapshot after terminal-global expiry.
+- Snapshot restore merges a newer live peak and preserves a same-day loss latch rather than allowing a stale disk copy to lower protection.
+- Missing/corrupt/mismatched durable state fails closed. Legacy unscoped terminal globals are not silently imported. A separate one-time initializer requires an explicit confirmation toggle, exact account/Magic/broker-specific approval phrase, manually reviewed historical peak, and defaults the initial daily lock to ON. Existing snapshots cannot be overwritten by the initializer.
+- The latest source/test head was verified by all four PR checks: Python project checks, MT5 EA source validation, MGX Registry tests and MGX Broker Intelligence tests. The push Python workflow also passed. Subsequent documentation-only updates are subject to fresh exact-head checks; consult PR77's Checks tab for the final revision.
+- No MetaEditor compile, EX5 artifact, Strategy Tester, multi-chart terminal restart test, demo forward test, independent production review or live trading verification has been performed. Local file persistence is not an external backup or anti-rollback anchor.
+- PR77 remains Draft and unmerged pending final diff review and fresh exact-head checks. Live order execution remains disabled by default.
