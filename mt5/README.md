@@ -26,7 +26,7 @@
 
 ## Build and verification
 
-- Latest exact PR head: `197973acb33192c662c7267c62bb331242c697cc` (the latest source-code revision is unchanged from tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; later commits only updated documentation).
+- Latest exact PR head: `0ebd3ccfb3b672082aefb6c3fc82a1628a83f243` (the latest source-code revision is unchanged from tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; later commits only updated documentation).
 - Exact latest-head GitHub checks passed: Python project checks #47776818745, MT5 source validation #47776818740, MGX Registry #47776818725 and MGX Broker Intelligence #47776818719.
 - Source artifact is a ZIP, not a compiled EX5. The artifact digest for the identical EA source revision is `sha256:384fc4a895fb040be23e1d8b05c3bd2573aa4252bbb57a731dcb18ce83e0c658`.
 - Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts by default, requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output, then writes SHA-256 manifests.
