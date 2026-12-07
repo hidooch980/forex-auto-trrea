@@ -146,3 +146,11 @@ The current work closes several source and CI configuration weaknesses but does 
 - Added repository-wide source tests that inspect every workflow for immutable full-SHA action references, disabled checkout credential persistence, absence of `pull_request_target`, and exact-version Python requirements.
 - Added the new test to the MT5 source evidence bundle.
 - These checks improve source-level policy enforcement; package artifact hashes are still not pinned and repository-side protections still require settings-level verification.
+
+
+## Complete EA floating-input and timeframe validation (PR #86)
+
+- Re-audited every `input double` / `input float` declaration in the EA and confirmed each is checked for a finite value in `OnInit`.
+- Added a runtime validation gate requiring `PeriodSeconds(InpSignalTimeframe)>0`, so invalid timeframe enum values cannot reach indicator creation.
+- Added regression tests that automatically enumerate every floating input and require a corresponding finite-value check, preventing future inputs from silently bypassing validation.
+- CI source checks do not replace MetaEditor compilation or terminal parameter-fuzz testing.
