@@ -79,6 +79,26 @@ class Phase3JournalTests(unittest.TestCase):
         self.assertEqual(self.store.count, 1)
         self.assertTrue(self.store.verify())
 
+    def test_concurrent_conflicting_payloads_for_one_idempotency_key_fail_closed(self):
+        def attempt(index):
+            try:
+                event = self.add(
+                    event_id=f"evt-race-{index}",
+                    idempotency_key="shared-race-key",
+                    payload={"candidate": index},
+                )
+                return ("created", event.event_id)
+            except IdempotencyConflict:
+                return ("conflict", None)
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            outcomes = list(executor.map(attempt, range(16)))
+
+        self.assertEqual(sum(kind == "created" for kind, _ in outcomes), 1)
+        self.assertEqual(sum(kind == "conflict" for kind, _ in outcomes), 15)
+        self.assertEqual(self.store.count, 1)
+        self.assertTrue(self.store.verify())
+
     def test_reused_idempotency_key_with_different_payload_is_rejected(self):
         self.add()
         with self.assertRaises(IdempotencyConflict):
