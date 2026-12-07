@@ -47,3 +47,24 @@ This ledger records source-level security work for Stage A (offline/research-onl
 - PR #79: Stage A execution lock; Draft, open, not merged.
 - PR #80: CSV privacy/schema hardening and expanded source tests; Draft, open, stacked on PR #79, not merged.
 - Main remains unchanged by these two PRs.
+
+
+## CI and release workflow hardening (PR #81 / PR #82)
+
+- Primary Python and MT5 source workflows pin checkout, setup-python and upload-artifact to immutable full commit SHAs verified against the official GitHub tag refs.
+- MGX broker-intelligence and registry workflows pin checkout/setup-python and disable persisted checkout credentials.
+- Android workflow removes workflow-wide write permission: debug builds receive `contents: read`; only the tag-gated signed-release job receives `contents: write`.
+- Android workflow pins checkout, setup-java, Gradle setup (dereferenced from the signed v4.4.3 annotated tag), upload-artifact and release publication actions to full commit SHAs.
+- All reviewed checkout steps set `persist-credentials: false`.
+
+### Remaining CI/release blockers
+
+- Python package installation still resolves unpinned package versions; no hash-locked, fully reproducible Python dependency lock has been established.
+- Android release depends on repository tag protection / restricted tag creation. This must be configured and verified in repository settings; a workflow cannot prove that only authorized maintainers can create release tags.
+- Android Gradle plugin and Kotlin versions are declared, but a full dependency verification/lock and Gradle distribution checksum policy has not been independently completed.
+- The Android debug build workflow is currently being exercised by PR #82; no build success is claimed until the job completes.
+- PR #81 and PR #82 remain Draft and unmerged. PR #80 and PR #79 also remain Draft and unmerged. Main is not changed by these stacked security branches.
+
+## Security assurance boundary
+
+The current work closes several source and CI configuration weaknesses but does not establish a production security certification. In particular, a non-cryptographic checksum is not an authenticity control; local files remain subject to host compromise; anti-rollback is not anchored outside the terminal; and the MQL5 file locking/recovery semantics still require real-terminal testing.
