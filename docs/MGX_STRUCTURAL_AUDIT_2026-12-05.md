@@ -306,3 +306,43 @@ These are deterministic unit tests; they are not proof of provider clock correct
 - Exact-head CI is source/unit-test evidence only. MetaEditor EX5 compilation, MT5 Strategy Tester, demo forward validation, terminal restart/recovery and independent release sign-off remain local gates.
 
 **Progress accounting remains unchanged:** overall 83%; operational readiness 12%. The merged source-level improvements do not justify increasing operational readiness or claiming production verification.
+
+
+
+---
+
+## 12. Follow-up audit — operational acceptance and CI/package hardening (PR #147–#149)
+
+**Current main commit after these merges:** `d30b3b31b68c714764e52d4677c1057b66e2ce90`  
+**Operating profile unchanged:** local Windows + MT5, GitHub source/CI, $0/month, no hosting, no paid provider, no remote scheduler, no live-order activation.
+
+### Merged changes and exact-head CI evidence
+
+| PR | Result | Change | Exact-head CI |
+|---|---|---|---|
+| #147 | Merged | Added local operational acceptance record covering source identity, Control Center, four-file MetaEditor compile, Strategy Tester, demo, backup/recovery and independent risk/security review | Run `47945250832` — success, 97 steps |
+| #148 | Merged | Geometry score input hardening: ScoreEvidence type and penalties are validated before missing-evidence return; malformed penalty regression cases added | Run `47945517480` — success, 97 steps |
+| #149 | Merged | Python CI source-verification ZIP now includes both MT5 Experts, both risk-state scripts, risk-state threat model and corresponding reset/initializer/compile/release-scope tests | Run `47945596923` — success, 97 steps |
+
+### Additional review findings
+
+- PR #148 closes a fail-open validation gap in the descriptive geometry scoring helper: malformed penalties could previously bypass validation when another score dimension was missing. The score remains research-only and does not become a probability or execution instruction.
+- PR #149 aligns the Python CI source artifact with the dedicated MT5 source package. The package now includes the drawdown-reset utility and its safety contract evidence; this is source packaging, not an EX5 build.
+- PR #147 is an operator evidence template only. Its checkboxes are not proof that local commissioning has occurred.
+- PR #142 was closed without merge because its audit snapshot was stale and superseded by later canonical audit addenda. No source implementation was lost.
+
+### Verification boundary and remaining blockers
+
+Exact-head Python CI passed for all three PRs. This is not a verified post-merge mainline push result, and it does not compile MQL5 or execute MT5.
+
+Still not performed and therefore not accepted:
+1. Local Windows Control Center commissioning and secure first-admin bootstrap.
+2. MetaEditor compile of all four MQL5 files with zero errors and reviewed warnings.
+3. MT5 Strategy Tester on supported broker specifications, including realistic costs, fills, partial fills, concurrency, restart and rollover.
+4. Demo forward run and evidence-backed collector/importer operation.
+5. Local backup/restore and terminal crash/restart recovery drill.
+6. Independent risk/security sign-off.
+
+The local collector remains Forex-only and Market-Watch dependent. News has no verified live provider; news-dependent decisions must remain WAIT / unavailable. Full Fibonacci, channels, order blocks, FVG, complete retest/failure lifecycle, renderer and full strategy wiring remain incomplete. Local mode is not 24/7.
+
+**Progress accounting remains unchanged:** overall **83%**; operational readiness **12%**. The merged code/documentation changes improve source correctness and acceptance evidence, but do not satisfy the external/local operational gates. Stage A execution remains locked; no live orders are enabled.
