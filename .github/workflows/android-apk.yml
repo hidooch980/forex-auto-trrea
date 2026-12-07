@@ -84,12 +84,18 @@ jobs:
           STORE_PASSWORD: ${{ secrets.MGX_RELEASE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.MGX_RELEASE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.MGX_RELEASE_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.MGX_RELEASE_CERT_SHA256 }}
         run: |
           set -euo pipefail
           test -n "$KEYSTORE_B64" || (echo "Missing mgx-production-release environment secret MGX_RELEASE_KEYSTORE_BASE64" && exit 1)
           test -n "$STORE_PASSWORD" || (echo "Missing mgx-production-release environment secret MGX_RELEASE_KEYSTORE_PASSWORD" && exit 1)
           test -n "$KEY_ALIAS" || (echo "Missing mgx-production-release environment secret MGX_RELEASE_KEY_ALIAS" && exit 1)
           test -n "$KEY_PASSWORD" || (echo "Missing mgx-production-release environment secret MGX_RELEASE_KEY_PASSWORD" && exit 1)
+          EXPECTED_CERT_SHA256="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9A-F]{64}$ ]] || {
+            echo "Missing or invalid mgx-production-release environment variable MGX_RELEASE_CERT_SHA256"
+            exit 1
+          }
       - name: Prepare signing key
         env:
           KEYSTORE_B64: ${{ secrets.MGX_RELEASE_KEYSTORE_BASE64 }}
@@ -105,13 +111,27 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MGX_RELEASE_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.MGX_RELEASE_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.MGX_RELEASE_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.MGX_RELEASE_CERT_SHA256 }}
         run: |
           set -euo pipefail
           VERSION="${RELEASE_VERSION#v}"
           VERSION_CODE="$(git rev-list --count HEAD)"
           gradle --no-daemon -p android :app:assembleRelease -PappVersionName="$VERSION" -PappVersionCode="$VERSION_CODE"
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "${ANDROID_HOME:?}" -type f -name apksigner -perm -u+x | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1)"
+          printf '%s\\n' "$VERIFY_OUTPUT"
+          ACTUAL_CERT_SHA256="$(printf '%s\\n' "$VERIFY_OUTPUT" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}' | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          EXPECTED_CERT_SHA256="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+          test "${#ACTUAL_CERT_SHA256}" -eq 64
+          test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256" || {
+            echo "APK signer certificate fingerprint does not match the protected environment value"
+            exit 1
+          }
           mkdir -p release
-          cp android/app/build/outputs/apk/release/app-release.apk release/forex-ai-release.apk
+          cp "$APK" release/forex-ai-release.apk
           sha256sum release/forex-ai-release.apk > release/forex-ai-release.apk.sha256
       - name: Remove temporary signing key
         if: always()
