@@ -182,3 +182,11 @@ The current work closes several source and CI configuration weaknesses but does 
 
 - Midpoint derivation now uses `bid + (ask - bid) / 2` rather than `(bid + ask) / 2`. This avoids intermediate overflow when both source quotes are finite but their sum exceeds the floating-point range.
 - Added a regression test with very large finite bid/ask values to assert the derived midpoint remains finite and correct.
+
+
+## Corrupt live risk-cache restore hardening (PR #86 follow-up)
+
+- Snapshot restoration now refuses to restore when a present live peak is non-finite or non-positive, or when a live day marker is non-finite, non-integral or outside the supported date range.
+- A present live day-equity value must be finite and positive before it can replace the durable snapshot value.
+- A missing or malformed daily-lock cache is interpreted conservatively as locked; a malformed lock can never be interpreted as an unlocked state during snapshot reconciliation.
+- Added source-contract regression tests for corrupt peak/day/equity/lock cache values. Terminal-level fault injection and restart testing remain outstanding.
