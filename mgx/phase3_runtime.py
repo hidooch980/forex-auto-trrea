@@ -88,14 +88,19 @@ class Phase3Journal:
         self.path = str(path)
         if self.path == ":memory:":
             raise Phase3StoreError("use a file-backed SQLite journal so connections share durable state")
-        Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+        resolved_path = Path(self.path).expanduser().resolve()
+        resolved_path.parent.mkdir(parents=True, exist_ok=True)
+        # Create only during initialization; normal connections must never
+        # silently recreate a missing journal as an empty database.
+        resolved_path.touch(exist_ok=True)
         if timeout_seconds <= 0:
             raise Phase3StoreError("timeout_seconds must be positive")
         self.timeout_seconds = float(timeout_seconds)
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=self.timeout_seconds,
+        database_uri = f"{Path(self.path).expanduser().resolve().as_uri()}?mode=rw"
+        conn = sqlite3.connect(database_uri, uri=True, timeout=self.timeout_seconds,
                                isolation_level=None)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
@@ -242,8 +247,11 @@ class Phase3Journal:
     def verify(self) -> bool:
         previous = GENESIS_HASH
         expected_sequence = 1
-        with closing(self._connect()) as conn:
-            rows = conn.execute("SELECT * FROM mgx_events ORDER BY sequence").fetchall()
+        try:
+            with closing(self._connect()) as conn:
+                rows = conn.execute("SELECT * FROM mgx_events ORDER BY sequence").fetchall()
+        except sqlite3.Error:
+            return False
         for row in rows:
             try:
                 event = self._from_row(row)
