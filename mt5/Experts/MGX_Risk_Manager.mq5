@@ -572,16 +572,16 @@ void LoadRiskState()
    dailyLockKey=StateKey("DAILY_LOCK");
    dayRolloverLockKey=StateKey("DAY_ROLLOVER_LOCK");
    string entryLockKey=StateKey("ENTRY_LOCK");
+   if(!GlobalVariableCheck(entryLockKey) && GlobalVariableSet(entryLockKey,0.0)==0)
+      stateHealthy=false;
+   if(!GlobalVariableCheck(pauseKey) && GlobalVariableSet(pauseKey,1.0)==0)
+      stateHealthy=false; // fail-safe: all charts start paused
    if(brokerNow<=0)
      {
       dailyStateHealthy=false;
       AuditEvent("BROKER_TIME_UNAVAILABLE","Risk state initialization blocked until valid broker server time is available");
       return;
      }
-   if(!GlobalVariableCheck(entryLockKey) && GlobalVariableSet(entryLockKey,0.0)==0)
-      stateHealthy=false;
-   if(!GlobalVariableCheck(pauseKey) && GlobalVariableSet(pauseKey,1.0)==0)
-      stateHealthy=false; // fail-safe: all charts start paused
 
    if(StringLen(AccountInfoString(ACCOUNT_SERVER))==0 || !LoadOrMigrateRiskSnapshot())
      {
