@@ -55,3 +55,11 @@ This ledger records source-level security work for Stage A (offline/research-onl
 - PR #90: immutable action pins and checkout credential hardening merged as `7a0fdbba300f655fb0e6a791c1ddf4bad5d9985c`; Python, Registry, Broker Intelligence and MT5 source validation passed.
 - PR #91: Android release-environment, Python dependency pinning, Dependabot and MT5 risk-lock/input hardening remain Draft; exact-head Python (751 tests plus 99 MT5 source tests), Registry, Broker Intelligence and Android Debug APK checks passed. Signed release was skipped as intended.
 - PR #91 is not merged because repository environment reviewers, release secrets/fingerprint, and tag protections remain unverified. These source controls are not a substitute for compiled terminal and demo validation.
+
+## PR #91 security hardening carried forward to v4
+
+- Android release workflow: debug/release permissions are separated; stable annotated SemVer tags must be reachable from main; signing secrets are environment-scoped and signer certificate SHA-256 must match the protected environment value. Missing configuration fails closed.
+- CI: Python dependencies are pinned to exact versions and installed binary-only; this is not a hash-verified `--require-hashes` lock. Dependabot checks pip, Actions and Gradle without auto-merge.
+- MT5 risk state: durable snapshot recovery validates identity and risk inputs; corrupt or incomplete lock state fails closed; daily-lock state without a day marker remains latched until validated rollover. Local checksum is non-cryptographic and does not provide authenticity or anti-rollback.
+- Regression coverage added for release workflow controls, supply-chain pins, risk lock recovery and market-data validation. The predecessor branch passed exact-head Python CI; this v4 branch requires fresh exact-head checks.
+- This ledger does not claim that GitHub environment secrets/reviewers, tag rulesets, branch protection, Gradle verification, MetaEditor compilation, terminal runtime tests, Strategy Tester, broker demo, or independent security review are complete.
