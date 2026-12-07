@@ -723,9 +723,14 @@ bool PlaceEntry(bool isBuy,double atr)
 
    // Re-check shared account limits while holding the cross-chart mutex.
    int tradesToday=CountTodayEntries();
-   bool allowed=stateHealthy && tradesToday>=0 &&
+   // Re-check the shared account-wide daily lock under the entry mutex.
+   // Another chart may latch it after this instance's previous OnTick refresh.
+   bool sharedDailyUnlocked=GlobalVariableCheck(dailyLockKey) &&
+                            GlobalVariableGet(dailyLockKey)<0.5;
+   bool allowed=stateHealthy && dailyStateHealthy && tradesToday>=0 &&
                 GlobalVariableCheck(pauseKey) && GlobalVariableGet(pauseKey)<0.5 &&
-                runtimeEnabled && InpStartEnabled && InpAllowNewEntries && !dailyLock &&
+                sharedDailyUnlocked && runtimeEnabled &&
+                InpStartEnabled && InpAllowNewEntries &&
                 AggregateOpenRiskAllowed(0.0) &&
                 CountOwnPositions()<InpMaxPositionsPerSymbol &&
                 CountAccountPositions()<InpMaxTotalPositions &&
