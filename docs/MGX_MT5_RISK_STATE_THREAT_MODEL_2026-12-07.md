@@ -1,0 +1,49 @@
+# MGX MT5 Risk-State Durability and Threat Model
+
+Date: 2026-12-07
+Scope: `mt5/Experts/MGX_Risk_Manager.mq5` and `mt5/Scripts/MGX_Initialize_Risk_State.mq5`.
+
+## Current design and verified source properties
+
+- Risk snapshots are local files in MT5 `FILE_COMMON`, scoped by account login, Magic Number, broker server and account currency.
+- The serialized record contains a format marker, scope fields, broker-server day, day-start equity, peak equity, daily-lock bit and a checksum.
+- The reader rejects missing/unreadable/oversized files, wrong format or scope, extra fields, checksum mismatch, invalid date/equity/peak values and invalid lock values.
+- Snapshot writes use a temporary file, `FileFlush`, close, then `FileMove`; a lock file is opened without share flags around read/merge/write operations.
+- The initializer requires an explicit confirmation flag and an exact account/Magic-scoped approval phrase. It refuses to overwrite an existing state file.
+- Existing state is not silently reconstructed from unscoped legacy terminal globals. If state cannot be loaded, the EA's risk-state health gates are intended to block new entries.
+- No remote endpoint or network bridge is part of this local risk-state path. Stage A execution remains compile-time locked.
+
+## Security guarantees that must not be overstated
+
+1. **The checksum is not cryptographic authentication.** `RiskStateChecksum` is a small non-cryptographic rolling checksum. It can detect many accidental corruptions, but it does not prevent an attacker who can edit the file from changing the state and recomputing the checksum.
+2. **There is no trusted anti-rollback anchor.** A previous, internally valid snapshot can be restored. The local file and terminal Global Variables do not provide an independent monotonic counter or trusted hardware root.
+3. **Account scoping is not authentication.** Account login, Magic Number, server and currency reduce accidental cross-scope reuse; they do not prove the broker identity or protect a compromised terminal.
+4. **Atomicity and durability are not yet proven on MetaTrader.** The source uses a temp-file/flush/rename pattern and an exclusive file handle, but actual crash consistency, lock contention, terminal restart and filesystem behavior have not been tested in a live MT5 terminal on supported operating systems.
+5. **The risk snapshot is not a complete position ledger.** Initial per-position R baselines are stored separately in terminal Global Variables. Their lifecycle, expiry and recovery need separate testing; do not infer that the snapshot file alone restores all position-management state.
+6. **A valid local state can still be stale.** There is no broker statement reconciliation or independent trusted equity source in this offline Stage A design.
+
+## Required fail-closed behavior
+
+- Missing, corrupt, malformed, wrong-scope, unreadable or out-of-range state must not be treated as a fresh account.
+- A missing day marker with an existing lock marker must preserve the lock until a validated rollover.
+- A same-day older snapshot must not lower a known higher peak or clear a daily loss lock.
+- A timestamp/day regression must not silently reset peak equity or daily loss state.
+- Any lock acquisition or persistence failure must keep new-entry permission disabled.
+- Manual bootstrap is a controlled state-creation operation, not a recovery shortcut. Historical peak equity must be independently checked by the operator.
+
+## Work required before production claims
+
+P0:
+- Add a cryptographic integrity format (for accidental corruption and stronger tamper evidence) with explicit format versioning; do not call an unkeyed hash authentication.
+- Design anti-rollback using a genuinely independent trusted anchor. If no such anchor is approved and available, document that malicious rollback cannot be prevented offline.
+- Exercise two-chart lock contention, forced termination during write, disk-full/read-only failures, corrupt/truncated/extra-field files, restored older snapshots, broker-day rollover and terminal restart in MetaTrader 5.
+- Test recovery and cleanup of per-position Global Variables separately from the account risk snapshot.
+
+P1:
+- Verify broker-server date semantics and daylight-saving transitions against target brokers.
+- Add an operator-visible diagnostic that distinguishes missing, corrupt, stale and locked states without weakening fail-closed behavior.
+- Obtain independent review of the MT5 persistence threat model.
+
+## Release boundary
+
+This document is a source audit and test plan, not proof of terminal-level behavior. No live trading, broker execution, external account-data transmission, signed release or production readiness is authorized by this audit.
