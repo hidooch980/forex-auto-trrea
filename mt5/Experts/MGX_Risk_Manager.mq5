@@ -994,22 +994,45 @@ bool ReadValue(int handle,int buffer,int shift,double &value)
 //+------------------------------------------------------------------+
 double NormalizePrice(double price)
   {
+   if(!MathIsValidNumber(price) || price<=0.0)
+      return(0.0);
    int digits=(int)SymbolInfoInteger(_Symbol,SYMBOL_DIGITS);
+   if(digits<0 || digits>8)
+      return(0.0);
    double tickSize=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_SIZE);
-   if(tickSize>0.0)
-      price=MathRound(price/tickSize)*tickSize;
-   return(NormalizeDouble(price,digits));
+   if(!MathIsValidNumber(tickSize))
+      return(0.0);
+   if(tickSize<=0.0)
+      tickSize=_Point;
+   if(!MathIsValidNumber(tickSize) || tickSize<=0.0)
+      return(0.0);
+   double normalized=MathRound(price/tickSize)*tickSize;
+   if(!MathIsValidNumber(normalized) || normalized<=0.0)
+      return(0.0);
+   normalized=NormalizeDouble(normalized,digits);
+   if(!MathIsValidNumber(normalized) || normalized<=0.0)
+      return(0.0);
+   return(normalized);
   }
 //+------------------------------------------------------------------+
 double NormalizeVolume(double volume)
   {
    double minVol=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN);
-   double maxVol=MathMin(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX),InpMaxLots);
+   double rawMaxVol=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX);
    double step=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP);
-   if(step<=0.0 || maxVol<minVol)
+   if(!MathIsValidNumber(volume) || volume<=0.0 ||
+      !MathIsValidNumber(minVol) || minVol<=0.0 ||
+      !MathIsValidNumber(rawMaxVol) || rawMaxVol<=0.0 ||
+      !MathIsValidNumber(InpMaxLots) || InpMaxLots<=0.0 ||
+      !MathIsValidNumber(step) || step<=0.0)
+      return(0.0);
+   double maxVol=MathMin(rawMaxVol,InpMaxLots);
+   if(!MathIsValidNumber(maxVol) || maxVol<minVol)
       return(0.0);
    volume=MathMin(volume,maxVol);
    volume=MathFloor(volume/step+1e-8)*step;
+   if(!MathIsValidNumber(volume) || volume<=0.0)
+      return(0.0);
    // Derive decimal precision from the broker's actual volume step.
    // Fixed 2-4 digit rounding can create invalid lots for finer steps.
    int precision=0;
@@ -1017,10 +1040,12 @@ double NormalizeVolume(double volume)
    while(precision<8 && MathAbs(scaledStep-MathRound(scaledStep))>1e-8)
      {
       scaledStep*=10.0;
+      if(!MathIsValidNumber(scaledStep))
+         return(0.0);
       precision++;
      }
    volume=NormalizeDouble(volume,precision);
-   if(volume<minVol)
+   if(!MathIsValidNumber(volume) || volume<minVol || volume>maxVol)
       return(0.0);
    return(volume);
   }
@@ -1030,27 +1055,33 @@ double CalculateLots(bool isBuy,double entryPrice,double stopPrice)
    if(InpLotMode==MGX_LOT_FIXED)
       return(NormalizeVolume(InpFixedLots));
 
-   if(InpRiskPercent<=0.0 || entryPrice<=0.0 || stopPrice<=0.0)
+   if(!MathIsValidNumber(InpRiskPercent) || InpRiskPercent<=0.0 ||
+      !MathIsValidNumber(entryPrice) || entryPrice<=0.0 ||
+      !MathIsValidNumber(stopPrice) || stopPrice<=0.0)
       return(0.0);
 
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
-   if(equity<=0.0)
+   if(!MathIsValidNumber(equity) || equity<=0.0)
       return(0.0);
    double riskCash=equity*InpRiskPercent/100.0;
+   if(!MathIsValidNumber(riskCash) || riskCash<=0.0)
+      return(0.0);
 
    // Use broker-calculated P/L in account currency, not an assumed tick-value
-   // conversion. A failed calculation must block the order.
+   // conversion. A failed or non-finite calculation must block the order.
    ENUM_ORDER_TYPE orderType=isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
    double lossForOneLot=0.0;
-   if(!OrderCalcProfit(orderType,_Symbol,1.0,entryPrice,stopPrice,lossForOneLot))
+   if(!OrderCalcProfit(orderType,_Symbol,1.0,entryPrice,stopPrice,lossForOneLot) ||
+      !MathIsValidNumber(lossForOneLot))
       return(0.0);
    double lossPerLot=MathAbs(lossForOneLot);
    if(!MathIsValidNumber(lossPerLot) || lossPerLot<=0.0)
       return(0.0);
-
-   return(NormalizeVolume(riskCash/lossPerLot));
+   double requestedLots=riskCash/lossPerLot;
+   if(!MathIsValidNumber(requestedLots) || requestedLots<=0.0)
+      return(0.0);
+   return(NormalizeVolume(requestedLots));
   }
-//+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
 bool SessionAllowed()
   {
@@ -1162,16 +1193,22 @@ bool AggregateOpenRiskAllowed(double additionalRiskCash)
 //+------------------------------------------------------------------+
 bool FreeMarginAllowed(ENUM_ORDER_TYPE orderType,double lots,double price)
   {
+   if(!MathIsValidNumber(lots) || lots<=0.0 ||
+      !MathIsValidNumber(price) || price<=0.0)
+      return(false);
    double required=0.0;
    if(!OrderCalcMargin(orderType,_Symbol,lots,price,required))
       return(false);
    double freeMargin=AccountInfoDouble(ACCOUNT_MARGIN_FREE);
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
-   if(equity<=0.0)
+   if(!MathIsValidNumber(required) || required<0.0 ||
+      !MathIsValidNumber(freeMargin) || freeMargin<0.0 ||
+      !MathIsValidNumber(equity) || equity<=0.0)
       return(false);
-   if(freeMargin-required < equity*InpMinFreeMarginPercent/100.0)
+   double requiredReserve=equity*InpMinFreeMarginPercent/100.0;
+   if(!MathIsValidNumber(requiredReserve) || requiredReserve<0.0)
       return(false);
-   return(true);
+   return(freeMargin-required>=requiredReserve);
   }
 //+------------------------------------------------------------------+
 bool GetSignal(bool &buySignal,bool &sellSignal,double &atrValue)
@@ -1222,12 +1259,24 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
    double spreadDistance=tick.ask-tick.bid;
    double minStop=MathMax((double)InpMinStopPoints*_Point,
                           (double)MathMax(stopsLevel,freezeLevel)*_Point+spreadDistance);
+   if(!MathIsValidNumber(atr) || atr<=0.0)
+     {
+      AuditEvent("ATR_INVALID","Non-finite or non-positive ATR at order-send boundary");
+      return(false);
+     }
    double stopDistance=MathMax(atr*InpATRStopMultiplier,minStop);
+   if(!MathIsValidNumber(stopDistance) || stopDistance<=0.0)
+      return(false);
    double entry=isBuy ? tick.ask : tick.bid;
    double sl=isBuy ? entry-stopDistance : entry+stopDistance;
    double tp=isBuy ? entry+stopDistance*InpRewardRiskRatio : entry-stopDistance*InpRewardRiskRatio;
    sl=NormalizePrice(sl);
    tp=NormalizePrice(tp);
+   if(!MathIsValidNumber(sl) || !MathIsValidNumber(tp) || sl<=0.0 || tp<=0.0)
+     {
+      AuditEvent("NORMALIZED_PRICE_INVALID","Invalid normalized SL/TP; order rejected");
+      return(false);
+     }
    double brokerMinDistance=(double)MathMax(stopsLevel,freezeLevel)*_Point;
    if((isBuy && ((tick.bid-sl)<brokerMinDistance || (tp-tick.bid)<brokerMinDistance)) ||
       (!isBuy && ((sl-tick.ask)<brokerMinDistance || (tick.ask-tp)<brokerMinDistance)))
