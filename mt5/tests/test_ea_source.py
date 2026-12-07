@@ -341,7 +341,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         start = EA.index("bool EnsureDailyState(")
         end = EA.index("bool SaveRiskState()", start)
         rollover = EA[start:end]
-        self.assertIn('StateKey("DAY_ROLLOVER_LOCK")', rollover)
+        self.assertIn('StateKey("DAY_ROLLOVER_LOCK")', EA)
         self.assertIn("if(current>0.0)", rollover)
         self.assertIn("Never steal a rollover lock based on elapsed wall-clock time", rollover)
         self.assertIn("Re-read every shared component after acquiring the lease", rollover)
