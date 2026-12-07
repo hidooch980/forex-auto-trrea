@@ -131,6 +131,20 @@ class StrategySelectorTests(unittest.TestCase):
                 as_of_utc=NOW, available_risk_pct=1.0,
             )
 
+    def test_risk_percentages_are_bounded(self):
+        item = candidate("mean_reversion", "a" * 64, risk=101.0)
+        result = select_strategy_for_review(
+            (item,), instrument_id="EURUSD", regime_id="TREND",
+            as_of_utc=NOW, available_risk_pct=100.0,
+        )
+        reasons = dict(result.rejected_candidates)[item.strategy_id + ":" + item.version_hash]
+        self.assertIn("required_risk_pct_over_100", reasons)
+        with self.assertRaisesRegex(StrategySelectorError, "available_risk_pct_over_100"):
+            select_strategy_for_review(
+                (item,), instrument_id="EURUSD", regime_id="TREND",
+                as_of_utc=NOW, available_risk_pct=101.0,
+            )
+
     def test_zero_risk_budget_returns_no_candidate(self):
         item = candidate("mean_reversion", "a" * 64)
         result = select_strategy_for_review(
