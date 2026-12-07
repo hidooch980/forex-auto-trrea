@@ -89,7 +89,7 @@ class MarketBoardSQLiteIntegrationTests(unittest.TestCase):
         as_of = "2026-12-05T10:00:00Z"
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "mgx.sqlite3"
-            store = MGXIntegratedStore.create_new(database)
+            store = MGXIntegratedStore(database)
             contract = SourceContract(
                 source_id="ohlc-feed",
                 provider_name="Reviewed OHLC Fixture",
