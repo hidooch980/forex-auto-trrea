@@ -55,6 +55,17 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
 
+
+### Local live quote reports (new, research-only)
+
+- Report engine: `mgx/live_reports.py`; tests: `mgx/tests/test_live_reports.py`.
+- One-shot CLI: `python -m mgx.live_report_cli --journal <local-mgx.sqlite> --max-age-seconds 30`.
+- Local polling watcher: `python -m mgx.live_report_watch --csv <MT5-collector.csv> --journal <local-mgx.sqlite> --report <live-report.json> --checkpoint <live-report-checkpoint.json> --poll-seconds 2`.
+- Authenticated Control Center endpoint: `GET /api/mgx/live-report?max_age_seconds=30`.
+- The report exposes per-symbol Bid/Ask, derived mid, spread, source/receive timestamps, age, freshness and rejected-event counts. It reports `NO_FRESH_QUOTES` when no quote is fresh.
+- A quote snapshot is not OHLC history: trend, support/resistance, chart lines, candle patterns, live news and account risk remain `NOT_ASSESSED` / unavailable until validated inputs exist. `trade_signal` is always `NO_TRADE`; `execution_allowed=false`.
+- The watcher is a local Windows process, not a cloud service. It reads the shared local collector CSV only after its size is stable across polls, uses a local checkpoint, and stops safely if the CSV shrinks/rotates unexpectedly. Protect its output/checkpoint as local operational data.
+
 - [MGX structural audit and release readiness](docs/MGX_STRUCTURAL_AUDIT_2026-12-05.md): canonical component map, PR reconciliation, CI evidence, operational blockers and release gates.
 
 ## MGX Global Financial Intelligence & Market Awareness Center (GFIMAC)

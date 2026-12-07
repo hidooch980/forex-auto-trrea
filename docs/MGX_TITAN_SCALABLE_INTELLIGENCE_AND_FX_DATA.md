@@ -95,6 +95,16 @@ The first implementation path is a read-only MQL5 collector attached to the user
 
 The importer is an explicit local CLI: `python -m mgx.import_mt5_quotes --csv <collector.csv> --journal <mgx.sqlite> --after-line <checkpoint>`. It prints the next data-row checkpoint; the caller must persist that checkpoint and schedule/invoke the command locally if repeated ingestion is desired. GitHub Actions is not a continuous market-data daemon and should only run tests/builds.
 
+
+### 2.3.1 Local live quote report refresh
+
+The repository now includes a read-only local reporting path:
+`MGX_TITAN_FX_Collector → shared local CSV → mgx.live_report_watch → validated Phase 3 journal → mgx.live_reports → authenticated Control Center /api/mgx/live-report`.
+
+The watcher uses a local checkpoint and waits for a stable CSV file size across polling intervals before importing appended rows. It stops if the CSV shrinks or is rotated unexpectedly. The report shows latest per-symbol Bid/Ask, spread, source/receive time, freshness, and rejected-event counts. It never labels a stale quote as live.
+
+**Strict coverage boundary:** this is a latest-quote status report, not candle history. Trend, support/resistance, chart lines, Fibonacci, order blocks, FVG, volatility-by-timeframe, news impact and account-specific risk remain unavailable or WAIT until their required timestamped data and validated analysis modules are connected. The endpoint always returns `execution_allowed=false` and `trade_signal=NO_TRADE`. The watcher is local, manually started, and not a 24/7 service.
+
 ### 2.4 Optional external providers
 Provider adapters may be designed behind the same contract, but must remain disabled until the Owner explicitly approves provider, plan, licensing, privacy, credentials and any cost. A provider's “real-time” label does not guarantee every tick or a consolidated FX market.
 

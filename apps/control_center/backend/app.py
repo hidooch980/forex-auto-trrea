@@ -1,6 +1,7 @@
 import os
 import json
 import sys
+from datetime import datetime, timezone
 from dataclasses import asdict
 from typing import Any
 from pathlib import Path
@@ -13,6 +14,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from . import auth
 from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, IdempotencyConflict
+from mgx.live_reports import build_live_market_report
 from mgx.integrated_store import MGXIntegratedStore, IntegratedStoreError
 from mgx.gfimac import CostClass, DataRecord, DataStatus, SourceContract, SourceStatus, GFIMACError
 from mgx.provider_adapter import ProviderAdapterError, ProviderBatch, ProviderRequest
@@ -275,6 +277,23 @@ if os.getenv("MGX_BOOTSTRAP_EMPTY_STORE", "").strip().lower() == "true" and not 
 else:
     MGX_STORE = MGXIntegratedStore(_mgx_path)
 MGX_JOURNAL = MGX_STORE.phase3
+
+
+@app.get("/api/mgx/live-report")
+def mgx_live_report(request: Request, max_age_seconds: int = 30):
+    """Return a local MT5 quote snapshot; no remote provider or execution."""
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        return build_live_market_report(
+            MGX_JOURNAL,
+            now_utc=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            max_age_seconds=max_age_seconds,
+        )
+    except (ValueError, Phase3StoreError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Local market report unavailable; verify journal integrity and collector ingestion.",
+        ) from exc
 
 
 @app.get("/api/mgx/integrity")
