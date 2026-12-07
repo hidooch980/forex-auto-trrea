@@ -154,3 +154,11 @@ The current work closes several source and CI configuration weaknesses but does 
 - Added a runtime validation gate requiring `PeriodSeconds(InpSignalTimeframe)>0`, so invalid timeframe enum values cannot reach indicator creation.
 - Added regression tests that automatically enumerate every floating input and require a corresponding finite-value check, preventing future inputs from silently bypassing validation.
 - CI source checks do not replace MetaEditor compilation or terminal parameter-fuzz testing.
+
+
+## Rejected MT5 row metadata minimization (PR #86)
+
+- Final review found that rejected-row payloads still retained raw source, broker-server and symbol values even though the full raw row had been removed.
+- Rejected events now persist only the validation reason and row digest; their subject is the fixed constant `MT5_TERMINAL:REJECTED`, never attacker-controlled row text.
+- Regression test injects untrusted source/server/symbol values and asserts none are retained in the event payload or subject.
+- The row digest remains a one-way identifier, not anonymization; it may still permit correlation of repeated identical input rows.
