@@ -123,3 +123,10 @@ The current work closes several source and CI configuration weaknesses but does 
 
 - Account-entry and daily-rollover locks no longer use automatic time-based takeover. This prevents a delayed or paused chart from resuming after another chart has stolen its lock.
 - A non-zero stale lock can block activity until an operator verifies account state and performs controlled recovery. This is intentional fail-closed behavior, not an automatic recovery feature.
+
+
+## Durable risk-state identity scope correction (PR #86)
+
+- Risk snapshot identity now includes account currency in addition to account login, Magic Number and broker server.
+- The EA and one-time initializer use the identical scope-hash algorithm; a regression test checks both implementations remain byte-for-byte identical.
+- This intentionally changes the risk-state filename scope. Any pre-existing snapshot created under the older identity will not be silently adopted; it must be reviewed and reinitialized through the explicit, confirmed initializer using a verified historical peak.
