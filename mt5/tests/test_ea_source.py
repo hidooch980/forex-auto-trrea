@@ -107,6 +107,13 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertNotIn("RISK_BASELINE_RECOVERED", EA)
         self.assertIn("GlobalVariableGet(riskKey)<=0.0", EA)
 
+    def test_position_modify_and_close_require_broker_retcode_confirmation(self):
+        self.assertIn("modifyRetcode!=TRADE_RETCODE_DONE", EA)
+        self.assertIn("SL_MODIFY_NOT_CONFIRMED", EA)
+        self.assertIn("closeRetcode!=TRADE_RETCODE_DONE", EA)
+        self.assertIn("POSITION_CLOSE_NOT_CONFIRMED", EA)
+        self.assertIn("POSITION_CLOSE_REQUEST_ACCEPTED", EA)
+
     def test_position_close_requires_timed_second_confirmation(self):
         self.assertIn('CONFIRM CLOSE (10s)', EA)
         self.assertIn('CLOSE_CONFIRM_REQUIRED', EA)
