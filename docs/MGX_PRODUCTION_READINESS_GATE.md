@@ -1,6 +1,6 @@
 # MGX Production Readiness Gate
 
-**Status:** Source and CI verified at code baseline `9615587be5c518bf530343cd4a21644ad30fe42c`; external operational gates remain blocked.  
+**Status:** Source and CI verified at code baseline `f0c0dddead52586249b8622e371119165abbcc0b`; external operational gates remain blocked.  
 **Purpose:** Prevent operational gaps from being represented as production-ready.
 
 ## Required external gates

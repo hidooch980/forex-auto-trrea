@@ -4,7 +4,7 @@
 
 This audit covers the repository-level Control Center authentication boundary and MGX durable-store initialization. It does not certify a deployed service or an external identity provider.
 
-Verified code baseline: `9615587be5c518bf530343cd4a21644ad30fe42c`.
+Verified code baseline: `f0c0dddead52586249b8622e371119165abbcc0b`.
 
 CI evidence on that exact baseline:
 - Python checks: success.

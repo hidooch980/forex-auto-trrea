@@ -1,0 +1,80 @@
+# MGX Completion Audit — 2026-12-07
+
+## Verified repository state
+
+- Repository: `hidooch980/forex-auto-trrea`
+- Working branch: `mgx/unified-research-pipeline-and-audit-v1`
+- Audited code baseline: `f0c0dddead52586249b8622e371119165abbcc0b`
+- PR66: Draft, open, not merged; GitHub reports mergeable.
+- Compared with main: diverged; 404 commits ahead, 2 commits behind, 99 changed files. The compare API's commit listing is capped, so 404 is the authoritative ahead count, not the number of commits displayed.
+- Open pull requests in the repository: 52. This is not a completion measure. The PR graph still has independent branches that require deliberate reconciliation.
+
+## Work completed and verified in this pass
+
+### 1. Durable persistence and startup
+
+- Normal Phase 3 and source-registry constructors now open existing databases only.
+- New database bootstrap uses exclusive file creation; an existing file cannot be silently reinitialized through the normal constructor.
+- The integrated store explicitly initializes both append-only journals in one newly created database.
+- Schema and append-only trigger checks remain mandatory at open.
+- Phase 3 timeout configuration rejects booleans, strings, zero, negative, NaN and infinity.
+- Regression tests cover missing database after restart, zero-byte files, missing mandatory schema, existing-file preservation and exclusive bootstrap.
+- Existing WAL checkpoint, SQLite integrity and idempotent concurrent-write tests remain in the CI suite.
+
+### 2. Authentication and API authorization
+
+- Password hashing, hashed session tokens, session expiry/revocation, CSRF protection, role checks and secure cookie defaults are present.
+- Login throttling uses source-IP and source-IP/account-pair buckets. A global account-only lockout is intentionally avoided to prevent targeted account denial of service.
+- A route-level test requires every API route to enforce an authenticated session or role, except the public health and login endpoints.
+- Regression tests cover unauthenticated access, role denial and missing CSRF tokens.
+
+### 3. Market evidence correctness
+
+- GFIMAC now rejects records outside the registered source symbol coverage.
+- Future-dated source review and connection timestamps cannot qualify historical point-in-time evidence.
+- Provider batch contracts validate exact source revision, symbol, asset class, market scope, rights label, record chronology and freshness.
+
+### 4. Documentation and readiness
+
+- Security findings and external blockers are recorded in `MGX_SECURITY_AUDIT_2026-12-07.md`.
+- Production readiness documentation now distinguishes CI-verified source code from operational authorization.
+
+## CI evidence on the audited baseline
+
+All four runs on the exact code baseline completed successfully:
+- Python checks — push
+- Python checks — pull request
+- MGX Registry Tests — pull request
+- MGX Broker Intelligence Tests — pull request
+
+The Python workflow reported:
+- 723 tests in the MGX broker-intelligence/general MGX suite.
+- 67 Control Center tests.
+- All named compile, Phase 2/3 bridge, durable journal, backup/restore, technical research, strategy validation, risk, account-survival, OMNIBRAIN, broker and API test steps passed.
+
+A passing CI run verifies repository tests only. It does not prove a live provider, scheduler, broker, MT5 terminal, external backup target or production deployment.
+
+## Remaining work, ranked by dependency and risk
+
+| Rank | Area | Remaining work | Why it is not closed |
+|---:|---|---|---|
+| 1 | Branch consolidation | Reconcile PR50 and PR64/65 structural-hypothesis branches with the canonical PR66 stack; reconcile older independent PRs; bring the branch graph into a reviewed, linear integration plan | 52 PRs remain open; PR66 is 404 ahead and 2 behind main; it is not merged |
+| 2 | Identity assurance | Integrate trusted IdP/MFA, trusted principal mapping, independent approval identity and authenticated audit attribution | Current auth is local; no trusted external identity provider or MFA evidence |
+| 3 | Live market data | Connect approved, licensed provider adapters; validate credentials/rights, real coverage, freshness, retries, outage recovery and source provenance | Provider adapter is a normalization/validation contract and performs no network I/O; source health is caller-reported |
+| 4 | Persistent runtime | Add a supervised scheduler/worker with durable retry, idempotency, backpressure, health monitoring and recovery | No continuously running runtime is evidenced by GitHub CI |
+| 5 | Strategy validation | Run reproducible historical tests on licensed real datasets with spread, commission, swap, funding, slippage, impact, walk-forward, frozen holdout and independent review | Offline test fixtures do not establish strategy edge or live execution quality |
+| 6 | Account risk integration | Connect read-only broker/account snapshots and verified prop-rule sources; test freshness, account isolation, margin, drawdown and emergency controls | Current risk previews and account context are not verified live broker snapshots |
+| 7 | External resilience | Store backups outside the local host and protect hash anchors independently; perform a separate-destination restore drill | Local SQLite hash chains cannot detect privileged full-file rollback |
+| 8 | Production acceptance | Compile and test the exact MT5 artifact in MetaEditor and a real terminal; complete penetration, monitoring, incident-response and deployment checks | No terminal/device, production host, external monitoring or independent acceptance evidence |
+
+## Explicit non-authorizations
+
+- No pull request was merged or closed.
+- No release was published and no deployment was performed.
+- No paid service, external API or hosted runtime was activated.
+- No broker account was connected and no order route was enabled.
+- Live trading remains disabled. Research results remain subject to human review.
+
+## Completion definition
+
+MGX can be called production-ready only after all external gates are independently evidenced. Source implementation and green CI are necessary but insufficient. The system must continue to fail closed while any required gate is missing.
