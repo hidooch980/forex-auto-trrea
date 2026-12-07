@@ -95,5 +95,13 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
             self.assertNotIn(forbidden, COLLECTOR)
 
 
+    def test_legacy_csv_header_rejects_extra_columns(self):
+        start = COLLECTOR.index("bool ExistingHeaderMatches()")
+        end = COLLECTOR.index("bool OpenOutput()", start)
+        validator = COLLECTOR[start:end]
+        self.assertIn("if(matches && !FileIsEnding(reader))", validator)
+        self.assertIn("matches=false", validator)
+        self.assertIn("Refusing to append", COLLECTOR)
+
 if __name__ == "__main__":
     unittest.main()
