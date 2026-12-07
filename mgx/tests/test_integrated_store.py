@@ -63,6 +63,12 @@ class IntegratedStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_create_new_refuses_existing_integrated_file_without_modifying_it(self):
+        self.live.write_bytes(b"preserve-existing-state")
+        with self.assertRaisesRegex(IntegratedStoreError, "already_exists_refusing_reinitialize"):
+            MGXIntegratedStore.create_new(self.live)
+        self.assertEqual(self.live.read_bytes(), b"preserve-existing-state")
+
     def test_restart_after_integrated_store_loss_fails_without_recreation(self):
         self.live.unlink()
         with self.assertRaisesRegex(IntegratedStoreError, "integrated_store_missing_or_invalid"):

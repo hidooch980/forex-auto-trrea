@@ -107,6 +107,12 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.assertEqual(restored, source())
         self.assertTrue(reopened.verify())
 
+    def test_create_new_refuses_existing_file_without_modifying_it(self):
+        self.path.write_bytes(b"preserve-existing-state")
+        with self.assertRaisesRegex(SourceHealthError, "source_registry_already_exists"):
+            PersistentSourceRegistry.create_new(self.path)
+        self.assertEqual(self.path.read_bytes(), b"preserve-existing-state")
+
     def test_new_process_open_after_registry_loss_fails_without_recreation(self):
         self.register()
         self.path.unlink()

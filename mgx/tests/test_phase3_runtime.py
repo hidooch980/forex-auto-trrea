@@ -78,6 +78,12 @@ class Phase3JournalTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.assertFalse(status["live_trading"])
 
+    def test_create_new_refuses_existing_file_without_modifying_it(self):
+        self.path.write_bytes(b"preserve-existing-state")
+        with self.assertRaisesRegex(Phase3StoreError, "journal_already_exists"):
+            Phase3Journal.create_new(self.path)
+        self.assertEqual(self.path.read_bytes(), b"preserve-existing-state")
+
     def test_new_process_open_after_journal_loss_fails_without_recreation(self):
         self.add()
         self.path.unlink()
