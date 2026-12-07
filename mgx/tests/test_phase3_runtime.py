@@ -67,6 +67,17 @@ class Phase3JournalTests(unittest.TestCase):
         finally:
             journal_conn.close()
 
+    def test_missing_journal_file_degrades_without_recreating_empty_database(self):
+        self.add()
+        self.path.unlink()
+
+        status = self.store.readiness()
+
+        self.assertFalse(status["journal_chain_valid"])
+        self.assertEqual(status["local_journal"], "degraded")
+        self.assertFalse(self.path.exists())
+        self.assertFalse(status["live_trading"])
+
     def test_readiness_degrades_when_chain_is_tampered(self):
         self.add()
         conn = sqlite3.connect(self.path)
