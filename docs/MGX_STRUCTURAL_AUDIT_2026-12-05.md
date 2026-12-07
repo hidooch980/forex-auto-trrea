@@ -127,3 +127,72 @@ The system must continue to fail closed. No performance, provider connectivity, 
 Progress percentages are engineering estimates, not provider coverage or production certification. They must be reported after every subsequent code/documentation change. Planned role contracts, unconnected providers, untested runtime dependencies and live operations receive no completed-implementation credit.
 
 For this audit snapshot, the overall MGX estimate remains **62%**. The project is substantially implemented as an offline research and governance foundation, while operational readiness remains low because the external runtime, live providers, broker/MT5 validation, trusted approvals and protected external recovery are not available.
+
+
+---
+
+## 8. Follow-up audit addendum — 2026-12-08
+
+This section supersedes the historical PR snapshot and progress estimate above for the current main branch. Earlier sections are retained as a dated audit record.
+
+**Current main commit:** `d7079e4e4c7654a7d97ce9671a2eef0fc91537e3`  
+**Operating profile:** GitHub source/CI + local Windows MT5; $0/month; no hosting, paid feed, always-on service or live-order activation.
+
+### Verified mainline changes since the historical snapshot
+
+| PR | Result | Verified effect |
+|---|---|---|
+| #124 | Merged | Local zero-cost operations runbook; local-only Control Center and MT5 workflow documented |
+| #125 | Merged | MetaEditor helper compiles unique staging copies; preserves existing EX5 files and prior build artifacts/logs |
+| #126 | Merged | GFIMAC source-health matrix tests: missing, unobserved, unreviewed, stale, failed, future, disabled, unknown and falsely asserted live states fail closed |
+| #127 | Merged | Regression tests prevent destructive local compile behavior from returning |
+| #128 | Merged | Runbook and MT5 README document unique, non-overwriting local build outputs |
+| #129 | Merged | Immutable action pins refreshed for active MGX Python, MT5, Broker Intelligence and Registry workflows |
+
+### Exact validation evidence
+
+- PR #125 head CI run `47917636056`: success.
+- PR #126 head CI run `47918375719`: success, 51/51 steps.
+- PR #127 head CI run `47918602868`: success, 51/51 steps.
+- PR #128 head CI run `47918867506`: success, 51/51 steps.
+- PR #129 head CI run `47919093184`: success, 51/51 steps.
+- Current main commit `d7079e4e4c7654a7d97ce9671a2eef0fc91537e3`:
+  - Python checks run `47919281111`: success, 51/51 steps.
+  - MT5 source validation run `47919281174`: success, 9/9 steps.
+
+These validate repository source, Python contracts, CI packaging and static MT5 safety contracts. They do **not** validate MetaEditor compilation, EX5 execution, Strategy Tester results, broker demo behavior or a live runtime.
+
+### PR and backlog reconciliation
+
+- Historical legacy PRs #1 (retired Master Brain/bridge), #6 (old web bridge), and #91 (stale Android release/security stack) were closed as superseded or outside the active standalone MT5 scope.
+- PRs #93/#94 were superseded by current-main action pin refresh in #129.
+- Android-only dependency/action PRs #95/#97/#98/#100 were closed as outside the current product scope; the Android APK workflow is not part of MGX operational acceptance.
+- PR #99 was closed without merge because its proposed multi-platform NumPy hashes failed the repository's deterministic Linux x86_64 / CPython 3.11 wheelhouse lock verification.
+- PRs #120/#121 were closed as superseded by the canonical GFIMAC health gate and its replacement test matrix in #126.
+- No stale or failed PR was merged merely to clear the queue.
+
+### Current calibrated progress estimate
+
+These are engineering estimates, not measured production completeness:
+
+| Workstream | Estimate | Evidence / limitation |
+|---|---:|---|
+| Architecture and contracts | 92% | Canonical offline architecture documented; external integrations intentionally absent |
+| Source implementation | 97% | Broad offline modules and MT5 source present; MQL5 compiler/runtime remains unverified |
+| Security and fail-closed governance | 99% | Static contracts, source-health gates and risk controls; no independent operational security sign-off |
+| Integration | 99% | Offline Python research/evidence pipeline and local import path; no live provider or EA research adapter |
+| Automated CI and source audit | 99% | Current main Python and MT5 source workflows passed on exact main commit |
+| Operational readiness | 12% | Requires user's Windows/MT5 environment, local Control Center bootstrap, MetaEditor compile, Strategy Tester, demo and recovery evidence |
+| **Overall MGX** | **83%** | Offline research/source stack is near completion; real-world operational gates dominate remaining work |
+
+### Remaining gates — ordered by dependency
+
+1. **Windows commissioning:** run the local setup on the user's Windows workstation; bootstrap Control Center on `127.0.0.1`; preserve local credentials and database.
+2. **MetaEditor compilation:** compile all four MQL5 sources using the non-destructive helper; retain zero-error logs, reviewed warnings, EX5 hashes and manifests.
+3. **MT5 Strategy Tester:** test realistic spread, commission, swap, slippage, netting/hedging, partial fills, ambiguous retcodes, concurrency, restart and daily rollover.
+4. **Demo forward validation:** demo-only test with new entries disabled initially; verify local collector CSV, importer, timestamp/quality rejection and evidence-bound WAIT/NO TRADE.
+5. **Recovery and backup:** exercise restart/crash recovery, risk-state restore, local backup/restore and manual lock-recovery procedure; independently review risk calculations.
+6. **Independent security/risk review:** review source, state persistence, account/Magic/broker scoping, approval boundaries, supply chain and operational threat model.
+7. **Optional live-data/runtime expansion:** only after a separate approval that changes the $0/month and local-only constraints. No paid provider, hosting, remote scheduler or live account is enabled by this audit.
+
+**Release disposition:** MGX is a CI-validated offline research and local-MT5 source package. It is not 100% operational, not production-verified and not online as an always-on service. Live order entry remains disabled. No percentage increase is awarded for planned, documented or untested capabilities.
