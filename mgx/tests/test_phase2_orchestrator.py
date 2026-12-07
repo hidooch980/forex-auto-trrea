@@ -14,7 +14,7 @@ from mgx.phase3_runtime import Phase3Journal
 class Phase2OrchestratorIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.journal = Phase3Journal(Path(self.temp.name) / "integrated.sqlite3")
+        self.journal = Phase3Journal.create_new(Path(self.temp.name) / "integrated.sqlite3")
         self.orchestrator = Phase2JournaledOrchestrator(self.journal)
         self.index = 0
 
@@ -108,7 +108,7 @@ class Phase2OrchestratorIntegrationTests(unittest.TestCase):
             def record_service_output(self, **kwargs):
                 raise OSError('simulated local disk outage')
 
-        broken = UnavailableJournal(Path(self.temp.name) / 'unavailable.sqlite3')
+        broken = UnavailableJournal.create_new(Path(self.temp.name) / 'unavailable.sqlite3')
         failed_orchestrator = Phase2JournaledOrchestrator(broken)
         context = self.context('EURUSD')
         exposures = [Exposure('EURUSD', 'forex', 'long', 1000.0, 20.0)]
