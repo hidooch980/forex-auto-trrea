@@ -710,5 +710,19 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("MathIsValidNumber(normalized)", normalize)
 
 
+    def test_aggregate_risk_guard_rejects_nonfinite_values(self):
+        start = EA.index("bool AggregateOpenRiskAllowed(")
+        end = EA.index("bool FreeMarginAllowed(", start)
+        aggregate = EA[start:end]
+        for token in (
+            "MathIsValidNumber(equity)",
+            "MathIsValidNumber(additionalRiskCash)",
+            "MathIsValidNumber(estimatedProfit)",
+            "MathIsValidNumber(totalRiskCash)",
+            "MathIsValidNumber(riskPercent)",
+        ):
+            self.assertIn(token, aggregate)
+
+
 if __name__ == "__main__":
     unittest.main()
