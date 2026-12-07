@@ -110,6 +110,16 @@ def _evaluate_candidate(
             reasons.append("strategy_not_validated_for_human_review")
         if report.human_approval_required is not True or report.execution_allowed is not False:
             reasons.append("validation_execution_boundary_invalid")
+        if not isinstance(report.reasons, tuple) or report.reasons:
+            reasons.append("validation_report_has_reasons_or_invalid_reason_list")
+        if isinstance(report.fold_count, bool) or not isinstance(report.fold_count, int) or report.fold_count < 1:
+            reasons.append("validation_fold_count_invalid")
+        for field_name in ("dataset_ids", "source_ids", "evidence_ids"):
+            values = getattr(report, field_name)
+            if (not isinstance(values, tuple) or not values
+                    or any(not isinstance(value, str) or not value.strip() for value in values)
+                    or len(values) != len(set(values))):
+                reasons.append(f"validation_{field_name}_invalid")
         if re.fullmatch(r"[0-9a-f]{64}", str(report.report_hash)) is None:
             reasons.append("validation_report_hash_invalid")
         if re.fullmatch(r"[0-9a-f]{64}", str(report.dataset_manifest_hash)) is None:
@@ -138,9 +148,13 @@ def _evaluate_candidate(
     if not isinstance(guard, GuardResult):
         reasons.append("typed_account_guard_required")
     else:
-        if guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}:
+        if (not isinstance(guard.compliance_status, str)
+                or guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}):
             reasons.append("account_or_prop_compliance_not_passed")
-        if guard.blockers:
+        if (not isinstance(guard.blockers, tuple)
+                or any(not isinstance(item, str) or not item.strip() for item in guard.blockers)):
+            reasons.append("account_guard_blockers_invalid")
+        elif guard.blockers:
             reasons.append("account_guard_has_blockers")
     try:
         required_risk = _finite("required_risk_pct", candidate.required_risk_pct, positive=True)
