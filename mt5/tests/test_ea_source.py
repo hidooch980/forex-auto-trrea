@@ -588,5 +588,14 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("GlobalVariableSet(peakKey,equity)", ensure)
 
 
+    def test_oninit_rejects_netting_and_exchange_account_modes(self):
+        start = EA.index("int OnInit()")
+        end = EA.index("void OnDeinit(", start)
+        init = EA[start:end]
+        self.assertIn("AccountInfoInteger(ACCOUNT_MARGIN_MODE)", init)
+        self.assertIn("marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", init)
+        self.assertIn("return(INIT_FAILED)", init)
+        self.assertIn("netting/exchange modes are blocked", init)
+
 if __name__ == "__main__":
     unittest.main()
