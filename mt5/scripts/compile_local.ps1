@@ -15,49 +15,64 @@ $ErrorActionPreference = "Stop"
 $editor = (Resolve-Path -LiteralPath $MetaEditorPath).Path
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $outputDir = (Resolve-Path -LiteralPath $OutputDirectory).Path
+$buildId = [DateTime]::UtcNow.ToString("yyyyMMddTHHmmssfffZ")
+$stagingDir = Join-Path $outputDir (".mgx-staging-" + $buildId)
+New-Item -ItemType Directory -Path $stagingDir | Out-Null
 
-foreach ($sourcePath in $SourcePaths) {
-    $source = (Resolve-Path -LiteralPath $sourcePath).Path
-    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($source)
-    $logPath = Join-Path $outputDir ($baseName + "_MetaEditor_Compile.log")
-    $compiledPath = [System.IO.Path]::ChangeExtension($source, ".ex5")
-    $destination = Join-Path $outputDir ($baseName + ".ex5")
-    $manifestPath = Join-Path $outputDir ($baseName + "_BUILD_MANIFEST.txt")
+try {
+    foreach ($sourcePath in $SourcePaths) {
+        $source = (Resolve-Path -LiteralPath $sourcePath).Path
+        $baseName = [System.IO.Path]::GetFileNameWithoutExtension($source)
+        $stagedSource = Join-Path $stagingDir ([System.IO.Path]::GetFileName($source))
+        $logPath = Join-Path $outputDir ($baseName + "_" + $buildId + "_MetaEditor_Compile.log")
+        $compiledPath = [System.IO.Path]::ChangeExtension($stagedSource, ".ex5")
+        $destination = Join-Path $outputDir ($baseName + "_" + $buildId + ".ex5")
+        $manifestPath = Join-Path $outputDir ($baseName + "_" + $buildId + "_BUILD_MANIFEST.txt")
 
-    if (Test-Path -LiteralPath $compiledPath) { Remove-Item -LiteralPath $compiledPath -Force }
-    if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath -Force }
+        # Compile a staging copy. Never delete or overwrite an EX5 beside the
+        # repository source, and give every build uniquely named output files.
+        Copy-Item -LiteralPath $source -Destination $stagedSource
+        $arguments = @('/compile:"' + $stagedSource + '"', '/log:"' + $logPath + '"')
+        $process = Start-Process -FilePath $editor -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
 
-    $arguments = @('/compile:"' + $source + '"', '/log:"' + $logPath + '"')
-    $process = Start-Process -FilePath $editor -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+        if ($process.ExitCode -ne 0) {
+            throw "MetaEditor returned non-zero exit code $($process.ExitCode) for $baseName."
+        }
+        if (-not (Test-Path -LiteralPath $logPath)) {
+            throw "MetaEditor did not produce a compile log for $baseName."
+        }
+        $logText = Get-Content -LiteralPath $logPath -Raw
+        $zeroErrorSummary = '(?im)^\s*(?:Result:\s*)?0\s+errors?\s*,\s*\d+\s+warnings?(?:\b.*)?$'
+        if ($logText -notmatch $zeroErrorSummary) {
+            throw "Compile log does not contain an exact zero-error summary for $baseName. Review: $logPath"
+        }
+        if (-not (Test-Path -LiteralPath $compiledPath)) {
+            throw "MetaEditor did not create the expected EX5 for $baseName."
+        }
 
-    if ($process.ExitCode -ne 0) {
-        throw "MetaEditor returned non-zero exit code $($process.ExitCode) for $baseName."
+        # Destination names include a unique UTC build ID; no prior artifact is
+        # replaced. Copy is therefore safe without a force/overwrite option.
+        Copy-Item -LiteralPath $compiledPath -Destination $destination
+        $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
+        @(
+            "source=$source"
+            "staged_source=$stagedSource"
+            "metaeditor=$editor"
+            "process_exit_code=$($process.ExitCode)"
+            "compiled_at_utc=$([DateTime]::UtcNow.ToString('o'))"
+            "ex5_sha256=$hash"
+            "compile_log=$logPath"
+        ) | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+
+        Write-Host "EX5 compile output: $destination"
+        Write-Host "SHA256: $hash"
+        Write-Host "Manifest: $manifestPath"
+        Write-Host "Review compiler warnings in: $logPath"
     }
-    if (-not (Test-Path -LiteralPath $logPath)) {
-        throw "MetaEditor did not produce a compile log for $baseName."
+}
+finally {
+    # Only the uniquely named temporary staging directory is removed.
+    if (Test-Path -LiteralPath $stagingDir) {
+        Remove-Item -LiteralPath $stagingDir -Recurse -Force
     }
-    $logText = Get-Content -LiteralPath $logPath -Raw
-    $zeroErrorSummary = '(?im)^\s*(?:Result:\s*)?0\s+errors?\s*,\s*\d+\s+warnings?(?:\b.*)?$'
-    if ($logText -notmatch $zeroErrorSummary) {
-        throw "Compile log does not contain an exact zero-error summary for $baseName. Review: $logPath"
-    }
-    if (-not (Test-Path -LiteralPath $compiledPath)) {
-        throw "MetaEditor did not create the expected EX5 for $baseName."
-    }
-
-    Copy-Item -LiteralPath $compiledPath -Destination $destination -Force
-    $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
-    @(
-        "source=$source"
-        "metaeditor=$editor"
-        "process_exit_code=$($process.ExitCode)"
-        "compiled_at_utc=$([DateTime]::UtcNow.ToString('o'))"
-        "ex5_sha256=$hash"
-        "compile_log=$logPath"
-    ) | Set-Content -LiteralPath $manifestPath -Encoding UTF8
-
-    Write-Host "EX5 compile output: $destination"
-    Write-Host "SHA256: $hash"
-    Write-Host "Manifest: $manifestPath"
-    Write-Host "Review compiler warnings in: $logPath"
 }
