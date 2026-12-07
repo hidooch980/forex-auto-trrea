@@ -84,3 +84,20 @@ The current work closes several source and CI configuration weaknesses but does 
 - Branch-protection read returned HTTP 403 for the connected integration, so required-review, status-check and tag-protection settings could not be independently verified. Do not claim they are enabled.
 - Android dependency verification metadata and Gradle wrapper distribution checksum enforcement remain outstanding.
 - PR #84 exact-head push workflow #47791822558 passed for the same Python CI and dependency content on its earlier stacked branch; the new rebased branch must rerun CI because it includes PR #82's final keystore-cleanup commit.
+
+
+## Android signed-release fail-closed controls (PR #85)
+
+- Signed releases now run only for a tag-push event with a SemVer-like `vMAJOR.MINOR.PATCH` tag.
+- Release tags must be annotated tags and must resolve to a commit reachable from `origin/main`.
+- The signed-release job targets the `mgx-production-release` GitHub Environment.
+- Signing secrets use new environment-specific names (`MGX_RELEASE_*`); legacy repository-level `ANDROID_*` secrets are not referenced by the workflow.
+- Signing key file creation uses restrictive umask; only the keystore path is written to the job environment. Passwords and aliases are scoped to the build step, and the temporary key is removed with an always-run cleanup step.
+- Added source-contract tests for job permissions, environment gate, tag validation, secret scope, key cleanup and immutable action SHAs.
+
+### External configuration still required
+
+- Configure the `mgx-production-release` GitHub Environment with required reviewers / deployment protection and add the four `MGX_RELEASE_*` secrets as **environment secrets only**. This configuration is outside repository source and was not verifiable through the available GitHub integration.
+- Until that environment is configured and independently verified, signed release must be treated as blocked. The workflow fails closed if the new environment secrets are absent.
+- Repository tag rules / restricted tag creation remain unverified. Annotated-tag and main-ancestry checks reduce accidental or off-main releases but do not authenticate the tag creator.
+- No signed APK is built or published by this PR's pull-request CI.
