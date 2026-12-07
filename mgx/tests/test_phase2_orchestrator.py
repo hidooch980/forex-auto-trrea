@@ -108,7 +108,7 @@ class Phase2OrchestratorIntegrationTests(unittest.TestCase):
             def record_service_output(self, **kwargs):
                 raise OSError('simulated local disk outage')
 
-        broken = UnavailableJournal(Path(self.temp.name) / 'unavailable.sqlite3')
+        broken = UnavailableJournal.create_new(Path(self.temp.name) / 'unavailable.sqlite3')
         failed_orchestrator = Phase2JournaledOrchestrator(broken)
         context = self.context('EURUSD')
         exposures = [Exposure('EURUSD', 'forex', 'long', 1000.0, 20.0)]
