@@ -4,8 +4,8 @@
 
 Current target: GitHub-only source package + local MetaTrader 5 terminal.
 
-Latest exact PR head: `8040220df6ed3f86630c5267a921d920ad3cda5c` (documentation-only commits follow the tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; EA source is unchanged).
-Exact-head pull-request checks:
+Latest source/test head: `b933ffc758d16eaa805b24f3dd849d8f56a53870`. The immediately preceding head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` passed all five listed workflows; exact-head CI for `b933ffc758d16eaa805b24f3dd849d8f56a53870` was queued/in progress at this update.
+Pull-request checks on preceding exact head `1b017d16beedb1d895f30e3f0854a4c2855d9f34`:
 - Python project checks #47777302721: passed.
 - MT5 source validation #47777302771: passed.
 - MGX Registry tests #47777302709: passed.
@@ -21,7 +21,7 @@ No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report 
 | Gate | Required evidence | Current status |
 |---|---|---|
 | G0 Repository integrity | Branch, reviewed diff, no secrets | PR #77 remains Draft and unmerged; owner review and merge authorization pending |
-| G1 Source and integration contracts | Local-only collector, privacy-minimized CSV, timestamp contract, risk and order-state guards | Passed on exact PR head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; all four named GitHub checks passed |
+| G1 Source and integration contracts | Local-only collector, privacy-minimized CSV, timestamp contract, risk and order-state guards | Passed on preceding exact PR head `1b017d16beedb1d895f30e3f0854a4c2855d9f34`; latest source/test head awaits exact-head CI |
 | G2 MQL5 compilation | MetaEditor build log, zero exit code, exact zero-error summary, warnings reviewed, EX5 output | Not run; requires Windows desktop MetaEditor |
 | G3 Strategy Tester | Reproducible report, spread/commission/swap/slippage assumptions and holdout | Not run |
 | G4 Demo forward test | Broker demo evidence, restart, disconnect, partial-fill and emergency-pause tests | Not run |
@@ -45,7 +45,7 @@ No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report 
 - Quotes and spread are revalidated immediately before order submission.
 - Entry-lock release is owner-checked compare-and-swap.
 - Initial R baseline is associated with the exact deal's position identifier. Missing baseline is represented by a sentinel and never reconstructed from a tightened current stop; exit/partial-close deals cannot overwrite it.
-- Daily-loss lock is persisted and synchronized across charts sharing account and Magic Number; shared equity peak is kept monotonic across those chart instances.
+- Daily-loss lock is persisted as a one-way latch and synchronized across charts sharing account and Magic Number; rollover is serialized with a commit marker written last; shared equity peak uses compare-and-swap maximum. Transient rollover contention blocks new entries but can recover on a later refresh; persistent state errors remain fail-closed.
 - Trade modification/close audit events distinguish accepted retcodes from unconfirmed/rejected operations.
 - New entries remain disabled by default.
 - These source checks do not prove MQL5 compiler correctness, Strategy Tester behavior or broker execution.
