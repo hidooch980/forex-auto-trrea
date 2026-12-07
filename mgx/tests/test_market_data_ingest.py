@@ -111,6 +111,8 @@ class MarketDataIngestTests(unittest.TestCase):
             ({"symbol": "EUR/USD"}, "instrument_symbol_invalid"),
             ({"calc_mode": "999"}, "calc_mode_out_of_range"),
             ({"flags": "-1"}, "tick_flags_out_of_range"),
+            ({"broker_server": "=HYPERLINK(\"https://example.invalid\")"}, "broker_server_identity_invalid"),
+            ({"broker_server": "Demo-Server\\nInjected"}, "broker_server_identity_invalid"),
         ):
             with self.subTest(overrides=overrides):
                 self.write_rows([row(**overrides)])
