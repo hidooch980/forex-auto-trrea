@@ -98,6 +98,12 @@ The existing `evaluate_account()` computes the Account Twin and maximum permitte
 
 The gateway instance is scoped to one evaluation; its in-memory order-ID cache is not a persistent cross-run deduplication mechanism. The report is persisted in the Phase 3 audit journal, but there is no broker connection, global emergency-lock service, or order submission. The emergency-lock state is caller-supplied and must not be interpreted as an independently synchronized account-wide kill switch.
 
+## Official prop-rule source gate
+
+For PROP accounts, the strict IntegratedStore path now requires a separate registered source for the rule contract. Each rule source must be `REVIEWED`, declare `prop_rules`, cover the exact prop firm, match the rule contract's official URL, match its reviewed/retrieved timestamp, and have `RECENT_SUCCESS_REPORTED` health at the evaluation cutoff. Exact registry revisions, health states and validation failures are included in the AccountRiskEvaluation and durable audit event. Missing or mismatched rule provenance blocks with `BLOCKED_BY_PROP_RULES`.
+
+As with account snapshots, `RECENT_SUCCESS_REPORTED` is operator-reported and source review is declarative. The URL match does not prove that the content was fetched from the official website or cryptographically signed. No external rule crawler or live provider is connected.
+
 ## Verification
 
 Focused coverage includes:

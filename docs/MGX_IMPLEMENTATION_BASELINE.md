@@ -14,7 +14,7 @@
 | Trading sessions | `mgx/session_calendar.py` | IANA zones, explicit holiday inputs, DST fold validation; no automatic official holiday feed or broker-clock mapping |
 | Persistent source registry | `mgx/source_health.py` | Append-only revisions and observations, hash verification, point-in-time snapshots |
 | Integrated local persistence | `mgx/integrated_store.py` | Phase 3 and source-health journals in one SQLite file; provider batch validation/persistence/replay; verified point-in-time GFIMAC/MIEDS wrappers; verified backup/restore |
-| Control-center management API | `apps/control_center/backend/app.py` | Authenticated source catalogue, revision history, caller-reported health and two-chain integrity routes |
+| Control-center management API | `apps/control_center/backend/app.py` | Authenticated source catalogue, caller-reported health, admin-only validated batch ingestion, role-limited point-in-time replay and two-chain integrity routes |
 | Phase 3 audit | `mgx/phase3_runtime.py`, `mgx/phase3_backup.py` | Local append-only hash chain and verified local recovery |
 
 ## Control-center API
@@ -25,6 +25,9 @@
 - `GET /api/mgx/sources/{source_id}/history`
 - `POST /api/mgx/sources` (admin only)
 - `POST /api/mgx/sources/{source_id}/observations` (admin only)
+- `POST /api/mgx/provider-batches` (admin only; validated, complete batches only)
+- `GET /api/mgx/provider-batches?after_sequence=...&limit=...` (authenticated metadata; cursor advances over all journal event types and returns `next_after_sequence` / `has_more`)
+- `GET /api/mgx/provider-records?as_of_utc=...` (admin/trader/analyst; viewer excluded)
 
 The API is a local management interface. A health observation is operator-reported. It is not a server-side network probe or proof that a provider is connected. The API accepts no provider credentials and exposes no order endpoint.
 
@@ -57,7 +60,8 @@ The API is a local management interface. A health observation is operator-report
 - PR29–PR31 remain historical draft branches for a competing multi-file `MGXLocalStore` / provider-ingestion path; do not adopt them as a second source of truth.
 - PR32 develops the single-file `MGXIntegratedStore` and verified integrated backup path.
 - PR33 adds authenticated control-center APIs on top of PR32.
-- PR34 reconciles read-only provider batch validation, persistence and point-in-time replay into `MGXIntegratedStore`; it is a Draft PR and is not merged. Its current exact head passed Python, Registry and Broker Intelligence PR checks; the Python suite reported 499 tests.
+- PR34 reconciles read-only provider batch validation, persistence and point-in-time replay into `MGXIntegratedStore`; it is a Draft PR and is not merged.
+- PR35's control-center provider-batch routes were ported onto the PR44 stack by PR45 to remove the incompatible base-branch dependency. PR45 remains Draft pending exact-head CI.
 - Do not merge stacked/parallel PRs out of order. Reconcile duplicate/competing storage implementations first.
 
 ## Readiness labels
@@ -138,3 +142,140 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - The existing `TradePermissionGateway` returns APPROVED, APPROVED_WITH_LIMITS, WAIT, BLOCKED, EMERGENCY_LOCK, RULE_UNVERIFIED or INSUFFICIENT_DATA. Only the first two continue, and even then the final research state remains human-review-only.
 - Maximum permitted volume and the permission decision are persisted in the account audit event. No order is sent.
 - Gateway idempotency is in-memory per evaluation only; emergency-lock state is caller supplied, not a global synchronized kill switch. No live broker account connection or execution adapter exists.
+
+
+## Prop rule provenance gate (PR43)
+
+- Strict PROP account research now requires a separate registered source declaring `prop_rules`.
+- The source must be REVIEWED, cover the exact firm, match the PropRuleSet official URL and reviewed/retrieved timestamp, and have RECENT_SUCCESS_REPORTED health at the evaluation cutoff.
+- Rule source revisions, health states and validation reasons are included in the report and persisted audit.
+- Missing or mismatched rule source provenance blocks with `BLOCKED_BY_PROP_RULES`.
+- Health and review remain operator-reported/declarative; URL matching does not prove official content retrieval or a cryptographic signature. No crawler/provider connection is implemented.
+
+
+### Provider batch pagination correction (PR46)
+- Provider-batch list pagination is explicitly based on the canonical Phase 3 sequence, not the filtered market-data subset.
+- Each response exposes `next_after_sequence` and exact `has_more`, determined by a one-event look-ahead; a page with no market batches can still advance the journal cursor. The API page limit is 1–999 to preserve the look-ahead bound.
+- Compatibility wrapper `list_provider_batches()` remains available for existing internal callers.
+- Regression tests interleave non-market events before and after a market batch and verify every page boundary.
+
+
+## Persisted evidence intake and MIEDS opportunity assembly (PR47/next stack)
+
+- `mgx/persisted_evidence_intake.py` selects point-in-time journal-persisted
+  records by explicit symbol, asset class, market scope and categories; source
+  registry, health and revision come from one store-owned snapshot. GFIMAC
+  fusion is invoked through `MGXIntegratedStore.fuse_evidence`, which owns
+  source-health inputs. It does not accept caller-supplied raw records.
+- `mgx/mieds_opportunity_builder.py` binds an analyst-authored hypothesis to
+  accepted record IDs, reconstructs supporting and counter-evidence from
+  persisted records, requires an explicit IANA session calendar, and calls the
+  store-owned MIEDS scanner.
+- These components do not derive missing prices, create automatic strategy
+  scores, or grant execution authority. The caller still supplies the
+  hypothesis, entry map, score, risk/prop states and trigger confirmation.
+- `READY_FOR_ANALYST_ASSEMBLY` and `CANDIDATE_FOR_HUMAN_REVIEW` are research
+  states only. Human review remains mandatory; execution remains denied.
+- No live data provider, scheduler, broker/account connection, external
+  identity, external backup, or MT5 terminal validation is implied.
+
+
+## Offline bid/ask fill simulation (next stack after MIEDS opportunity assembly)
+
+- `mgx/offline_fill_simulator.py` converts explicit analyst trade plans and
+  caller-supplied historical bid/ask OHLC bars into `StrategyTradeResult`
+  records for the existing walk-forward/frozen-holdout validator.
+- It enforces post-signal bar timing, one immutable dataset revision,
+  chronological non-overlapping bars, explicit bid/ask spread, commission,
+  slippage, impact, swap and funding costs.
+- Ambiguous OHLC stop/target bars resolve stop-first; stop gaps receive adverse
+  open fills and target gaps receive no price improvement.
+- This is a conservative OHLC research model, not tick-accurate broker
+  simulation. Partial fills, depth, queue, latency, re-quotes and broker
+  rejections remain unmodeled. No live orders or provider access are added.
+
+
+
+## Persisted technical hypothesis generation (PR50 candidate)
+
+- `mgx/technical_hypothesis_generator.py` derives confirmed swing-break research hypotheses from GFIMAC-fused, journal-persisted OHLC candle records only.
+- It requires a `READY_FOR_ANALYST_ASSEMBLY` snapshot, a clean `VALID` fusion, exact manifest/accepted-record agreement, one candle per timestamp, one timeframe, and no records beyond the snapshot cutoff.
+- A bullish/bearish hypothesis requires a close to cross a swing high/low whose pivot confirmation occurred strictly before the breakout candle. Supporting evidence IDs bind the pivot candle, pivot confirmation candle and breakout candle.
+- The output has no entry map, stop, target, score, probability, counter-evidence claim, position size or risk approval. Counter-evidence remains explicitly unassessed and must be completed by analyst/council review.
+- This is a technical hypothesis generator, not a complete MIEDS opportunity builder, strategy backtest, trade signal, or autonomous agent. Human review remains mandatory and execution remains disabled.
+- Only confirmed swing breaks are covered. FVG, Fibonacci, Gann, VWAP, order flow, volume profile, news, fundamentals and multi-timeframe confluence remain unimplemented.
+- No live provider, scheduler, UI, broker, account connection or order path is added.
+
+
+
+## Persisted technical research pipeline (PR52 candidate)
+
+- `mgx/technical_research_pipeline.py` connects `MGXIntegratedStore.load_provider_records` → point-in-time `build_persisted_evidence_snapshot` → store-owned GFIMAC source-health/fusion → confirmed swing-break hypothesis generation.
+- Non-ready snapshots return their explicit BLOCKED/INSUFFICIENT_DATA/WAIT disposition with no hypotheses; only clean GFIMAC-accepted OHLC evidence reaches structure analysis.
+- MIEDS conversion requires the exact generated hypothesis object and an analyst-authored Opportunity draft. Instrument, direction, setup type, opportunity ID, timeframe and invalidation condition must match exactly.
+- The analyst must provide an explicit entry map, trigger state, all generated supporting record IDs, counter-evidence record IDs and an explicit `counter_evidence_reviewed=True` attestation. Evidence is rebuilt only from the same persisted snapshot.
+- Reviewer reference is attribution only, not authenticated identity. The MIEDS session/source-health scan result is not financial/account approval; downstream canonical research, Account Survival, prop, strategy, independent council and human gates remain mandatory.
+- Persistence appends one idempotent Phase 3 analysis_run event containing the DISCOVERED lifecycle transition and counter-review attestation together with reviewer attribution, evidence IDs, snapshot cutoff and GFIMAC evidence hash. This avoids splitting the audit across non-atomic writes. No order, signal authorization or live execution is created.
+- No live provider, scheduler, broker, account connector, UI or authenticated reviewer is added.
+
+## Financial research gate evidence binding (PR53 candidate)
+
+- The canonical `evaluate_research_gate` now requires both
+  `strategy_validation_hash` and `pre_trade_council_hash` to be valid
+  64-character hexadecimal SHA-256 references before a packet can reach
+  `READY_FOR_HUMAN_REVIEW`.
+- Missing or malformed references fail closed as
+  `INSUFFICIENT_DATA`; prop-rule and risk vetoes retain their higher blocking
+  precedence.
+- These hashes are evidence references, not digital signatures. This check
+  does not independently retrieve or authenticate the referenced reports,
+  prove reviewer identity, or replace source-health and identity/MFA gates.
+- When typed strategy-validation or pre-trade council stages are enabled
+  in the orchestrator, their reports must pass integrity and identity checks,
+  and the packet hashes must match the exact report hashes. When those optional
+  typed stages are not enabled, the packet still needs explicit hash references;
+  those references alone do not authenticate or retrieve report contents.
+- Account, risk, prop, GFIMAC and typed-review checks retain their existing
+  configured precedence. A human-review disposition is not an approval to trade.
+- Human approval remains mandatory and execution remains disabled.
+
+- The MIEDS-to-financial research orchestrator now fails closed if either
+  mandatory typed stage is disabled: strategy validation and pre-trade council
+  must both be explicitly enabled and provide verified typed reports before
+  the final financial gate is evaluated. Missing stage activation or missing
+  report yields `INSUFFICIENT_DATA`.
+- Typed report verification recomputes deterministic report integrity and pins
+  each report to the opportunity, instrument, timeframe/as-of and evidence
+  manifest. These hashes are not digital signatures and do not authenticate
+  the human identities behind reviewer references.
+
+## Persisted final research-gate decisions (PR54 candidate)
+
+- `MGXIntegratedStore.evaluate_research_pipeline` now requires typed strategy
+  validation and pre-trade council report maps; absent maps become empty maps
+  and fail closed at the corresponding mandatory stage.
+- `persist_research_pipeline_report` appends one idempotent
+  `research_gate_decision` event to the canonical Phase 3 journal. Blocked
+  outcomes can be persisted without review reports so missing-evidence vetoes
+  remain auditable.
+- A `READY_FOR_HUMAN_REVIEW` report cannot be persisted unless both typed
+  reports are present, pass deterministic integrity verification, and the
+  strategy/council opportunity identity, instrument and as-of references agree.
+- Persisted payloads contain decision metadata and report hashes, not raw market
+  bars or full reviewer dossiers. `actor_ref` remains attribution only.
+- This remains a local SQLite hash-chain journal. It is not external immutable
+  storage, authenticated human approval, live market data, or execution authority.
+
+## Research-gate audit read API (PR55 candidate)
+
+- Added read-only `GET /api/mgx/research-gate-decisions` for authenticated
+  admin, trader, analyst and viewer roles.
+- Pagination advances over the canonical Phase 3 journal sequence, including
+  intervening non-research events; `has_more` uses one-event lookahead.
+- Response is intentionally redacted: opportunity/disposition/reasons and
+  strategy/council report hashes are exposed, while account IDs, raw source IDs,
+  evidence IDs and full report payloads are omitted.
+- Invalid pagination returns HTTP 400; unavailable or invalid journal state
+  returns HTTP 503. Viewer access is read-only.
+- This is a local Control Center API surface, not a hosted/always-on service.
+

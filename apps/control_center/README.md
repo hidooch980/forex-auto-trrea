@@ -66,3 +66,17 @@ The desktop launcher starts the local API on `127.0.0.1:8000` and opens it in a 
 ## MGX source registry and health APIs
 
 The local control-center backend exposes authenticated source catalogue, source revision history, integrity status and point-in-time caller-reported health APIs backed by `MGXIntegratedStore`. Source registration and observations are admin-only. The API cannot mark providers connected, does not fetch external feeds, and cannot execute trades. See `docs/PERSISTENT_SOURCE_REGISTRY_HEALTH.md` for exact routes and limitations.
+
+
+
+## MGX offline provider batch API
+
+The authenticated control center can submit caller-normalized provider batches to the canonical `MGXIntegratedStore`:
+- `POST /api/mgx/provider-batches` — admin-only; CSRF protected; accepts only reviewed-source, exact-revision, complete and fully validated batches.
+- `GET /api/mgx/provider-batches?after_sequence=...&limit=...` — authenticated read-only batch metadata.
+- `GET /api/mgx/provider-records?as_of_utc=...` — authenticated admin/trader/analyst historical replay. Viewer role cannot read raw provider records.
+
+A successful batch write does not create a source-health observation, does not verify a network connection, and does not mark the source CONNECTED. Partial/rejected batches are not persisted. These endpoints accept supplied data only: there is no provider HTTP client, credential handling, polling, scheduler, live data feed, broker connection or order endpoint. All responses preserve `execution_allowed=false`.
+
+
+Provider batch pagination uses the canonical Phase 3 journal sequence, including non-market events. The response includes `next_after_sequence` and exact `has_more` (determined by a one-event look-ahead); clients must advance using that cursor even when a page contains zero provider batches. Page limits are 1–999 so the journal can safely fetch the look-ahead event. This avoids skipped ranges or stalled readers in a mixed-event journal.
