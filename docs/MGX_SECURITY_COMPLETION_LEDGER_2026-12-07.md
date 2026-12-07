@@ -138,3 +138,11 @@ The current work closes several source and CI configuration weaknesses but does 
 - After Gradle creates the release APK, `apksigner verify --verbose --print-certs` must succeed; the extracted signer certificate fingerprint must exactly match the protected environment variable before the APK is copied into the release bundle or published.
 - The release checklist now requires this environment variable alongside the environment-only signing secrets.
 - The fingerprint is not yet configured or verified in GitHub Environment settings; signed release remains blocked until that configuration is completed.
+
+
+## Python and GitHub Actions supply-chain guard tests (PR #86)
+
+- Python CI installs the exact-version requirements file with `--only-binary=:all:`, refusing source distributions and their build-time code execution.
+- Added repository-wide source tests that inspect every workflow for immutable full-SHA action references, disabled checkout credential persistence, absence of `pull_request_target`, and exact-version Python requirements.
+- Added the new test to the MT5 source evidence bundle.
+- These checks improve source-level policy enforcement; package artifact hashes are still not pinned and repository-side protections still require settings-level verification.
