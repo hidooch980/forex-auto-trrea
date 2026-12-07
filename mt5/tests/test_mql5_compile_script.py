@@ -28,5 +28,16 @@ class LocalMetaEditorCompileScriptTests(unittest.TestCase):
             self.assertNotIn(forbidden, SCRIPT)
 
 
+    def test_build_uses_unique_staging_and_never_deletes_or_overwrites_prior_outputs(self):
+        self.assertIn("$stagingDir", SCRIPT)
+        self.assertIn("$buildId", SCRIPT)
+        self.assertIn("Copy-Item -LiteralPath $source -Destination $stagedSource", SCRIPT)
+        self.assertIn("Copy-Item -LiteralPath $compiledPath -Destination $destination", SCRIPT)
+        self.assertIn("finally", SCRIPT)
+        self.assertNotIn("Remove-Item -LiteralPath $compiledPath", SCRIPT)
+        self.assertNotIn("Remove-Item -LiteralPath $logPath", SCRIPT)
+        self.assertNotIn("Copy-Item -LiteralPath $compiledPath -Destination $destination -Force", SCRIPT)
+
+
 if __name__ == "__main__":
     unittest.main()
