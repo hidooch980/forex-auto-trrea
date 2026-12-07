@@ -55,11 +55,21 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("AggregateOpenRiskAllowed(MathMax(0.0,-projectedProfit))", EA)
         self.assertIn("if(stopPrice<=0.0)", EA)
 
-    def test_initial_risk_is_persisted_by_position_identifier(self):
-        self.assertIn("POSITION_IDENTIFIER", EA)
-        self.assertIn("PositionRiskKey(identifier)", EA)
-        self.assertIn("GlobalVariableSet(riskKey", EA)
+    def test_initial_risk_is_bound_to_exact_deal_position_identifier(self):
+        self.assertIn("DEAL_POSITION_ID", EA)
+        self.assertIn("StoreInitialRiskForDeal(trade.ResultDeal())", EA)
+        self.assertIn("PositionRiskKey(positionIdentifier)", EA)
+        self.assertIn("GlobalVariableSet(key,actualRisk)", EA)
+        self.assertNotIn("StoreInitialRiskForLatestPosition", EA)
         self.assertIn("double rMultiple=profitDistance/risk;", EA)
+
+    def test_netting_position_preserves_original_risk_baseline(self):
+        start = EA.index("void StoreInitialRiskForDeal(ulong dealTicket)")
+        end = EA.index("int DayKey(datetime value)", start)
+        baseline = EA[start:end]
+        self.assertIn("DEAL_POSITION_ID", baseline)
+        self.assertIn("if(GlobalVariableCheck(key) && GlobalVariableGet(key)>0.0)", baseline)
+        self.assertIn("Preserve the original baseline for an existing netting position", baseline)
 
     def test_duplicate_bar_intent_and_cross_chart_mutex(self):
         for token in (
