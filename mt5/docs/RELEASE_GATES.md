@@ -4,7 +4,7 @@
 
 Current target: GitHub-only source package + local MetaTrader 5 terminal.
 
-Latest exact PR head: `197973acb33192c662c7267c62bb331242c697cc` (documentation-only commits follow the tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; EA source is unchanged).
+Latest exact PR head: `0ebd3ccfb3b672082aefb6c3fc82a1628a83f243` (documentation-only commits follow the tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; EA source is unchanged).
 Exact-head pull-request checks:
 - Python project checks #47776818745: passed.
 - MT5 source validation #47776818740: passed.
