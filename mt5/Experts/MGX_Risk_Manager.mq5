@@ -148,8 +148,8 @@ void StoreInitialRiskForDeal(ulong dealTicket)
          continue;
 
       string key=PositionRiskKey(positionIdentifier);
-      if(GlobalVariableCheck(key) && GlobalVariableGet(key)>0.0)
-         return; // Preserve the original baseline for an existing netting position.
+      if(GlobalVariableCheck(key))
+         return; // Preserve valid baselines and the missing-baseline sentinel.
 
       double actualOpen=PositionGetDouble(POSITION_PRICE_OPEN);
       double actualSL=PositionGetDouble(POSITION_SL);
@@ -882,14 +882,26 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
      {
       ulong identifier=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
       string riskKey=PositionRiskKey(identifier);
-      if(!GlobalVariableCheck(riskKey) || GlobalVariableGet(riskKey)<=0.0)
+      if(!GlobalVariableCheck(riskKey))
         {
          double openPrice=PositionGetDouble(POSITION_PRICE_OPEN);
          double stopPrice=PositionGetDouble(POSITION_SL);
-         if(stopPrice>0.0 && GlobalVariableSet(riskKey,MathAbs(openPrice-stopPrice))==0)
+         if(stopPrice>0.0)
+           {
+            double initialRisk=MathAbs(openPrice-stopPrice);
+            if(!MathIsValidNumber(initialRisk) || initialRisk<=0.0 ||
+               GlobalVariableSet(riskKey,initialRisk)==0)
+              {
+               stateHealthy=false;
+               AuditEvent("STATE_WRITE_FAILED","Could not persist initial risk from trade event");
+              }
+           }
+         else
            {
             stateHealthy=false;
-            AuditEvent("STATE_WRITE_FAILED","Could not persist initial risk from trade event");
+            if(GlobalVariableSet(riskKey,-1.0)==0)
+               AuditEvent("STATE_WRITE_FAILED","Could not persist missing initial-risk sentinel");
+            AuditEvent("INITIAL_RISK_UNAVAILABLE","Trade event position has no stop loss; R-based management disabled");
            }
         }
      }
