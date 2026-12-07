@@ -260,6 +260,10 @@ def analyze_symbol_snapshots(
             for record in news_snapshot.records:
                 if record.category not in ("news_event", "economic_event"):
                     raise MarketIntelligenceBoardError("unsupported_news_category")
+                if (record.symbol != ohlc_snapshot.symbol
+                        or record.asset_class != ohlc_snapshot.asset_class
+                        or record.market_scope != ohlc_snapshot.market_scope):
+                    raise MarketIntelligenceBoardError("news_record_scope_mismatch")
                 if _utc(record.event_time_utc, "news_event_time_utc") > cutoff:
                     raise MarketIntelligenceBoardError("future_news_record")
                 parsed.append(_news_item(record, ohlc_snapshot.symbol))
