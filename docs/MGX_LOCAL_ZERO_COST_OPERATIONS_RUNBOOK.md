@@ -111,6 +111,23 @@ The helper compiles the two Experts and two risk-state scripts from unique tempo
 
 No claim of a live feed should be made solely because MT5 displays quotes. The local collector records only the symbols available in the terminal's Market Watch; data rights and broker terms still apply.
 
+### Live local quote report loop (new; requires Windows MT5 terminal)
+
+The following starts a local report-refresh process. It does not publish to the internet or send account data anywhere.
+
+1. Keep the read-only TITAN collector attached to the intended MT5 chart. It writes the shared CSV at `MQL5/Files/MGX/market_data/`.
+2. In a separate PowerShell window, from the repository root, start the watcher (replace paths with the actual local paths):
+   ```powershell
+   python -m mgx.live_report_watch --csv "C:\Users\<user>\AppData\Roaming\MetaQuotes\Terminal\<terminal-id>\MQL5\Files\MGX\market_data\quotes.csv" --journal "$HOME\.mgx\phase3.sqlite3" --report "$HOME\.mgx\live-report.json" --checkpoint "$HOME\.mgx\live-report-checkpoint.json" --poll-seconds 2 --max-age-seconds 30
+   ```
+3. The watcher imports rows only after the CSV size remains unchanged across polling intervals, writes a local JSON report atomically, and maintains a checkpoint. Stop with Ctrl+C.
+4. Start the Control Center locally and use the authenticated endpoint `GET /api/mgx/live-report?max_age_seconds=30` to read the current quote snapshot.
+5. If the CSV is truncated, rotated, replaced or becomes smaller than the checkpoint's recorded size, the watcher stops with an error. Do not delete the checkpoint to bypass this; preserve files and review the collector rotation/recovery first.
+6. If the report says `NO_FRESH_QUOTES`, treat it as unavailable/stale. Do not substitute cached prices or label the feed live.
+
+This report currently covers latest validated quotes only. It does not create OHLC candles, full tick history, technical trend/line analysis, news analysis, account exposure or trade permission. Those reports remain WAIT/unavailable until their own validated inputs and evidence are integrated. The watcher is not a Windows service; it runs only while the PC, MT5 and process remain active.
+
+
 ## 6. Daily operating checklist
 
 - [ ] Windows device is trusted, updated and protected by a strong sign-in.
