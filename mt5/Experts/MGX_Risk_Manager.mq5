@@ -238,10 +238,71 @@ bool LoadOrMigrateRiskSnapshot()
      }
    if(ok)
      {
-      ok=GlobalVariableSet(StateKey("DAY"),(double)savedDay)!=0 &&
-         GlobalVariableSet(StateKey("DAY_EQ"),savedDayEquity)!=0 &&
-         GlobalVariableSet(StateKey("PEAK_EQ"),savedPeak)!=0 &&
-         GlobalVariableSet(dailyLockKey,savedDailyLock ? 1.0 : 0.0)!=0;
+      // Merge concurrent chart state before restoring the snapshot. Never let a
+      // stale disk snapshot lower a newer peak or clear a same-day loss latch.
+      bool merged=false;
+      string dayKey=StateKey("DAY");
+      string dayEqKey=StateKey("DAY_EQ");
+      string peakKey=StateKey("PEAK_EQ");
+      if(GlobalVariableCheck(peakKey))
+        {
+         double livePeak=GlobalVariableGet(peakKey);
+         if(MathIsValidNumber(livePeak) && livePeak>savedPeak)
+           {
+            savedPeak=livePeak;
+            merged=true;
+           }
+        }
+      bool liveLockExists=GlobalVariableCheck(dailyLockKey);
+      bool liveDayExists=GlobalVariableCheck(dayKey);
+      if(!liveDayExists && liveLockExists && GlobalVariableGet(dailyLockKey)>0.5)
+        {
+         savedDailyLock=true; // Unknown day + a latched lock: preserve the safer state.
+         merged=true;
+        }
+      if(liveDayExists)
+        {
+         int liveDay=(int)GlobalVariableGet(dayKey);
+         if(liveDay>savedDay)
+           {
+            if(!GlobalVariableCheck(dayEqKey))
+               ok=false;
+            else
+              {
+               savedDay=liveDay;
+               savedDayEquity=GlobalVariableGet(dayEqKey);
+               savedDailyLock=(!liveLockExists || GlobalVariableGet(dailyLockKey)>0.5);
+               merged=true;
+              }
+           }
+         else if(liveDay==savedDay)
+           {
+            if(GlobalVariableCheck(dayEqKey))
+              {
+               double liveDayEq=GlobalVariableGet(dayEqKey);
+               if(MathIsValidNumber(liveDayEq) && liveDayEq>savedDayEquity)
+                 {
+                  savedDayEquity=liveDayEq;
+                  merged=true;
+                 }
+              }
+            if(!liveLockExists || GlobalVariableGet(dailyLockKey)>0.5)
+              {
+               if(!savedDailyLock)
+                  merged=true;
+               savedDailyLock=true;
+              }
+           }
+        }
+      if(ok)
+        {
+         ok=GlobalVariableSet(dayKey,(double)savedDay)!=0 &&
+            GlobalVariableSet(dayEqKey,savedDayEquity)!=0 &&
+            GlobalVariableSet(peakKey,savedPeak)!=0 &&
+            GlobalVariableSet(dailyLockKey,savedDailyLock ? 1.0 : 0.0)!=0;
+         if(ok && merged)
+            ok=WriteRiskSnapshotUnlocked();
+        }
       if(ok)
         {
          durableDayCache=savedDay;
