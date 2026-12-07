@@ -12,6 +12,8 @@ class RiskStateInitializerTests(unittest.TestCase):
         self.assertIn("InpHistoricalPeakEquity=0.0", SCRIPT)
         self.assertIn("InpHistoricalPeakEquity<equity", SCRIPT)
         self.assertIn("RiskScopeHash()", SCRIPT)
+        self.assertIn("ulong hashA=2166136261", SCRIPT)
+        self.assertIn("ulong hashB=2246822519", SCRIPT)
 
     def test_state_is_scoped_to_account_and_magic(self):
         self.assertIn("ACCOUNT_LOGIN", SCRIPT)
