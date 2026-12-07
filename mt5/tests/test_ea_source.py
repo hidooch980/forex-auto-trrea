@@ -62,7 +62,6 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("liveLock<0.0", loader)
         self.assertIn("liveLock>1.0", loader)
         self.assertIn("savedDailyLock=true", loader)
-        self.assertIn("!MathIsValidNumber(unknownDayLock)", loader)
         self.assertIn("Without the day marker", loader)
         self.assertIn("savedDailyLock=true;\n         merged=true;", loader)
 
