@@ -75,6 +75,31 @@ class ProductionReadinessTests(unittest.TestCase):
         with self.assertRaises(ReadinessEvidenceError):
             assess_production_readiness(rows, as_of_utc=AS_OF)
 
+    def test_unknown_gate_evidence_blocks_even_when_all_required_gates_are_present(self):
+        rows = list(complete_evidence())
+        rows.append(OperationalGateEvidence(
+            "unrecognized_gate", True, "evidence:unknown",
+            "2026-12-05T10:00:00Z",
+        ))
+        result = assess_production_readiness(rows, as_of_utc=AS_OF)
+        self.assertEqual(result.status, "PRODUCTION_BLOCKED")
+        self.assertIn(("unrecognized_gate", ("unknown_gate",)), result.invalid_evidence)
+        self.assertFalse(result.production_authorized)
+        self.assertFalse(result.execution_allowed)
+
+    def test_unhashable_gate_name_is_rejected_as_domain_error(self):
+        rows = list(complete_evidence())
+        rows.append(OperationalGateEvidence(
+            ["not", "a", "gate"], True, "evidence:malformed",
+            "2026-12-05T10:00:00Z",
+        ))
+        with self.assertRaisesRegex(ReadinessEvidenceError, "gate_name_must_be_nonempty_string"):
+            assess_production_readiness(rows, as_of_utc=AS_OF)
+
+    def test_non_iterable_evidence_is_rejected_as_domain_error(self):
+        with self.assertRaisesRegex(ReadinessEvidenceError, "evidence_must_be_iterable"):
+            assess_production_readiness(None, as_of_utc=AS_OF)
+
     def test_naive_cutoff_is_rejected(self):
         with self.assertRaises(ReadinessEvidenceError):
             assess_production_readiness((), as_of_utc="2026-12-05T12:00:00")
