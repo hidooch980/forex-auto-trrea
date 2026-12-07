@@ -78,8 +78,7 @@ void OnStart()
    if(!exactRecord || fields[0]!="MGX_RISK_STATE_V2" ||
       fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN) ||
       fields[2]!=(string)InpMagicNumber || fields[3]!=RiskScopeHash() ||
-      (fields[7]!="0" && fields[7]!="1") ||
-      (fields[8]!="0" && fields[8]!="1"))
+      (fields[7]!="0" && fields[7]!="1") || fields[8]!="1")
      {
       FileClose(lockHandle);
       Print("MGX: drawdown reset refused. State format, scope or lock fields are invalid; migrate V1 state first.");
@@ -121,6 +120,16 @@ void OnStart()
      {
       FileClose(lockHandle);
       Print("MGX: drawdown reset refused. Snapshot values are invalid.");
+      return;
+     }
+
+   // Keep an immutable pre-reset copy before changing the durable snapshot.
+   string backupName=stateName+".bak."+(string)TimeLocal();
+   if(!FileCopy(stateName,FILE_COMMON,backupName,FILE_COMMON) ||
+      !FileIsExist(backupName,FILE_COMMON))
+     {
+      FileClose(lockHandle);
+      Print("MGX: drawdown reset refused. Could not create the required pre-reset backup.");
       return;
      }
 
