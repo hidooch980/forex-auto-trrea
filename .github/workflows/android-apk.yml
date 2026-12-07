@@ -38,6 +38,10 @@ jobs:
           printf '%s  %s\n' "$GRADLE_SHA256" "$archive" | sha256sum --check --status
           unzip -q "$archive" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
+      - name: Confirm verified Gradle version
+        run: |
+          set -euo pipefail
+          gradle --version | grep -Fx "Gradle 8.9"
       - name: Build debug APK
         run: gradle --no-daemon -p android :app:assembleDebug
       - name: Generate candidate Gradle dependency verification metadata
