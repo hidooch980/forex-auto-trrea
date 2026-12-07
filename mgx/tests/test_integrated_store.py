@@ -42,7 +42,7 @@ class IntegratedStoreTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.live = self.root / "mgx-integrated.sqlite3"
-        self.store = MGXIntegratedStore(self.live)
+        self.store = MGXIntegratedStore.create_new(self.live)
         self.store.phase3.append(
             event_id="phase3-event-1", event_type="research_artifact",
             subject_id="EURUSD:H1", actor_ref="test",
@@ -62,6 +62,86 @@ class IntegratedStoreTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_create_new_refuses_existing_integrated_file_without_modifying_it(self):
+        self.live.write_bytes(b"preserve-existing-state")
+        with self.assertRaisesRegex(IntegratedStoreError, "already_exists_refusing_reinitialize"):
+            MGXIntegratedStore.create_new(self.live)
+        self.assertEqual(self.live.read_bytes(), b"preserve-existing-state")
+
+    def test_restart_after_integrated_store_loss_fails_without_recreation(self):
+        self.live.unlink()
+        with self.assertRaisesRegex(IntegratedStoreError, "integrated_store_missing_or_invalid"):
+            MGXIntegratedStore(self.live)
+        self.assertFalse(self.live.exists())
+
+    def test_integrated_open_rejects_missing_mandatory_source_schema(self):
+        conn = sqlite3.connect(self.live)
+        try:
+            conn.execute("DROP TABLE source_events")
+            conn.commit()
+        finally:
+            conn.close()
+        with self.assertRaisesRegex(IntegratedStoreError, "integrated_store_missing_or_invalid"):
+            MGXIntegratedStore(self.live)
+
+    def test_integrated_open_rejects_zero_byte_database_without_recreating_schema(self):
+        self.live.write_bytes(b"")
+        with self.assertRaisesRegex(IntegratedStoreError, "integrated_store_missing_or_invalid"):
+            MGXIntegratedStore(self.live)
+        self.assertEqual(self.live.stat().st_size, 0)
+
+    def test_integrated_open_rejects_non_sqlite_corruption_without_reinitializing(self):
+        corrupted = b"not-a-valid-sqlite-database"
+        self.live.write_bytes(corrupted)
+        with self.assertRaisesRegex(IntegratedStoreError, "integrated_store_missing_or_invalid"):
+            MGXIntegratedStore(self.live)
+        self.assertEqual(self.live.read_bytes(), corrupted)
+
+    def test_account_guard_rejects_source_revision_changed_before_finalization(self):
+        revised = replace(source(), update_cadence_seconds=120)
+        self.store.sources.revise(
+            revised, expected_revision=1, event_id="source-event-2",
+            actor_ref="test", recorded_at_utc="2026-12-05T00:00:20Z",
+            idempotency_key="source-idem-2",
+        )
+        self.store.sources.observe(
+            source_id="feed-a", outcome=ObservationOutcome.SUCCESS,
+            observed_at_utc="2026-12-05T00:00:21Z", latency_ms=45,
+            event_id="health-event-2", actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:22Z",
+            idempotency_key="health-idem-2",
+        )
+        account = {
+            "source_ids": ["feed-a"],
+            "source_revisions": [["feed-a", 1]],
+            "source_health_states": [["feed-a", "RECENT_SUCCESS_REPORTED"]],
+            "rules_source_ids": [],
+            "rules_source_revisions": [],
+            "rules_source_health_states": [],
+        }
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "account_guard_account_source_revision_changed"
+        ):
+            self.store._validate_account_source_lineage_at(
+                account, valid_at_utc="2026-12-05T00:00:30Z"
+            )
+
+    def test_account_guard_rejects_source_that_became_stale_before_finalization(self):
+        account = {
+            "source_ids": ["feed-a"],
+            "source_revisions": [["feed-a", 1]],
+            "source_health_states": [["feed-a", "RECENT_SUCCESS_REPORTED"]],
+            "rules_source_ids": [],
+            "rules_source_revisions": [],
+            "rules_source_health_states": [],
+        }
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "account_guard_account_source_health_not_current"
+        ):
+            self.store._validate_account_source_lineage_at(
+                account, valid_at_utc="2026-12-05T00:04:00Z"
+            )
 
     def test_both_journals_share_one_file_and_backup_restore_together(self):
         report = create_verified_integrated_backup(
@@ -266,6 +346,133 @@ class IntegratedStoreTests(unittest.TestCase):
                 idempotency_key="gate-run-wrong",
                 ranking_event_id="ranking-run-wrong",
             )
+
+    def test_technical_research_reference_requires_exact_opportunity_and_manifest(self):
+        payload = {
+            "schema_version": "mgx.technical_research_assembly.v1",
+            "opportunity_id": "technical-candidate-1",
+            "hypothesis": {
+                "hypothesis_id": "technical-candidate-1",
+                "instrument_id": "EURUSD",
+                "direction": "BUY",
+                "timeframe": "M5",
+            },
+            "supporting_record_ids": ["record-1"],
+            "counter_evidence_record_ids": ["record-2"],
+            "recorded_snapshot_as_of_utc": "2026-12-05T00:00:10Z",
+            "snapshot_record_ids": ["record-1", "record-2"],
+            "gfimac_evidence_hash": "a" * 64,
+            "human_review_required": True,
+            "execution_allowed": False,
+        }
+        event = self.store.phase3.append(
+            event_id="technical-assembly-1", event_type="analysis_run",
+            subject_id="technical-candidate-1", actor_ref="test-reviewer",
+            recorded_at_utc="2026-12-05T00:00:10Z",
+            idempotency_key="technical-assembly-1", payload=payload,
+        )
+        rows = [{
+            "opportunity_id": "technical-candidate-1",
+            "research_disposition": ResearchDisposition.INSUFFICIENT_DATA.value,
+            "account_risk": {},
+            "strategy_validation": None,
+            "pre_trade_council": None,
+        }]
+        reference = self.store._resolve_technical_research_reference(
+            event.event_id, rows,
+        )
+        self.assertEqual(reference["event_id"], event.event_id)
+        self.assertEqual(reference["event_hash"], event.event_hash)
+        self.assertEqual(reference["gfimac_evidence_hash"], "a" * 64)
+
+        wrong_rows = [dict(rows[0], opportunity_id="different-candidate")]
+        with self.assertRaisesRegex(IntegratedStoreError,
+                                    "technical_research_opportunity_reference_mismatch"):
+            self.store._resolve_technical_research_reference(event.event_id, wrong_rows)
+
+    def test_technical_reference_ready_disposition_requires_account_survival_pass(self):
+        payload = {
+            "schema_version": "mgx.technical_research_assembly.v1",
+            "opportunity_id": "technical-candidate-2",
+            "hypothesis": {
+                "hypothesis_id": "technical-candidate-2",
+                "instrument_id": "EURUSD",
+                "direction": "BUY",
+                "timeframe": "M5",
+            },
+            "supporting_record_ids": ["record-1"],
+            "counter_evidence_record_ids": [],
+            "recorded_snapshot_as_of_utc": "2026-12-05T00:00:10Z",
+            "snapshot_record_ids": ["record-1"],
+            "gfimac_evidence_hash": "b" * 64,
+            "human_review_required": True,
+            "execution_allowed": False,
+        }
+        event = self.store.phase3.append(
+            event_id="technical-assembly-2", event_type="analysis_run",
+            subject_id="technical-candidate-2", actor_ref="test-reviewer",
+            recorded_at_utc="2026-12-05T00:00:10Z",
+            idempotency_key="technical-assembly-2", payload=payload,
+        )
+        rows = [{
+            "opportunity_id": "technical-candidate-2",
+            "research_disposition": ResearchDisposition.READY_FOR_HUMAN_REVIEW.value,
+            "account_risk": {
+                "guard": {"compliance_status": "BLOCKED", "blockers": ["daily_drawdown_limit_reached"]},
+                "permission_decision": {"status": "BLOCKED"},
+            },
+            "strategy_validation": None,
+            "pre_trade_council": None,
+        }]
+        with self.assertRaisesRegex(IntegratedStoreError,
+                                    "technical_research_ready_without_account_survival_pass"):
+            self.store._resolve_technical_research_reference(event.event_id, rows)
+
+    def test_research_gate_replay_revalidates_account_guard_at_decision_time(self):
+        from unittest.mock import patch
+
+        ranking = self.store.phase3.append(
+            event_id="ranking-replay-freshness",
+            event_type="analysis_run",
+            subject_id="ranking-replay-freshness",
+            actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:20Z",
+            idempotency_key="ranking-replay-freshness",
+            payload={"schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1"},
+        )
+        decision = self.store.phase3.append(
+            event_id="gate-replay-freshness",
+            event_type="research_gate_decision",
+            subject_id="gate-replay-freshness",
+            actor_ref="test",
+            recorded_at_utc="2026-12-05T00:00:40Z",
+            idempotency_key="gate-replay-freshness",
+            payload={
+                "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
+                "ranking_reference": {
+                    "event_id": ranking.event_id,
+                    "event_type": ranking.event_type,
+                    "sequence": ranking.sequence,
+                    "event_hash": ranking.event_hash,
+                },
+                "evaluations": [],
+            },
+        )
+        expected = {
+            "event_id": ranking.event_id,
+            "event_type": ranking.event_type,
+            "sequence": ranking.sequence,
+            "event_hash": ranking.event_hash,
+        }
+        with patch.object(
+            self.store, "_resolve_research_ranking_reference", return_value=expected
+        ) as resolver:
+            decisions, _, _ = self.store.list_research_gate_decisions_page()
+        self.assertEqual(decisions, (decision,))
+        self.assertEqual(
+            resolver.call_args.kwargs["finalized_at_utc"],
+            decision.recorded_at_utc,
+        )
 
     def test_research_gate_replay_rejects_forward_ranking_reference(self):
         from mgx.research_pipeline import ResearchPipelineReport, ResearchPipelineItem
