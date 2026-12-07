@@ -1164,7 +1164,10 @@ int CountTodayEntries()
 bool AggregateOpenRiskAllowed(double additionalRiskCash)
   {
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
-   if(equity<=0.0 || InpMaxAggregateOpenRiskPercent<=0.0)
+   if(!MathIsValidNumber(equity) || equity<=0.0 ||
+      !MathIsValidNumber(additionalRiskCash) || additionalRiskCash<0.0 ||
+      !MathIsValidNumber(InpMaxAggregateOpenRiskPercent) ||
+      InpMaxAggregateOpenRiskPercent<=0.0)
       return(false);
    double totalRiskCash=0.0;
    for(int i=PositionsTotal()-1;i>=0;i--)
@@ -1183,11 +1186,16 @@ bool AggregateOpenRiskAllowed(double additionalRiskCash)
       ENUM_POSITION_TYPE positionType=(ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
       ENUM_ORDER_TYPE orderType=positionType==POSITION_TYPE_BUY ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
       double estimatedProfit=0.0;
-      if(!OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit))
+      if(!OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit) ||
+         !MathIsValidNumber(estimatedProfit))
          return(false);
       totalRiskCash+=MathMax(0.0,-estimatedProfit);
+      if(!MathIsValidNumber(totalRiskCash))
+         return(false);
      }
-   double riskPercent=(totalRiskCash+MathMax(0.0,additionalRiskCash))/equity*100.0;
+   double riskPercent=(totalRiskCash+additionalRiskCash)/equity*100.0;
+   if(!MathIsValidNumber(riskPercent))
+      return(false);
    return(riskPercent<InpMaxAggregateOpenRiskPercent);
   }
 //+------------------------------------------------------------------+
