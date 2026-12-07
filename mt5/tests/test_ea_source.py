@@ -303,6 +303,27 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         ):
             self.assertIn(token, EA)
 
+    def test_partial_fill_acceptance_and_per_position_risk_mapping(self):
+        order_start = EA.index("bool PlaceEntryUnderLock(bool isBuy,double atr)")
+        order_end = EA.index("bool PlaceEntry(bool isBuy,double atr)", order_start)
+        order = EA[order_start:order_end]
+        self.assertIn("TRADE_RETCODE_DONE_PARTIAL", order)
+        self.assertIn("TRADE_RETCODE_PLACED", order)
+        self.assertIn("StoreInitialRiskForDeal(trade.ResultDeal())", order)
+
+        event_start = EA.index("void OnTradeTransaction(")
+        event_end = EA.index("void OnChartEvent(", event_start)
+        event = EA[event_start:event_end]
+        self.assertIn("trans.type!=TRADE_TRANSACTION_DEAL_ADD", event)
+        self.assertIn("trans.position>0 && PositionSelectByTicket(trans.position)", event)
+        self.assertIn("POSITION_IDENTIFIER", event)
+        self.assertIn("PositionRiskKey(identifier)", event)
+        self.assertIn("if(!GlobalVariableCheck(riskKey))", event)
+        self.assertIn("GlobalVariableSet(riskKey,initialRisk)", event)
+        self.assertIn("GlobalVariableSet(riskKey,-1.0)", event)
+        self.assertNotIn("DEAL_ENTRY_OUT", event)
+        self.assertNotIn("DEAL_ENTRY_OUT_BY", event)
+
     def test_cross_chart_entry_mutex_is_fail_closed_and_compare_and_swap_owned(self):
         start = EA.index("bool PlaceEntry(bool isBuy,double atr)")
         end = EA.index("void ManagePositions()", start)
