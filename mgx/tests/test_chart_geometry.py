@@ -74,6 +74,42 @@ class ChartGeometryTests(unittest.TestCase):
         self.assertIn(state,list(BreakoutState))
         self.assertTrue(notes is not None)
 
+    def test_volume_breakout_requires_matching_explicit_volume_semantics(self):
+        rows=candles()
+        line=GeometryLine("x","TRENDLINE_RESISTANCE","EURUSD","H1",
+            rows[0].timestamp_utc,None,((0,1.2),(1,1.2)),0,1.2,
+            rows[0].timestamp_utc,rows[0].timestamp_utc)
+        without_kind,_=classify_line_break(line,rows,as_of_index=10,atr=.0001,
+            volume_baseline=10)
+        matching_kind,_=classify_line_break(line,rows,as_of_index=10,atr=.0001,
+            volume_baseline=10,volume_baseline_kind="BROKER_TICK")
+        mismatched_kind,notes=classify_line_break(line,rows,as_of_index=10,atr=.0001,
+            volume_baseline=10,volume_baseline_kind="REAL")
+        self.assertEqual(without_kind,BreakoutState.STRONG_MOMENTUM_BREAK)
+        self.assertEqual(matching_kind,BreakoutState.VOLUME_CONFIRMED_BREAK)
+        self.assertEqual(mismatched_kind,BreakoutState.STRONG_MOMENTUM_BREAK)
+        self.assertIn("volume_confirmation_unavailable_or_semantics_mismatch",notes)
+
+    def test_breakout_rejects_nonfinite_line_and_volume_baseline(self):
+        rows=candles()
+        line=GeometryLine("x","TRENDLINE_RESISTANCE","EURUSD","H1",
+            rows[0].timestamp_utc,None,((0,1.0),(1,1.0)),float("nan"),1.0,
+            rows[0].timestamp_utc,rows[0].timestamp_utc)
+        with self.assertRaisesRegex(GeometryError,"line_equation_must_be_finite"):
+            classify_line_break(line,rows,as_of_index=10,atr=.0001)
+        valid=GeometryLine("x","TRENDLINE_RESISTANCE","EURUSD","H1",
+            rows[0].timestamp_utc,None,((0,1.0),(1,1.0)),0,1.0,
+            rows[0].timestamp_utc,rows[0].timestamp_utc)
+        with self.assertRaisesRegex(GeometryError,"volume_baseline_must_be_finite_nonnegative_number"):
+            classify_line_break(valid,rows,as_of_index=10,atr=.0001,
+                volume_baseline=float("nan"),volume_baseline_kind="BROKER_TICK")
+
+    def test_horizontal_zones_reject_malformed_external_pivots(self):
+        from mgx.chart_geometry import PivotPoint
+        malformed=PivotPoint("HIGH",4,3,"2026-01-01T00:00:00Z",1.1)
+        with self.assertRaisesRegex(GeometryError,"pivot_0_indices_invalid"):
+            detect_horizontal_zones([malformed],symbol="EURUSD",timeframe="H1")
+
     def test_report_and_strategy_profiles(self):
         report=build_geometry_report(candles(),symbol="EURUSD",timeframe="H1",as_of_index=20)
         self.assertFalse(report.is_trade_signal)

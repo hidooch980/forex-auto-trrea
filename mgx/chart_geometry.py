@@ -219,7 +219,22 @@ def detect_horizontal_zones(pivots: Iterable[PivotPoint], *, symbol: str,
                             timeframe: str, tolerance_fraction: float = 0.001) -> tuple[dict, ...]:
     if not math.isfinite(tolerance_fraction) or not 0 <= tolerance_fraction <= 0.05:
         raise GeometryError("invalid_tolerance_fraction")
-    points = sorted(tuple(pivots), key=lambda p: p.price)
+    raw_points = tuple(pivots)
+    for i, point in enumerate(raw_points):
+        if not isinstance(point, PivotPoint):
+            raise GeometryError(f"pivot_{i}_must_be_pivot_point")
+        if point.kind not in {"HIGH", "LOW"}:
+            raise GeometryError(f"pivot_{i}_kind_invalid")
+        if (isinstance(point.index, bool) or not isinstance(point.index, int)
+                or point.index < 0 or isinstance(point.confirmed_index, bool)
+                or not isinstance(point.confirmed_index, int)
+                or point.confirmed_index < point.index):
+            raise GeometryError(f"pivot_{i}_indices_invalid")
+        if (isinstance(point.price, bool) or not isinstance(point.price, (int, float))
+                or not math.isfinite(point.price) or point.price <= 0):
+            raise GeometryError(f"pivot_{i}_price_invalid")
+        _utc(point.timestamp_utc)
+    points = sorted(raw_points, key=lambda p: p.price)
     clusters: list[list[PivotPoint]] = []
     for p in points:
         if not clusters:
@@ -267,7 +282,27 @@ def score_geometry_line(evidence: ScoreEvidence) -> tuple[float | None, str, tup
 
 def classify_line_break(line: GeometryLine, candles: Iterable[GeometryCandle], *,
                         as_of_index: int | None = None, atr: float | None = None,
-                        volume_baseline: float | None = None) -> tuple[BreakoutState, tuple[str, ...]]:
+                        volume_baseline: float | None = None,
+                        volume_baseline_kind: str | None = None) -> tuple[BreakoutState, tuple[str, ...]]:
+    if not isinstance(line, GeometryLine):
+        raise GeometryError("line_must_be_geometry_line")
+    if not isinstance(line.line_type, str) or not (
+            "SUPPORT" in line.line_type or "RESISTANCE" in line.line_type):
+        raise GeometryError("line_type_must_define_support_or_resistance")
+    if (isinstance(line.slope_per_bar, bool) or not isinstance(line.slope_per_bar, (int, float))
+            or not math.isfinite(line.slope_per_bar)
+            or isinstance(line.intercept_price, bool)
+            or not isinstance(line.intercept_price, (int, float))
+            or not math.isfinite(line.intercept_price)):
+        raise GeometryError("line_equation_must_be_finite")
+    if volume_baseline is not None and (
+            isinstance(volume_baseline, bool)
+            or not isinstance(volume_baseline, (int, float))
+            or not math.isfinite(volume_baseline) or volume_baseline < 0):
+        raise GeometryError("volume_baseline_must_be_finite_nonnegative_number")
+    if volume_baseline_kind is not None and (
+            not isinstance(volume_baseline_kind, str) or not volume_baseline_kind.strip()):
+        raise GeometryError("volume_baseline_kind_must_be_nonempty_string")
     rows = validate_candles(candles)
     cutoff = len(rows)-1 if as_of_index is None else as_of_index
     if isinstance(cutoff, bool) or not isinstance(cutoff, int) or cutoff < 0 or cutoff >= len(rows):
@@ -287,9 +322,14 @@ def classify_line_break(line: GeometryLine, candles: Iterable[GeometryCandle], *
     body = abs(c.close-c.open)
     if body >= 0.8*atr:
         notes.append("body_at_least_0_8_atr")
-        if c.volume is not None and volume_baseline is not None and volume_baseline > 0 and c.volume > volume_baseline:
+        if (c.volume is not None and volume_baseline is not None
+                and volume_baseline_kind == c.volume_kind
+                and c.volume_kind not in {"", "UNKNOWN"}
+                and c.volume > volume_baseline):
             notes.append("volume_above_baseline_volume_semantics:" + c.volume_kind)
             return BreakoutState.VOLUME_CONFIRMED_BREAK, tuple(notes)
+        if volume_baseline is not None:
+            notes.append("volume_confirmation_unavailable_or_semantics_mismatch")
         return BreakoutState.STRONG_MOMENTUM_BREAK, tuple(notes)
     return BreakoutState.CANDLE_CLOSE_BREAK, tuple(notes)
 
