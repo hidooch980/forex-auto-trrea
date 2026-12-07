@@ -13,7 +13,7 @@ from mgx.phase3_runtime import Phase3Journal, Phase3StoreError
 class Phase2JournalBridgeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.journal = Phase3Journal(Path(self.temp.name) / "bridge.sqlite3")
+        self.journal = Phase3Journal.create_new(Path(self.temp.name) / "bridge.sqlite3")
         self.base = {
             "event_id": "bridge-event",
             "subject_id": "EURUSD:H1",
