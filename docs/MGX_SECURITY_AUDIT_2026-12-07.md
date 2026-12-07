@@ -4,13 +4,13 @@
 
 This audit covers the repository-level Control Center authentication boundary and MGX durable-store initialization. It does not certify a deployed service or an external identity provider.
 
-Verified code baseline: `f0c0dddead52586249b8622e371119165abbcc0b`.
+Verified code baseline: `fa3ed5047a329c6140db9de900ecda2939be8837`.
 
 CI evidence on that exact baseline:
 - Python checks: success.
 - MGX Registry Tests: success.
 - MGX Broker Intelligence Tests: success.
-- The Python workflow includes the complete MGX suite (720 tests) and Control Center suite (67 tests), in addition to compilation and the other repository checks.
+- The Python workflow includes the complete MGX suite (723 tests) and Control Center suite (69 tests), in addition to compilation and the other repository checks.
 
 ## Implemented controls
 
@@ -19,7 +19,7 @@ CI evidence on that exact baseline:
 - Session cookies default to HttpOnly, Secure and SameSite=Strict.
 - Mutating authenticated routes require a CSRF token checked with constant-time comparison.
 - Role checks are enforced at API handlers; an automated route audit requires every `/api/*` route to use `require_role` or `current_session`, except the deliberately public health and login routes.
-- Login failures are throttled by source-IP and source-IP/account-pair buckets. A global account-only lockout is deliberately avoided because it would allow targeted account denial of service.
+- Login failures are throttled by source-IP and source-IP/account-pair buckets. IPv6 privacy addresses are grouped by `/64`; IPv4 remains exact-address keyed. Arbitrary forwarded-IP headers are not trusted. A global account-only lockout is deliberately avoided because it would allow targeted account denial of service.
 - Missing or invalid authentication databases fail closed. Explicit bootstrap refuses to overwrite an existing file.
 - MGX Phase 3 and source-health databases open in read/write-existing mode during normal operation. New-store creation uses exclusive file creation; normal constructors cannot request schema bootstrap.
 - Phase 3 and source-health journals retain append-only triggers and hash-chain verification.

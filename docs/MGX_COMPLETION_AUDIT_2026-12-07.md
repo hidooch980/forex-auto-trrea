@@ -4,7 +4,7 @@
 
 - Repository: `hidooch980/forex-auto-trrea`
 - Working branch: `mgx/unified-research-pipeline-and-audit-v1`
-- Audited code baseline: `f0c0dddead52586249b8622e371119165abbcc0b`
+- Audited code baseline: `fa3ed5047a329c6140db9de900ecda2939be8837`
 - PR66: Draft, open, not merged; GitHub reports mergeable.
 - Compared with main: diverged; 404 commits ahead, 2 commits behind, 99 changed files. The compare API's commit listing is capped, so 404 is the authoritative ahead count, not the number of commits displayed.
 - Open pull requests in the repository: 52. This is not a completion measure. The PR graph still has independent branches that require deliberate reconciliation.
@@ -24,7 +24,7 @@
 ### 2. Authentication and API authorization
 
 - Password hashing, hashed session tokens, session expiry/revocation, CSRF protection, role checks and secure cookie defaults are present.
-- Login throttling uses source-IP and source-IP/account-pair buckets. A global account-only lockout is intentionally avoided to prevent targeted account denial of service.
+- Login throttling uses source-IP and source-IP/account-pair buckets. IPv6 privacy addresses are grouped by `/64`; IPv4 remains exact-address keyed. Untrusted forwarded-IP headers are not accepted. A global account-only lockout is intentionally avoided to prevent targeted account denial of service.
 - A route-level test requires every API route to enforce an authenticated session or role, except the public health and login endpoints.
 - Regression tests cover unauthenticated access, role denial and missing CSRF tokens.
 
@@ -49,7 +49,7 @@ All four runs on the exact code baseline completed successfully:
 
 The Python workflow reported:
 - 723 tests in the MGX broker-intelligence/general MGX suite.
-- 67 Control Center tests.
+- 69 Control Center tests.
 - All named compile, Phase 2/3 bridge, durable journal, backup/restore, technical research, strategy validation, risk, account-survival, OMNIBRAIN, broker and API test steps passed.
 
 A passing CI run verifies repository tests only. It does not prove a live provider, scheduler, broker, MT5 terminal, external backup target or production deployment.
