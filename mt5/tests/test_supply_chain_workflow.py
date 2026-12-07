@@ -1,5 +1,8 @@
 from pathlib import Path
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 
 
@@ -22,8 +25,26 @@ class SupplyChainWorkflowTests(unittest.TestCase):
         self.assertIn("--requirement requirements-ci.txt", CI)
         self.assertIn("--only-binary=:all:", CI)
 
+    def test_candidate_hash_lock_is_generated_from_binary_wheels_and_uploaded(self):
+        self.assertIn("pip download --only-binary=:all:", CI)
+        self.assertIn("scripts/generate_ci_hash_lock.py", CI)
+        self.assertIn("MGX-Python-Hash-Lock-Candidate", CI)
+        self.assertIn("requirements-ci-hashed.txt", CI)
+
+    def test_hash_lock_generator_emits_sha256_hashes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            wheel = Path(temp) / "sample_pkg-1.2.3-py3-none-any.whl"
+            wheel.write_bytes(b"test-wheel-content")
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "generate_ci_hash_lock.py"), temp],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        self.assertRegex(result.stdout, r"sample-pkg==1\.2\.3 \\\\n    --hash=sha256:[0-9a-f]{64}")
+
     def test_every_workflow_action_uses_an_immutable_full_commit_sha(self):
-        uses_pattern = re.compile(r"^\s*-?\s*uses:\s*([^\s]+)", re.MULTILINE)
+        uses_pattern = re.compile(r"^\\s*-?\\s*uses:\\s*([^\\s]+)", re.MULTILINE)
         found = []
         for path in sorted(WORKFLOWS.glob("*.yml")):
             source = path.read_text(encoding="utf-8")
