@@ -4,12 +4,13 @@
 
 Current target: GitHub-only source package + local MetaTrader 5 terminal.
 
-Latest audited PR head: `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`.
+Latest exact PR head: `197973acb33192c662c7267c62bb331242c697cc` (documentation-only commits follow the tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; EA source is unchanged).
 Exact-head pull-request checks:
-- Python project checks #47776580883: passed.
-- MT5 source validation #47776581181: passed.
-- MGX Registry tests #47776581169: passed.
-- MGX Broker Intelligence tests #47776580864: passed.
+- Python project checks #47776818745: passed.
+- MT5 source validation #47776818740: passed.
+- MGX Registry tests #47776818725: passed.
+- MGX Broker Intelligence tests #47776818719: passed.
+- The full Python push workflow #47776810235 also passed.
 - Source artifact from the identical EA source revision (code commit `3691c4bc99b9115be1416f34d94aae44f143b794`): `MGX-MT5-EA-Source`, SHA-256 `384fc4a895fb040be23e1d8b05c3bd2573aa4252bbb57a731dcb18ce83e0c658`. The artifact is a source ZIP, not an EX5.
 - The latest PR-head change after that source artifact updated tests only; EA source is identical.
 
