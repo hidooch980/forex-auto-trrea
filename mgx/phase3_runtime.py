@@ -84,19 +84,41 @@ class Phase3Journal:
     anchored checkpoints and protected backups are required for production.
     """
 
-    def __init__(self, path: str | Path, *, timeout_seconds: float = 10.0):
+    def __init__(self, path: str | Path, *, timeout_seconds: float = 10.0,
+                 initialize: bool = False):
         self.path = str(path)
         if self.path == ":memory:":
             raise Phase3StoreError("use a file-backed SQLite journal so connections share durable state")
         resolved_path = Path(self.path).expanduser().resolve()
-        resolved_path.parent.mkdir(parents=True, exist_ok=True)
-        # Create only during initialization; normal connections must never
-        # silently recreate a missing journal as an empty database.
-        resolved_path.touch(exist_ok=True)
         if timeout_seconds <= 0:
             raise Phase3StoreError("timeout_seconds must be positive")
         self.timeout_seconds = float(timeout_seconds)
-        self._initialize()
+        if initialize:
+            resolved_path.parent.mkdir(parents=True, exist_ok=True)
+            resolved_path.touch(exist_ok=True)
+            self._initialize()
+        else:
+            self._assert_schema()
+
+    @classmethod
+    def create_new(cls, path: str | Path, *, timeout_seconds: float = 10.0) -> "Phase3Journal":
+        """Explicitly create a new journal; normal opens never bootstrap missing state."""
+        target = Path(path).expanduser().resolve()
+        if target.exists():
+            raise Phase3StoreError("journal_already_exists_refusing_reinitialize")
+        return cls(target, timeout_seconds=timeout_seconds, initialize=True)
+
+    def _assert_schema(self) -> None:
+        try:
+            with closing(self._connect()) as conn:
+                conn.execute("SELECT sequence,event_hash FROM mgx_events LIMIT 0")
+                triggers = {row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                ).fetchall()}
+                if not {"mgx_events_no_update", "mgx_events_no_delete"}.issubset(triggers):
+                    raise Phase3StoreError("journal_schema_or_append_only_triggers_missing")
+        except sqlite3.Error as exc:
+            raise Phase3StoreError("journal_missing_or_invalid_schema") from exc
 
     def _connect(self) -> sqlite3.Connection:
         database_uri = f"{Path(self.path).expanduser().resolve().as_uri()}?mode=rw"

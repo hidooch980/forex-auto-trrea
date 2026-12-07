@@ -42,7 +42,7 @@ class IntegratedStoreTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.live = self.root / "mgx-integrated.sqlite3"
-        self.store = MGXIntegratedStore(self.live)
+        self.store = MGXIntegratedStore.create_new(self.live)
         self.store.phase3.append(
             event_id="phase3-event-1", event_type="research_artifact",
             subject_id="EURUSD:H1", actor_ref="test",
@@ -62,6 +62,22 @@ class IntegratedStoreTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_restart_after_integrated_store_loss_fails_without_recreation(self):
+        self.live.unlink()
+        with self.assertRaisesRegex(IntegratedStoreError, "integrated_store_missing_or_invalid"):
+            MGXIntegratedStore(self.live)
+        self.assertFalse(self.live.exists())
+
+    def test_integrated_open_rejects_missing_mandatory_source_schema(self):
+        conn = sqlite3.connect(self.live)
+        try:
+            conn.execute("DROP TABLE source_events")
+            conn.commit()
+        finally:
+            conn.close()
+        with self.assertRaisesRegex(IntegratedStoreError, "integrated_store_missing_or_invalid"):
+            MGXIntegratedStore(self.live)
 
     def test_account_guard_rejects_source_revision_changed_before_finalization(self):
         revised = replace(source(), update_cadence_seconds=120)

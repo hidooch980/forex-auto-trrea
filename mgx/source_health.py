@@ -150,7 +150,8 @@ class PersistentSourceRegistry:
     are still required for production-grade tamper resistance.
     """
 
-    def __init__(self, path: str | Path, *, timeout_seconds: float = 10.0):
+    def __init__(self, path: str | Path, *, timeout_seconds: float = 10.0,
+                 initialize: bool = False):
         self.path = str(path)
         if self.path == ":memory:":
             raise SourceHealthError("file_backed_database_required")
@@ -162,24 +163,54 @@ class PersistentSourceRegistry:
             raise SourceHealthError("timeout_seconds_must_be_positive_finite_number") from exc
         if not math.isfinite(timeout) or timeout <= 0:
             raise SourceHealthError("timeout_seconds_must_be_positive_finite_number")
-        Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
         self.timeout_seconds = timeout
-        self._initialize()
+        if initialize:
+            Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+            self._initialize()
+        else:
+            self._assert_schema()
+
+    @classmethod
+    def create_new(cls, path: str | Path, *, timeout_seconds: float = 10.0) -> "PersistentSourceRegistry":
+        """Explicitly create a new registry; normal opens never bootstrap missing state."""
+        target = Path(path).expanduser().resolve()
+        if target.exists():
+            raise SourceHealthError("source_registry_already_exists_refusing_reinitialize")
+        return cls(target, timeout_seconds=timeout_seconds, initialize=True)
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=self.timeout_seconds, isolation_level=None)
+        database_uri = f"{Path(self.path).expanduser().resolve().as_uri()}?mode=rw"
+        conn = sqlite3.connect(database_uri, uri=True, timeout=self.timeout_seconds,
+                               isolation_level=None)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute(f"PRAGMA busy_timeout={int(self.timeout_seconds * 1000)}")
         conn.execute("PRAGMA synchronous=FULL")
         return conn
 
+    def _assert_schema(self) -> None:
+        try:
+            with closing(self._connect()) as conn:
+                conn.execute("SELECT sequence,event_hash FROM source_events LIMIT 0")
+                triggers = {row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                ).fetchall()}
+                if not {"source_events_no_update", "source_events_no_delete"}.issubset(triggers):
+                    raise SourceHealthError("source_registry_schema_or_append_only_triggers_missing")
+        except sqlite3.Error as exc:
+            raise SourceHealthError("source_registry_missing_or_invalid_schema") from exc
+
     def _assert_integrity(self) -> None:
         if not self.verify():
             raise SourceHealthError("journal_integrity_failed")
 
     def _initialize(self) -> None:
-        with closing(self._connect()) as conn:
+        with closing(sqlite3.connect(self.path, timeout=self.timeout_seconds,
+                                     isolation_level=None)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute(f"PRAGMA busy_timeout={int(self.timeout_seconds * 1000)}")
+            conn.execute("PRAGMA synchronous=FULL")
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS source_events (

@@ -57,10 +57,24 @@ class MGXIntegratedStore:
         self.path = str(path)
         if self.path == ":memory:":
             raise IntegratedStoreError("file_backed_integrated_store_required")
-        self.phase3 = Phase3Journal(path)
-        self.sources = PersistentSourceRegistry(path)
-        if not self.verify():
-            raise IntegratedStoreError("integrated_journal_integrity_failed")
+        try:
+            self.phase3 = Phase3Journal(path)
+            self.sources = PersistentSourceRegistry(path)
+            if not self.verify():
+                raise IntegratedStoreError("integrated_journal_integrity_failed")
+        except (Phase3StoreError, SourceHealthError, sqlite3.Error) as exc:
+            raise IntegratedStoreError("integrated_store_missing_or_invalid") from exc
+
+    @classmethod
+    def create_new(cls, path: str | Path) -> "MGXIntegratedStore":
+        """Explicitly bootstrap both journals in a brand-new shared database."""
+        target = Path(path).expanduser().resolve()
+        if target.exists():
+            raise IntegratedStoreError("integrated_store_already_exists_refusing_reinitialize")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        Phase3Journal(target, initialize=True)
+        PersistentSourceRegistry(target, initialize=True)
+        return cls(target)
 
     def verify(self) -> bool:
         return self.phase3.verify() and self.sources.verify()

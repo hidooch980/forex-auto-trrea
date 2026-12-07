@@ -13,7 +13,7 @@ class Phase3JournalTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "mgx.sqlite3"
-        self.store = Phase3Journal(self.path)
+        self.store = Phase3Journal.create_new(self.path)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -77,6 +77,19 @@ class Phase3JournalTests(unittest.TestCase):
         self.assertEqual(status["local_journal"], "degraded")
         self.assertFalse(self.path.exists())
         self.assertFalse(status["live_trading"])
+
+    def test_new_process_open_after_journal_loss_fails_without_recreation(self):
+        self.add()
+        self.path.unlink()
+        with self.assertRaisesRegex(Phase3StoreError, "journal_missing_or_invalid_schema"):
+            Phase3Journal(self.path)
+        self.assertFalse(self.path.exists())
+
+    def test_empty_database_is_rejected_without_schema_bootstrap(self):
+        self.path.write_bytes(b"")
+        with self.assertRaisesRegex(Phase3StoreError, "journal_missing_or_invalid_schema"):
+            Phase3Journal(self.path)
+        self.assertEqual(self.path.stat().st_size, 0)
 
     def test_readiness_degrades_when_chain_is_tampered(self):
         self.add()
