@@ -29,6 +29,7 @@ class PersistedEvidenceSnapshot:
     as_of_utc: str
     requested_categories: tuple[str, ...]
     record_ids: tuple[str, ...]
+    records: tuple[DataRecord, ...]
     source_ids: tuple[str, ...]
     source_revisions: tuple[tuple[str, int], ...]
     source_health_states: tuple[tuple[str, str], ...]
@@ -125,6 +126,7 @@ def build_persisted_evidence_snapshot(
         as_of_utc=canonical_cutoff,
         requested_categories=categories,
         record_ids=tuple(sorted(row.record_id for row in selected)),
+        records=tuple(sorted(selected, key=lambda row: row.record_id)),
         source_ids=source_ids,
         source_revisions=tuple(sorted(revision_rows)),
         source_health_states=tuple(sorted(health_rows)),
