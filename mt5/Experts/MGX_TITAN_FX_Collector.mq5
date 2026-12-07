@@ -83,6 +83,10 @@ bool ExistingHeaderMatches()
          break;
         }
      }
+   // The schema must match exactly. A valid prefix with extra legacy columns
+   // would make every appended 17-field row misalign with the CSV header.
+   if(matches && !FileIsLineEnding(reader))
+      matches=false;
    FileClose(reader);
    return(matches);
   }

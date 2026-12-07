@@ -95,5 +95,14 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
             self.assertNotIn(forbidden, COLLECTOR)
 
 
+    def test_existing_header_requires_exact_column_count(self):
+        start = COLLECTOR.index("bool ExistingHeaderMatches()")
+        end = COLLECTOR.index("bool OpenOutput()", start)
+        header_check = COLLECTOR[start:end]
+        self.assertIn("FileIsLineEnding(reader)", header_check)
+        self.assertIn("if(matches && !FileIsLineEnding(reader))", header_check)
+        self.assertIn("extra legacy columns", header_check)
+
+
 if __name__ == "__main__":
     unittest.main()
