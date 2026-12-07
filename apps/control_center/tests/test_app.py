@@ -19,6 +19,36 @@ def make_user(role):
     return make_request(token, csrf), csrf
 
 
+def test_unauthenticated_api_request_is_rejected():
+    request = make_request("invalid-session-token")
+    try:
+        app_module.status(request)
+        assert False, "unauthenticated API request must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 401
+
+
+def test_mutating_api_request_requires_csrf_even_for_allowed_role():
+    request, _ = make_user("trader")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": ""}
+    try:
+        app_module.activate_emergency_stop(request)
+        assert False, "missing CSRF token must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 403
+        assert "CSRF" in exc.detail
+
+
+def test_user_administration_is_admin_only():
+    request, _ = make_user("viewer")
+    try:
+        app_module.users(request)
+        assert False, "viewer must not list user accounts"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 403
+
+
 def test_status_is_safe_by_default():
     request, _ = make_user("viewer")
     result = app_module.status(request)
