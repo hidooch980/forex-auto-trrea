@@ -12,6 +12,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import sqlite3
@@ -89,19 +90,27 @@ class Phase3Journal:
         self.path = str(path)
         if self.path == ":memory:":
             raise Phase3StoreError("use a file-backed SQLite journal so connections share durable state")
-        if timeout_seconds <= 0:
-            raise Phase3StoreError("timeout_seconds must be positive")
-        self.timeout_seconds = float(timeout_seconds)
+        self.timeout_seconds = self._validated_timeout(timeout_seconds)
         self._assert_schema()
+
+    @staticmethod
+    def _validated_timeout(timeout_seconds: float) -> float:
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)):
+            raise Phase3StoreError("timeout_seconds_must_be_positive_finite_number")
+        try:
+            timeout = float(timeout_seconds)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise Phase3StoreError("timeout_seconds_must_be_positive_finite_number") from exc
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise Phase3StoreError("timeout_seconds_must_be_positive_finite_number")
+        return timeout
 
     @classmethod
     def _bootstrap_on_existing_file(cls, path: str | Path, *, timeout_seconds: float = 10.0) -> "Phase3Journal":
         """Internal schema bootstrap used only after an exclusive new-file create."""
         obj = cls.__new__(cls)
         obj.path = str(Path(path).expanduser().resolve())
-        if timeout_seconds <= 0:
-            raise Phase3StoreError("timeout_seconds must be positive")
-        obj.timeout_seconds = float(timeout_seconds)
+        obj.timeout_seconds = cls._validated_timeout(timeout_seconds)
         obj._initialize()
         obj._assert_schema()
         return obj
@@ -109,6 +118,7 @@ class Phase3Journal:
     @classmethod
     def create_new(cls, path: str | Path, *, timeout_seconds: float = 10.0) -> "Phase3Journal":
         """Exclusively create a new journal; existing files are never bootstrapped."""
+        timeout = cls._validated_timeout(timeout_seconds)
         target = Path(path).expanduser().resolve()
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -116,7 +126,7 @@ class Phase3Journal:
         except FileExistsError as exc:
             raise Phase3StoreError("journal_already_exists_refusing_reinitialize") from exc
         os.close(fd)
-        return cls._bootstrap_on_existing_file(target, timeout_seconds=timeout_seconds)
+        return cls._bootstrap_on_existing_file(target, timeout_seconds=timeout)
 
     def _assert_schema(self) -> None:
         try:

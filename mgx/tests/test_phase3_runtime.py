@@ -78,6 +78,12 @@ class Phase3JournalTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.assertFalse(status["live_trading"])
 
+    def test_invalid_timeout_values_are_rejected(self):
+        for value in (True, False, 0, -1, float("nan"), float("inf"), "10"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(Phase3StoreError, "timeout_seconds_must_be_positive_finite_number"):
+                    Phase3Journal(self.path, timeout_seconds=value)
+
     def test_create_new_refuses_existing_file_without_modifying_it(self):
         self.path.write_bytes(b"preserve-existing-state")
         with self.assertRaisesRegex(Phase3StoreError, "journal_already_exists"):
