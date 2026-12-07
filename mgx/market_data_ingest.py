@@ -136,8 +136,12 @@ def ingest_mt5_csv(
                 if (server and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .:_-]{0,127}", server)):
                     raise ValueError("broker_server_identity_invalid")
                 calc_mode = int(clean.get("calc_mode", ""))
-                if not 0 <= calc_mode <= 20:
-                    raise ValueError("calc_mode_out_of_range")
+                # The collector is explicitly FX-only. MQL5 calc modes 0 and
+                # 1 are FOREX and FOREX_NO_LEVERAGE; accepting other modes
+                # would let CFD, futures or exchange instruments enter FX
+                # research if a CSV row is forged or misconfigured.
+                if calc_mode not in {0, 1}:
+                    raise ValueError("calc_mode_not_forex")
                 flags = int(clean.get("flags", ""))
                 if not 0 <= flags <= 4294967295:
                     raise ValueError("tick_flags_out_of_range")
