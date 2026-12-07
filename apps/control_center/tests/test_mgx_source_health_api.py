@@ -28,7 +28,7 @@ def make_request(role: str, method: str = "GET", monkeypatch=None):
         "method": method,
     })()
 def install_store(tmp_path, monkeypatch):
-    store = MGXIntegratedStore(tmp_path / "mgx-integrated.sqlite3")
+    store = MGXIntegratedStore.create_new(tmp_path / "mgx-integrated.sqlite3")
     monkeypatch.setattr(app_module, "MGX_STORE", store)
     monkeypatch.setattr(app_module, "MGX_JOURNAL", store.phase3)
     return store
