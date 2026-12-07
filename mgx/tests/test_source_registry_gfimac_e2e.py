@@ -162,8 +162,7 @@ class SourceRegistryGfimacEndToEndTests(unittest.TestCase):
         registry, health, revisions = self.store.gfimac_snapshot_details(as_of_utc=AS_OF)
         self.assertEqual(revisions, {"feed-a": 1})
         self.assertEqual(health, {"feed-a": "NO_OBSERVATION"})
-        revision, historical_source = registry.get("feed-a")
-        self.assertEqual(revision, 1)
+        historical_source = registry.get("feed-a")
         self.assertEqual(historical_source.update_cadence_seconds, 10)
 
     def test_persistent_two_source_price_disagreement_requires_wait_review(self):
