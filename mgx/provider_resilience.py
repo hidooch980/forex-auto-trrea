@@ -128,3 +128,28 @@ def circuit_permission(policy: CircuitPolicy, snapshot: CircuitSnapshot, *, now_
     if snapshot.probe_in_flight:
         return "WAIT"
     return "ALLOW_PROBE"
+
+
+@dataclass(frozen=True)
+class HealthPermission:
+    allowed: bool
+    reason: str
+
+
+def provider_health_permission(health_state: str) -> HealthPermission:
+    """Fail closed: only a recent, recorded success report permits research use.
+
+    This consumes the local source-health registry's state label. It does not
+    establish live connectivity or independently verify the provider.
+    """
+    if not isinstance(health_state, str) or not health_state.strip():
+        return HealthPermission(False, "HEALTH_STATE_MISSING")
+    if health_state == "RECENT_SUCCESS_REPORTED":
+        return HealthPermission(True, "RECENT_SUCCESS_REPORTED")
+    known_blocked = {
+        "NO_OBSERVATION", "SOURCE_UNREVIEWED", "OBSERVATION_STALE",
+        "FAILURE_REPORTED", "DISABLED",
+    }
+    if health_state in known_blocked:
+        return HealthPermission(False, health_state)
+    return HealthPermission(False, "UNKNOWN_HEALTH_STATE")
