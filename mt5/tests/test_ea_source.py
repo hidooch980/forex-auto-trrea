@@ -347,6 +347,27 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("InpMinStopPoints<1", init)
         self.assertIn("InpBreakEvenOffsetPoints<0", init)
 
+
+    def test_every_floating_input_is_checked_for_finite_value(self):
+        import re
+        floating_inputs = re.findall(
+            r"^\\s*input\\s+(?:double|float)\\s+(\\w+)\\s*=",
+            EA,
+            re.MULTILINE,
+        )
+        self.assertTrue(floating_inputs)
+        start = EA.index("int OnInit()")
+        end = EA.index("void OnDeinit(", start)
+        init = EA[start:end]
+        for name in floating_inputs:
+            with self.subTest(input_name=name):
+                self.assertIn("MathIsValidNumber(" + name + ")", init)
+
+    def test_signal_timeframe_must_be_supported(self):
+        start = EA.index("int OnInit()")
+        end = EA.index("void OnDeinit(", start)
+        self.assertIn("PeriodSeconds(InpSignalTimeframe)<=0", EA[start:end])
+
     def test_risk_sizing_uses_broker_calculated_account_currency_loss(self):
         start = EA.index("double CalculateLots(bool isBuy,double entryPrice,double stopPrice)")
         end = EA.index("bool SessionAllowed()", start)
