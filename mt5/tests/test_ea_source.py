@@ -724,5 +724,38 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
             self.assertIn(token, aggregate)
 
 
+    def test_trade_transaction_filters_to_matching_magic_and_chart_symbol(self):
+        start = EA.index("void OnTradeTransaction(")
+        end = EA.index("void OnChartEvent(", start)
+        handler = EA[start:end]
+        self.assertIn("trans.type!=TRADE_TRANSACTION_DEAL_ADD", handler)
+        self.assertIn("!HistoryDealSelect(trans.deal)", handler)
+        self.assertIn("DEAL_MAGIC", handler)
+        self.assertIn("dealSymbol!=_Symbol", handler)
+
+    def test_only_opening_deals_can_seed_initial_position_risk(self):
+        start = EA.index("void OnTradeTransaction(")
+        end = EA.index("void OnChartEvent(", start)
+        handler = EA[start:end]
+        self.assertIn("(entryType==DEAL_ENTRY_IN || entryType==DEAL_ENTRY_INOUT)", handler)
+        self.assertIn("trans.position>0 && PositionSelectByTicket(trans.position)", handler)
+        self.assertIn("GlobalVariableCheck(riskKey)", handler)
+        self.assertIn("GlobalVariableSet(riskKey,initialRisk)", handler)
+        self.assertNotIn("DEAL_ENTRY_OUT", handler)
+        self.assertNotIn("DEAL_ENTRY_OUT_BY", handler)
+
+    def test_missing_initial_risk_is_persisted_as_fail_closed_sentinel(self):
+        start = EA.index("void OnTradeTransaction(")
+        end = EA.index("void OnChartEvent(", start)
+        handler = EA[start:end]
+        self.assertIn("GlobalVariableSet(riskKey,-1.0)", handler)
+        manage_start = EA.index("void ManagePositions()")
+        manage_end = EA.index("void OnTick()", manage_start)
+        manage = EA[manage_start:manage_end]
+        self.assertIn("RISK_BASELINE_MISSING", manage)
+        self.assertIn("if(risk<=0.0)", manage)
+        self.assertIn("R-based management skipped", manage)
+
+
 if __name__ == "__main__":
     unittest.main()
