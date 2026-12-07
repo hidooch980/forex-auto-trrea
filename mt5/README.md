@@ -37,7 +37,7 @@ The snapshot is local terminal storage, not an independent external backup or an
 
 - The current PR check page is the source of truth for exact-head CI status; this README intentionally avoids pinning a commit or run IDs that become stale after documentation-only commits.
 - Mainline source artifact from merge commit `93f7075d392a2f9d5cbda4613a5ac074a885376d` is a ZIP, not a compiled EX5. SHA-256: `dd2de151901bc2f1dbd76bfc93fd788822fdc32551ddcdc9e144ca244b159a28`.
-- Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts and both risk-state scripts by default, requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output for each source, then writes SHA-256 manifests.
+- Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts and both risk-state scripts by default from unique temporary staging copies; it does not delete source-side EX5 files or overwrite previous build outputs/logs. Each EX5, log and SHA-256 manifest receives a unique UTC build identifier. The helper requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output for each source.
 - The helper has not been run here. MetaEditor is a Windows desktop application; MQL5 compile, Strategy Tester and demo-terminal verification remain mandatory before any release.
 
 ## Install / compile on Windows
