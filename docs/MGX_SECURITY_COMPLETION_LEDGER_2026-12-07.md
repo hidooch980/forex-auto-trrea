@@ -176,3 +176,9 @@ The current work closes several source and CI configuration weaknesses but does 
 - EA initialization now refuses to start when account login, broker server, or account currency is unavailable, or when Magic Number is zero.
 - This prevents the risk manager from creating or using a risk-state namespace that is not uniquely scoped to a real account/instrument strategy identity.
 - A source regression test checks all four conditions. Runtime behavior still requires MetaTrader/MetaEditor verification.
+
+
+## Market quote arithmetic overflow guard (PR #86 follow-up)
+
+- Midpoint derivation now uses `bid + (ask - bid) / 2` rather than `(bid + ask) / 2`. This avoids intermediate overflow when both source quotes are finite but their sum exceeds the floating-point range.
+- Added a regression test with very large finite bid/ask values to assert the derived midpoint remains finite and correct.
