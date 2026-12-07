@@ -31,10 +31,10 @@ This ledger records source-level security work for Stage A (offline/research-onl
 | Anti-rollback | Snapshot is local; no independent monotonic counter or external immutable anchor exists. | Protected monotonic state or separately controlled external anchor, restore/rollback tests. |
 | Local file protection | Risk snapshots and audit files are local terminal files. Their confidentiality and access control depend on the host OS/user profile. | Documented restrictive OS ACLs, encryption-at-rest decision, backup/restore and multi-user tests. |
 | MT5 compilation/runtime | No MetaEditor compile, EX5 artifact, terminal restart, Strategy Tester or broker demo test has been completed. | Exact-source MetaEditor compile with zero errors, artifact hash/manifest, terminal tests and demo forward validation. |
-| CI supply chain | Main workflows pin actions to immutable full commit SHAs and disable persisted checkout credentials. PR #102 commits a 21-package Linux x86_64 / CPython 3.11 SHA-256 wheel lock; CI downloads with hashes, compares the wheelhouse to the committed lock, and installs with --require-hashes. | Add artifact provenance and a separately reviewed cross-platform lock if CI expands beyond the pinned runner platform. |
+| CI supply chain | Main workflows pin actions to immutable full commit SHAs and disable persisted checkout credentials. PR #103 commits a 21-package Linux x86_64 / CPython 3.11 SHA-256 wheel lock; CI downloads with hashes, compares the wheelhouse to the committed lock, and installs with --require-hashes. | Add artifact provenance and a separately reviewed cross-platform lock if CI expands beyond the pinned runner platform. |
 | External bridge proposals | Legacy PR #1 and PR #6 contain a fixed external MT5 destination and account/market data payload; they are not part of main and must not be merged as-is. | Rebuild only with explicit endpoint allow-listing, TLS verification, data minimization, credential protection, replay protection, authenticated identity, audit and explicit user approval. |
 | Android release controls | Protected environment reviewers, environment signing secrets/fingerprint, and restricted `v*` tag creation are not configured or independently verified. | Configure and verify `mgx-production-release`, required reviewers, environment-only secrets, certificate fingerprint variable, and tag ruleset before any signed release. |
-| Android dependency integrity | Main now verifies the official Gradle 8.9 binary distribution SHA-256 before execution. PR #102 generates a candidate Gradle dependency verification file (234 components / 409 SHA-256 artifact and metadata records); strict enforcement is not yet committed. | Review and commit the candidate metadata, then run all Android builds with `--dependency-verification=strict`. |
+| Android dependency integrity | Main now verifies the official Gradle 8.9 binary distribution SHA-256 before execution. PR #103 generates a candidate Gradle dependency verification file (234 components / 409 SHA-256 artifact and metadata records); strict enforcement is not yet committed. | Review and commit the candidate metadata, then run all Android builds with `--dependency-verification=strict`. |
 | Independent review | No independent security/risk reviewer has signed off the complete EA, storage and CI threat model. | Independent review with findings and closure evidence. |
 
 ## Non-negotiable Stage A rules
@@ -58,16 +58,16 @@ This ledger records source-level security work for Stage A (offline/research-onl
 ## PR #91 security hardening carried forward to v4
 
 - Android release workflow: debug/release permissions are separated; stable annotated SemVer tags must be reachable from main; signing secrets are environment-scoped and signer certificate SHA-256 must match the protected environment value. Missing configuration fails closed.
-- CI: PR #102 adds a 21-package Linux x86_64 / CPython 3.11 SHA-256 lock and installs with `--require-hashes --only-binary=:all:`. Dependabot checks pip, Actions and Gradle without auto-merge.
+- CI: PR #103 adds a 21-package Linux x86_64 / CPython 3.11 SHA-256 lock and installs with `--require-hashes --only-binary=:all:`. Dependabot checks pip, Actions and Gradle without auto-merge.
 - MT5 risk state: durable snapshot recovery validates identity and risk inputs; corrupt or incomplete lock state fails closed; daily-lock state without a day marker remains latched until validated rollover. Local checksum is non-cryptographic and does not provide authenticity or anti-rollback.
-- Regression coverage added for release workflow controls, supply-chain pins, risk lock recovery and market-data validation. PR #102 is the current Stage A follow-up; its exact-head CI is pending.
+- Regression coverage added for release workflow controls, supply-chain pins, risk lock recovery and market-data validation. PR #103 is the current Stage A follow-up; its exact-head CI is pending.
 - This ledger does not claim that GitHub environment secrets/reviewers, tag rulesets, branch protection, Gradle verification, MetaEditor compilation, terminal runtime tests, Strategy Tester, broker demo, or independent security review are complete.
 
 
-## Stage A supply-chain follow-up — PR #102
+## Stage A supply-chain follow-up — PR #103
 
 - Python CI dependencies: 21 exact package versions are pinned with SHA-256 wheel hashes for Linux x86_64 / CPython 3.11. CI verifies the downloaded wheelhouse against the committed lock and installs with `--require-hashes --only-binary=:all:`. The lock is scoped to the current CI runner platform.
 - Android CI: the official Gradle 8.9 binary distribution SHA-256 is checked before execution. CI also generates a candidate Gradle dependency verification metadata artifact for review; the metadata is not yet committed or enforced in strict mode.
 - No Android signed release is authorized. No live trading, broker execution, or external account-data transmission is enabled.
 
-- Main commit `17834d1ca35c1f35fdce6e600faf296155e72669` now contains the official Gradle 8.9 distribution checksum verification. PR #102 preserves that implementation and adds candidate dependency-verification metadata generation.
+- Main commit `17834d1ca35c1f35fdce6e600faf296155e72669` now contains the official Gradle 8.9 distribution checksum verification. PR #103 preserves that implementation and adds candidate dependency-verification metadata generation.
