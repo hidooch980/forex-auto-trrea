@@ -161,6 +161,14 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("tick.bid<=0.0", spread_filter)
         self.assertIn("tick.ask<tick.bid", spread_filter)
 
+    def test_order_send_boundary_rechecks_quote_and_spread(self):
+        start = EA.index("bool PlaceEntryUnderLock(bool isBuy,double atr)")
+        end = EA.index("bool PlaceEntry(bool isBuy,double atr)", start)
+        send_gate = EA[start:end]
+        self.assertIn('AuditEvent("QUOTE_INVALID"', send_gate)
+        self.assertIn("tick.ask<tick.bid", send_gate)
+        self.assertIn("liveSpreadPoints>InpMaxSpreadPoints", send_gate)
+
     def test_volume_precision_is_derived_from_broker_step(self):
         start = EA.index("double NormalizeVolume(double volume)")
         end = EA.index("double CalculateLots(", start)
