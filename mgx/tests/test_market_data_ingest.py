@@ -130,13 +130,23 @@ class MarketDataIngestTests(unittest.TestCase):
         self.assertEqual(self.journal.count, 0)
 
     def test_rejected_rows_do_not_persist_raw_input_values(self):
-        self.write_rows([row(ask="1.09900")])
+        self.write_rows([row(
+            source="USER_SUPPLIED",
+            broker_server="SENSITIVE-SERVER",
+            symbol="SECRET_SYMBOL",
+            ask="1.09900",
+        )])
         result = ingest_mt5_csv(self.csv_path, self.journal)
         self.assertEqual(result.rows_rejected, 1)
-        payload = self.journal.list_events()[0].payload
-        self.assertNotIn("raw_row", payload)
+        event = self.journal.list_events()[0]
+        payload = event.payload
+        self.assertEqual(set(payload), {"reason", "raw_row_hash"})
+        self.assertNotIn("SENSITIVE-SERVER", repr(payload))
+        self.assertNotIn("SECRET_SYMBOL", repr(payload))
+        self.assertNotIn("USER_SUPPLIED", repr(payload))
         self.assertNotIn("1.09900", repr(payload))
-        self.assertEqual(payload["reason"], "crossed_quote")
+        self.assertEqual(payload["reason"], "untrusted_mt5_csv_source_label")
+        self.assertEqual(event.subject_id, "MT5_TERMINAL:REJECTED")
 
     def test_duplicate_csv_headers_are_rejected(self):
         fields = FIELDS + ["symbol"]
