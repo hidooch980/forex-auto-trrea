@@ -80,6 +80,16 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         ):
             self.assertIn(token, EA)
 
+    def test_entry_lock_release_is_owner_checked_compare_and_swap(self):
+        start = EA.index("bool PlaceEntry(bool isBuy,double atr)")
+        end = EA.index("void ManagePositions()", start)
+        lock_function = EA[start:end]
+        self.assertIn("ChartID()%1000000", lock_function)
+        self.assertIn("GlobalVariableSetOnCondition(lockKey,lockToken,current)", lock_function)
+        self.assertIn("GlobalVariableSetOnCondition(lockKey,0.0,lockToken)", lock_function)
+        self.assertNotIn("GlobalVariableSet(lockKey,0.0)", lock_function)
+        self.assertIn("MathFloor(current)", lock_function)
+
     def test_position_close_requires_timed_second_confirmation(self):
         self.assertIn('CONFIRM CLOSE (10s)', EA)
         self.assertIn('CLOSE_CONFIRM_REQUIRED', EA)
