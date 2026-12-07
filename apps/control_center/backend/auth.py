@@ -234,6 +234,17 @@ def set_user_active(
         return True
 
 
+def login_rate_limit_identities(peer: str, username: str) -> tuple[str, str, str]:
+    """Build independent IP, account and pair throttle identities."""
+    normalized_peer = str(peer).strip() or "unknown"
+    normalized_user = str(username).strip().casefold() or "unknown"
+    return (
+        f"ip:{normalized_peer}",
+        f"user:{normalized_user}",
+        f"pair:{normalized_peer}|{normalized_user}",
+    )
+
+
 def login_is_blocked(identity: str, now: int | None = None) -> tuple[bool, int]:
     """Persistent per-identity login throttling; identity is hashed before storage."""
     now = int(time.time()) if now is None else int(now)

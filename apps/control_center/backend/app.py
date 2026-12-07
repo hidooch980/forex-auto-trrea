@@ -766,9 +766,10 @@ def health():
 @app.post("/api/auth/login")
 def login(payload: LoginPayload, request: Request, response: Response):
     peer = request.client.host if request.client else "unknown"
-    login_identity = f"{peer}|{payload.username.strip().casefold()}"
-    blocked, retry_after = auth.login_is_blocked(login_identity)
-    if blocked:
+    login_identities = auth.login_rate_limit_identities(peer, payload.username)
+    blocked_states = [auth.login_is_blocked(identity) for identity in login_identities]
+    retry_after = max((retry for blocked, retry in blocked_states if blocked), default=0)
+    if retry_after:
         raise HTTPException(
             status_code=429,
             detail="Too many login attempts. Try again later.",
@@ -776,9 +777,11 @@ def login(payload: LoginPayload, request: Request, response: Response):
         )
     user = auth.authenticate(payload.username, payload.password)
     if not user:
-        auth.record_login_failure(login_identity)
+        for identity in login_identities:
+            auth.record_login_failure(identity)
         raise HTTPException(status_code=401, detail=translate("Invalid username or password.", request.headers.get("x-ui-language")))
-    auth.clear_login_failures(login_identity)
+    for identity in login_identities:
+        auth.clear_login_failures(identity)
     token, csrf, expires = auth.create_session(user["id"])
     response.set_cookie(
         "forex_session", token, httponly=True,

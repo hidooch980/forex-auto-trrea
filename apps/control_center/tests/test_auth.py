@@ -83,6 +83,16 @@ def test_successful_login_clears_throttle_state(tmp_path, monkeypatch):
 
 
 
+def test_login_rate_limit_keys_cover_ip_and_account_independently():
+    first = auth.login_rate_limit_identities("192.0.2.10", "TraderA")
+    rotated_user = auth.login_rate_limit_identities("192.0.2.10", "TraderB")
+    rotated_ip = auth.login_rate_limit_identities("192.0.2.11", "TraderA")
+    assert first[0] == rotated_user[0]
+    assert first[1] == rotated_ip[1]
+    assert first[2] != rotated_user[2]
+    assert first[2] != rotated_ip[2]
+
+
 def test_missing_auth_database_after_restart_fails_without_recreation(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
     monkeypatch.delenv("ADMIN_USERNAME", raising=False)
