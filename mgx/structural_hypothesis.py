@@ -343,8 +343,8 @@ def generate_structural_hypotheses_from_snapshot(
     ):
         if not isinstance(value, str) or not value.strip() or value == "UNSPECIFIED":
             raise StructuralHypothesisError(field + "_must_be_explicit")
-    if "ohlc_candles" not in snapshot.requested_categories:
-        raise StructuralHypothesisError("snapshot_ohlc_category_not_requested")
+    if snapshot.requested_categories != ("ohlc_candles",):
+        raise StructuralHypothesisError("snapshot_category_scope_mismatch")
 
     cutoff = _utc(snapshot.as_of_utc, "snapshot_as_of_utc")
     records = snapshot.records
@@ -357,15 +357,31 @@ def generate_structural_hypotheses_from_snapshot(
             or len(record_ids) != len(set(record_ids))
             or set(record_ids) != set(snapshot.record_ids)):
         raise StructuralHypothesisError("snapshot_record_manifest_mismatch")
-    if set(snapshot.fusion.accepted_record_ids) != set(record_ids):
+    accepted_ids = snapshot.fusion.accepted_record_ids
+    if (not isinstance(accepted_ids, tuple)
+            or any(not isinstance(item, str) or not item.strip() for item in accepted_ids)
+            or len(accepted_ids) != len(set(accepted_ids))
+            or set(accepted_ids) != set(record_ids)):
         raise StructuralHypothesisError("all_snapshot_records_must_be_gfimac_accepted")
 
+    if (not isinstance(snapshot.source_ids, tuple)
+            or any(not isinstance(item, str) or not item.strip() for item in snapshot.source_ids)
+            or len(snapshot.source_ids) != len(set(snapshot.source_ids))):
+        raise StructuralHypothesisError("snapshot_source_manifest_invalid")
     if any(not isinstance(record.source_id, str) or not record.source_id.strip()
            for record in records):
         raise StructuralHypothesisError("snapshot_record_source_id_invalid")
     expected_sources = tuple(sorted({record.source_id.strip() for record in records}))
     if tuple(sorted(snapshot.source_ids)) != expected_sources:
         raise StructuralHypothesisError("snapshot_source_manifest_mismatch")
+    if (not isinstance(snapshot.source_revisions, tuple)
+            or any(not isinstance(item, tuple) or len(item) != 2 for item in snapshot.source_revisions)
+            or len({item[0] for item in snapshot.source_revisions}) != len(snapshot.source_revisions)):
+        raise StructuralHypothesisError("snapshot_source_revisions_manifest_invalid")
+    if (not isinstance(snapshot.source_health_states, tuple)
+            or any(not isinstance(item, tuple) or len(item) != 2 for item in snapshot.source_health_states)
+            or len({item[0] for item in snapshot.source_health_states}) != len(snapshot.source_health_states)):
+        raise StructuralHypothesisError("snapshot_source_health_manifest_invalid")
     revisions = dict(snapshot.source_revisions)
     health = dict(snapshot.source_health_states)
     if set(revisions) != set(expected_sources) or any(
@@ -381,6 +397,14 @@ def generate_structural_hypotheses_from_snapshot(
     selected = []
     timeframes = set()
     for record in records:
+        try:
+            record.validate()
+        except (TypeError, ValueError) as exc:
+            raise StructuralHypothesisError("snapshot_data_record_invalid") from exc
+        if _utc(record.receive_time_utc, "record_receive_time_utc") > cutoff:
+            raise StructuralHypothesisError("record_received_after_snapshot_cutoff")
+        if _utc(record.processing_time_utc, "record_processing_time_utc") > cutoff:
+            raise StructuralHypothesisError("record_processed_after_snapshot_cutoff")
         if (record.symbol != snapshot.symbol or record.asset_class != snapshot.asset_class
                 or record.market_scope != snapshot.market_scope
                 or record.category != "ohlc_candles"):
