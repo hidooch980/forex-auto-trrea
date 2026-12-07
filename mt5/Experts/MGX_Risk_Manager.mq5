@@ -267,6 +267,14 @@ void RefreshRiskState()
       AuditEvent("RISK_STATE_MISSING","Shared daily-lock state unavailable; new entries disabled");
      }
 
+   string sharedPeakKey=StateKey("PEAK_EQ");
+   if(GlobalVariableCheck(sharedPeakKey))
+      equityPeak=MathMax(equityPeak,GlobalVariableGet(sharedPeakKey));
+   else
+     {
+      stateHealthy=false;
+      AuditEvent("RISK_STATE_MISSING","Shared equity-peak state unavailable; new entries disabled");
+     }
    if(equity>equityPeak)
       equityPeak=equity;
 
