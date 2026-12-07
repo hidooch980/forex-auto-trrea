@@ -42,7 +42,8 @@ jobs:
           printf 'MGX_GRADLE_BIN=%s\n' "$GRADLE_HOME/bin/gradle" >> "$GITHUB_ENV"
           "$GRADLE_HOME/bin/gradle" --version
       - name: Build debug APK
-        run: "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleDebug
+        run: |
+          "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleDebug
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: forex-ai-android-debug
