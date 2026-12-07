@@ -369,6 +369,22 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn('TimeLocal()+10', EA)
         self.assertIn('Confirmed close of this Magic Number positions', EA)
 
+
+    def test_stage_a_build_has_hard_execution_lock(self):
+        self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
+        self.assertIn("runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED &&", EA)
+        entry_start = EA.index("bool PlaceEntryUnderLock(")
+        entry_end = EA.index("bool PlaceEntry(", entry_start)
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", EA[entry_start:entry_end])
+        manage_start = EA.index("void ManagePositions()")
+        manage_end = EA.index("void CreateButton(", manage_start)
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", EA[manage_start:manage_end])
+        event_start = EA.index("void OnChartEvent(")
+        event = EA[event_start:]
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED && (sparam==buttonToggle || sparam==buttonClose))", event)
+        self.assertIn("EXECUTION_BUILD_LOCKED", EA)
+        self.assertIn("MGX_EXECUTION_BUILD_ENABLED && stateHealthy", EA)
+
     def test_no_martingale_grid_or_remote_runtime(self):
         self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
         self.assertNotRegex(EA.lower(), r"https?://|webrequest\s*\(|socketcreate\s*\(")
