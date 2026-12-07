@@ -48,6 +48,17 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("legacyComplete=GlobalVariableCheck(StateKey(\"DAY\"))", EA)
         self.assertIn("GlobalVariableCheck(StateKey(\"PEAK_EQ\"))", EA)
 
+    def test_runtime_global_variable_expiry_reloads_durable_snapshot_before_rollover(self):
+        start = EA.index("void RefreshRiskState()")
+        end = EA.index("bool IsNewBar()", start)
+        refresh = EA[start:end]
+        self.assertIn("bool sharedRiskKeysPresent=", refresh)
+        for key in ("DAY", "DAY_EQ", "PEAK_EQ"):
+            self.assertIn('GlobalVariableCheck(StateKey("' + key + '"))', refresh)
+        self.assertIn("if(!durableStateLoaded || !sharedRiskKeysPresent)", refresh)
+        self.assertLess(refresh.index("LoadOrMigrateRiskSnapshot()"),
+                        refresh.index("EnsureDailyState(today,equity)"))
+
     def test_global_variable_expiry_can_recover_from_durable_snapshot(self):
         self.assertIn("GlobalVariableSet(StateKey(\"PEAK_EQ\"),savedPeak)", EA)
         self.assertIn("if(!durableStateLoaded)", EA)
