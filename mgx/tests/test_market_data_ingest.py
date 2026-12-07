@@ -139,6 +139,7 @@ class MarketDataIngestTests(unittest.TestCase):
 
     def test_untrusted_schema_source_and_capture_mode_are_rejected(self):
         for overrides, expected in (
+            ({"schema_version": "1"}, "unsupported_mt5_csv_schema_version"),
             ({"schema_version": "3"}, "unsupported_mt5_csv_schema_version"),
             ({"source": "USER_SUPPLIED"}, "untrusted_mt5_csv_source_label"),
             ({"capture_mode": "TIMER"}, "unsupported_mt5_capture_mode"),
