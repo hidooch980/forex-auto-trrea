@@ -169,3 +169,10 @@ The current work closes several source and CI configuration weaknesses but does 
 - Added `docs/MGX_MT5_FAIL_CLOSED_LOCK_RECOVERY.md` describing stop conditions, account/position/order reconciliation, protected snapshot backup, independent review, single-instance restoration and evidence retention.
 - The runbook explicitly forbids clearing all terminal Global Variables or deleting the durable snapshot and does not authorize live trading.
 - Recovery remains manual and untested on a real terminal; this documentation does not remove the operational dependency.
+
+
+## Account-scope fail-closed initialization (PR #86 follow-up)
+
+- EA initialization now refuses to start when account login, broker server, or account currency is unavailable, or when Magic Number is zero.
+- This prevents the risk manager from creating or using a risk-state namespace that is not uniquely scoped to a real account/instrument strategy identity.
+- A source regression test checks all four conditions. Runtime behavior still requires MetaTrader/MetaEditor verification.
