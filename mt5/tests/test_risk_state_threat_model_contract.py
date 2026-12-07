@@ -21,7 +21,7 @@ class RiskStateThreatModelContractTests(unittest.TestCase):
     def test_existing_corrupt_state_is_not_treated_as_fresh_state(self):
         self.assertIn("if(exists)", EA)
         self.assertIn("ok=ReadRiskSnapshotUnlocked", EA)
-        self.assertIn("else\n      ok=false", EA)
+        self.assertIn("else\\n      ok=false", EA)
         self.assertIn("Never import unscoped legacy globals", EA)
 
     def test_snapshot_write_uses_temp_flush_and_move(self):
@@ -48,7 +48,7 @@ class RiskStateThreatModelContractTests(unittest.TestCase):
     def test_document_explicitly_disclaims_authentication_and_anti_rollback(self):
         self.assertIn("not cryptographic authentication", THREAT_MODEL)
         self.assertIn("There is no trusted anti-rollback anchor", THREAT_MODEL)
-        self.assertIn("not yet been tested in a live MT5 terminal", THREAT_MODEL)
+        self.assertIn("have not been tested in a live MT5 terminal", THREAT_MODEL)
         self.assertIn("No live trading", THREAT_MODEL)
 
 
