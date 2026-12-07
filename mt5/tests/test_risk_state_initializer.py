@@ -18,6 +18,11 @@ class RiskStateInitializerTests(unittest.TestCase):
         self.assertIn("InpMagicNumber", SCRIPT)
         self.assertIn("MGX_RiskState_", SCRIPT)
 
+    def test_bootstrap_daily_lock_defaults_to_fail_closed(self):
+        self.assertIn("InpInitialDailyLock=true", SCRIPT)
+        self.assertIn('(InpInitialDailyLock ? "1" : "0")', SCRIPT)
+        self.assertIn("brokerNow<=0", SCRIPT)
+
     def test_existing_state_is_never_overwritten(self):
         self.assertIn("FileIsExist(stateName,FILE_COMMON)", SCRIPT)
         self.assertIn("initialization refused. A durable risk-state file already exists", SCRIPT)
