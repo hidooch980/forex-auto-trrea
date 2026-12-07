@@ -1,5 +1,7 @@
 # Service stability and integration status
 
+> **Status notice — 2026-12-07:** The table below is a historical snapshot dated 2026-11-02. It is not the current canonical MGX status and must not be used as evidence of current deployment, live-feed or Android readiness. For the current MGX mainline and PR state, see `docs/MGX_COMPLETION_AUDIT_2026-12-07.md` and `docs/MGX_ZERO_TO_HUNDRED_ENGINEERING_AUDIT_2026-12-07.md`. For MT5 source and operational gates, see `mt5/docs/RELEASE_GATES.md`. PR77 source checks are green, but MetaEditor, Strategy Tester, demo-terminal and production verification remain outstanding. Live trading remains disabled by default.
+
 Last repository audit: 2026-11-02. This file separates code-level checks from deployment and live-trading verification.
 
 ## Verified in repository
