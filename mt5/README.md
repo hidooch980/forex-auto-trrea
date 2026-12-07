@@ -7,8 +7,9 @@
 - MGX_Risk_Manager.mq5 — strategy/risk EA. New entries remain disabled by default.
 - MGX_TITAN_FX_Collector.mq5 — read-only local market-data collector.
 - The collector writes CSV under MQL5/Files/MGX/market_data/quotes.csv and does not transmit data over a network.
+- The collector records market quote fields, symbol metadata, source tick time and local receive time. It does not read account identity, server name, balance, equity, margin, login, leverage or profit fields.
 - The collector samples the attached chart symbol on ticks and other selected Market Watch symbols on a timer. Timer sampling can miss intermediate ticks; those records are labelled POLL_LATEST, not a complete tick tape.
-- Account balance, equity, margin, login, leverage and profit fields are not collected by the collector.
+- If a CSV write fails, collection pauses, the file handle is closed and reopening is retried on the timer. Collection resumes only after a successful reopen; review terminal logs for write-failure messages.
 
 ## Build and verification
 
