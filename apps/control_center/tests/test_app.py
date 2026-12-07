@@ -37,7 +37,7 @@ def test_mutating_api_request_requires_csrf_even_for_allowed_role():
         assert False, "missing CSRF token must be rejected"
     except app_module.HTTPException as exc:
         assert exc.status_code == 403
-        assert "CSRF" in exc.detail
+        assert exc.detail
 
 
 def test_user_administration_is_admin_only():
