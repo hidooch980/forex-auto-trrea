@@ -29,7 +29,7 @@ class PersistentSourceRegistryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "sources.sqlite3"
-        self.store = PersistentSourceRegistry(self.path)
+        self.store = PersistentSourceRegistry.create_new(self.path)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -106,6 +106,25 @@ class PersistentSourceRegistryTests(unittest.TestCase):
         self.assertEqual(revision, 1)
         self.assertEqual(restored, source())
         self.assertTrue(reopened.verify())
+
+    def test_create_new_refuses_existing_file_without_modifying_it(self):
+        self.path.write_bytes(b"preserve-existing-state")
+        with self.assertRaisesRegex(SourceHealthError, "source_registry_already_exists"):
+            PersistentSourceRegistry.create_new(self.path)
+        self.assertEqual(self.path.read_bytes(), b"preserve-existing-state")
+
+    def test_new_process_open_after_registry_loss_fails_without_recreation(self):
+        self.register()
+        self.path.unlink()
+        with self.assertRaisesRegex(SourceHealthError, "source_registry_missing_or_invalid_schema"):
+            PersistentSourceRegistry(self.path)
+        self.assertFalse(self.path.exists())
+
+    def test_empty_database_is_rejected_without_schema_bootstrap(self):
+        self.path.write_bytes(b"")
+        with self.assertRaisesRegex(SourceHealthError, "source_registry_missing_or_invalid_schema"):
+            PersistentSourceRegistry(self.path)
+        self.assertEqual(self.path.stat().st_size, 0)
 
     def test_revision_compare_and_swap_rejects_stale_writer(self):
         self.register()
