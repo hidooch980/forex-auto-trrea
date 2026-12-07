@@ -349,9 +349,19 @@ string RiskScopeHash()
    return((string)hash);
   }
 //+------------------------------------------------------------------+
+string SymbolStateHash()
+  {
+   string identity=_Symbol+"|"+EnumToString(InpSignalTimeframe);
+   ulong hash=2166136261;
+   for(int i=0;i<StringLen(identity);i++)
+      hash=(hash*16777619+(ulong)StringGetCharacter(identity,i))%4294967291;
+   return((string)hash);
+  }
+//+------------------------------------------------------------------+
 string SymbolStateKey(string suffix)
   {
-   return(gvPrefix+RiskScopeHash()+"_"+_Symbol+"_"+EnumToString(InpSignalTimeframe)+"_"+suffix);
+   // Keep every terminal Global Variable name comfortably below MT5's 63-char limit.
+   return(gvPrefix+RiskScopeHash()+"_S"+SymbolStateHash()+"_"+suffix);
   }
 //+------------------------------------------------------------------+
 string PositionRiskKey(ulong identifier)
