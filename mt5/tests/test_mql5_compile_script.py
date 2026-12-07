@@ -10,6 +10,10 @@ class LocalMetaEditorCompileScriptTests(unittest.TestCase):
         self.assertIn("MGX_TITAN_FX_Collector.mq5", SCRIPT)
         self.assertIn("foreach ($sourcePath in $SourcePaths)", SCRIPT)
 
+    def test_compiles_risk_state_scripts_by_default(self):
+        self.assertIn("MGX_Initialize_Risk_State.mq5", SCRIPT)
+        self.assertIn("MGX_Reset_Drawdown_Lock.mq5", SCRIPT)
+
     def test_requires_zero_exit_code_exact_zero_error_summary_and_ex5_output(self):
         self.assertIn("$process.ExitCode -ne 0", SCRIPT)
         self.assertIn("$zeroErrorSummary", SCRIPT)
