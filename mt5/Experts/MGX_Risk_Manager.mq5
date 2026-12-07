@@ -87,6 +87,7 @@ string buttonClose="MGX_EA_CLOSE";
 string gvPrefix="MGX_EA_";
 string pauseKey="";
 string dailyLockKey="";
+string dayRolloverLockKey="";
 int currentDayKey=0;
 double dayStartEquity=0.0;
 double equityPeak=0.0;
@@ -186,13 +187,90 @@ string StateKey(string suffix)
    return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);
   }
 //+------------------------------------------------------------------+
+bool UpdateSharedMaximum(const string key,const double value)
+  {
+   if(!MathIsValidNumber(value) || value<0.0)
+      return(false);
+   if(!GlobalVariableCheck(key) && GlobalVariableSet(key,value)==0)
+      return(false);
+   for(int attempt=0;attempt<20;attempt++)
+     {
+      double current=GlobalVariableGet(key);
+      if(current>=value)
+         return(true);
+      if(GlobalVariableSetOnCondition(key,value,current))
+         return(true);
+     }
+   return(false);
+  }
+//+------------------------------------------------------------------+
+bool EnsureDailyState(const int today,const double equity)
+  {
+   string dayKey=StateKey("DAY");
+   string dayEqKey=StateKey("DAY_EQ");
+   if(GlobalVariableCheck(dayKey) && (int)GlobalVariableGet(dayKey)==today &&
+      GlobalVariableCheck(dayEqKey) && GlobalVariableCheck(dailyLockKey))
+     {
+      currentDayKey=today;
+      dayStartEquity=GlobalVariableGet(dayEqKey);
+      dailyLock=GlobalVariableGet(dailyLockKey)>0.5;
+      return(dayStartEquity>0.0);
+     }
+
+   // Serialize the once-per-day reset so one chart cannot overwrite another
+   // chart's newly-triggered daily lock or establish a different equity base.
+   double current=0.0;
+   if(!GlobalVariableCheck(dayRolloverLockKey))
+     {
+      if(GlobalVariableSet(dayRolloverLockKey,0.0)==0)
+         return(false);
+     }
+   current=GlobalVariableGet(dayRolloverLockKey);
+   datetime leaseStart=(datetime)MathFloor(current);
+   double token=(double)TimeLocal()+((double)(ChartID()%1000000)/1000000.0);
+   if(current>0.0 && TimeLocal()-leaseStart<15)
+      return(false);
+   if(!GlobalVariableSetOnCondition(dayRolloverLockKey,token,current))
+      return(false);
+
+   bool ok=true;
+   // Re-check after obtaining the lease; another chart may have completed it.
+   bool alreadyToday=GlobalVariableCheck(dayKey) &&
+                     (int)GlobalVariableGet(dayKey)==today &&
+                     GlobalVariableCheck(dayEqKey) &&
+                     GlobalVariableCheck(dailyLockKey);
+   if(!alreadyToday)
+     {
+      if(equity<=0.0 || !MathIsValidNumber(equity) ||
+         GlobalVariableSet(dayEqKey,equity)==0 ||
+         GlobalVariableSet(dailyLockKey,0.0)==0 ||
+         GlobalVariableSet(dayKey,(double)today)==0)
+         ok=false; // DAY is the commit marker and is written last.
+     }
+   if(!GlobalVariableSetOnCondition(dayRolloverLockKey,0.0,token))
+      ok=false;
+
+   if(!ok)
+      return(false);
+   if(!GlobalVariableCheck(dayKey) || (int)GlobalVariableGet(dayKey)!=today ||
+      !GlobalVariableCheck(dayEqKey) || !GlobalVariableCheck(dailyLockKey))
+      return(false);
+   currentDayKey=today;
+   dayStartEquity=GlobalVariableGet(dayEqKey);
+   dailyLock=GlobalVariableGet(dailyLockKey)>0.5;
+   return(dayStartEquity>0.0);
+  }
+//+------------------------------------------------------------------+
 bool SaveRiskState()
   {
    bool ok=true;
-   if(GlobalVariableSet(StateKey("DAY"),(double)currentDayKey)==0) ok=false;
    if(GlobalVariableSet(StateKey("DAY_EQ"),dayStartEquity)==0) ok=false;
-   if(GlobalVariableSet(StateKey("PEAK_EQ"),equityPeak)==0) ok=false;
-   if(GlobalVariableSet(dailyLockKey,dailyLock ? 1.0 : 0.0)==0) ok=false;
+   if(!UpdateSharedMaximum(StateKey("PEAK_EQ"),equityPeak)) ok=false;
+   // Daily lock is a one-way latch during the broker-server day. Never write
+   // zero from a normal refresh; only the serialized day rollover may reset it.
+   if(dailyLock && !GlobalVariableSetOnCondition(dailyLockKey,1.0,0.0) &&
+      (!GlobalVariableCheck(dailyLockKey) || GlobalVariableGet(dailyLockKey)<0.5))
+      ok=false;
    if(!ok)
      {
       stateHealthy=false;
@@ -206,6 +284,7 @@ void LoadRiskState()
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    pauseKey=StateKey("PAUSED");
    dailyLockKey=StateKey("DAILY_LOCK");
+   dayRolloverLockKey=StateKey("DAY_ROLLOVER_LOCK");
    string entryLockKey=StateKey("ENTRY_LOCK");
    if(!GlobalVariableCheck(entryLockKey) && GlobalVariableSet(entryLockKey,0.0)==0)
       stateHealthy=false;
@@ -213,26 +292,15 @@ void LoadRiskState()
       stateHealthy=false; // fail-safe: all charts start paused
    if(!GlobalVariableCheck(dailyLockKey) && GlobalVariableSet(dailyLockKey,0.0)==0)
       stateHealthy=false;
-   dailyLock=GlobalVariableCheck(dailyLockKey) && GlobalVariableGet(dailyLockKey)>0.5;
-   int today=DayKey(TimeCurrent());
-   string dayKey=StateKey("DAY");
-   string dayEqKey=StateKey("DAY_EQ");
+   if(!EnsureDailyState(DayKey(TimeCurrent()),equity))
+     {
+      stateHealthy=false;
+      AuditEvent("DAILY_STATE_INIT_FAILED","Could not safely initialize shared daily risk state; new entries disabled");
+     }
    string peakKey=StateKey("PEAK_EQ");
-
-   if(GlobalVariableCheck(dayKey) && (int)GlobalVariableGet(dayKey)==today &&
-      GlobalVariableCheck(dayEqKey))
-     {
-      currentDayKey=today;
-      dayStartEquity=GlobalVariableGet(dayEqKey);
-     }
-   else
-     {
-      currentDayKey=today;
-      dayStartEquity=equity;
-     }
-
    equityPeak=GlobalVariableCheck(peakKey) ? MathMax(GlobalVariableGet(peakKey),equity) : equity;
-   SaveRiskState();
+   if(!SaveRiskState())
+      stateHealthy=false;
   }
 //+------------------------------------------------------------------+
 void RefreshRiskState()
@@ -240,31 +308,11 @@ void RefreshRiskState()
    bool wasLocked=dailyLock;
    int today=DayKey(TimeCurrent());
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
-   if(today!=currentDayKey)
-     {
-      currentDayKey=today;
-      string sharedDayKey=StateKey("DAY");
-      string sharedDayEquityKey=StateKey("DAY_EQ");
-      // Reuse a day baseline already established by another chart instance.
-      if(GlobalVariableCheck(sharedDayKey) &&
-         (int)GlobalVariableGet(sharedDayKey)==today &&
-         GlobalVariableCheck(sharedDayEquityKey))
-         {
-          dayStartEquity=GlobalVariableGet(sharedDayEquityKey);
-          dailyLock=GlobalVariableCheck(dailyLockKey) && GlobalVariableGet(dailyLockKey)>0.5;
-         }
-      else
-        {
-         dayStartEquity=equity;
-         dailyLock=false;
-        }
-     }
-   else if(GlobalVariableCheck(dailyLockKey))
-      dailyLock=(dailyLock || GlobalVariableGet(dailyLockKey)>0.5);
-   else
+   if(!EnsureDailyState(today,equity))
      {
       stateHealthy=false;
-      AuditEvent("RISK_STATE_MISSING","Shared daily-lock state unavailable; new entries disabled");
+      AuditEvent("DAILY_STATE_REFRESH_FAILED","Shared daily rollover or lock state unavailable; new entries disabled");
+      return;
      }
 
    string sharedPeakKey=StateKey("PEAK_EQ");
@@ -274,6 +322,7 @@ void RefreshRiskState()
      {
       stateHealthy=false;
       AuditEvent("RISK_STATE_MISSING","Shared equity-peak state unavailable; new entries disabled");
+      return;
      }
    if(equity>equityPeak)
       equityPeak=equity;
@@ -291,9 +340,9 @@ void RefreshRiskState()
          dailyLock=true;
      }
 
-   // Persist the lock across restarts and share it across all charts using
-   // the same account and Magic Number. A daily rollover is the only reset.
    SaveRiskState();
+   // Read the shared latch back so every chart instance converges immediately.
+   dailyLock=GlobalVariableCheck(dailyLockKey) && GlobalVariableGet(dailyLockKey)>0.5;
    if(!wasLocked && dailyLock)
       AuditEvent("RISK_LOCK","Daily loss or peak drawdown threshold reached; shared persistent lock activated");
   }
