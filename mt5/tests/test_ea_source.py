@@ -127,6 +127,15 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         ):
             self.assertIn(token, EA)
 
+    def test_panel_never_displays_armed_when_risk_state_is_unhealthy_or_locked(self):
+        start = EA.index("void UpdatePanel()")
+        end = EA.index("int OnInit()", start)
+        panel = EA[start:end]
+        self.assertIn("stateHealthy && dailyStateHealthy", panel)
+        self.assertIn("sharedDailyUnlocked", panel)
+        self.assertIn('"SAFE / PAUSED"', panel)
+        self.assertNotIn("!sharedPaused && !dailyLock ? \"ARMED\"", panel)
+
     def test_aggregate_open_risk_includes_proposed_order(self):
         self.assertIn("bool AggregateOpenRiskAllowed(double additionalRiskCash)", EA)
         self.assertIn("OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit)", EA)
