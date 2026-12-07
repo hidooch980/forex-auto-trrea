@@ -69,7 +69,7 @@ def ingest_mt5_csv(
         raise ValueError("max_rows_must_be_between_1_and_10000")
     path = Path(csv_path)
     required = {
-        "schema_version", "source", "broker_server", "symbol", "calc_mode",
+        "schema_version", "source", "symbol", "calc_mode",
         "source_time_msc", "received_utc", "bid", "ask", "last", "volume",
         "volume_real", "flags", "digits", "point", "tick_size", "quality",
         "capture_mode",
@@ -113,7 +113,7 @@ def ingest_mt5_csv(
                 server = clean.get("broker_server", "").strip()
                 if not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,31}", symbol):
                     raise ValueError("instrument_symbol_invalid")
-                if (not server or len(server) > 128
+                if (len(server) > 128
                         or any(ord(char) < 32 or ord(char) == 127 for char in server)):
                     raise ValueError("broker_server_identity_invalid")
                 calc_mode = int(clean.get("calc_mode", ""))
@@ -173,7 +173,7 @@ def ingest_mt5_csv(
                     "raw_row_hash": row_hash,
                 }
                 event_type = "market_data_quote"
-                subject = f"{server}:{symbol}"
+                subject = f"{server or 'MT5_TERMINAL'}:{symbol}"
                 accepted += 1
             else:
                 reasons.append(reason)
@@ -186,7 +186,7 @@ def ingest_mt5_csv(
                     "raw_row_hash": row_hash,
                 }
                 event_type = "market_data_rejected"
-                subject = f"{clean.get('broker_server', 'unknown')}:{clean.get('symbol', 'unknown')}"
+                subject = f"{clean.get('broker_server') or 'MT5_TERMINAL'}:{clean.get('symbol', 'unknown')}"
 
             # A row without a trustworthy UTC receive timestamp cannot be
             # journaled; retain the rejection in the returned report.
