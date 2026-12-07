@@ -385,3 +385,50 @@ Still outstanding:
 8. Verified news provider and source/symbol/licensing controls; until separately approved and validated, news-dependent decisions remain WAIT / unavailable.
 
 **Progress accounting remains unchanged:** overall **83%**; operational readiness **12%**. Stage A execution remains locked; no live orders are enabled.
+
+
+
+---
+
+## 14. Mainline reconciliation and current status — 2026-12-08
+
+**Verified mainline revision before this documentation refresh:** `5f56521daf8e80d42b1c769e1563fcfad8843234`.
+
+### PR reconciliation
+
+| PR | State | Scope |
+|---|---|---|
+| #150 | Merged | Audit addendum for PR #147–#149 |
+| #151 | Merged | Chart-geometry input-boundary validation |
+| #152 | Merged | Order-independent quarantine of every conflicting news identity variant |
+| #153 | Merged | Audit addendum for PR #151–#152 |
+
+Repository queries at this check returned no open pull requests and no open issues. Numerous historical feature and remediation branches remain in the repository; they were not deleted or rewritten during this refresh because branch deletion/rewriting is destructive and their archival value has not been reviewed.
+
+### Latest mainline CI evidence
+
+- Mainline Python checks run `47946623326` (run #2858), associated with `5f56521daf8e80d42b1c769e1563fcfad8843234`: **completed successfully**.
+- PR #153 documentation-head Python CI run `47946497876`: **completed successfully** (97 steps).
+- Mainline Python checks after PR #152, runs `47946493044` and `47946459983`: **completed successfully**.
+- This is Python/source-contract evidence. It is not MQL5 compilation, EX5 generation, Strategy Tester, demo forward, or operational acceptance.
+
+### Current implementation boundaries
+
+- Geometry input validation and descriptive scoring safeguards have improved, but full Fibonacci, channel, order-block, FVG, lifecycle/renderer and complete strategy/risk wiring remain incomplete.
+- News identity collisions are quarantined independent of input order. The analyzer is still an offline lexicon baseline; it does not authenticate publishers, validate factual claims, prove data rights, or map news reliably to every affected instrument. No live news feed is connected.
+- Local collector remains read-only, Forex-only and Market-Watch dependent. It is not an all-market feed or a full tick tape.
+- Role/desk blueprints and council contracts are not evidence of 24 live autonomous agents. No connected broker, external account data transmission, live market/news provider or always-on scheduler is active.
+- Stage A execution remains locked; new entries remain disabled by default. No live order capability is approved.
+
+### Operational acceptance remains outstanding
+
+1. Local Windows Control Center commissioning and localhost-only security checks.
+2. MetaEditor compilation of all four MQL5 sources with zero errors and reviewed warnings.
+3. MT5 Strategy Tester with broker contract data, spread, commissions, swap, slippage, partial fills, rejection, concurrency, rollover and recovery cases.
+4. Demo forward validation with reproducible data and source provenance.
+5. Local database/risk-state backup and restore, plus terminal restart/crash-recovery drills.
+6. Independent risk/security review and explicit owner acceptance.
+
+**Progress estimate remains unchanged:** overall 83%; architecture 92%; technical implementation 98%; security 99%; integration 99%; automated tests/audit 99%; operational readiness 12%. These are engineering estimates, not measured completion scores. No percentage is increased solely by documentation or source-test changes.
+
+**Operating model remains unchanged:** local Windows + MT5, GitHub for source/CI/artifacts, monthly cost ceiling $0. No hosting, paid provider, remote scheduler, live account connection or live-order enablement was introduced.

@@ -4,6 +4,17 @@
 
 This repository is for source control, documentation, deterministic tests and downloadable source artifacts. It does not require or include a hosted web application, VPS, domain, remote database, cloud trading runtime or paid data API for the standalone MT5 Expert Advisor.
 
+## Verified repository status — 2026-12-08
+
+- Mainline source revision at the start of this documentation refresh: `5f56521daf8e80d42b1c769e1563fcfad8843234`.
+- Mainline Python CI run `47946623326` (run #2858) completed successfully.
+- PRs #150–#153 are merged; no open PRs or open issues were returned by the repository queries at the time of this check.
+- Latest source changes include geometry input-boundary hardening (#151) and order-independent quarantine of conflicting news identities (#152); #153 records the audit evidence.
+- The current exact source and CI status must always be checked on GitHub before downloading/building; documentation commits will move the main SHA.
+- Operational status remains **research-only / not locally commissioned**. MetaEditor compilation, MT5 Strategy Tester, demo forward, restart/recovery and independent risk/security sign-off have not been evidenced here. No EX5 or production readiness is claimed.
+- Operating boundary remains local Windows + MT5, GitHub source/CI, monthly cost ceiling $0; no hosted runtime, paid provider, broker credential connection or live-order activation.
+
+
 ## Main deliverable: standalone MT5 EA
 
 - Source: `mt5/Experts/MGX_Risk_Manager.mq5`

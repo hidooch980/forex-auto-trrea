@@ -4,6 +4,8 @@
 
 **Non-goals:** no VPS, hosted dashboard, domain, remote database, paid market/news API, cloud scheduler, broker credential service, or always-on remote runtime. No live order enablement is authorized by this runbook.
 
+**Source baseline checked 2026-12-08:** mainline revision `5f56521daf8e80d42b1c769e1563fcfad8843234`; Python CI run `47946623326` completed successfully. This confirms repository Python/source checks only. It does not confirm local Control Center commissioning, MetaEditor compilation, EX5 output, MT5 Strategy Tester, demo forward or recovery testing. Re-check the current `main` SHA and Actions results before following this runbook, because later documentation/source commits will supersede this baseline.
+
 ## 1. What runs where
 
 | Component | Runtime | Data boundary |
