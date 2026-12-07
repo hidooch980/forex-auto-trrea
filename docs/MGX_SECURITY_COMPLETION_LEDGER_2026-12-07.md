@@ -101,3 +101,13 @@ The current work closes several source and CI configuration weaknesses but does 
 - Until that environment is configured and independently verified, signed release must be treated as blocked. The workflow fails closed if the new environment secrets are absent.
 - Repository tag rules / restricted tag creation remain unverified. Annotated-tag and main-ancestry checks reduce accidental or off-main releases but do not authenticate the tag creator.
 - No signed APK is built or published by this PR's pull-request CI.
+
+
+## Cross-chart account lock race hardening (PR #86)
+
+- Removed the 15-second automatic takeover from the account-wide entry mutex. A second chart cannot seize the lock merely because the first chart was paused or delayed; the entry lock must be exactly zero and is acquired/released with compare-and-swap.
+- Removed timeout takeover from daily rollover serialization for the same pause/resume race.
+- Invalid negative/non-finite account entry-lock values now fail closed and mark runtime state unhealthy.
+- A non-zero stale lock is deliberately not auto-cleared. After a terminal crash, the operator must inspect broker orders/positions and risk state before manually recovering the lock. This trades availability for avoiding duplicate or concurrent account-wide order submission.
+- Added regression assertions that neither lock is reclaimed based on elapsed local wall-clock time.
+- Source/CI tests verify code structure only; actual MT5 Global Variable scheduling, terminal crash and multi-chart concurrency still require terminal-level tests.
