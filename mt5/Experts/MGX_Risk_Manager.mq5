@@ -1244,17 +1244,38 @@ void UpdatePanel()
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   if(InpFastEMA<2 || InpSlowEMA<=InpFastEMA || InpRSIPeriod<2 ||
-      InpATRPeriod<2 || InpRiskPercent<0.0 || InpMaxLots<=0.0 ||
-      (InpLotMode==MGX_LOT_FIXED && InpFixedLots<=0.0) ||
+   // Reject NaN/Inf and impossible bounds before creating indicators or state.
+   // Invalid inputs must never be allowed to flow into lot sizing or stop math.
+   if(!MathIsValidNumber(InpRiskPercent) ||
+      !MathIsValidNumber(InpFixedLots) ||
+      !MathIsValidNumber(InpMaxLots) ||
+      !MathIsValidNumber(InpMinFreeMarginPercent) ||
+      !MathIsValidNumber(InpMaxDailyLossPercent) ||
+      !MathIsValidNumber(InpMaxEquityDrawdownPercent) ||
+      !MathIsValidNumber(InpMaxAggregateOpenRiskPercent) ||
+      !MathIsValidNumber(InpRSIBuyMin) || !MathIsValidNumber(InpRSIBuyMax) ||
+      !MathIsValidNumber(InpRSISellMin) || !MathIsValidNumber(InpRSISellMax) ||
+      !MathIsValidNumber(InpATRStopMultiplier) ||
+      !MathIsValidNumber(InpRewardRiskRatio) ||
+      !MathIsValidNumber(InpBreakEvenAtR) ||
+      !MathIsValidNumber(InpTrailingStartR) ||
+      !MathIsValidNumber(InpTrailingATRMultiplier) ||
+      InpFastEMA<2 || InpSlowEMA<=InpFastEMA || InpRSIPeriod<2 ||
+      InpATRPeriod<2 || InpRiskPercent<=0.0 || InpRiskPercent>100.0 ||
+      InpMaxLots<=0.0 ||
+      (InpLotMode==MGX_LOT_FIXED && (InpFixedLots<=0.0 || InpFixedLots>InpMaxLots)) ||
       (InpLotMode==MGX_LOT_RISK_PERCENT && InpRiskPercent<=0.0) ||
-      InpMaxDailyLossPercent<=0.0 || InpMaxEquityDrawdownPercent<=0.0 || InpMaxAggregateOpenRiskPercent<=0.0 ||
-      InpMaxSpreadPoints<=0 || InpMinFreeMarginPercent<0.0 ||
-      InpMinFreeMarginPercent>100.0 || InpRewardRiskRatio<=0.0 ||
-      InpATRStopMultiplier<=0.0 || InpMaxPositionsPerSymbol<1 ||
-      InpMaxTradesPerDay<1 || InpMaxTotalPositions<1 || InpRSIBuyMin<0.0 || InpRSIBuyMax>100.0 ||
+      InpMaxDailyLossPercent<=0.0 || InpMaxDailyLossPercent>100.0 ||
+      InpMaxEquityDrawdownPercent<=0.0 || InpMaxEquityDrawdownPercent>100.0 ||
+      InpMaxAggregateOpenRiskPercent<=0.0 || InpMaxAggregateOpenRiskPercent>100.0 ||
+      InpMaxSpreadPoints<=0 || InpDeviationPoints<0 || InpMinStopPoints<1 ||
+      InpMinFreeMarginPercent<0.0 || InpMinFreeMarginPercent>100.0 ||
+      InpRewardRiskRatio<=0.0 || InpATRStopMultiplier<=0.0 ||
+      InpMaxPositionsPerSymbol<1 || InpMaxTradesPerDay<1 || InpMaxTotalPositions<1 ||
+      InpRSIBuyMin<0.0 || InpRSIBuyMax>100.0 ||
       InpRSISellMin<0.0 || InpRSISellMax>100.0 ||
       InpRSIBuyMin>InpRSIBuyMax || InpRSISellMin>InpRSISellMax ||
+      InpBreakEvenOffsetPoints<0 ||
       (InpUseBreakEven && InpBreakEvenAtR<=0.0) ||
       (InpUseTrailingStop && (InpTrailingStartR<=0.0 || InpTrailingATRMultiplier<=0.0)) ||
       InpSessionStartHour<0 || InpSessionStartHour>23 ||
