@@ -94,7 +94,7 @@ From the repository root in PowerShell, supply the MetaEditor executable path:
 .\mt5\scripts\compile_local.ps1 -MetaEditorPath "C:\Path\To\metaeditor64.exe"
 ```
 
-The helper compiles the two Experts and two risk-state scripts, requires a zero process exit code, a zero-error summary and each EX5 output, then writes SHA-256 manifests. A source ZIP from GitHub Actions is not an EX5 binary. Retain the compile logs and manifests locally; do not publish account data or terminal logs containing personal information.
+The helper compiles the two Experts and two risk-state scripts from unique temporary staging copies. It does not delete source-side EX5 files or overwrite prior EX5 outputs or logs; each output, log and SHA-256 manifest receives a unique UTC build identifier. It requires a zero process exit code, a zero-error summary and each EX5 output. A source ZIP from GitHub Actions is not an EX5 binary. Retain the compile logs and manifests locally; do not publish account data or terminal logs containing personal information.
 
 ## 5. Local research workflow
 
