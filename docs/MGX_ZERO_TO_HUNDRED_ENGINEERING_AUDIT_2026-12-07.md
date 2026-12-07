@@ -158,3 +158,11 @@ Report progress separately for Stage A offline core, Stage B operational readine
 ### Completion accounting
 
 The passing checks increase confidence in the exact source revision but do not close external validation gates or establish 100% offline-core completion. Stage A must still include full engine inventory, typed integration paths, source-level implementation status, fail-closed behavior, regression/integration coverage and documented ownership. Stage B remains separate.
+
+
+### Final PR77 documentation revision and exact-head checks
+
+- Latest documentation head at this audit update: `f35bf3fc8f1760cfddc9ed003850fb451002cbe6`; EA source code remains unchanged from tested code revision `3691c4bc99b9115be1416f34d94aae44f143b794`.
+- Exact PR-head checks on preceding complete audit head `197973acb33192c662c7267c62bb331242c697cc) all passed: Python #47776818745, MT5 source validation #47776818740, Registry #47776818725, Broker Intelligence #47776818719; push Python #47776810235 also passed.
+- The latest commits after `197973ac` update only README and release-gate evidence; they do not modify executable source or tests. Their exact-head CI is pending and must be checked before declaring the documentation revision fully verified.
+- PR77 remains Draft and unmerged. No automatic merge or live enablement has occurred.
