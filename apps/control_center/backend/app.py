@@ -766,6 +766,7 @@ def health():
 @app.post("/api/auth/login")
 def login(payload: LoginPayload, request: Request, response: Response):
     peer = request.client.host if request.client else "unknown"
+    # Do not impose a global username lockout; that enables targeted account DoS.
     login_identities = auth.login_rate_limit_identities(peer, payload.username)
     blocked_states = [auth.login_is_blocked(identity) for identity in login_identities]
     retry_after = max((retry for blocked, retry in blocked_states if blocked), default=0)

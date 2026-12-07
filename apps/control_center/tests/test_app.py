@@ -49,6 +49,33 @@ def test_user_administration_is_admin_only():
         assert exc.status_code == 403
 
 
+def test_login_endpoint_applies_source_and_pair_throttles(monkeypatch):
+    checked = []
+    monkeypatch.setattr(
+        app_module.auth, "login_rate_limit_identities",
+        lambda peer, username: ("ip:" + peer, "pair:" + peer + "|" + username.casefold()),
+    )
+    monkeypatch.setattr(
+        app_module.auth, "login_is_blocked",
+        lambda identity: (checked.append(identity) or identity.startswith("pair:"), 120),
+    )
+    monkeypatch.setattr(
+        app_module.auth, "authenticate",
+        lambda username, password: (_ for _ in ()).throw(AssertionError("must not authenticate while blocked")),
+    )
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="192.0.2.25"),
+        headers={"x-ui-language": "en"},
+    )
+    try:
+        app_module.login(app_module.LoginPayload(username="TraderA", password="wrong"), request, app_module.Response())
+        assert False, "throttled login must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 429
+        assert exc.headers["Retry-After"] == "120"
+    assert checked == ["ip:192.0.2.25", "pair:192.0.2.25|tradera"]
+
+
 def test_status_is_safe_by_default():
     request, _ = make_user("viewer")
     result = app_module.status(request)

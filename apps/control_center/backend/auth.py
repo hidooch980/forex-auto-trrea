@@ -254,13 +254,16 @@ def set_user_active(
         return True
 
 
-def login_rate_limit_identities(peer: str, username: str) -> tuple[str, str, str]:
-    """Build independent IP, account and pair throttle identities."""
+def login_rate_limit_identities(peer: str, username: str) -> tuple[str, str]:
+    """Build source-IP and IP/account-pair throttle keys.
+
+    Avoid a hard global account lockout: it would let an attacker deny service
+    to a known username by deliberately exhausting its shared account bucket.
+    """
     normalized_peer = str(peer).strip() or "unknown"
     normalized_user = str(username).strip().casefold() or "unknown"
     return (
         f"ip:{normalized_peer}",
-        f"user:{normalized_user}",
         f"pair:{normalized_peer}|{normalized_user}",
     )
 

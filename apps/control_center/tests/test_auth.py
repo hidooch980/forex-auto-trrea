@@ -108,10 +108,11 @@ def test_login_rate_limit_keys_cover_ip_and_account_independently():
     first = auth.login_rate_limit_identities("192.0.2.10", "TraderA")
     rotated_user = auth.login_rate_limit_identities("192.0.2.10", "TraderB")
     rotated_ip = auth.login_rate_limit_identities("192.0.2.11", "TraderA")
-    assert first[0] == rotated_user[0]
-    assert first[1] == rotated_ip[1]
-    assert first[2] != rotated_user[2]
-    assert first[2] != rotated_ip[2]
+    assert len(first) == 2
+    assert first[0] == rotated_user[0]  # same source IP shares a conservative limit
+    assert first[1] != rotated_user[1]  # pair-specific tracking remains distinct
+    assert first[0] != rotated_ip[0]  # different IP is independently tracked
+    assert first[1] != rotated_ip[1]
 
 
 def test_missing_auth_database_after_restart_fails_without_recreation(tmp_path, monkeypatch):
