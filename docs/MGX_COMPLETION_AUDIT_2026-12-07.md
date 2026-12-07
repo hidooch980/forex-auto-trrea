@@ -1,110 +1,96 @@
-# MGX Completion Audit — 2026-12-07
+# MGX Completion Audit — 2026-12-07 (Canonical Reconciliation)
 
-## Verified repository state
+## Scope and canonical references
+
+This document supersedes the earlier snapshot in this file that described PR66 as an open, 400+ commit integration branch and listed 52 open pull requests. That snapshot is historical and must not be used for current merge decisions.
 
 - Repository: `hidooch980/forex-auto-trrea`
-- Working branch: `mgx/unified-research-pipeline-and-audit-v1`
-- Audited code baseline: `fa3ed5047a329c6140db9de900ecda2939be8837`
-- PR66: Draft, open, not merged; GitHub reports mergeable.
-- Compared with main: diverged; 407 commits ahead, 2 commits behind, 100 changed files (the compare API caps the displayed file list at 100). The compare API's commit listing is capped, so 404 is the authoritative ahead count, not the number of commits displayed.
-- Open pull requests in the repository: 52. This is not a completion measure. The PR graph still has independent branches that require deliberate reconciliation.
+- Canonical mainline: `1648aaf928927525b1060fc35d936021021f0970` (PR76 readiness-evidence validator hardening).
+- Detailed architecture, source/production distinctions and eight external production gates: `docs/MGX_ZERO_TO_HUNDRED_ENGINEERING_AUDIT_2026-12-07.md`.
+- MT5-specific release and verification matrix: `mt5/docs/RELEASE_GATES.md`.
+- Latest reviewed working branch: `mgx/mt5-local-collector-package-hardening-v1`, PR77.
 
-## Work completed and verified in this pass
+## Verified mainline consolidation
 
-### 1. Durable persistence and startup
+- PR74 and PR75 are merged into main and are the accepted research/technical/Account Survival consolidation path.
+- PR76 is merged into main as `1648aaf928927525b1060fc35d936021021f0970`; exact main push CI #47760000690 passed all 48 workflow steps.
+- PR66 is superseded and closed unmerged. Do not revive or merge its divergent branch wholesale.
+- PR1 and PR6 remain unsafe Draft PRs because they retain a hard-coded, unapproved external MT5 bridge destination that sends account data. Do not merge either branch wholesale; rebuild a privacy-minimized bridge from main if this integration is later approved.
+- PR77 is Draft, unmerged, and mergeable. It is not a production release and has not been merged into main.
 
-- Normal Phase 3 and source-registry constructors now open existing databases only.
-- New database bootstrap uses exclusive file creation; an existing file cannot be silently reinitialized through the normal constructor.
-- The integrated store explicitly initializes both append-only journals in one newly created database.
-- Schema and append-only trigger checks remain mandatory at open.
-- Phase 3 timeout configuration rejects booleans, strings, zero, negative, NaN and infinity.
-- Regression tests cover missing database after restart, zero-byte files, missing mandatory schema, existing-file preservation and exclusive bootstrap.
-- Existing WAL checkpoint, SQLite integrity and idempotent concurrent-write tests remain in the CI suite.
+## PR77 exact-head verification
 
-### 2. Authentication and API authorization
+- Latest PR77 head at this audit: `d5a14861c3b1953bada13c2885c2414d7cc7560f`.
+- Exact-head GitHub Actions checks all passed:
+  - Python project checks #47777012005.
+  - MT5 source validation #47777012046.
+  - MGX Registry tests #47777012052.
+  - MGX Broker Intelligence tests #47777012081.
+  - Python push checks #47777003796.
+- The source code itself is unchanged from the tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; subsequent commits update documentation only.
+- Source ZIP generated for the identical EA source revision (code commit `3691c4bc99b9115be1416f34d94aae44f143b794`) has SHA-256 `384fc4a895fb040be23e1d8b05c3bd2573aa4252bbb57a731dcb18ce83e0c658`. This is not an EX5.
+- PR77 changed 13 files; it remains Draft and unmerged pending owner review. No automatic merge has occurred.
 
-- Password hashing, hashed session tokens, session expiry/revocation, CSRF protection, role checks and secure cookie defaults are present.
-- Login throttling uses source-IP and source-IP/account-pair buckets. IPv6 privacy addresses are grouped by `/64`; IPv4 remains exact-address keyed. Untrusted forwarded-IP headers are not accepted. A global account-only lockout is intentionally avoided to prevent targeted account denial of service.
-- A route-level test requires every API route to enforce an authenticated session or role, except the public health and login endpoints.
-- Regression tests cover unauthenticated access, role denial and missing CSRF tokens.
+## Source defects found and addressed in PR77
 
-### 3. Market evidence correctness
+1. MT5 source validation is triggered on main pushes and includes both EA and collector sources/tests in its verification package.
+2. Collector is local CSV only and omits account identity and financial fields.
+3. Collector emits ISO-8601 UTC receive timestamps compatible with the Python importer.
+4. Existing CSV headers are validated before append; incompatible legacy headers fail safely rather than mixing shifted columns.
+5. CSV write failures pause collection and attempt file-handle recovery before resuming.
+6. Risk sizing uses broker-calculated account-currency loss via `OrderCalcProfit`; volume precision follows broker volume step.
+7. Cross-chart entry lock uses compare-and-swap and owner-checked release.
+8. Quotes and spread are revalidated at the actual order-send boundary.
+9. Initial R baseline is associated with exact `DEAL_POSITION_ID`; exit/partial-close deals cannot reconstruct the baseline from a tightened stop.
+10. Missing-risk sentinel is preserved; R-based management remains skipped if original risk evidence is unavailable.
+11. Daily-loss lock is persisted and synchronized across charts sharing account and Magic Number; shared equity peak is kept monotonic.
+12. Position modify/close results are audited against broker retcodes.
 
-- GFIMAC now rejects records outside the registered source symbol coverage.
-- Future-dated source review and connection timestamps cannot qualify historical point-in-time evidence.
-- Provider batch contracts validate exact source revision, symbol, asset class, market scope, rights label, record chronology and freshness.
+## What this does not prove
 
-### 4. Documentation and readiness
+- No MetaEditor/MQL5 compiler run or EX5 artifact exists.
+- No MT5 terminal/device test, Strategy Tester report or broker demo forward-test report exists.
+- The EA is not a full runtime adapter for every MGX research engine. Its embedded strategy remains a baseline EMA/RSI/ATR implementation with local risk controls.
+- Timer sampling of non-chart symbols can miss intermediate ticks; `POLL_LATEST` is not a complete tick tape.
+- Passing GitHub CI proves the named repository tests only. It does not prove broker compatibility, strategy profitability, live data availability or production operation.
 
-- Security findings and external blockers are recorded in `MGX_SECURITY_AUDIT_2026-12-07.md`.
-- Production readiness documentation now distinguishes CI-verified source code from operational authorization.
+## Current MGX capability classification
 
-## CI evidence on the audited baseline
+- Persisted evidence, technical research, GFIMAC, MIEDS, ranking, strategy validation, Account Survival, pre-trade council and governance modules have source-level implementations and regression coverage in the repository.
+- Some areas remain contract-only, partial or research-only; role blueprints and council contracts are not deployed autonomous agents.
+- The financial intelligence and decision layers remain human-review-only and do not authorize live orders.
+- The MT5 EA does not yet consume every research engine through a complete typed, authenticated and tested adapter.
+- The exact implementation status of every engine must be taken from its module and tests; architecture blueprints alone do not count as implementation.
 
-All four runs on the exact code baseline completed successfully:
-- Python checks — push
-- Python checks — pull request
-- MGX Registry Tests — pull request
-- MGX Broker Intelligence Tests — pull request
+## Stage A — offline core completion target
 
-The Python workflow reported:
-- 723 tests in the MGX broker-intelligence/general MGX suite.
-- 69 Control Center tests.
-- All named compile, Phase 2/3 bridge, durable journal, backup/restore, technical research, strategy validation, risk, account-survival, OMNIBRAIN, broker and API test steps passed.
+Complete source-level MGX without paid or external infrastructure:
+- inventory every engine and classify it as implemented, partial, contract-only, blocked or deferred;
+- ensure typed inputs/outputs, provenance, freshness and point-in-time evidence where applicable;
+- document module ownership and integration paths;
+- enforce fail-closed behavior for missing, stale, malformed or contradictory data;
+- connect only compatible offline modules through tested interfaces;
+- test source, unit, integration, regression and safety contracts on the exact final revision;
+- maintain audit trail, operator guidance and known limitations;
+- never represent role blueprints as active agents;
+- keep live order execution disabled until separate operational acceptance.
 
-A passing CI run verifies repository tests only. It does not prove a live provider, scheduler, broker, MT5 terminal, external backup target or production deployment.
+## Stage B — incremental infrastructure and operational enablement
 
-## Remaining work, ranked by dependency and risk
-
-| Rank | Area | Remaining work | Why it is not closed |
-|---:|---|---|---|
-| 1 | Branch consolidation | Reconcile PR50 and PR64/65 structural-hypothesis branches with the canonical PR66 stack; reconcile older independent PRs; bring the branch graph into a reviewed, linear integration plan | 52 PRs remain open; PR66 is 404 ahead and 2 behind main; it is not merged |
-| 2 | Identity assurance | Integrate trusted IdP/MFA, trusted principal mapping, independent approval identity and authenticated audit attribution | Current auth is local; no trusted external identity provider or MFA evidence |
-| 3 | Live market data | Connect approved, licensed provider adapters; validate credentials/rights, real coverage, freshness, retries, outage recovery and source provenance | Provider adapter is a normalization/validation contract and performs no network I/O; source health is caller-reported |
-| 4 | Persistent runtime | Add a supervised scheduler/worker with durable retry, idempotency, backpressure, health monitoring and recovery | No continuously running runtime is evidenced by GitHub CI |
-| 5 | Strategy validation | Run reproducible historical tests on licensed real datasets with spread, commission, swap, funding, slippage, impact, walk-forward, frozen holdout and independent review | Offline test fixtures do not establish strategy edge or live execution quality |
-| 6 | Account risk integration | Connect read-only broker/account snapshots and verified prop-rule sources; test freshness, account isolation, margin, drawdown and emergency controls | Current risk previews and account context are not verified live broker snapshots |
-| 7 | External resilience | Store backups outside the local host and protect hash anchors independently; perform a separate-destination restore drill | Local SQLite hash chains cannot detect privileged full-file rollback |
-| 8 | Production acceptance | Compile and test the exact MT5 artifact in MetaEditor and a real terminal; complete penetration, monitoring, incident-response and deployment checks | No terminal/device, production host, external monitoring or independent acceptance evidence |
+Deferred until approved and available:
+1. MetaEditor compile and EX5 checksum.
+2. Local Strategy Tester with realistic spread, commission, swap, slippage, impact and frozen holdout.
+3. Broker demo forward test covering netting/hedging, partial fills, rejection, restart, disconnect, stop/freeze limits and emergency pause.
+4. Approved licensed live market-data provider and supervised persistent scheduler.
+5. Authenticated broker account snapshots, identity/MFA and account isolation.
+6. External backup and independently anchored anti-rollback evidence.
+7. Operational Control Center, monitoring, incident response and restore drill.
+8. Independent risk/security review and explicit owner acceptance.
 
 ## Explicit non-authorizations
 
-- No pull request was merged or closed.
-- No release was published and no deployment was performed.
-- No paid service, external API or hosted runtime was activated.
-- No broker account was connected and no order route was enabled.
-- Live trading remains disabled. Research results remain subject to human review.
-
-## Completion definition
-
-MGX can be called production-ready only after all external gates are independently evidenced. Source implementation and green CI are necessary but insufficient. The system must continue to fail closed while any required gate is missing.
-
-
-## Addendum — exact verification on 2026-12-07 02:03 UTC
-
-- Current PR66 head: `af03874ed4a7e1909be4a4c83692282857ca4b04`.
-- Current PR66 remains open, Draft, unmerged.
-- Current branch comparison against `main`: diverged, 410 commits ahead and 2 behind; merge base remains `d767cb82b424aea97d83d173535af61be4412876`. The branch must not be merged as a single unreviewed 410-commit jump.
-- Open pull requests currently returned by GitHub search: 52. This count includes parallel and older work and is not a completion metric.
-
-### New durable-store regressions and exact-head CI
-
-The following two additional tests were committed in `mgx/tests/test_integrated_store.py`:
-- `test_integrated_open_rejects_zero_byte_database_without_recreating_schema`
-- `test_integrated_open_rejects_non_sqlite_corruption_without_reinitializing`
-
-GitHub Actions Python checks push run `47732961964` completed successfully on the exact head above. Its job `146346329907` completed with all steps successful. The log reports:
-- Main MGX suite: 725 tests, all passed.
-- Phase 3 journal suite: 24 tests, all passed.
-- Pre-trade council suite: 20 tests, all passed.
-- Control Center tests and all other named compile, integration, safety, risk, account, provider, strategy and API test steps passed.
-- Both newly added zero-byte/corrupt-database regressions passed.
-
-**CI scope qualification:** the exact latest head has a successful Python checks push run. Separate Registry Tests and Broker Intelligence Tests were successful on the immediately preceding code baseline, but were not observed rerun on this exact latest head. Do not describe all three workflows as exact-head verified until they are rerun.
-
-### Remaining hard blockers — unchanged
-
-- 52 open PRs require dependency-aware consolidation. PR66 is not a safe direct merge candidate while it is 410 commits ahead and 2 behind main.
-- External identity/MFA, trusted human approval identity, live licensed market provider, supervised continuous scheduler, authenticated broker/account snapshots, off-host backup and independent hash anchor, real MT5 compilation/terminal evidence, real-data walk-forward/frozen-holdout validation, and operational deployment/monitoring remain unverified.
-- No live provider, paid service, VPS, broker account, deployment, release or order route was activated.
-- Live trading remains disabled; final research outputs remain human-review-only.
+- No PR77 merge, PR close, release publication or deployment was performed.
+- No paid service, VPS, hosted runtime, external API or broker account was activated.
+- No live order route is authorized by this audit.
+- New EA entries remain disabled by default.
+- Stage A completion must never be reported as Stage B completion, production readiness or authorization to trade.
