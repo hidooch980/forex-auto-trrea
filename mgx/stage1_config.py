@@ -14,9 +14,9 @@ class Stage1ConfigError(ValueError):
     """Raised when a Stage 1 configuration violates the research-only boundary."""
 
 
-_ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]{0,127}\\Z")
-_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\Z")
-_HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\Z")
+_ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]{0,127}\Z")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+_HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 _ROOT_KEYS = {
     "mode", "broker_access", "order_routing", "ea_bridge",
     "market_data", "news_data", "allowed_egress_hosts",
@@ -84,7 +84,7 @@ def _provider(value: Any, *, field: str, allowlist: set[str]) -> ProviderBinding
     if type(enabled) is not bool or type(rights) is not bool:
         raise Stage1ConfigError(f"{field}_flags_must_be_boolean")
     source_status = value["source_status"]
-    if source_status not in {"DISABLED", "REGISTERED_UNVERIFIED", "REVIEWED"}:
+    if not isinstance(source_status, str) or source_status not in {"DISABLED", "REGISTERED_UNVERIFIED", "REVIEWED"}:
         raise Stage1ConfigError(f"{field}_source_status_invalid")
     endpoint = value["endpoint_host"]
     credential_env = value["credential_env"]
