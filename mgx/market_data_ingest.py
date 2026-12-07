@@ -166,7 +166,7 @@ def ingest_mt5_csv(
                     "received_utc": received.isoformat().replace("+00:00", "Z"),
                     "bid": bid,
                     "ask": ask,
-                    "mid_derived": (bid + ask) / 2.0,
+                    "mid_derived": bid + (ask - bid) / 2.0,
                     "spread": ask - bid,
                     "last": last,
                     "tick_volume_source_value": volume,
