@@ -83,6 +83,10 @@ bool ExistingHeaderMatches()
          break;
         }
      }
+   // Reject extra or trailing header columns as well as missing/mismatched
+   // fields. Appending a 17-column row to a wider legacy schema corrupts CSV alignment.
+   if(matches && !FileIsEnding(reader))
+      matches=false;
    FileClose(reader);
    return(matches);
   }
