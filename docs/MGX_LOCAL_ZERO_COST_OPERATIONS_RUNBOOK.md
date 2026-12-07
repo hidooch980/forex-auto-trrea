@@ -101,7 +101,7 @@ The helper compiles the two Experts and two risk-state scripts from unique tempo
 1. Start the local Control Center at 127.0.0.1.
 2. Start MT5 on the demo account and confirm the terminal is connected to its broker.
 3. Use Market Watch to select only the instruments you intend to capture.
-4. Attach the read-only TITAN collector to a chart. Confirm that the CSV file is created locally and that timestamps, bid/ask and quality fields are populated.
+4. Attach the read-only TITAN collector to a chart. Confirm that the CSV file is created locally with schema version 2, `server_utc_offset_seconds`, bid/ask and quality fields. The collector records broker-server tick time plus the per-row server-to-UTC offset; the importer normalizes tick time to UTC before freshness checks.
 5. Stop the collector and MT5 before importing or archiving a CSV if file access is locked.
 6. Import only the local data file using the documented MGX importer and explicit instrument/venue mappings. Unknown symbols, stale records, invalid quotes and contract mismatches must remain rejected/quarantined.
 7. Review research results as evidence-bound suggestions. Missing, stale, conflicting or unlicensed data must result in `WAIT` / `NO TRADE`.
@@ -115,7 +115,8 @@ No claim of a live feed should be made solely because MT5 displays quotes. The l
 - [ ] MT5 is connected to a demo account for validation.
 - [ ] Correct account/server/symbol contract is visible in MT5; never infer broker identity from a symbol label.
 - [ ] Collector is read-only and writes only to the local CSV path.
-- [ ] CSV schema is correct; no stale, future-dated, invalid or conflicting records are promoted.
+- [ ] CSV schema version 2 is present; legacy schema v1 files are archived/renamed rather than imported because they lack the broker UTC offset.
+- [ ] No stale, future-dated, invalid or conflicting records are promoted.
 - [ ] Control Center is bound only to 127.0.0.1 and is not exposed to the LAN or internet.
 - [ ] Local database and research journal have a verified backup before maintenance.
 - [ ] New EA entries remain disabled until all release gates are independently passed.
