@@ -5,10 +5,10 @@
 This document supersedes the earlier snapshot in this file that described PR66 as an open, 400+ commit integration branch and listed 52 open pull requests. That snapshot is historical and must not be used for current merge decisions.
 
 - Repository: `hidooch980/forex-auto-trrea`
-- Canonical mainline: `1648aaf928927525b1060fc35d936021021f0970` (PR76 readiness-evidence validator hardening).
+- Canonical mainline: `93f7075d392a2f9d5cbda4613a5ac074a885376d` (PR77 MT5 local collector and durable risk-state hardening).
 - Detailed architecture, source/production distinctions and eight external production gates: `docs/MGX_ZERO_TO_HUNDRED_ENGINEERING_AUDIT_2026-12-07.md`.
 - MT5-specific release and verification matrix: `mt5/docs/RELEASE_GATES.md`.
-- Latest reviewed working branch: `mgx/mt5-local-collector-package-hardening-v1`, PR77.
+- Latest accepted MT5 source hardening: PR77 merged to `main` as `93f7075d392a2f9d5cbda4613a5ac074a885376d`.
 
 ## Verified mainline consolidation
 
@@ -16,11 +16,11 @@ This document supersedes the earlier snapshot in this file that described PR66 a
 - PR76 is merged into main as `1648aaf928927525b1060fc35d936021021f0970`; exact main push CI #47760000690 passed all 48 workflow steps.
 - PR66 is superseded and closed unmerged. Do not revive or merge its divergent branch wholesale.
 - PR1 and PR6 remain unsafe Draft PRs because they retain a hard-coded, unapproved external MT5 bridge destination that sends account data. Do not merge either branch wholesale; rebuild a privacy-minimized bridge from main if this integration is later approved.
-- PR77 is Draft, unmerged, and mergeable. It is not a production release and has not been merged into main.
+- PR77 is closed and merged. It is a source-level engineering change, not a production release.
 
 ## PR77 exact-head verification
 
-- Latest PR77 source/test head: `03b89aa7da917868b36a99053c57ba7a8c59e412`. PR77 remains Draft, open, unmerged and mergeable; mainline is unchanged.
+- PR77 final reviewed source/test head: `88b0bea4ed6a2ef65f8db74e26d7d2fd11a2c7f4`; merged to main as `93f7075d392a2f9d5cbda4613a5ac074a885376d`.
 - Exact-head GitHub Actions checks all passed:
   - Python project checks — pull request #47783559640.
   - Python project checks — push #47783551290.
@@ -31,7 +31,7 @@ This document supersedes the earlier snapshot in this file that described PR66 a
 - The EA persists account risk state in a local versioned snapshot, scoped by account login, Magic Number and broker-server identity. The EA and initializer share the same dual-hash identity algorithm. Snapshot updates use a temporary file, flush and same-folder move, guarded by an exclusive lock file.
 - The snapshot preserves broker-day key, day-start equity, observed all-time peak and daily-loss latch. Terminal Global Variables are a cache and are restored after inactivity expiry. Restore merges live chart state without reducing a newer peak or clearing a same-day lock.
 - Missing, corrupt, incomplete or account/Magic/broker-mismatched state fails closed. Unscoped legacy Global Variables are not auto-imported. The manual initializer requires explicit confirmation, an exact identity-specific approval phrase and a manually supplied historical peak; initial daily lock defaults ON and existing snapshots cannot be overwritten.
-- PR77 changes 17 files. No merge, EX5 compilation, terminal deployment or live trading has occurred.
+- PR77 changed 17 files and is merged. No EX5 compilation, terminal deployment or live trading has occurred.
 ## Source defects found and addressed in PR77
 
 1. MT5 source validation is triggered on main pushes and includes both EA and collector sources/tests in its verification package.
@@ -90,7 +90,7 @@ Deferred until approved and available:
 
 ## Explicit non-authorizations
 
-- No PR77 merge, PR close, release publication or deployment was performed.
+- PR77 was merged; no release publication or deployment was performed.
 - No paid service, VPS, hosted runtime, external API or broker account was activated.
 - No live order route is authorized by this audit.
 - New EA entries remain disabled by default.
@@ -111,7 +111,7 @@ Deferred until approved and available:
 - Missing/corrupt/mismatched durable state fails closed. Legacy unscoped terminal globals are not silently imported. A separate one-time initializer requires an explicit confirmation toggle, exact account/Magic/broker-specific approval phrase, manually reviewed historical peak, and defaults the initial daily lock to ON. Existing snapshots cannot be overwritten by the initializer.
 - The latest source/test head was verified by all four PR checks: Python project checks, MT5 EA source validation, MGX Registry tests and MGX Broker Intelligence tests. The push Python workflow also passed. Subsequent documentation-only updates are subject to fresh exact-head checks; consult PR77's Checks tab for the final revision.
 - No MetaEditor compile, EX5 artifact, Strategy Tester, multi-chart terminal restart test, demo forward test, independent production review or live trading verification has been performed. Local file persistence is not an external backup or anti-rollback anchor.
-- PR77 remains Draft and unmerged pending final diff review and fresh exact-head checks. Live order execution remains disabled by default.
+- PR77 is merged; live order execution remains disabled by default.
 
 ## Final PR77 merge and mainline verification — 2026-12-07
 
