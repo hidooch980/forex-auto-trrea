@@ -40,6 +40,18 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
         self.assertIn("POLL_LATEST", COLLECTOR)
         self.assertIn("ON_TICK", COLLECTOR)
 
+    def test_no_network_or_remote_data_egress(self):
+        for forbidden in ("WebRequest(", "SocketCreate(", "SocketConnect(",
+                          "SocketSend(", "InternetOpen(", "SendFTP(", "SendMail(",
+                          "http://", "https://"):
+            self.assertNotIn(forbidden, COLLECTOR)
+
+    def test_no_account_financial_or_identity_fields_are_collected(self):
+        for forbidden in ("ACCOUNT_BALANCE", "ACCOUNT_EQUITY", "ACCOUNT_MARGIN",
+                          "ACCOUNT_FREEMARGIN", "ACCOUNT_CREDIT", "ACCOUNT_LOGIN",
+                          "ACCOUNT_LEVERAGE", "ACCOUNT_PROFIT"):
+            self.assertNotIn(forbidden, COLLECTOR)
+
 
 if __name__ == "__main__":
     unittest.main()
