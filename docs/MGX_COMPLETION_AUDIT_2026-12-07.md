@@ -20,7 +20,7 @@ This document supersedes the earlier snapshot in this file that described PR66 a
 
 ## PR77 exact-head verification
 
-- Latest PR77 documentation head at this audit: `0ebd3ccfb3b672082aefb6c3fc82a1628a83f243`; the latest fully tested code/test head is `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`, and intervening commits are documentation-only.
+- Latest PR77 documentation head at this audit: `8040220df6ed3f86630c5267a921d920ad3cda5c`; the latest fully tested code/test head is `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`, and intervening commits are documentation-only.
 - Exact-head GitHub Actions checks on the latest fully tested code/test head all passed:
   - Python project checks #47777012005.
   - MT5 source validation #47777012046.
@@ -94,3 +94,10 @@ Deferred until approved and available:
 - No live order route is authorized by this audit.
 - New EA entries remain disabled by default.
 - Stage A completion must never be reported as Stage B completion, production readiness or authorization to trade.
+
+
+### Final exact-head CI confirmation
+
+- Final reviewed PR77 head after documentation reconciliation: `8040220df6ed3f86630c5267a921d920ad3cda5c`.
+- Exact-head checks all passed: Python #47777302721, MT5 source validation #47777302771, Registry #47777302709 and Broker Intelligence #47777302725; push Python #47777295918 also passed.
+- No executable source changed after the already-tested EA code revision. The latest changes are documentation and audit alignment.
