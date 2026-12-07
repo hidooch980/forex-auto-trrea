@@ -1262,6 +1262,7 @@ int OnInit()
       !MathIsValidNumber(InpTrailingStartR) ||
       !MathIsValidNumber(InpTrailingATRMultiplier) ||
       (InpLotMode!=MGX_LOT_FIXED && InpLotMode!=MGX_LOT_RISK_PERCENT) ||
+      PeriodSeconds(InpSignalTimeframe)<=0 ||
       InpFastEMA<2 || InpSlowEMA<=InpFastEMA || InpRSIPeriod<2 ||
       InpATRPeriod<2 || InpRiskPercent<=0.0 || InpRiskPercent>100.0 ||
       InpMaxLots<=0.0 ||
