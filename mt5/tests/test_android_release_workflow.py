@@ -1,17 +1,60 @@
 from pathlib import Path
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github" / "workflows" / "android-apk.yml").read_text(encoding="utf-8")
+METADATA_VALIDATOR = ROOT / "scripts" / "validate_gradle_verification_metadata.py"
 
 
 class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
-    def test_gradle_dependency_verification_metadata_is_generated_for_review(self):
+    def test_gradle_dependency_verification_metadata_is_generated_and_audited(self):
         self.assertIn("--write-verification-metadata sha256", WORKFLOW)
         self.assertIn("android/gradle/verification-metadata.xml", WORKFLOW)
         self.assertIn("MGX-Gradle-Verification-Metadata-Candidate", WORKFLOW)
+        self.assertIn("scripts/validate_gradle_verification_metadata.py", WORKFLOW)
+
+    def test_metadata_validator_accepts_complete_sha256_metadata(self):
+        xml = """<?xml version="1.0"?>
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification">
+  <configuration><verify-metadata>true</verify-metadata><verify-signatures>false</verify-signatures></configuration>
+  <components>
+    <component group="org.example" name="sample" version="1.0">
+      <artifact name="sample-1.0.jar"><sha256 value="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" origin="test"/></artifact>
+    </component>
+  </components>
+</verification-metadata>
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "verification-metadata.xml"
+            path.write_text(xml, encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(METADATA_VALIDATOR), str(path)],
+                check=True, capture_output=True, text=True,
+            )
+        self.assertIn("components=1 artifacts=1 sha256=1", result.stdout)
+
+    def test_metadata_validator_rejects_artifacts_without_hashes(self):
+        xml = """<verification-metadata xmlns="https://schema.gradle.org/dependency-verification">
+  <configuration><verify-metadata>true</verify-metadata></configuration>
+  <components><component group="org.example" name="sample" version="1.0">
+    <artifact name="sample-1.0.jar"/>
+  </component></components>
+</verification-metadata>
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "verification-metadata.xml"
+            path.write_text(xml, encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(METADATA_VALIDATOR), str(path)],
+                capture_output=True, text=True,
+            )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("requires_exactly_one_sha256", result.stderr)
 
     def test_debug_job_is_read_only_and_release_job_is_environment_gated(self):
         self.assertIn("debug-apk:\n    permissions:\n      contents: read", WORKFLOW)
@@ -50,7 +93,6 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn('if: always()\n        run: rm -f "$RUNNER_TEMP/forex-ai-release.jks"', WORKFLOW)
         self.assertIn("umask 077", WORKFLOW)
 
-
     def test_release_checks_apk_signature_and_pinned_certificate_fingerprint(self):
         self.assertIn("vars.MGX_RELEASE_CERT_SHA256", WORKFLOW)
         self.assertIn('verify --verbose --print-certs "$APK"', WORKFLOW)
@@ -64,7 +106,6 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         for action in uses:
             self.assertRegex(action, r"^[^@]+@[0-9a-f]{40}$")
 
-
     def test_gradle_distribution_is_sha256_verified_before_android_build(self):
         expected = "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab"
         self.assertIn(expected, WORKFLOW)
@@ -73,6 +114,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertNotIn("gradle/actions/setup-gradle@", WORKFLOW)
         self.assertEqual(WORKFLOW.count('"$MGX_GRADLE_BIN" --no-daemon -p android'), 3)
         self.assertEqual(WORKFLOW.count("Install checksum-verified Gradle 8.9"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -34,7 +34,7 @@ This ledger records source-level security work for Stage A (offline/research-onl
 | CI supply chain | Main workflows pin actions to immutable full commit SHAs and disable persisted checkout credentials. PR #103 commits a 21-package Linux x86_64 / CPython 3.11 SHA-256 wheel lock; CI downloads with hashes, compares the wheelhouse to the committed lock, and installs with --require-hashes. | Add artifact provenance and a separately reviewed cross-platform lock if CI expands beyond the pinned runner platform. |
 | External bridge proposals | Legacy PR #1 and PR #6 contain a fixed external MT5 destination and account/market data payload; they are not part of main and must not be merged as-is. | Rebuild only with explicit endpoint allow-listing, TLS verification, data minimization, credential protection, replay protection, authenticated identity, audit and explicit user approval. |
 | Android release controls | Protected environment reviewers, environment signing secrets/fingerprint, and restricted `v*` tag creation are not configured or independently verified. | Configure and verify `mgx-production-release`, required reviewers, environment-only secrets, certificate fingerprint variable, and tag ruleset before any signed release. |
-| Android dependency integrity | Main now verifies the official Gradle 8.9 binary distribution SHA-256 before execution. PR #103 generates a candidate Gradle dependency verification file (234 components / 409 SHA-256 artifact and metadata records); strict enforcement is not yet committed. | Review and commit the candidate metadata, then run all Android builds with `--dependency-verification=strict`. |
+| Android dependency integrity | Main verifies the official Gradle 8.9 binary distribution SHA-256. PR #103 generates a candidate Gradle verification file; PR #104 adds a fail-closed structural validator in CI (component uniqueness, nonempty artifact lists, exactly one valid SHA-256 per artifact, and metadata verification enabled). Strict dependency verification is not yet enforced. | Independently review and commit the candidate metadata, then run debug and signed-release builds with `--dependency-verification=strict`; retain first-download provenance limitations. |
 | Independent review | No independent security/risk reviewer has signed off the complete EA, storage and CI threat model. | Independent review with findings and closure evidence. |
 
 ## Non-negotiable Stage A rules
@@ -71,3 +71,12 @@ This ledger records source-level security work for Stage A (offline/research-onl
 - No Android signed release is authorized. No live trading, broker execution, or external account-data transmission is enabled.
 
 - Main commit `17834d1ca35c1f35fdce6e600faf296155e72669` now contains the official Gradle 8.9 distribution checksum verification. PR #103 preserves that implementation and adds candidate dependency-verification metadata generation.
+
+
+## Stage A Gradle metadata audit follow-up — PR #104
+
+- Adds a standard-library XML validator for Gradle dependency verification metadata.
+- CI now rejects malformed XML, an unexpected root, missing configuration, disabled metadata verification, duplicate component coordinates, empty component artifact lists, missing artifact names, zero or multiple SHA-256 entries, and malformed digests.
+- The validator reports component, artifact and checksum totals before the candidate is uploaded.
+- This is structural validation only. It does not authenticate the first download of dependencies and does not replace independent metadata review.
+- Strict Gradle dependency verification remains a separate gate until the candidate file is committed and both debug and signed-release build commands enforce strict mode.
