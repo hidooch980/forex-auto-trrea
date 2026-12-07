@@ -48,3 +48,13 @@ snapshot evaluation and after append.
   production dependencies.
 - The API is a callable local integration. No running service, live market
   feed, continuous process, or production control center is implied.
+
+
+## Final research-gate linkage invariant
+
+A final `READY_FOR_HUMAN_REVIEW` decision may reference a ranking run only
+when that exact opportunity appears in the persisted ranking result's
+`best_opportunities` as `CANDIDATE_FOR_HUMAN_REVIEW`. A WAIT, REJECTED, or
+otherwise non-ranked opportunity cannot be promoted by merely attaching its
+ranking event ID. Blocked/waiting final decisions remain auditable and may
+retain their ranking reference without claiming that the ranking gate passed.
