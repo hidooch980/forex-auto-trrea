@@ -148,6 +148,22 @@ class SourceRegistryGfimacEndToEndTests(unittest.TestCase):
         self.assertEqual(health["feed-a"], "NO_OBSERVATION")
         self.assertEqual(result.accepted_record_ids, ())
 
+    def test_future_recorded_source_revision_is_not_used_for_historical_fusion(self):
+        self.register()
+        revised = source()
+        self.store.revise(
+            revised,
+            expected_revision=1,
+            event_id="revise-feed-a",
+            actor_ref="test-operator",
+            recorded_at_utc="2026-12-07T10:00:01Z",
+            idempotency_key="revise-feed-a",
+        )
+        registry, health, revisions = self.store.gfimac_snapshot_details(as_of_utc=AS_OF)
+        self.assertEqual(revisions, {"feed-a": 1})
+        self.assertEqual(health, {"feed-a": "NO_OBSERVATION"})
+        self.assertEqual(registry.get("feed-a").update_cadence_seconds, 10)
+
     def test_persistent_two_source_price_disagreement_requires_wait_review(self):
         self.register(source_id="feed-a")
         self.register(source_id="feed-b")
