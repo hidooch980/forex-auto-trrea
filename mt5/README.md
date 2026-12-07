@@ -5,9 +5,9 @@
 ## Durable account-risk state
 
 The EA now maintains an account-and-Magic-scoped snapshot in the MT5 common Files folder:
-`MGX_RiskState_<account-login>_<magic>_<broker-scope-hash>.csv`. It stores the broker-day key, day-start equity, all-time peak equity and the daily-loss latch. The record includes a schema identifier and checksum; updates use a temporary file followed by a same-folder move. A separate lock file is opened without shared-access flags so simultaneous charts cannot write the snapshot concurrently. Terminal Global Variables remain a fast shared cache only; they are restored from the durable snapshot after their four-week inactivity expiry.
+`MGX_RiskState_<account-login>_<magic>_<broker-scope-hash>.csv`. It stores the broker-day key, day-start equity, all-time peak equity, the daily-loss latch and a separate lifetime equity-drawdown circuit-breaker latch in schema V2. V1 snapshots are read and migrated; an active V1 lock is conservatively migrated as a lifetime drawdown lock. The record includes a schema identifier and checksum; updates use a temporary file followed by a same-folder move. A separate lock file is opened without shared-access flags so simultaneous charts cannot write the snapshot concurrently. Terminal Global Variables remain a fast shared cache only; they are restored from the durable snapshot after their four-week inactivity expiry.
 
-Risk state is scoped to account login, Magic Number and broker-server identity; broker identity is hashed into both the terminal-global-variable namespace and the local snapshot filename. Unscoped legacy Global Variables are never imported automatically because they cannot prove which broker account they belonged to. A missing, corrupt, incomplete or identity-mismatched snapshot blocks new entries. For a genuinely new installation or a reviewed migration, run `Scripts/MGX_Initialize_Risk_State.mq5` manually once. The script requires a confirmation toggle, an exact account/Magic/broker-specific approval phrase and a manually supplied historical peak equity; it refuses to overwrite an existing state file. Its initial daily-loss lock defaults to ON; clearing that lock requires an explicit operator setting. Set the peak to current equity only for a genuinely new risk history. If historical peak evidence is unavailable, do not reinitialize until the account history has been reviewed.
+Risk state is scoped to account login, Magic Number and broker-server identity; broker identity is hashed into both the terminal-global-variable namespace and the local snapshot filename. Unscoped legacy Global Variables are never imported automatically because they cannot prove which broker account they belonged to. A missing, corrupt, incomplete or identity-mismatched snapshot blocks new entries. For a genuinely new installation or a reviewed migration, run `Scripts/MGX_Initialize_Risk_State.mq5` manually once. The initializer requires a confirmation toggle, an exact account/Magic/broker-specific approval phrase and a manually supplied historical peak equity; it refuses to overwrite an existing state file. The separate `Scripts/MGX_Reset_Drawdown_Lock.mq5` utility can clear only the lifetime drawdown latch after explicit confirmation, exact account/Magic/broker phrase and operator attestation that all MGX EAs are detached; it creates a pre-reset backup and preserves the historical peak and daily-loss latch. Its initial daily-loss lock defaults to ON; clearing that lock requires an explicit operator setting. Set the peak to current equity only for a genuinely new risk history. If historical peak evidence is unavailable, do not reinitialize until the account history has been reviewed.
 
 The snapshot is local terminal storage, not an independent external backup or anti-rollback anchor. MetaEditor compilation and real multi-chart/restart testing are still required; source tests do not establish MQL5 runtime correctness.
 
@@ -29,7 +29,7 @@ The snapshot is local terminal storage, not an independent external backup or an
 - Quote validity and spread are rechecked at the order-send boundary, not only earlier in the tick flow.
 - The cross-chart entry lock uses compare-and-swap and owner-checked release.
 - The original R baseline is associated with the exact deal's position identifier. Missing baselines are never reconstructed from a tightened stop; exit/partial-close deals cannot overwrite the missing-baseline sentinel.
-- Daily-loss lock and equity peak are persisted in a local account/Magic/broker-scoped snapshot; terminal Global Variables are only a cache.
+- Daily-loss lock, equity peak and a separate lifetime drawdown lock are persisted in a local account/Magic/broker-scoped V2 snapshot; terminal Global Variables are only a cache. Daily rollover may clear the daily-loss latch, but never clears the lifetime drawdown lock.
 - Order, modify and close events are logged locally; accepted broker retcodes are distinguished from confirmed fills/changes.
 - This is not a full connection to all MGX research engines. The EA's embedded signal remains a baseline strategy; MGX research modules remain separately governed until their typed data and review gates are connected and tested.
 
@@ -37,22 +37,23 @@ The snapshot is local terminal storage, not an independent external backup or an
 
 - The current PR check page is the source of truth for exact-head CI status; this README intentionally avoids pinning a commit or run IDs that become stale after documentation-only commits.
 - Mainline source artifact from merge commit `93f7075d392a2f9d5cbda4613a5ac074a885376d` is a ZIP, not a compiled EX5. SHA-256: `dd2de151901bc2f1dbd76bfc93fd788822fdc32551ddcdc9e144ca244b159a28`.
-- Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts by default, requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output, then writes SHA-256 manifests.
+- Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts and both risk-state scripts by default, requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output for each source, then writes SHA-256 manifests.
 - The helper has not been run here. MetaEditor is a Windows desktop application; MQL5 compile, Strategy Tester and demo-terminal verification remain mandatory before any release.
 
 ## Install / compile on Windows
 
 1. Install desktop MetaTrader 5 and open File → Open Data Folder.
-2. Copy the two `.mq5` files from `mt5/Experts/` into `MQL5/Experts/`.
-3. Open each source in MetaEditor and compile with F7, or run:
+2. Copy the two Expert Advisor files from `mt5/Experts/` into `MQL5/Experts/`.
+3. Copy the state initializer and drawdown-reset scripts from `mt5/Scripts/` into `MQL5/Scripts/`.
+4. Open each source in MetaEditor and compile with F7, or run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File mt5/scripts/compile_local.ps1 -MetaEditorPath "C:\Path\To\metaeditor64.exe"
 ```
 
-4. Review compiler warnings and retain the generated logs and build manifests.
-5. For initial EA tests, keep `InpStartEnabled=false` and `InpAllowNewEntries=false` and use a demo account.
-6. Attach the collector only when local CSV market-data capture is needed.
+5. Review compiler warnings and retain the generated logs and build manifests.
+6. For initial EA tests, keep `InpStartEnabled=false` and `InpAllowNewEntries=false` and use a demo account.
+7. Attach the collector only when local CSV market-data capture is needed.
 
 ## Release gates still required
 

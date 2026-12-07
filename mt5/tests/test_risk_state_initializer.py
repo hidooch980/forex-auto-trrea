@@ -53,5 +53,12 @@ class RiskStateInitializerTests(unittest.TestCase):
             self.assertNotIn(forbidden, SCRIPT)
 
 
+    def test_initializer_writes_v2_with_separate_drawdown_lock(self):
+        self.assertIn("InpInitialDrawdownLock=false", SCRIPT)
+        self.assertIn("MGX_RISK_STATE_V2", SCRIPT)
+        self.assertIn('InpInitialDrawdownLock ? "1" : "0"', SCRIPT)
+        self.assertIn('InpInitialDailyLock ? "1" : "0"', SCRIPT)
+
+
 if __name__ == "__main__":
     unittest.main()

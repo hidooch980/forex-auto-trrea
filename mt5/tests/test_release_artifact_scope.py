@@ -7,6 +7,10 @@ WORKFLOW=(ROOT/".github/workflows/mgx-mt5-ea.yml").read_text(encoding="utf-8")
 class ReleaseArtifactScopeTests(unittest.TestCase):
     def test_artifact_packages_only_canonical_mgx_ea(self):
         self.assertIn("mt5/Experts/MGX_Risk_Manager.mq5",WORKFLOW)
+        self.assertIn("MGX_Reset_Drawdown_Lock.mq5",WORKFLOW)
+        self.assertIn("test_risk_state_reset_script.py",WORKFLOW)
+        self.assertIn("test_mql5_compile_script.py",WORKFLOW)
+        self.assertIn("MGX_MT5_RISK_STATE_THREAT_MODEL_2026-12-07.md",WORKFLOW)
         self.assertNotIn("zip -r dist/MGX_MT5_EA_Source.zip mt5",WORKFLOW)
         self.assertNotIn("mt5/Experts/ForexAIHybridScalper.mq5",WORKFLOW)
 

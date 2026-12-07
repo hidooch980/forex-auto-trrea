@@ -9,6 +9,7 @@
 input ulong InpMagicNumber=63012026;
 input double InpHistoricalPeakEquity=0.0; // Must be manually confirmed; set to current equity for a genuinely new account.
 input bool InpInitialDailyLock=true; // Fail closed on bootstrap unless the operator explicitly clears it.
+input bool InpInitialDrawdownLock=false; // Separate lifetime circuit breaker; normally unlocked on verified bootstrap.
 input bool InpConfirmInitialState=false;
 input string InpBootstrapApprovalPhrase="";
 
@@ -84,10 +85,11 @@ void OnStart()
    MqlDateTime dt;
    TimeToStruct(brokerNow,dt);
    int today=dt.year*10000+dt.mon*100+dt.day;
-   string payload="MGX_RISK_STATE_V1|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
+   string payload="MGX_RISK_STATE_V2|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
                   "|"+(string)InpMagicNumber+"|"+RiskScopeHash()+"|"+(string)today+"|"+
                   DoubleToString(equity,8)+"|"+DoubleToString(InpHistoricalPeakEquity,8)+"|"+
-                  (InpInitialDailyLock ? "1" : "0");
+                  (InpInitialDailyLock ? "1" : "0")+"|"+
+                  (InpInitialDrawdownLock ? "1" : "0");
    FileDelete(tempName,FILE_COMMON);
    int handle=FileOpen(tempName,FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
    if(handle==INVALID_HANDLE)
@@ -96,11 +98,12 @@ void OnStart()
       Print("MGX: initialization failed. Could not create temporary state file.");
       return;
      }
-   uint written=FileWrite(handle,"MGX_RISK_STATE_V1",
+   uint written=FileWrite(handle,"MGX_RISK_STATE_V2",
                           (string)AccountInfoInteger(ACCOUNT_LOGIN),
                           (string)InpMagicNumber,RiskScopeHash(),(string)today,
                           DoubleToString(equity,8),DoubleToString(InpHistoricalPeakEquity,8),
                           InpInitialDailyLock ? "1" : "0",
+                          InpInitialDrawdownLock ? "1" : "0",
                           (string)RiskStateChecksum(payload));
    FileFlush(handle);
    FileClose(handle);
