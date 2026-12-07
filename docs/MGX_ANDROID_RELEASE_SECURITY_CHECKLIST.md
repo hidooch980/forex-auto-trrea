@@ -11,6 +11,7 @@ This checklist is a precondition for any signed Android release.
   - `MGX_RELEASE_KEYSTORE_PASSWORD`
   - `MGX_RELEASE_KEY_ALIAS`
   - `MGX_RELEASE_KEY_PASSWORD`
+- [ ] Add environment variable `MGX_RELEASE_CERT_SHA256` containing the expected signing certificate SHA-256 fingerprint (64 hex characters).
 - [ ] Restrict creation and update of `v*` tags to authorized release maintainers using repository rulesets.
 - [ ] Require review and successful CI before changes reach `main`.
 - [ ] Verify these settings through repository settings / API before the first release.
@@ -25,6 +26,7 @@ This checklist is a precondition for any signed Android release.
 - [x] Actions are pinned to immutable full commit SHAs.
 - [x] Signing secrets use environment-specific names and are not written to `GITHUB_ENV`.
 - [x] Temporary signing keystore is removed in an always-run cleanup step.
+- [x] Signed APK is verified with `apksigner`; its certificate SHA-256 must match `MGX_RELEASE_CERT_SHA256` before publication.
 
 ## Release state
 
