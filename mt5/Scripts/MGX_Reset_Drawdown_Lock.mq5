@@ -42,9 +42,18 @@ void OnStart()
    if(!InpConfirmReset || !InpConfirmAllEAsDetached ||
       InpApprovalPhrase!=approval ||
       AccountInfoInteger(ACCOUNT_LOGIN)<=0 || InpMagicNumber==0 ||
-      StringLen(AccountInfoString(ACCOUNT_SERVER))==0)
+      StringLen(AccountInfoString(ACCOUNT_SERVER))==0 ||
+      StringLen(AccountInfoString(ACCOUNT_CURRENCY))==0 ||
+      AccountInfoInteger(ACCOUNT_MARGIN_MODE)!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
      {
-      Print("MGX: drawdown reset refused. Account identity, explicit confirmation or exact approval phrase is invalid.");
+      Print("MGX: drawdown reset refused. Account identity, hedging mode, explicit confirmation or exact approval phrase is invalid.");
+      return;
+     }
+   // The reset is permitted only on a flat account. Do not clear the lifetime
+   // circuit breaker while any position or pending order can still add exposure.
+   if(PositionsTotal()>0 || OrdersTotal()>0)
+     {
+      Print("MGX: drawdown reset refused. Close all account positions and pending orders before resetting the lifetime lock.");
       return;
      }
 
