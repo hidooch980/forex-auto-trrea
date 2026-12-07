@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+from dataclasses import dataclass
 import io
 import sys
 import unittest
@@ -9,11 +10,16 @@ from unittest.mock import patch
 from mgx import import_mt5_quotes
 
 
+@dataclass
+class ImportResult:
+    rows_read: int
+    rows_imported: int
+    rows_rejected: int
+
+
 class ImportMt5QuotesCliTests(unittest.TestCase):
     def test_main_imports_local_csv_and_emits_json_summary(self):
-        result = type("ImportResult", (), {
-            "rows_read": 3, "rows_imported": 3, "rows_rejected": 0,
-        })()
+        result = ImportResult(rows_read=3, rows_imported=3, rows_rejected=0)
         output = io.StringIO()
         with patch.object(sys, "argv", [
             "mgx-import", "--csv", "quotes.csv", "--journal", "journal.sqlite",
@@ -35,9 +41,7 @@ class ImportMt5QuotesCliTests(unittest.TestCase):
         )
 
     def test_main_returns_two_when_any_rows_are_rejected(self):
-        result = type("ImportResult", (), {
-            "rows_read": 2, "rows_imported": 1, "rows_rejected": 1,
-        })()
+        result = ImportResult(rows_read=2, rows_imported=1, rows_rejected=1)
         output = io.StringIO()
         with patch.object(sys, "argv", [
             "mgx-import", "--csv", "quotes.csv", "--journal", "journal.sqlite",
