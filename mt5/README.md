@@ -2,6 +2,15 @@
 
 **Product model:** GitHub stores source, documentation, tests and downloadable source artifacts. Expert Advisors run locally inside the user's MT5 terminal. No VPS, web host, domain, remote database, API service or always-on cloud process is required for the offline core.
 
+## Durable account-risk state
+
+The EA now maintains an account-and-Magic-scoped snapshot in the MT5 common Files folder:
+`MGX_RiskState_<account-login>_<magic>.csv`. It stores the broker-day key, day-start equity, all-time peak equity and the daily-loss latch. The record includes a schema identifier and checksum; updates use a temporary file followed by a same-folder move. A separate lock file is opened without shared-access flags so simultaneous charts cannot write the snapshot concurrently. Terminal Global Variables remain a fast shared cache only; they are restored from the durable snapshot after their four-week inactivity expiry.
+
+Existing installations migrate only when the complete legacy DAY, DAY_EQ, PEAK_EQ and DAILY_LOCK values are present. Missing, corrupt, incomplete or account/magic-mismatched state blocks new entries. For a genuinely new installation, run `Scripts/MGX_Initialize_Risk_State.mq5` manually once. The script requires both a confirmation toggle and an exact account/Magic-specific approval phrase, and refuses to overwrite an existing state file. It initializes historical peak at current equity; do not use it to conceal lost historical risk history. If a state file is lost and legacy state has expired, stop the EA and investigate before any manual reinitialization.
+
+The snapshot is local terminal storage, not an independent external backup or anti-rollback anchor. MetaEditor compilation and real multi-chart/restart testing are still required; source tests do not establish MQL5 runtime correctness.
+
 ## Included MT5 source
 
 - `MGX_Risk_Manager.mq5` — baseline EMA/RSI/ATR strategy and local account-risk guard. New entries remain disabled by default.
