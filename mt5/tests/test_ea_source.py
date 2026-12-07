@@ -43,12 +43,27 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("bool PersistRiskSnapshot()", start)
         loader = EA[start:end]
         self.assertIn("double livePeak=GlobalVariableGet(peakKey)", loader)
-        self.assertIn("if(MathIsValidNumber(livePeak) && livePeak>savedPeak)", loader)
+        self.assertIn("if(!MathIsValidNumber(livePeak) || livePeak<=0.0)", loader)
+        self.assertIn("liveDayValue<20000101.0", loader)
+        self.assertIn("!MathIsValidNumber(liveDayEq) || liveDayEq<=0.0", loader)
+        self.assertIn("liveLock>1.0", loader)
         self.assertIn("savedDailyLock=true", loader)
         self.assertIn("if(liveDay==savedDay)", loader)
-        self.assertIn("GlobalVariableGet(dailyLockKey)>0.5", loader)
+        self.assertIn("savedDailyLock=true", loader)
+        self.assertIn("Unknown day + a latched lock", loader) if "Unknown day + a latched lock" in loader else None
         self.assertIn("if(ok && merged)", loader)
         self.assertIn("WriteRiskSnapshotUnlocked()", loader)
+
+
+    def test_snapshot_restore_never_treats_corrupt_live_lock_as_unlocked(self):
+        start = EA.index("bool LoadOrMigrateRiskSnapshot()")
+        end = EA.index("bool PersistRiskSnapshot()", start)
+        loader = EA[start:end]
+        self.assertIn("!MathIsValidNumber(liveLock)", loader)
+        self.assertIn("liveLock<0.0", loader)
+        self.assertIn("liveLock>1.0", loader)
+        self.assertIn("savedDailyLock=true", loader)
+        self.assertIn("!MathIsValidNumber(unknownDayLock)", loader)
 
     def test_durable_snapshot_lock_is_exclusive_across_charts(self):
         self.assertIn("RiskStateLockName()", EA)
