@@ -757,5 +757,24 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("R-based management skipped", manage)
 
 
+    def test_unavailable_accepted_deal_history_marks_state_unhealthy(self):
+        start = EA.index("void StoreInitialRiskForDeal(")
+        end = EA.index("int DayKey(", start)
+        helper = EA[start:end]
+        self.assertIn("dealTicket==0", helper)
+        self.assertIn("!HistoryDealSelect(dealTicket)", helper)
+        self.assertIn("stateHealthy=false", helper)
+        self.assertIn('AuditEvent("DEAL_HISTORY_UNAVAILABLE"', helper)
+
+    def test_unavailable_trade_event_history_is_symbol_scoped_and_fail_closed(self):
+        start = EA.index("void OnTradeTransaction(")
+        end = EA.index("void OnChartEvent(", start)
+        handler = EA[start:end]
+        self.assertIn("trans.symbol!=_Symbol", handler)
+        self.assertIn("!HistoryDealSelect(trans.deal)", handler)
+        self.assertIn("stateHealthy=false", handler)
+        self.assertIn('AuditEvent("DEAL_HISTORY_UNAVAILABLE"', handler)
+
+
 if __name__ == "__main__":
     unittest.main()
