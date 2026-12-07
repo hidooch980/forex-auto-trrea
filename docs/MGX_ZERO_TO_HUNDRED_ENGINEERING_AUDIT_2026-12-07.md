@@ -6,8 +6,18 @@
 - Audited work branch: `mgx/unified-research-pipeline-and-audit-v1`
 - Audited revision: `b60caed4e850901572ca2bbe3f364c8c3bed72b4`
 - PR: #66, Draft, not merged.
-- CI on the audited revision `b60caed4e850901572ca2bbe3f364c8c3bed72b4`: Python checks, MGX Registry Tests, and MGX Broker Intelligence Tests all completed successfully for both push and pull-request events.
+- CI on the audited documentation snapshot `cd67b6c1420eab1bfea44404c1fd0056ec52c125` (code baseline `fa3ed5047a329c6140db9de900ecda2939be8837`): Python checks, MGX Registry Tests, and MGX Broker Intelligence Tests all completed successfully for both push and pull-request events.
 - CI verifies deterministic source-level and simulated tests. It does not prove a live provider, terminal, broker account, deployment, or production operation.
+
+## Latest security and branch-state addendum — 2026-12-07
+
+- The local Control Center login throttle now groups IPv6 privacy addresses by /64; IPv4 remains exact-address keyed. It uses the ASGI peer address and does not trust arbitrary forwarded-IP headers.
+- Additional regression tests cover IPv6 subnet grouping and IPv4 exact-address separation.
+- Exact code baseline fa3ed5047a329c6140db9de900ecda2939be8837: all four CI runs passed (push and pull-request Python checks, MGX Registry Tests, and MGX Broker Intelligence Tests).
+- Python CI on that code baseline: 723 MGX tests and 69 Control Center tests passed; compilation and the remaining named test steps passed.
+- Documentation snapshot cd67b6c1420eab1bfea44404c1fd0056ec52c125: push and pull-request Python checks plus both MGX suites all passed.
+- PR66 remains Draft and unmerged. Compared with main, its branch is diverged: 407 commits ahead, 2 behind, 100 changed files; 52 pull requests remain open.
+- No trusted IdP/MFA, live data provider, continuous scheduler, broker account feed, external backup/hash anchor, MT5 terminal verification, production deployment or independent security acceptance has been supplied or activated. These remain hard blockers, not code-completion tasks that can be honestly marked done in GitHub-only CI.
 
 ## Ranked work plan
 
