@@ -6,7 +6,7 @@
 - Working branch: `mgx/unified-research-pipeline-and-audit-v1`
 - Audited code baseline: `fa3ed5047a329c6140db9de900ecda2939be8837`
 - PR66: Draft, open, not merged; GitHub reports mergeable.
-- Compared with main: diverged; 404 commits ahead, 2 commits behind, 99 changed files. The compare API's commit listing is capped, so 404 is the authoritative ahead count, not the number of commits displayed.
+- Compared with main: diverged; 407 commits ahead, 2 commits behind, 100 changed files (the compare API caps the displayed file list at 100). The compare API's commit listing is capped, so 404 is the authoritative ahead count, not the number of commits displayed.
 - Open pull requests in the repository: 52. This is not a completion measure. The PR graph still has independent branches that require deliberate reconciliation.
 
 ## Work completed and verified in this pass
