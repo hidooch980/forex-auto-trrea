@@ -278,7 +278,8 @@ bool LoadOrMigrateRiskSnapshot()
    bool exists=FileIsExist(RiskStateFileName(),FILE_COMMON);
    bool ok=false;
    if(exists)
-      ok=ReadRiskSnapshotUnlocked(savedDay,savedDayEquity,savedPeak,savedDailyLock,\n                                      savedDrawdownLock,legacyFormat);
+      ok=ReadRiskSnapshotUnlocked(savedDay,savedDayEquity,savedPeak,savedDailyLock,
+                                      savedDrawdownLock,legacyFormat);
    else
       ok=false; // Never import unscoped legacy globals into a broker-specific account state.
    if(ok)
@@ -435,7 +436,8 @@ bool PersistRiskSnapshot()
    string dayEqKey=StateKey("DAY_EQ");
    string peakKey=StateKey("PEAK_EQ");
    if(!GlobalVariableCheck(dayKey) || !GlobalVariableCheck(dayEqKey) ||
-      !GlobalVariableCheck(peakKey) || !GlobalVariableCheck(dailyLockKey) ||\n      !GlobalVariableCheck(drawdownLockKey))
+      !GlobalVariableCheck(peakKey) || !GlobalVariableCheck(dailyLockKey) ||
+      !GlobalVariableCheck(drawdownLockKey))
      {
       FileClose(lockHandle);
       return(false);
@@ -457,7 +459,8 @@ bool PersistRiskSnapshot()
       changed=(sharedDay!=durableDayCache ||
                MathAbs(sharedDayEq-durableDayEqCache)>0.00000001 ||
                MathAbs(sharedPeak-durablePeakCache)>0.00000001 ||
-               sharedLock!=durableLockCache ||\n               sharedDrawdownLock!=durableDrawdownLockCache);
+               sharedLock!=durableLockCache ||
+               sharedDrawdownLock!=durableDrawdownLockCache);
    bool ok=true;
    if(changed)
       ok=WriteRiskSnapshotUnlocked();
@@ -1504,15 +1507,21 @@ void UpdatePanel()
                runtimeEnabled && InpStartEnabled && InpAllowNewEntries &&
                !sharedPaused && sharedDailyUnlocked &&
                sharedDrawdownUnlocked && !equityDrawdownLock ? "ARMED" : "SAFE / PAUSED";
-   Comment("MGX MT5 RISK MANAGER\n",
-           "Mode: ",mode," | Symbol: ",_Symbol," | TF: ",EnumToString(InpSignalTimeframe),"\n",
-           "Equity: ",DoubleToString(equity,2)," | Daily loss: ",DoubleToString(dailyLoss,2),"%\n",
-           "Peak drawdown: ",DoubleToString(drawdown,2),"% | Positions: ",CountOwnPositions(),"\n",
-           "Trades today: ",CountTodayEntries()," | Spread: ",DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)," points\n",
+   Comment("MGX MT5 RISK MANAGER
+",
+           "Mode: ",mode," | Symbol: ",_Symbol," | TF: ",EnumToString(InpSignalTimeframe),"
+",
+           "Equity: ",DoubleToString(equity,2)," | Daily loss: ",DoubleToString(dailyLoss,2),"%
+",
+           "Peak drawdown: ",DoubleToString(drawdown,2),"% | Positions: ",CountOwnPositions(),"
+",
+           "Trades today: ",CountTodayEntries()," | Spread: ",DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)," points
+",
            "Daily lock: ",dailyLock ? "YES" : "NO",
            " | Lifetime DD lock: ",equityDrawdownLock ? "YES" : "NO",
            " | Magic: ",(string)InpMagicNumber,
-           "\nReminder: test on demo; no profitability guarantee.");
+           "
+Reminder: test on demo; no profitability guarantee.");
    ObjectSetString(0,buttonToggle,OBJPROP_TEXT,
                    !MGX_EXECUTION_BUILD_ENABLED ? "EXECUTION LOCKED" :
                    (stateHealthy && dailyStateHealthy && !sharedPaused &&
