@@ -757,6 +757,19 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("R-based management skipped", manage)
 
 
+    def test_missing_or_invalid_position_risk_baseline_blocks_new_entries(self):
+        manage_start = EA.index("void ManagePositions()")
+        manage_end = EA.index("void OnTick()", manage_start)
+        manage = EA[manage_start:manage_end]
+        self.assertIn('stateHealthy=false;', manage)
+        self.assertIn('RISK_BASELINE_MISSING', manage)
+        self.assertIn('new entries disabled', manage)
+        self.assertIn('!MathIsValidNumber(risk) || risk<=0.0', manage)
+        tick_start = EA.index("void OnTick()")
+        tick_end = EA.index("void OnTradeTransaction(", tick_start)
+        tick = EA[tick_start:tick_end]
+        self.assertIn('if(!stateHealthy || !dailyStateHealthy', tick)
+
     def test_unavailable_accepted_deal_history_marks_state_unhealthy(self):
         start = EA.index("void StoreInitialRiskForDeal(")
         end = EA.index("int DayKey(", start)
