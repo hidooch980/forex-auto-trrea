@@ -47,7 +47,7 @@ class MIEDSDataTests(unittest.TestCase):
                 writer=csv.DictWriter(stream,fieldnames=fields)
                 writer.writeheader()
                 writer.writerow(row)
-            journal=Phase3Journal(root/"mieds.sqlite")
+            journal=Phase3Journal.create_new(root/"mieds.sqlite")
             ingest=ingest_mt5_csv(csv_path,journal)
             self.assertEqual(ingest.quotes_accepted,1)
             mapped=load_quotes_from_phase3_journal(journal,feed_contracts={
@@ -61,7 +61,7 @@ class MIEDSDataTests(unittest.TestCase):
 
     def test_phase3_mt5_quote_adapter_requires_explicit_contract_mapping(self):
         with tempfile.TemporaryDirectory() as tmp:
-            journal=Phase3Journal(Path(tmp)/"mieds.sqlite")
+            journal=Phase3Journal.create_new(Path(tmp)/"mieds.sqlite")
             journal.append(event_id="q1",event_type="market_data_quote",
                 subject_id="Demo-Server:EURUSD",actor_ref="test",
                 recorded_at_utc="2026-12-04T10:00:01Z",idempotency_key="q1",
@@ -89,7 +89,7 @@ class MIEDSDataTests(unittest.TestCase):
 
     def test_phase3_mt5_quote_adapter_skips_unmapped_feed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            journal=Phase3Journal(Path(tmp)/"mieds.sqlite")
+            journal=Phase3Journal.create_new(Path(tmp)/"mieds.sqlite")
             journal.append(event_id="q1",event_type="market_data_quote",
                 subject_id="Demo-Server:EURUSD",actor_ref="test",
                 recorded_at_utc="2026-12-04T10:00:01Z",idempotency_key="q1",
@@ -342,7 +342,7 @@ class MIEDSEntryTests(unittest.TestCase):
 
     def test_source_registry_snapshot_integrates_with_mieds_scanner(self):
         with tempfile.TemporaryDirectory() as tmp:
-            registry = PersistentSourceRegistry(Path(tmp) / "sources.sqlite")
+            registry = PersistentSourceRegistry.create_new(Path(tmp) / "sources.sqlite")
             contract = SourceContract(
                 source_id="feed-a", provider_name="Reviewed Fixture",
                 source_type="market_data", official_url="https://example.test/data",
@@ -475,7 +475,7 @@ class MIEDSEntryTests(unittest.TestCase):
 
     def test_lifecycle_persists_to_existing_journal_idempotently(self):
         with tempfile.TemporaryDirectory() as tmp:
-            journal=Phase3Journal(Path(tmp)/"mieds.sqlite")
+            journal=Phase3Journal.create_new(Path(tmp)/"mieds.sqlite")
             event=transition_setup(opportunity_id="O1",previous=None,
                                    new=SetupState.DISCOVERED,
                                    occurred_at_utc="2026-12-04T10:00:00Z",

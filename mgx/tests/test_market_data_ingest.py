@@ -33,7 +33,7 @@ class MarketDataIngestTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.csv_path = Path(self.temp.name) / "quotes.csv"
-        self.journal = Phase3Journal(Path(self.temp.name) / "journal.sqlite")
+        self.journal = Phase3Journal.create_new(Path(self.temp.name) / "journal.sqlite")
 
     def write_rows(self, rows):
         with self.csv_path.open("w", newline="", encoding="utf-8") as stream:

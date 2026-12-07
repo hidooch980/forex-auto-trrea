@@ -319,7 +319,7 @@ class JournalPersistenceTests(unittest.TestCase):
         twin, _ = evaluate_account(profile(), snapshot(), rules=rules(),
             evaluation_time_utc="2026-12-04T10:00:05Z")
         with tempfile.TemporaryDirectory() as tmp:
-            journal = Phase3Journal(Path(tmp) / "account.sqlite")
+            journal = Phase3Journal.create_new(Path(tmp) / "account.sqlite")
             first = persist_account_twin(journal, twin, actor_ref="test",
                 recorded_at_utc="2026-12-04T10:00:06Z",
                 event_id="twin-1", idempotency_key="twin-1")
