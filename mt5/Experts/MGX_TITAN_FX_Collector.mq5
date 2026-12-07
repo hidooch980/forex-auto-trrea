@@ -62,6 +62,31 @@ bool AddSymbol(const string symbol)
    return(true);
   }
 
+bool ExistingHeaderMatches()
+  {
+   int reader=FileOpen(InpOutputFile,FILE_READ|FILE_CSV|FILE_ANSI,',');
+   if(reader==INVALID_HANDLE)
+      return(false);
+
+   string expected[]=
+     {
+      "schema_version","source","symbol","calc_mode","source_time_msc",
+      "received_utc","bid","ask","last","volume","volume_real","flags",
+      "digits","point","tick_size","quality","capture_mode"
+     };
+   bool matches=true;
+   for(int i=0;i<ArraySize(expected);i++)
+     {
+      if(FileIsEnding(reader) || FileReadString(reader)!=expected[i])
+        {
+         matches=false;
+         break;
+        }
+     }
+   FileClose(reader);
+   return(matches);
+  }
+
 bool OpenOutput()
   {
    if(g_file!=INVALID_HANDLE)
@@ -94,6 +119,13 @@ bool OpenOutput()
          return(false);
         }
       FileFlush(g_file);
+     }
+   else if(!ExistingHeaderMatches())
+     {
+      FileClose(g_file);
+      g_file=INVALID_HANDLE;
+      Print("MGX collector: existing CSV header does not match the privacy-minimized schema. Refusing to append; rename the old file or choose a new InpOutputFile.");
+      return(false);
      }
    FileSeek(g_file,0,SEEK_END);
    return(true);
