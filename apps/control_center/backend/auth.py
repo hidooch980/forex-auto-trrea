@@ -58,58 +58,58 @@ def _verify_schema(db: sqlite3.Connection) -> None:
 
 def init_auth(*, initialize: bool = False) -> None:
     path = Path(DB_PATH).expanduser().resolve()
-    if initialize:
-        if path.exists():
-            raise RuntimeError("AUTH_DATABASE_ALREADY_EXISTS_REFUSING_REINITIALIZE")
-        db = _connect(create=True)
-    else:
-        db = _connect()
-    with db:
-        if initialize:
-            db.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                password_hash TEXT NOT NULL,
-                salt TEXT NOT NULL,
-                role TEXT NOT NULL CHECK(role IN ('admin','trader','analyst','viewer')),
-                active INTEGER NOT NULL DEFAULT 1,
-                created_at INTEGER NOT NULL
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS login_attempts (
-                identity_hash TEXT PRIMARY KEY,
-                attempts INTEGER NOT NULL,
-                window_started INTEGER NOT NULL,
-                blocked_until INTEGER NOT NULL DEFAULT 0
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS sessions (
-                token_hash TEXT PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                csrf_token TEXT NOT NULL,
-                expires_at INTEGER NOT NULL
-            )
-        """)
-        else:
-            _verify_schema(db)
-        db.execute("DELETE FROM sessions WHERE expires_at < ?", (int(time.time()),))
-        # Bootstrap only when explicitly configured; never overwrite an existing user.
-        username = os.getenv("ADMIN_USERNAME", "").strip()
-        password = os.getenv("ADMIN_PASSWORD", "")
-        if username and password and not db.execute(
-            "SELECT 1 FROM users WHERE username = ?", (username,)
-        ).fetchone():
-            if len(password) < 14:
-                raise RuntimeError("ADMIN_PASSWORD must contain at least 14 characters.")
-            salt = secrets.token_bytes(16)
-            digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
-            db.execute(
-                "INSERT INTO users(username,password_hash,salt,role,active,created_at) VALUES(?,?,?,?,1,?)",
-                (username, digest.hex(), salt.hex(), "admin", int(time.time())),
-            )
+    if initialize and path.exists():
+        raise RuntimeError("AUTH_DATABASE_ALREADY_EXISTS_REFUSING_REINITIALIZE")
+    db = _connect(create=initialize)
+    try:
+        with db:
+            if initialize:
+                db.execute("""
+                    CREATE TABLE users (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                        password_hash TEXT NOT NULL,
+                        salt TEXT NOT NULL,
+                        role TEXT NOT NULL CHECK(role IN ('admin','trader','analyst','viewer')),
+                        active INTEGER NOT NULL DEFAULT 1,
+                        created_at INTEGER NOT NULL
+                    )
+                """)
+                db.execute("""
+                    CREATE TABLE login_attempts (
+                        identity_hash TEXT PRIMARY KEY,
+                        attempts INTEGER NOT NULL,
+                        window_started INTEGER NOT NULL,
+                        blocked_until INTEGER NOT NULL DEFAULT 0
+                    )
+                """)
+                db.execute("""
+                    CREATE TABLE sessions (
+                        token_hash TEXT PRIMARY KEY,
+                        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        csrf_token TEXT NOT NULL,
+                        expires_at INTEGER NOT NULL
+                    )
+                """)
+            else:
+                _verify_schema(db)
+            db.execute("DELETE FROM sessions WHERE expires_at < ?", (int(time.time()),))
+            # Bootstrap only when explicitly configured; never overwrite an existing user.
+            username = os.getenv("ADMIN_USERNAME", "").strip()
+            password = os.getenv("ADMIN_PASSWORD", "")
+            if username and password and not db.execute(
+                "SELECT 1 FROM users WHERE username = ?", (username,)
+            ).fetchone():
+                if len(password) < 14:
+                    raise RuntimeError("ADMIN_PASSWORD must contain at least 14 characters.")
+                salt = secrets.token_bytes(16)
+                digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+                db.execute(
+                    "INSERT INTO users(username,password_hash,salt,role,active,created_at) VALUES(?,?,?,?,1,?)",
+                    (username, digest.hex(), salt.hex(), "admin", int(time.time())),
+                )
+    finally:
+        db.close()
 
 
 def _password_digest(password: str, salt_hex: str) -> str:
