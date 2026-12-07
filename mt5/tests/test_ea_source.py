@@ -25,6 +25,34 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("InpRewardRiskRatio<=0.0", EA)
         self.assertNotRegex(EA, r"\bInpRewardRisk\b")
 
+    def test_durable_risk_snapshot_is_account_and_magic_scoped(self):
+        self.assertIn("MGX_RiskState_", EA)
+        self.assertIn("RiskStateFileName()", EA)
+        self.assertIn('fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN)', EA)
+        self.assertIn('fields[2]!=(string)InpMagicNumber', EA)
+
+    def test_durable_risk_snapshot_uses_checksum_and_atomic_replacement(self):
+        self.assertIn("RiskStateChecksum(payload)", EA)
+        self.assertIn("FileFlush(handle)", EA)
+        self.assertIn("FileMove(tempName,FILE_COMMON,RiskStateFileName(),FILE_COMMON|FILE_REWRITE)", EA)
+        self.assertIn("MGX_RISK_STATE_V1", EA)
+
+    def test_durable_snapshot_lock_is_exclusive_across_charts(self):
+        self.assertIn("RiskStateLockName()", EA)
+        self.assertIn("FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON", EA)
+        self.assertNotIn("FILE_SHARE_WRITE|FILE_COMMON", EA)
+
+    def test_missing_or_corrupt_durable_state_fails_closed(self):
+        self.assertIn("DURABLE_RISK_STATE_UNAVAILABLE", EA)
+        self.assertIn("dailyStateHealthy=false", EA)
+        self.assertIn("legacyComplete=GlobalVariableCheck(StateKey(\"DAY\"))", EA)
+        self.assertIn("GlobalVariableCheck(StateKey(\"PEAK_EQ\"))", EA)
+
+    def test_global_variable_expiry_can_recover_from_durable_snapshot(self):
+        self.assertIn("GlobalVariableSet(StateKey(\"PEAK_EQ\"),savedPeak)", EA)
+        self.assertIn("if(!durableStateLoaded)", EA)
+        self.assertIn("DURABLE_RISK_STATE_RELOAD_FAILED", EA)
+
     def test_daily_risk_state_is_shared_by_account_and_magic(self):
         self.assertIn('return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);', EA)
         self.assertNotIn('"_"+_Symbol+"_"+suffix', EA)
