@@ -353,8 +353,11 @@ def generate_structural_hypotheses_from_snapshot(
     ):
         raise StructuralHypothesisError("snapshot_persisted_data_records_required")
     record_ids = tuple(record.record_id for record in records)
-    if (any(not isinstance(item, str) or not item.strip() for item in record_ids)
+    if (not isinstance(snapshot.record_ids, tuple)
+            or any(not isinstance(item, str) or not item.strip() for item in snapshot.record_ids)
+            or any(not isinstance(item, str) or not item.strip() for item in record_ids)
             or len(record_ids) != len(set(record_ids))
+            or len(snapshot.record_ids) != len(set(snapshot.record_ids))
             or set(record_ids) != set(snapshot.record_ids)):
         raise StructuralHypothesisError("snapshot_record_manifest_mismatch")
     accepted_ids = snapshot.fusion.accepted_record_ids
@@ -375,11 +378,16 @@ def generate_structural_hypotheses_from_snapshot(
     if tuple(sorted(snapshot.source_ids)) != expected_sources:
         raise StructuralHypothesisError("snapshot_source_manifest_mismatch")
     if (not isinstance(snapshot.source_revisions, tuple)
-            or any(not isinstance(item, tuple) or len(item) != 2 for item in snapshot.source_revisions)
+            or any(not isinstance(item, tuple) or len(item) != 2
+                   or not isinstance(item[0], str) or not item[0].strip()
+                   for item in snapshot.source_revisions)
             or len({item[0] for item in snapshot.source_revisions}) != len(snapshot.source_revisions)):
         raise StructuralHypothesisError("snapshot_source_revisions_manifest_invalid")
     if (not isinstance(snapshot.source_health_states, tuple)
-            or any(not isinstance(item, tuple) or len(item) != 2 for item in snapshot.source_health_states)
+            or any(not isinstance(item, tuple) or len(item) != 2
+                   or not isinstance(item[0], str) or not item[0].strip()
+                   or not isinstance(item[1], str)
+                   for item in snapshot.source_health_states)
             or len({item[0] for item in snapshot.source_health_states}) != len(snapshot.source_health_states)):
         raise StructuralHypothesisError("snapshot_source_health_manifest_invalid")
     revisions = dict(snapshot.source_revisions)
