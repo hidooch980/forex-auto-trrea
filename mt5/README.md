@@ -29,7 +29,7 @@ The snapshot is local terminal storage, not an independent external backup or an
 - Quote validity and spread are rechecked at the order-send boundary, not only earlier in the tick flow.
 - The cross-chart entry lock uses compare-and-swap and owner-checked release.
 - The original R baseline is associated with the exact deal's position identifier. Missing baselines are never reconstructed from a tightened stop; exit/partial-close deals cannot overwrite the missing-baseline sentinel.
-- Daily-loss lock and equity peak are persisted in a local account/Magic/broker-scoped snapshot; terminal Global Variables are only a cache.
+- Daily-loss lock, equity peak and a separate lifetime drawdown lock are persisted in a local account/Magic/broker-scoped V2 snapshot; terminal Global Variables are only a cache. Daily rollover may clear the daily-loss latch, but never clears the lifetime drawdown lock.
 - Order, modify and close events are logged locally; accepted broker retcodes are distinguished from confirmed fills/changes.
 - This is not a full connection to all MGX research engines. The EA's embedded signal remains a baseline strategy; MGX research modules remain separately governed until their typed data and review gates are connected and tested.
 
