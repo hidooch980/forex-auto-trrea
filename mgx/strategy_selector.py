@@ -158,6 +158,8 @@ def _evaluate_candidate(
             reasons.append("account_guard_has_blockers")
     try:
         required_risk = _finite("required_risk_pct", candidate.required_risk_pct, positive=True)
+        if required_risk > 100:
+            reasons.append("required_risk_pct_over_100")
         if required_risk > available_risk_pct:
             reasons.append("candidate_risk_exceeds_available_budget")
     except StrategySelectorError as exc:
@@ -181,6 +183,8 @@ def select_strategy_for_review(
         raise StrategySelectorError("regime_id_required")
     cutoff = _utc(as_of_utc, "as_of_utc")
     risk_budget = _finite("available_risk_pct", available_risk_pct, minimum=0)
+    if risk_budget > 100:
+        raise StrategySelectorError("available_risk_pct_over_100")
     rows = tuple(candidates)
     if any(not isinstance(row, StrategyCandidate) for row in rows):
         raise StrategySelectorError("candidates_must_be_typed_strategy_candidates")
