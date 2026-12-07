@@ -112,3 +112,11 @@ Deferred until approved and available:
 - The latest source/test head was verified by all four PR checks: Python project checks, MT5 EA source validation, MGX Registry tests and MGX Broker Intelligence tests. The push Python workflow also passed. Subsequent documentation-only updates are subject to fresh exact-head checks; consult PR77's Checks tab for the final revision.
 - No MetaEditor compile, EX5 artifact, Strategy Tester, multi-chart terminal restart test, demo forward test, independent production review or live trading verification has been performed. Local file persistence is not an external backup or anti-rollback anchor.
 - PR77 remains Draft and unmerged pending final diff review and fresh exact-head checks. Live order execution remains disabled by default.
+
+## Final PR77 merge and mainline verification — 2026-12-07
+
+- PR77 was merged by squash into `main`; merge commit: `93f7075d392a2f9d5cbda4613a5ac074a885376d`. PR state is closed/merged.
+- Exact merge-commit main push checks passed: Python project checks #47784441613 and MT5 EA Source Validation #47784441315.
+- The mainline source-verification artifact is a ZIP, not a compiled EX5: `MGX-MT5-EA-Source`, SHA-256 `dd2de151901bc2f1dbd76bfc93fd788822fdc32551ddcdc9e144ca244b159a28`.
+- PR77 source changes include durable account/Magic/broker-scoped risk state, expiry recovery, checksum validation, cross-chart exclusive file locking, monotonic peak and daily-lock merge, fail-closed missing/corrupt state, and an explicit manual initializer with operator-supplied historical peak and default-on daily lock.
+- This merge does not verify MQL5 compilation or terminal runtime. MetaEditor/EX5, long-shutdown and concurrent-chart runtime tests, Strategy Tester, broker demo, independent review, external backup/anti-rollback anchor and production verification remain outstanding. New entries remain disabled by default; live trading is not authorized.
