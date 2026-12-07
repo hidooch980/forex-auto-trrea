@@ -137,6 +137,18 @@ class MarketIntelligenceBoardTests(unittest.TestCase):
         with self.assertRaises(MarketIntelligenceBoardError):
             analyze_symbol_snapshots(self.price, news_snapshot=future)
 
+    def test_news_without_explicit_affected_symbol_mapping_is_rejected(self):
+        row = news_record()
+        value = dict(row.value)
+        value.pop("affected_symbols")
+        object.__setattr__(row, "value", value)
+        unmapped = snapshot(
+            "EURUSD", "news_event", (row,),
+            categories=("news_event", "economic_event"),
+        )
+        with self.assertRaisesRegex(MarketIntelligenceBoardError, "news_affected_symbols_invalid"):
+            analyze_symbol_snapshots(self.price, news_snapshot=unmapped)
+
     def test_unhealthy_or_warned_snapshot_is_rejected(self):
         warned = PersistedEvidenceSnapshot(
             **{**self.price.__dict__, "fusion": SimpleNamespace(
