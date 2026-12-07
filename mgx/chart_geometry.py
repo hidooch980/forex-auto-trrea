@@ -125,12 +125,30 @@ def _utc(value: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _validate_fraction(value: float, *, field_name: str) -> float:
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) or not 0 <= value <= 0.05):
+        raise GeometryError(f"invalid_{field_name}")
+    return float(value)
+
+
+def _validate_instrument_identity(symbol: str, timeframe: str) -> None:
+    if (not isinstance(symbol, str) or not symbol.strip()
+            or not isinstance(timeframe, str) or not timeframe.strip()):
+        raise GeometryError("symbol_and_timeframe_required")
+
+
 def validate_candles(candles: Iterable[GeometryCandle]) -> tuple[GeometryCandle, ...]:
-    rows = tuple(candles)
+    try:
+        rows = tuple(candles)
+    except TypeError as exc:
+        raise GeometryError("candles_must_be_iterable") from exc
     if len(rows) < 5:
         raise GeometryError("at_least_five_candles_required")
     previous = None
     for i, c in enumerate(rows):
+        if not isinstance(c, GeometryCandle):
+            raise GeometryError(f"candle_{i}_must_be_geometry_candle")
         dt = _utc(c.timestamp_utc)
         values = (c.open, c.high, c.low, c.close)
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
@@ -139,6 +157,8 @@ def validate_candles(candles: Iterable[GeometryCandle]) -> tuple[GeometryCandle,
             raise GeometryError(f"candle_{i}_invalid_ohlc")
         if c.volume is not None and (isinstance(c.volume, bool) or not isinstance(c.volume, (int, float)) or not math.isfinite(c.volume) or c.volume < 0):
             raise GeometryError(f"candle_{i}_invalid_volume")
+        if not isinstance(c.volume_kind, str) or not c.volume_kind.strip():
+            raise GeometryError(f"candle_{i}_volume_kind_must_be_nonempty_string")
         if previous is not None and dt <= previous:
             raise GeometryError("timestamps_must_be_strictly_increasing")
         previous = dt
@@ -178,12 +198,10 @@ def build_trendline_candidates(candles: Iterable[GeometryCandle], *, symbol: str
                                tolerance_fraction: float = 0.0015) -> tuple[GeometryLine, ...]:
     rows = validate_candles(candles)
     cutoff = len(rows) - 1 if as_of_index is None else as_of_index
-    if not symbol.strip() or not timeframe.strip():
-        raise GeometryError("symbol_and_timeframe_required")
+    _validate_instrument_identity(symbol, timeframe)
     if isinstance(max_anchor_gap, bool) or not isinstance(max_anchor_gap, int) or max_anchor_gap < 1:
         raise GeometryError("max_anchor_gap_must_be_positive")
-    if not math.isfinite(tolerance_fraction) or not 0 <= tolerance_fraction <= 0.05:
-        raise GeometryError("invalid_tolerance_fraction")
+    tolerance_fraction = _validate_fraction(tolerance_fraction, field_name="tolerance_fraction")
     pivots = confirmed_pivots(rows, left=left, right=right, as_of_index=cutoff)
     output = []
     now = rows[cutoff].timestamp_utc
@@ -217,9 +235,12 @@ def build_trendline_candidates(candles: Iterable[GeometryCandle], *, symbol: str
 
 def detect_horizontal_zones(pivots: Iterable[PivotPoint], *, symbol: str,
                             timeframe: str, tolerance_fraction: float = 0.001) -> tuple[dict, ...]:
-    if not math.isfinite(tolerance_fraction) or not 0 <= tolerance_fraction <= 0.05:
-        raise GeometryError("invalid_tolerance_fraction")
-    raw_points = tuple(pivots)
+    _validate_instrument_identity(symbol, timeframe)
+    tolerance_fraction = _validate_fraction(tolerance_fraction, field_name="tolerance_fraction")
+    try:
+        raw_points = tuple(pivots)
+    except TypeError as exc:
+        raise GeometryError("pivots_must_be_iterable") from exc
     for i, point in enumerate(raw_points):
         if not isinstance(point, PivotPoint):
             raise GeometryError(f"pivot_{i}_must_be_pivot_point")

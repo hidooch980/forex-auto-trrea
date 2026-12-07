@@ -134,6 +134,34 @@ class ChartGeometryTests(unittest.TestCase):
         with self.assertRaises(GeometryError):
             confirmed_pivots(rows)
 
+    def test_candle_collection_rejects_non_candle_rows_without_attribute_error(self):
+        rows=list(candles())
+        rows[4]={"open":1.1}
+        with self.assertRaisesRegex(GeometryError,"candle_4_must_be_geometry_candle"):
+            confirmed_pivots(rows)
+
+    def test_candle_volume_semantics_must_be_nonempty_text(self):
+        rows=list(candles())
+        rows[4]=GeometryCandle(rows[4].timestamp_utc,rows[4].open,rows[4].high,
+            rows[4].low,rows[4].close,rows[4].volume," ")
+        with self.assertRaisesRegex(GeometryError,"candle_4_volume_kind_must_be_nonempty_string"):
+            confirmed_pivots(rows)
+
+    def test_geometry_fraction_and_identity_inputs_fail_with_domain_errors(self):
+        rows=candles()
+        for value in (True, "0.01", float("nan"), -0.01, 0.06):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(GeometryError,"invalid_tolerance_fraction"):
+                    build_trendline_candidates(rows,symbol="EURUSD",timeframe="H1",
+                        tolerance_fraction=value)
+                with self.assertRaisesRegex(GeometryError,"invalid_tolerance_fraction"):
+                    detect_horizontal_zones([],symbol="EURUSD",timeframe="H1",
+                        tolerance_fraction=value)
+        for symbol,timeframe in ((None,"H1"),("EURUSD",None),(" ","H1")):
+            with self.subTest(symbol=symbol,timeframe=timeframe):
+                with self.assertRaisesRegex(GeometryError,"symbol_and_timeframe_required"):
+                    build_trendline_candidates(rows,symbol=symbol,timeframe=timeframe)
+
 
 if __name__ == "__main__":
     unittest.main()
