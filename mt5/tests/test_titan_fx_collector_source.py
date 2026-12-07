@@ -55,6 +55,12 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
         self.assertIn("if(headerWritten==0)", COLLECTOR)
         self.assertIn("FileClose(g_file)", COLLECTOR)
         self.assertIn("g_file=INVALID_HANDLE", COLLECTOR)
+
+    def test_legacy_csv_header_is_validated_before_append(self):
+        self.assertIn("bool ExistingHeaderMatches()", COLLECTOR)
+        self.assertIn("else if(!ExistingHeaderMatches())", COLLECTOR)
+        self.assertIn("Refusing to append", COLLECTOR)
+        self.assertIn('"schema_version","source","symbol","calc_mode"', COLLECTOR)
         self.assertIn("return(false)", COLLECTOR)
 
     def test_write_failure_closes_and_reopens_file_before_resuming(self):
