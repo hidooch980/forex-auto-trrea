@@ -107,3 +107,10 @@ PR77 is merged to `main` as `93f7075d392a2f9d5cbda4613a5ac074a885376d`. Main pus
 - V1 migration maps an active legacy combined lock to the lifetime lock conservatively. This can require operator review before new entries are permitted.
 - Exact-head CI is required for every follow-up PR. MetaEditor compilation, EX5 generation, terminal restart, multi-chart contention, Strategy Tester and broker demo remain unverified external gates.
 - `Scripts/MGX_Reset_Drawdown_Lock.mq5` provides an approval-gated reset that requires all MGX EAs detached and a flat account with no positions or pending orders; it preserves peak equity plus the daily-loss latch. It still requires MetaEditor compilation and terminal testing; do not clear the lock by deleting or editing files manually.
+
+
+## Mainline reconciliation — 2026-12-08
+
+The subsequent MGX audit and geometry/news hardening PRs (#150–#153) are merged. Mainline revision checked immediately before this documentation refresh: `5f56521daf8e80d42b1c769e1563fcfad8843234`. Mainline Python CI run `47946623326` completed successfully. PR #151 added geometry input validation; PR #152 made news identity-conflict quarantine independent of input order; PR #153 recorded the audit trail.
+
+This newer Python CI result does not supersede any external acceptance gate in the matrix above. MetaEditor compile, EX5 generation, MT5 Strategy Tester, demo forward, terminal restart/recovery and independent risk/security review remain **NOT RUN / NOT VERIFIED** until actual local evidence is recorded. Live trading remains disabled. The historical PR77 artifact and its hash above are retained as historical evidence only, not as the current mainline artifact.
