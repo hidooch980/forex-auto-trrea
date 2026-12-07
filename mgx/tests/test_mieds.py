@@ -137,6 +137,31 @@ class MIEDSDataTests(unittest.TestCase):
         self.assertEqual(verdict,DataVerdict.REJECT)
         self.assertIn("quote_stale",reasons)
 
+    def test_quote_with_future_receive_timestamp_is_rejected(self):
+        stamp=SourceStamp("feed-future","v1","2026-12-04T10:00:00Z",
+            "2026-12-04T10:00:03Z","licensed_or_user_supplied",MarketKind.SPOT_FX)
+        q=QuoteObservation("EURUSD",MarketKind.SPOT_FX,"EURUSD.SPOT",stamp,
+            1.1,1.1002,DataVerdict.PASS,True)
+        verdict,reasons=validate_quote(q,now_utc="2026-12-04T10:00:02Z",max_age_seconds=5)
+        self.assertEqual(verdict,DataVerdict.REJECT)
+        self.assertIn("receive_timestamp_in_future",reasons)
+
+    def test_quote_generated_after_receive_timestamp_is_rejected(self):
+        stamp=SourceStamp("feed-clock-skew","v1","2026-12-04T10:00:03Z",
+            "2026-12-04T10:00:02Z","licensed_or_user_supplied",MarketKind.SPOT_FX)
+        q=QuoteObservation("EURUSD",MarketKind.SPOT_FX,"EURUSD.SPOT",stamp,
+            1.1,1.1002,DataVerdict.PASS,True)
+        verdict,reasons=validate_quote(q,now_utc="2026-12-04T10:00:04Z",max_age_seconds=5)
+        self.assertEqual(verdict,DataVerdict.REJECT)
+        self.assertIn("receive_time_precedes_generation",reasons)
+
+    def test_quote_freshness_limit_rejects_boolean_and_negative_values(self):
+        q=quote("feed-a",1.1,1.1002)
+        for max_age in (True,-1):
+            with self.subTest(max_age=max_age):
+                with self.assertRaisesRegex(MIEDSError,"max_age_seconds_must_be_nonnegative_integer"):
+                    validate_quote(q,now_utc="2026-12-04T10:00:02Z",max_age_seconds=max_age)
+
     def test_multi_timeframe_missing_required_coverage_is_insufficient(self):
         result=assess_multi_timeframe((),instrument_id="EURUSD",
             evaluation_time_utc="2026-12-04T10:01:00Z",required_timeframes=("D1","H1"))
