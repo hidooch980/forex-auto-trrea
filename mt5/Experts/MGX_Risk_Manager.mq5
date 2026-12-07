@@ -870,7 +870,8 @@ void RefreshRiskState()
    bool sharedRiskKeysPresent=GlobalVariableCheck(StateKey("DAY")) &&
                               GlobalVariableCheck(StateKey("DAY_EQ")) &&
                               GlobalVariableCheck(StateKey("PEAK_EQ")) &&
-                              GlobalVariableCheck(dailyLockKey);
+                              GlobalVariableCheck(dailyLockKey) &&
+                              GlobalVariableCheck(drawdownLockKey);
    if(!durableStateLoaded || !sharedRiskKeysPresent)
      {
       if(!LoadOrMigrateRiskSnapshot())
