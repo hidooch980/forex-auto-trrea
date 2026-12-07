@@ -878,7 +878,10 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    AuditEvent("DEAL_EVENT",StringFormat("deal=%I64u order=%I64u entry=%d volume=%.3f price=%.*f commission=%.2f swap=%.2f profit=%.2f",
               trans.deal,trans.order,(int)entryType,volume,_Digits,price,commission,swap,profit));
 
-   if(trans.position>0 && PositionSelectByTicket(trans.position))
+   // Only an opening/in-out deal may establish a missing initial-risk baseline.
+   // Exit/partial-close deals must never reconstruct R from a potentially tightened SL.
+   if((entryType==DEAL_ENTRY_IN || entryType==DEAL_ENTRY_INOUT) &&
+      trans.position>0 && PositionSelectByTicket(trans.position))
      {
       ulong identifier=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
       string riskKey=PositionRiskKey(identifier);
