@@ -203,7 +203,7 @@ def test_viewer_cannot_call_portfolio_risk_preview():
 
 def test_mgx_phase3_service_output_api_is_authenticated_and_persistent(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     payload = app_module.MGXServiceOutputPayload(
@@ -226,7 +226,7 @@ def test_mgx_phase3_service_output_api_is_authenticated_and_persistent(tmp_path,
 
 def test_mgx_phase3_api_denies_viewer_writes_and_allows_readiness(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx.sqlite3"))
     request, _ = make_user("viewer")
     readiness = app_module.mgx_readiness(request)
     assert readiness["live_trading"] is False
@@ -247,7 +247,7 @@ def test_mgx_phase3_api_denies_viewer_writes_and_allows_readiness(tmp_path, monk
 
 def test_mgx_phase3_api_rejects_unknown_service_and_idempotency_conflict(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     payload = app_module.MGXServiceOutputPayload(
@@ -293,7 +293,7 @@ def _omnibrain_fixture_envelope():
 
 def test_mgx_omnibrain_registry_and_dashboard_are_read_only(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("viewer")
     registry = app_module.mgx_omnibrain_registry(request)
     dashboard = app_module.mgx_omnibrain_dashboard(request)
@@ -307,7 +307,7 @@ def test_mgx_omnibrain_registry_and_dashboard_are_read_only(tmp_path, monkeypatc
 
 def test_mgx_omnibrain_plan_api_persists_idempotently_and_denies_viewer_writes(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     payload = app_module.MGXOmniBrainPlanPayload(
@@ -332,7 +332,7 @@ def test_mgx_omnibrain_plan_api_persists_idempotently_and_denies_viewer_writes(t
 
 def test_mgx_omnibrain_plan_api_rejects_bad_provenance(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     envelope = _omnibrain_fixture_envelope()
@@ -350,7 +350,7 @@ def test_mgx_omnibrain_plan_api_rejects_bad_provenance(tmp_path, monkeypatch):
 
 def test_mgx_omnibrain_forecast_api_and_resolution_are_audited(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     payload = app_module.MGXOmniBrainForecastPayload(
@@ -385,7 +385,7 @@ def test_mgx_omnibrain_dashboard_includes_registry_and_operational_status():
 
 def test_mgx_omnibrain_desk_output_api_requires_evidence_and_limits(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     plan_payload = app_module.MGXOmniBrainPlanPayload(
@@ -408,7 +408,7 @@ def test_mgx_omnibrain_desk_output_api_requires_evidence_and_limits(tmp_path, mo
 
 def test_mgx_omnibrain_task_status_api_enforces_output_before_completion(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     app_module.mgx_omnibrain_plan(

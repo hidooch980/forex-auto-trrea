@@ -101,4 +101,7 @@ jobs:
         run: python -m pytest -q modules/broker_directory/tests
       - name: Control center tests
         working-directory: apps/control_center
+        env:
+          MGX_BOOTSTRAP_EMPTY_STORE: "true"
+          MGX_JOURNAL_PATH: ${{ runner.temp }}/mgx-control-center-tests.sqlite3
         run: PYTHONPATH=. python -m pytest -q tests

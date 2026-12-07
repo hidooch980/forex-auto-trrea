@@ -263,7 +263,14 @@ app.include_router(build_erp_router(require_role, ERP_LEDGER))
 MGX_JOURNAL_PATH = os.getenv(
     "MGX_JOURNAL_PATH", str(Path.home() / ".mgx" / "phase3.sqlite3")
 )
-MGX_STORE = MGXIntegratedStore(MGX_JOURNAL_PATH)
+# Creating a missing journal is an explicit bootstrap action. Production startup
+# never recreates missing durable state; operators must restore it or explicitly
+# opt into a brand-new empty store during controlled provisioning.
+_mgx_path = Path(MGX_JOURNAL_PATH).expanduser()
+if os.getenv("MGX_BOOTSTRAP_EMPTY_STORE", "").strip().lower() == "true" and not _mgx_path.exists():
+    MGX_STORE = MGXIntegratedStore.create_new(_mgx_path)
+else:
+    MGX_STORE = MGXIntegratedStore(_mgx_path)
 MGX_JOURNAL = MGX_STORE.phase3
 
 
