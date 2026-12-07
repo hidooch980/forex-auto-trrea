@@ -20,14 +20,14 @@ This document supersedes the earlier snapshot in this file that described PR66 a
 
 ## PR77 exact-head verification
 
-- Latest PR77 documentation head at this audit: `8040220df6ed3f86630c5267a921d920ad3cda5c`; the latest fully tested code/test head is `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`, and intervening commits are documentation-only.
-- Exact-head GitHub Actions checks on the latest fully tested code/test head all passed:
+- Latest PR77 code/test head at this audit: `b933ffc758d16eaa805b24f3dd849d8f56a53870`; it includes serialized daily rollover, a one-way shared daily-loss latch, monotonic peak-equity updates and recovery from transient rollover contention. The immediately preceding exact code/test head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` passed all five listed workflows below. CI for `b933ffc758d16eaa805b24f3dd849d8f56a53870` was queued/in progress at the time of this documentation update; do not treat prior-head results as current-head verification.
+- GitHub Actions checks on the immediately preceding exact code/test head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` all passed:
   - Python project checks #47777012005.
   - MT5 source validation #47777012046.
   - MGX Registry tests #47777012052.
   - MGX Broker Intelligence tests #47777012081.
   - Python push checks #47777003796.
-- The source code itself is unchanged from the tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; subsequent commits update documentation only.
+- The latest source code includes additional changes after the preceding tested head; the new exact-head checks must pass before this revision is considered verified.
 - Source ZIP generated for the identical EA source revision (code commit `3691c4bc99b9115be1416f34d94aae44f143b794`) has SHA-256 `384fc4a895fb040be23e1d8b05c3bd2573aa4252bbb57a731dcb18ce83e0c658`. This is not an EX5.
 - PR77 changed 13 files; it remains Draft and unmerged pending owner review. No automatic merge has occurred.
 
@@ -98,6 +98,6 @@ Deferred until approved and available:
 
 ### Final exact-head CI confirmation
 
-- Final reviewed PR77 head after documentation reconciliation: `8040220df6ed3f86630c5267a921d920ad3cda5c`.
+- Preceding verified PR77 head: `1b017d16beedb1d895f30e3f0854a4c2855d9f34`; latest source head `b933ffc758d16eaa805b24f3dd849d8f56a53870` awaits exact-head CI.
 - Exact-head checks all passed: Python #47777302721, MT5 source validation #47777302771, Registry #47777302709 and Broker Intelligence #47777302725; push Python #47777295918 also passed.
 - No executable source changed after the already-tested EA code revision. The latest changes are documentation and audit alignment.
