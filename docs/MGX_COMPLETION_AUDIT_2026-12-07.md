@@ -27,7 +27,7 @@ This document supersedes the earlier snapshot in this file that described PR66 a
   - MGX Registry tests #47777012052.
   - MGX Broker Intelligence tests #47777012081.
   - Python push checks #47777003796.
-- The latest source code includes additional cross-chart entry-gate and UI safety changes after the preceding tested head; the new exact-head checks must pass before this revision is considered verified.
+- The latest source code includes a final permission recheck immediately before OrderSend, in addition to the cross-chart entry gate and fail-safe panel; exact-head CI must pass before this revision is considered verified.
 - Source ZIP generated for the identical EA source revision (code commit `3691c4bc99b9115be1416f34d94aae44f143b794`) has SHA-256 `384fc4a895fb040be23e1d8b05c3bd2573aa4252bbb57a731dcb18ce83e0c658`. This is not an EX5.
 - PR77 changed 13 files; it remains Draft and unmerged pending owner review. No automatic merge has occurred.
 
@@ -98,6 +98,6 @@ Deferred until approved and available:
 
 ### Final exact-head CI confirmation
 
-- Preceding verified PR77 head: `d6d92bbffc4e75d9e12a5161d578ee2dd3c709c4` passed all five checks; latest source/test head `c65a5c6f061b8b9ef067f3256a31ec4a590f2262` awaits exact-head CI.
+- Preceding verified PR77 head: `d6d92bbffc4e75d9e12a5161d578ee2dd3c709c4` passed all five checks; latest source/test head `b4ff0a569482f867888f63fdbd318def6324df15` awaits exact-head CI.
 - Exact-head checks all passed: Python #47777302721, MT5 source validation #47777302771, Registry #47777302709 and Broker Intelligence #47777302725; push Python #47777295918 also passed.
 - No executable source changed after the already-tested EA code revision. The latest changes are documentation and audit alignment.
