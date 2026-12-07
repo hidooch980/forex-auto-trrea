@@ -238,3 +238,38 @@ These checks validate source-level contracts and offline Python tests. They do n
 6. Independent risk/security review before any release decision.
 
 **Progress accounting:** no percentage increase is awarded for these added source tests because operational gates remain unexecuted. The current estimate remains 83% overall and 12% operational readiness. Production verification and live execution remain disabled.
+
+
+
+---
+
+## 10. Follow-up audit addendum — 2026-12-08 (PR #141 and current mainline)
+
+**Current main commit reviewed:** `26df55fb14c8976f370d34e72bd89551cb055315`  
+**Operating profile:** local Windows + MT5; GitHub source/CI; $0/month; no hosting, paid feed, remote scheduler or live-order activation.
+
+### PR #141 reconciliation
+
+- PR #141, `docs(mgx): record PR138-140 audit evidence and remaining gates`, was merged into `main`.
+- PR #141 is documentation-only. It records the fail-closed deal-history, initial-risk baseline and mutex regression-test work from PRs #138–#140.
+- The canonical audit now records the current mainline commit and this documentation-only follow-up. No runtime, broker, provider, credential, hosting or trading-permission change is implied.
+
+### Mainline CI evidence
+
+- Push workflow run `47929711492` for current main commit `26df55fb14c8976f370d34e72bd89551cb055315`: **Python checks — success**.
+- The returned push-run record contains only the Python checks workflow. Do not infer a fresh MT5 source-validation workflow from this run.
+- PR #140 exact-head evidence remains the separately recorded Python checks run `47929372415` (51/51 steps, success) and MT5 EA Source Validation run `47929372356` (success).
+- PR #141 changes documentation only; it does not compile MQL5 or execute the EA.
+
+### Current disposition and remaining gates
+
+The source-level entry and risk-baseline protections remain CI-validated within their recorded scopes. The following are still **not performed**:
+1. MetaEditor compilation of all four MQL5 sources on the user's Windows workstation.
+2. MT5 Strategy Tester scenarios, including partial fills, hedged positions, concurrent charts, terminal restart and daily rollover.
+3. Demo forward validation and evidence-backed collector/importer operation.
+4. Local backup/restore and crash/restart recovery drill.
+5. Independent risk and security sign-off.
+
+**Progress accounting:** no percentage increase is awarded for a documentation-only reconciliation or a Python CI run. Retain the calibrated estimates: **83% overall** and **12% operational readiness**. These are engineering estimates, not measured production completeness.
+
+**Release disposition:** MGX remains a CI-validated offline research and local-MT5 source package. It is not online as an always-on service, is not production-verified, and must not be described as 100% operational. Stage A execution remains hard-locked; no live orders are enabled.
