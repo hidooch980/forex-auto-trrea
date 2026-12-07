@@ -114,6 +114,14 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("POSITION_CLOSE_NOT_CONFIRMED", EA)
         self.assertIn("POSITION_CLOSE_REQUEST_ACCEPTED", EA)
 
+    def test_entry_spread_filter_rejects_crossed_quotes(self):
+        start = EA.index("bool SpreadAllowed()")
+        end = EA.index("int CountOwnPositions()", start)
+        spread_filter = EA[start:end]
+        self.assertIn("tick.ask<=0.0", spread_filter)
+        self.assertIn("tick.bid<=0.0", spread_filter)
+        self.assertIn("tick.ask<tick.bid", spread_filter)
+
     def test_position_close_requires_timed_second_confirmation(self):
         self.assertIn('CONFIRM CLOSE (10s)', EA)
         self.assertIn('CLOSE_CONFIRM_REQUIRED', EA)
