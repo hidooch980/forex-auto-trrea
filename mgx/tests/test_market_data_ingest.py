@@ -1,4 +1,5 @@
 import csv
+import math
 from pathlib import Path
 import tempfile
 import unittest
@@ -53,6 +54,14 @@ class MarketDataIngestTests(unittest.TestCase):
         self.assertEqual(event.payload["volume_semantics"],
                          "source_value_only_not_assumed_exchange_volume")
         self.assertTrue(self.journal.verify())
+
+    def test_midpoint_derivation_does_not_overflow_for_large_finite_quotes(self):
+        self.write_rows([row(bid="1e308", ask="1.1e308")])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.quotes_accepted, 1)
+        event = self.journal.list_events()[0]
+        self.assertTrue(math.isfinite(event.payload["mid_derived"]))
+        self.assertAlmostEqual(event.payload["mid_derived"] / 1e308, 1.05)
 
     def test_timer_sampled_quote_is_normalized_and_journaled(self):
         self.write_rows([row(capture_mode="POLL_LATEST")])
