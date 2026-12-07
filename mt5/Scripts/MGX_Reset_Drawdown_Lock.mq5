@@ -1,0 +1,145 @@
+//+------------------------------------------------------------------+
+//| MGX operator-approved lifetime drawdown lock reset                |
+//| Resets only the V2 lifetime DD latch; preserves peak and daily state|
+//+------------------------------------------------------------------+
+#property strict
+#property script_show_inputs
+#property version "1.00"
+
+input ulong InpMagicNumber=63012026;
+input bool InpConfirmReset=false;
+input string InpApprovalPhrase="";
+
+string RiskScopeHash()
+  {
+   string identity=(string)AccountInfoInteger(ACCOUNT_LOGIN)+"|"+
+                   (string)InpMagicNumber+"|"+AccountInfoString(ACCOUNT_SERVER)+"|"+
+                   AccountInfoString(ACCOUNT_CURRENCY);
+   ulong hashA=2166136261;
+   ulong hashB=2246822519;
+   for(int i=0;i<StringLen(identity);i++)
+     {
+      ulong ch=(ulong)StringGetCharacter(identity,i);
+      hashA=(hashA*16777619+ch)%4294967291;
+      hashB=(hashB*3266489917+ch)%4294967279;
+     }
+   return((string)hashA+"_"+(string)hashB);
+  }
+
+ulong RiskStateChecksum(const string payload)
+  {
+   ulong hash=2166136261;
+   for(int i=0;i<StringLen(payload);i++)
+      hash=(hash*16777619+(ulong)StringGetCharacter(payload,i))%4294967291;
+   return(hash);
+  }
+
+void OnStart()
+  {
+   string approval="MGX_RESET_DRAWDOWN_LOCK_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
+                   "_"+(string)InpMagicNumber+"_"+RiskScopeHash();
+   if(!InpConfirmReset || InpApprovalPhrase!=approval ||
+      AccountInfoInteger(ACCOUNT_LOGIN)<=0 || InpMagicNumber==0 ||
+      StringLen(AccountInfoString(ACCOUNT_SERVER))==0)
+     {
+      Print("MGX: drawdown reset refused. Account identity, explicit confirmation or exact approval phrase is invalid.");
+      return;
+     }
+
+   string base="MGX_RiskState_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
+               (string)InpMagicNumber+"_"+RiskScopeHash();
+   string stateName=base+".csv";
+   string lockName=base+".lock";
+   string tempName=stateName+".reset.tmp";
+   int lockHandle=FileOpen(lockName,FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON);
+   if(lockHandle==INVALID_HANDLE)
+     {
+      Print("MGX: drawdown reset refused. Risk-state lock is busy or unavailable.");
+      return;
+     }
+
+   int handle=FileOpen(stateName,FILE_READ|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
+   if(handle==INVALID_HANDLE || FileSize(handle)<=0 || FileSize(handle)>1024)
+     {
+      if(handle!=INVALID_HANDLE) FileClose(handle);
+      FileClose(lockHandle);
+      Print("MGX: drawdown reset refused. V2 risk-state file is unavailable.");
+      return;
+     }
+
+   string fields[];
+   ArrayResize(fields,10);
+   for(int i=0;i<10;i++)
+      fields[i]=FileReadString(handle);
+   bool exactRecord=FileIsEnding(handle);
+   FileClose(handle);
+   if(!exactRecord || fields[0]!="MGX_RISK_STATE_V2" ||
+      fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN) ||
+      fields[2]!=(string)InpMagicNumber || fields[3]!=RiskScopeHash() ||
+      (fields[7]!="0" && fields[7]!="1") ||
+      (fields[8]!="0" && fields[8]!="1"))
+     {
+      FileClose(lockHandle);
+      Print("MGX: drawdown reset refused. State format, scope or lock fields are invalid; migrate V1 state first.");
+      return;
+     }
+
+   string payload=fields[0]+"|"+fields[1]+"|"+fields[2]+"|"+fields[3]+"|"+
+                  fields[4]+"|"+fields[5]+"|"+fields[6]+"|"+fields[7]+"|"+fields[8];
+   if(StringToInteger(fields[9])!=(long)RiskStateChecksum(payload))
+     {
+      FileClose(lockHandle);
+      Print("MGX: drawdown reset refused. Snapshot checksum mismatch.");
+      return;
+     }
+
+   int day=(int)StringToInteger(fields[4]);
+   double dayEquity=StringToDouble(fields[5]);
+   double peak=StringToDouble(fields[6]);
+   if(day<20000101 || day>29991231 ||
+      !MathIsValidNumber(dayEquity) || dayEquity<=0.0 ||
+      !MathIsValidNumber(peak) || peak<=0.0)
+     {
+      FileClose(lockHandle);
+      Print("MGX: drawdown reset refused. Snapshot values are invalid.");
+      return;
+     }
+
+   // Preserve the daily-loss latch and historical peak. Only clear the
+   // lifetime drawdown circuit breaker after explicit operator approval.
+   string newPayload="MGX_RISK_STATE_V2|"+fields[1]+"|"+fields[2]+"|"+fields[3]+"|"+
+                     fields[4]+"|"+fields[5]+"|"+fields[6]+"|"+fields[7]+"|0";
+   FileDelete(tempName,FILE_COMMON);
+   int out=FileOpen(tempName,FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
+   if(out==INVALID_HANDLE)
+     {
+      FileClose(lockHandle);
+      Print("MGX: drawdown reset failed. Could not create temporary snapshot.");
+      return;
+     }
+   uint written=FileWrite(out,"MGX_RISK_STATE_V2",fields[1],fields[2],fields[3],
+                          fields[4],fields[5],fields[6],fields[7],"0",
+                          (string)RiskStateChecksum(newPayload));
+   FileFlush(out);
+   FileClose(out);
+   bool moved=(written>0 &&
+               FileMove(tempName,FILE_COMMON,stateName,FILE_COMMON|FILE_REWRITE) &&
+               FileIsExist(stateName,FILE_COMMON));
+   if(!moved)
+     {
+      FileClose(lockHandle);
+      Print("MGX: drawdown reset failed. Durable snapshot was not replaced.");
+      return;
+     }
+
+   string ddKey="MGX_EA_"+RiskScopeHash()+"_DD_LOCK";
+   bool cacheReset=(GlobalVariableSet(ddKey,0.0)!=0);
+   FileClose(lockHandle);
+   if(!cacheReset)
+     {
+      Print("MGX: durable snapshot reset, but terminal cache reset failed. Keep EA entries disabled and rerun this script.");
+      return;
+     }
+   Print("MGX: lifetime drawdown lock reset by explicit operator approval. Daily lock and historical peak were preserved. Review current equity, broker state and all attached EA instances before resuming.");
+  }
+//+------------------------------------------------------------------+
