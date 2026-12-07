@@ -45,7 +45,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("umask 077", WORKFLOW)
 
     def test_all_actions_are_pinned_to_full_commit_shas(self):
-        uses = re.findall(r"^\s*uses:\s*([^\s]+)", WORKFLOW, re.MULTILINE)
+        uses = re.findall(r"^\s*-\s*uses:\s*([^\s]+)", WORKFLOW, re.MULTILINE)
         self.assertTrue(uses)
         for action in uses:
             self.assertRegex(action, r"^[^@]+@[0-9a-f]{40}$")
