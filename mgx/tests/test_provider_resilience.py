@@ -118,7 +118,7 @@ class ProviderHealthGateTests(unittest.TestCase):
 
     def test_unknown_or_missing_state_fails_closed(self):
         from mgx.provider_resilience import provider_health_permission
-        for state in ("", None, "HEALTHY", "LIVE_CONNECTED"):
+        for state in ("", None, "HEALTHY", "LIVE_CONNECTED", 0, [], {}):
             with self.subTest(state=state):
                 result = provider_health_permission(state)
                 self.assertFalse(result.allowed)
