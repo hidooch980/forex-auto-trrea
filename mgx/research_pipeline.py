@@ -224,6 +224,9 @@ class AccountRiskEvaluation:
     rules_source_revisions: tuple[tuple[str, int], ...] = ()
     rules_source_health_states: tuple[tuple[str, str], ...] = ()
     rules_source_validation_reasons: tuple[str, ...] = ()
+    account_type: str | None = None
+    evaluation_time_utc: str | None = None
+    max_snapshot_age_seconds: int | None = None
 
 
 @dataclass(frozen=True)
@@ -333,6 +336,8 @@ def _evaluate_account_context(
         None, twin.maximum_permitted_position_size,
         context.rules_source_ids, context.rules_source_revisions,
         context.rules_source_health_states, context.rules_source_validation_reasons,
+        context.profile.account_type.value, context.evaluation_time_utc,
+        context.max_snapshot_age_seconds,
     )
     if guard.blockers or guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}:
         reasons = tuple("account_guard:" + value for value in guard.blockers) or ("account_guard_not_pass",)
@@ -358,6 +363,8 @@ def _evaluate_account_context(
             decision, twin.maximum_permitted_position_size,
             context.rules_source_ids, context.rules_source_revisions,
             context.rules_source_health_states, context.rules_source_validation_reasons,
+            context.profile.account_type.value, context.evaluation_time_utc,
+            context.max_snapshot_age_seconds,
         )
         if decision.status in {PermissionStatus.APPROVED, PermissionStatus.APPROVED_WITH_LIMITS}:
             return evaluation, None
