@@ -79,11 +79,18 @@ class Phase3JournalTests(unittest.TestCase):
         self.assertEqual(self.store.count, 1)
         self.assertTrue(self.store.verify())
 
-    def test_concurrent_conflicting_payloads_for_one_idempotency_key_fail_closed(self):
+    def test_concurrent_conflicting_payloads_across_journal_instances_fail_closed(self):
+        journals = [Phase3Journal(self.path) for _ in range(8)]
+
         def attempt(index):
+            journal = journals[index % len(journals)]
             try:
-                event = self.add(
+                event = journal.append(
                     event_id=f"evt-race-{index}",
+                    event_type="research_artifact",
+                    subject_id="EURUSD:H1",
+                    actor_ref="local-operator",
+                    recorded_at_utc="2026-12-04T10:00:00Z",
                     idempotency_key="shared-race-key",
                     payload={"candidate": index},
                 )
