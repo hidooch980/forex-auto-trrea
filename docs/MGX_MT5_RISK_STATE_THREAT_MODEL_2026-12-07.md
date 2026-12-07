@@ -39,7 +39,7 @@ P0:
 - Design anti-rollback using a genuinely independent trusted anchor. If no such anchor is approved and available, document that malicious rollback cannot be prevented offline.
 - Exercise two-chart lock contention, forced termination during write, disk-full/read-only failures, corrupt/truncated/extra-field files, restored older snapshots, broker-day rollover and terminal restart in MetaTrader 5.
 - Test recovery and cleanup of per-position Global Variables separately from the account risk snapshot.
-- Add and test an explicit, approval-gated operator reset procedure for the lifetime drawdown circuit breaker; no automatic rollover or chart toggle may clear it.
+- Validate `Scripts/MGX_Reset_Drawdown_Lock.mq5` in MetaEditor and MT5 terminal tests, including concurrent charts and stale cache behavior. No automatic rollover or chart toggle may clear the lifetime lock.
 
 P1:
 - Verify broker-server date semantics and daylight-saving transitions against target brokers.
