@@ -217,3 +217,65 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - Reviewer reference is attribution only, not authenticated identity. The MIEDS session/source-health scan result is not financial/account approval; downstream canonical research, Account Survival, prop, strategy, independent council and human gates remain mandatory.
 - Persistence appends one idempotent Phase 3 analysis_run event containing the DISCOVERED lifecycle transition and counter-review attestation together with reviewer attribution, evidence IDs, snapshot cutoff and GFIMAC evidence hash. This avoids splitting the audit across non-atomic writes. No order, signal authorization or live execution is created.
 - No live provider, scheduler, broker, account connector, UI or authenticated reviewer is added.
+
+## Financial research gate evidence binding (PR53 candidate)
+
+- The canonical `evaluate_research_gate` now requires both
+  `strategy_validation_hash` and `pre_trade_council_hash` to be valid
+  64-character hexadecimal SHA-256 references before a packet can reach
+  `READY_FOR_HUMAN_REVIEW`.
+- Missing or malformed references fail closed as
+  `INSUFFICIENT_DATA`; prop-rule and risk vetoes retain their higher blocking
+  precedence.
+- These hashes are evidence references, not digital signatures. This check
+  does not independently retrieve or authenticate the referenced reports,
+  prove reviewer identity, or replace source-health and identity/MFA gates.
+- When typed strategy-validation or pre-trade council stages are enabled
+  in the orchestrator, their reports must pass integrity and identity checks,
+  and the packet hashes must match the exact report hashes. When those optional
+  typed stages are not enabled, the packet still needs explicit hash references;
+  those references alone do not authenticate or retrieve report contents.
+- Account, risk, prop, GFIMAC and typed-review checks retain their existing
+  configured precedence. A human-review disposition is not an approval to trade.
+- Human approval remains mandatory and execution remains disabled.
+
+- The MIEDS-to-financial research orchestrator now fails closed if either
+  mandatory typed stage is disabled: strategy validation and pre-trade council
+  must both be explicitly enabled and provide verified typed reports before
+  the final financial gate is evaluated. Missing stage activation or missing
+  report yields `INSUFFICIENT_DATA`.
+- Typed report verification recomputes deterministic report integrity and pins
+  each report to the opportunity, instrument, timeframe/as-of and evidence
+  manifest. These hashes are not digital signatures and do not authenticate
+  the human identities behind reviewer references.
+
+## Persisted final research-gate decisions (PR54 candidate)
+
+- `MGXIntegratedStore.evaluate_research_pipeline` now requires typed strategy
+  validation and pre-trade council report maps; absent maps become empty maps
+  and fail closed at the corresponding mandatory stage.
+- `persist_research_pipeline_report` appends one idempotent
+  `research_gate_decision` event to the canonical Phase 3 journal. Blocked
+  outcomes can be persisted without review reports so missing-evidence vetoes
+  remain auditable.
+- A `READY_FOR_HUMAN_REVIEW` report cannot be persisted unless both typed
+  reports are present, pass deterministic integrity verification, and the
+  strategy/council opportunity identity, instrument and as-of references agree.
+- Persisted payloads contain decision metadata and report hashes, not raw market
+  bars or full reviewer dossiers. `actor_ref` remains attribution only.
+- This remains a local SQLite hash-chain journal. It is not external immutable
+  storage, authenticated human approval, live market data, or execution authority.
+
+## Research-gate audit read API (PR55 candidate)
+
+- Added read-only `GET /api/mgx/research-gate-decisions` for authenticated
+  admin, trader, analyst and viewer roles.
+- Pagination advances over the canonical Phase 3 journal sequence, including
+  intervening non-research events; `has_more` uses one-event lookahead.
+- Response is intentionally redacted: opportunity/disposition/reasons and
+  strategy/council report hashes are exposed, while account IDs, raw source IDs,
+  evidence IDs and full report payloads are omitted.
+- Invalid pagination returns HTTP 400; unavailable or invalid journal state
+  returns HTTP 503. Viewer access is read-only.
+- This is a local Control Center API surface, not a hosted/always-on service.
+
