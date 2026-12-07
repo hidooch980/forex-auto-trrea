@@ -82,6 +82,7 @@ int rsiHandle=INVALID_HANDLE;
 int atrHandle=INVALID_HANDLE;
 bool runtimeEnabled=false;
 bool dailyLock=false;
+bool equityDrawdownLock=false;
 bool stateHealthy=true;
 bool dailyStateHealthy=true;
 datetime lastBarTime=0;
@@ -91,6 +92,7 @@ string buttonClose="MGX_EA_CLOSE";
 string gvPrefix="MGX_EA_";
 string pauseKey="";
 string dailyLockKey="";
+string drawdownLockKey="";
 string dayRolloverLockKey="";
 int currentDayKey=0;
 double dayStartEquity=0.0;
@@ -101,6 +103,7 @@ int durableDayCache=0;
 double durableDayEqCache=0.0;
 double durablePeakCache=0.0;
 bool durableLockCache=false;
+bool durableDrawdownLockCache=false;
 
 //+------------------------------------------------------------------+
 string RiskStateFileName()
@@ -124,7 +127,8 @@ ulong RiskStateChecksum(const string payload)
   }
 //+------------------------------------------------------------------+
 bool ReadRiskSnapshotUnlocked(int &savedDay,double &savedDayEquity,
-                              double &savedPeak,bool &savedDailyLock)
+                              double &savedPeak,bool &savedDailyLock,
+                              bool &savedDrawdownLock,bool &legacyFormat)
   {
    string fileName=RiskStateFileName();
    if(!FileIsExist(fileName,FILE_COMMON))
@@ -137,29 +141,64 @@ bool ReadRiskSnapshotUnlocked(int &savedDay,double &savedDayEquity,
       FileClose(handle);
       return(false);
      }
+
+   string version=FileReadString(handle);
+   int fieldCount=0;
+   if(version=="MGX_RISK_STATE_V1")
+      fieldCount=9;
+   else if(version=="MGX_RISK_STATE_V2")
+      fieldCount=10;
+   else
+     {
+      FileClose(handle);
+      return(false);
+     }
+
    string fields[];
-   ArrayResize(fields,9);
-   for(int i=0;i<9;i++)
+   ArrayResize(fields,fieldCount);
+   fields[0]=version;
+   for(int i=1;i<fieldCount;i++)
       fields[i]=FileReadString(handle);
    bool exactRecord=FileIsEnding(handle);
    FileClose(handle);
-   if(!exactRecord || fields[0]!="MGX_RISK_STATE_V1" ||
+   if(!exactRecord ||
       fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN) ||
       fields[2]!=(string)InpMagicNumber || fields[3]!=RiskScopeHash())
       return(false);
+
+   legacyFormat=(version=="MGX_RISK_STATE_V1");
    string payload=fields[0]+"|"+fields[1]+"|"+fields[2]+"|"+fields[3]+"|"+
                   fields[4]+"|"+fields[5]+"|"+fields[6]+"|"+fields[7];
-   if(StringToInteger(fields[8])!=(long)RiskStateChecksum(payload))
+   int checksumIndex=8;
+   if(!legacyFormat)
+     {
+      payload=payload+"|"+fields[8];
+      checksumIndex=9;
+     }
+   if(StringToInteger(fields[checksumIndex])!=(long)RiskStateChecksum(payload))
       return(false);
-   savedDay=(int)StringToInteger(fields[4]);
+
+   double savedDayValue=StringToDouble(fields[4]);
    savedDayEquity=StringToDouble(fields[5]);
    savedPeak=StringToDouble(fields[6]);
-   savedDailyLock=(fields[7]=="1");
-   if(savedDay<20000101 || savedDay>29991231 ||
+   if(!IsValidRiskDayValue(savedDayValue) ||
       !MathIsValidNumber(savedDayEquity) || savedDayEquity<=0.0 ||
       !MathIsValidNumber(savedPeak) || savedPeak<=0.0 ||
       (fields[7]!="0" && fields[7]!="1"))
       return(false);
+
+   savedDay=(int)savedDayValue;
+   savedDailyLock=(fields[7]=="1");
+   // V1 did not distinguish daily loss from lifetime drawdown. If its single
+   // lock was active, migrate conservatively to a permanent drawdown lock.
+   if(legacyFormat)
+      savedDrawdownLock=savedDailyLock;
+   else
+     {
+      if(fields[8]!="0" && fields[8]!="1")
+         return(false);
+      savedDrawdownLock=(fields[8]=="1");
+     }
    return(true);
   }
 //+------------------------------------------------------------------+
@@ -169,35 +208,41 @@ bool WriteRiskSnapshotUnlocked()
    string dayEqKey=StateKey("DAY_EQ");
    string peakKey=StateKey("PEAK_EQ");
    if(!GlobalVariableCheck(dayKey) || !GlobalVariableCheck(dayEqKey) ||
-      !GlobalVariableCheck(peakKey) || !GlobalVariableCheck(dailyLockKey))
+      !GlobalVariableCheck(peakKey) || !GlobalVariableCheck(dailyLockKey) ||
+      !GlobalVariableCheck(drawdownLockKey))
       return(false);
    double savedDayValue=GlobalVariableGet(dayKey);
    double savedDayEquity=GlobalVariableGet(dayEqKey);
    double savedPeak=GlobalVariableGet(peakKey);
    double savedLockValue=GlobalVariableGet(dailyLockKey);
+   double savedDrawdownLockValue=GlobalVariableGet(drawdownLockKey);
    if(!IsValidRiskDayValue(savedDayValue) ||
       !MathIsValidNumber(savedDayEquity) || savedDayEquity<=0.0 ||
       !MathIsValidNumber(savedPeak) || savedPeak<=0.0 ||
-      !IsValidDailyLockValue(savedLockValue))
+      !IsValidDailyLockValue(savedLockValue) ||
+      !IsValidDailyLockValue(savedDrawdownLockValue))
       return(false);
    int savedDay=(int)savedDayValue;
    bool savedDailyLock=(savedLockValue==1.0);
+   bool savedDrawdownLock=(savedDrawdownLockValue==1.0);
 
-   string payload="MGX_RISK_STATE_V1|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
+   string payload="MGX_RISK_STATE_V2|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
                   "|"+(string)InpMagicNumber+"|"+RiskScopeHash()+"|"+(string)savedDay+
                   "|"+DoubleToString(savedDayEquity,8)+"|"+
-                  DoubleToString(savedPeak,8)+"|"+(savedDailyLock ? "1" : "0");
+                  DoubleToString(savedPeak,8)+"|"+(savedDailyLock ? "1" : "0")+
+                  "|"+(savedDrawdownLock ? "1" : "0");
    string tempName=RiskStateFileName()+".tmp";
    FileDelete(tempName,FILE_COMMON);
    int handle=FileOpen(tempName,FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
    if(handle==INVALID_HANDLE)
       return(false);
-   uint written=FileWrite(handle,"MGX_RISK_STATE_V1",
+   uint written=FileWrite(handle,"MGX_RISK_STATE_V2",
                           (string)AccountInfoInteger(ACCOUNT_LOGIN),
                           (string)InpMagicNumber,RiskScopeHash(),(string)savedDay,
                           DoubleToString(savedDayEquity,8),
                           DoubleToString(savedPeak,8),
                           savedDailyLock ? "1" : "0",
+                          savedDrawdownLock ? "1" : "0",
                           (string)RiskStateChecksum(payload));
    FileFlush(handle);
    FileClose(handle);
@@ -213,6 +258,7 @@ bool WriteRiskSnapshotUnlocked()
    durableDayEqCache=savedDayEquity;
    durablePeakCache=savedPeak;
    durableLockCache=savedDailyLock;
+   durableDrawdownLockCache=savedDrawdownLock;
    durableSnapshotCacheValid=true;
    return(true);
   }
@@ -227,17 +273,33 @@ bool LoadOrMigrateRiskSnapshot()
    double savedDayEquity=0.0;
    double savedPeak=0.0;
    bool savedDailyLock=false;
+   bool savedDrawdownLock=false;
+   bool legacyFormat=false;
    bool exists=FileIsExist(RiskStateFileName(),FILE_COMMON);
    bool ok=false;
    if(exists)
-      ok=ReadRiskSnapshotUnlocked(savedDay,savedDayEquity,savedPeak,savedDailyLock);
+      ok=ReadRiskSnapshotUnlocked(savedDay,savedDayEquity,savedPeak,savedDailyLock,
+                                      savedDrawdownLock,legacyFormat);
    else
       ok=false; // Never import unscoped legacy globals into a broker-specific account state.
    if(ok)
      {
       // Merge concurrent chart state before restoring the snapshot. Never let a
       // stale disk snapshot lower a newer peak or clear a same-day loss latch.
-      bool merged=false;
+      bool merged=legacyFormat;
+      string drawdownKey=StateKey("DD_LOCK");
+      bool liveDrawdownLockExists=GlobalVariableCheck(drawdownKey);
+      if(liveDrawdownLockExists)
+        {
+         double liveDrawdownLock=GlobalVariableGet(drawdownKey);
+         // A malformed or already-set lifetime lock can never be cleared by
+         // restoring an older snapshot.
+         if(!IsValidDailyLockValue(liveDrawdownLock) || liveDrawdownLock==1.0)
+           {
+            savedDrawdownLock=true;
+            merged=true;
+           }
+        }
       string dayKey=StateKey("DAY");
       string dayEqKey=StateKey("DAY_EQ");
       string peakKey=StateKey("PEAK_EQ");
@@ -343,7 +405,8 @@ bool LoadOrMigrateRiskSnapshot()
          ok=GlobalVariableSet(dayKey,(double)savedDay)!=0 &&
             GlobalVariableSet(dayEqKey,savedDayEquity)!=0 &&
             GlobalVariableSet(peakKey,savedPeak)!=0 &&
-            GlobalVariableSet(dailyLockKey,savedDailyLock ? 1.0 : 0.0)!=0;
+            GlobalVariableSet(dailyLockKey,savedDailyLock ? 1.0 : 0.0)!=0 &&
+            GlobalVariableSet(drawdownKey,savedDrawdownLock ? 1.0 : 0.0)!=0;
          if(ok && merged)
             ok=WriteRiskSnapshotUnlocked();
         }
@@ -353,6 +416,8 @@ bool LoadOrMigrateRiskSnapshot()
          durableDayEqCache=savedDayEquity;
          durablePeakCache=savedPeak;
          durableLockCache=savedDailyLock;
+         durableDrawdownLockCache=savedDrawdownLock;
+         equityDrawdownLock=savedDrawdownLock;
          durableSnapshotCacheValid=true;
          durableStateLoaded=true;
         }
@@ -371,7 +436,8 @@ bool PersistRiskSnapshot()
    string dayEqKey=StateKey("DAY_EQ");
    string peakKey=StateKey("PEAK_EQ");
    if(!GlobalVariableCheck(dayKey) || !GlobalVariableCheck(dayEqKey) ||
-      !GlobalVariableCheck(peakKey) || !GlobalVariableCheck(dailyLockKey))
+      !GlobalVariableCheck(peakKey) || !GlobalVariableCheck(dailyLockKey) ||
+      !GlobalVariableCheck(drawdownLockKey))
      {
       FileClose(lockHandle);
       return(false);
@@ -379,12 +445,22 @@ bool PersistRiskSnapshot()
    int sharedDay=(int)GlobalVariableGet(dayKey);
    double sharedDayEq=GlobalVariableGet(dayEqKey);
    double sharedPeak=GlobalVariableGet(peakKey);
-   bool sharedLock=GlobalVariableGet(dailyLockKey)>0.5;
+   double sharedLockValue=GlobalVariableGet(dailyLockKey);
+   double sharedDrawdownLockValue=GlobalVariableGet(drawdownLockKey);
+   if(!IsValidDailyLockValue(sharedLockValue) ||
+      !IsValidDailyLockValue(sharedDrawdownLockValue))
+     {
+      FileClose(lockHandle);
+      return(false);
+     }
+   bool sharedLock=(sharedLockValue==1.0);
+   bool sharedDrawdownLock=(sharedDrawdownLockValue==1.0);
    if(!changed)
       changed=(sharedDay!=durableDayCache ||
                MathAbs(sharedDayEq-durableDayEqCache)>0.00000001 ||
                MathAbs(sharedPeak-durablePeakCache)>0.00000001 ||
-               sharedLock!=durableLockCache);
+               sharedLock!=durableLockCache ||
+               sharedDrawdownLock!=durableDrawdownLockCache);
    bool ok=true;
    if(changed)
       ok=WriteRiskSnapshotUnlocked();
@@ -702,6 +778,21 @@ bool EnsureDailyState(const int today,const double equity)
 bool SaveRiskState()
   {
    bool ok=true;
+   if(!GlobalVariableCheck(drawdownLockKey))
+      ok=false;
+   else
+     {
+      double sharedDrawdownLock=GlobalVariableGet(drawdownLockKey);
+      if(!IsValidDailyLockValue(sharedDrawdownLock))
+         ok=false;
+      else if(equityDrawdownLock && sharedDrawdownLock==0.0 &&
+              !GlobalVariableSetOnCondition(drawdownLockKey,1.0,0.0))
+        {
+         double afterRace=GlobalVariableGet(drawdownLockKey);
+         if(!IsValidDailyLockValue(afterRace) || afterRace!=1.0)
+            ok=false;
+        }
+     }
    if(GlobalVariableSet(StateKey("DAY_EQ"),dayStartEquity)==0) ok=false;
    if(!UpdateSharedMaximum(StateKey("PEAK_EQ"),equityPeak)) ok=false;
    // Daily lock is a one-way latch during the broker-server day. Never write
@@ -725,6 +816,7 @@ void LoadRiskState()
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    pauseKey=StateKey("PAUSED");
    dailyLockKey=StateKey("DAILY_LOCK");
+   drawdownLockKey=StateKey("DD_LOCK");
    dayRolloverLockKey=StateKey("DAY_ROLLOVER_LOCK");
    string entryLockKey=StateKey("ENTRY_LOCK");
    if(!GlobalVariableCheck(entryLockKey) && GlobalVariableSet(entryLockKey,0.0)==0)
@@ -745,6 +837,16 @@ void LoadRiskState()
                  "Missing, corrupt, identity-mismatched or busy durable risk snapshot; new entries disabled");
       return;
      }
+
+   if(!GlobalVariableCheck(drawdownLockKey) ||
+      !IsValidDailyLockValue(GlobalVariableGet(drawdownLockKey)))
+     {
+      stateHealthy=false;
+      dailyStateHealthy=false;
+      AuditEvent("DRAWDOWN_LOCK_STATE_INVALID","Lifetime drawdown lock is missing or malformed; new entries disabled");
+      return;
+     }
+   equityDrawdownLock=(GlobalVariableGet(drawdownLockKey)==1.0);
 
    dailyStateHealthy=EnsureDailyState(DayKey(brokerNow),equity);
    if(!dailyStateHealthy)
@@ -768,7 +870,8 @@ void RefreshRiskState()
    bool sharedRiskKeysPresent=GlobalVariableCheck(StateKey("DAY")) &&
                               GlobalVariableCheck(StateKey("DAY_EQ")) &&
                               GlobalVariableCheck(StateKey("PEAK_EQ")) &&
-                              GlobalVariableCheck(dailyLockKey);
+                              GlobalVariableCheck(dailyLockKey) &&
+                              GlobalVariableCheck(drawdownLockKey);
    if(!durableStateLoaded || !sharedRiskKeysPresent)
      {
       if(!LoadOrMigrateRiskSnapshot())
@@ -799,6 +902,20 @@ void RefreshRiskState()
       return;
      }
    dailyStateHealthy=true;
+   if(!GlobalVariableCheck(drawdownLockKey))
+     {
+      stateHealthy=false;
+      AuditEvent("DRAWDOWN_LOCK_STATE_MISSING","Lifetime drawdown lock key disappeared; new entries disabled");
+      return;
+     }
+   double sharedDrawdownLockValue=GlobalVariableGet(drawdownLockKey);
+   if(!IsValidDailyLockValue(sharedDrawdownLockValue))
+     {
+      stateHealthy=false;
+      AuditEvent("DRAWDOWN_LOCK_STATE_INVALID","Lifetime drawdown lock is malformed; new entries disabled");
+      return;
+     }
+   equityDrawdownLock=(sharedDrawdownLockValue==1.0);
 
    string sharedPeakKey=StateKey("PEAK_EQ");
    if(GlobalVariableCheck(sharedPeakKey))
@@ -821,8 +938,21 @@ void RefreshRiskState()
    if(InpMaxEquityDrawdownPercent>0.0 && equityPeak>0.0)
      {
       double ddPct=(equityPeak-equity)/equityPeak*100.0;
-      if(ddPct>=InpMaxEquityDrawdownPercent)
-         dailyLock=true;
+      if(ddPct>=InpMaxEquityDrawdownPercent && !equityDrawdownLock)
+        {
+         if(!GlobalVariableSetOnCondition(drawdownLockKey,1.0,0.0))
+           {
+            double afterRace=GlobalVariableGet(drawdownLockKey);
+            if(!IsValidDailyLockValue(afterRace) || afterRace!=1.0)
+              {
+               stateHealthy=false;
+               AuditEvent("DRAWDOWN_LOCK_WRITE_FAILED","Could not persist lifetime equity drawdown circuit breaker");
+               return;
+              }
+           }
+         equityDrawdownLock=true;
+         AuditEvent("EQUITY_DRAWDOWN_LOCK","Lifetime peak drawdown threshold reached; permanent lock persisted");
+        }
      }
 
    SaveRiskState();
@@ -1147,8 +1277,11 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
                         GlobalVariableGet(pauseKey)<0.5;
    bool finalDailyClear=GlobalVariableCheck(dailyLockKey) &&
                         GlobalVariableGet(dailyLockKey)<0.5;
+   bool finalDrawdownClear=GlobalVariableCheck(drawdownLockKey) &&
+                           GlobalVariableGet(drawdownLockKey)<0.5;
    if(!stateHealthy || !dailyStateHealthy || !finalPauseClear ||
-      !finalDailyClear || !runtimeEnabled || !InpStartEnabled ||
+      !finalDailyClear || !finalDrawdownClear || equityDrawdownLock ||
+      !runtimeEnabled || !InpStartEnabled ||
       !InpAllowNewEntries || !TerminalInfoInteger(TERMINAL_CONNECTED) ||
       !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
       !MQLInfoInteger(MQL_TRADE_ALLOWED) ||
@@ -1224,7 +1357,10 @@ bool PlaceEntry(bool isBuy,double atr)
                             GlobalVariableGet(dailyLockKey)<0.5;
    bool allowed=stateHealthy && dailyStateHealthy && tradesToday>=0 &&
                 GlobalVariableCheck(pauseKey) && GlobalVariableGet(pauseKey)<0.5 &&
-                sharedDailyUnlocked && runtimeEnabled &&
+                sharedDailyUnlocked &&
+                GlobalVariableCheck(drawdownLockKey) &&
+                GlobalVariableGet(drawdownLockKey)<0.5 &&
+                !equityDrawdownLock && runtimeEnabled &&
                 InpStartEnabled && InpAllowNewEntries &&
                 AggregateOpenRiskAllowed(0.0) &&
                 CountOwnPositions()<InpMaxPositionsPerSymbol &&
@@ -1366,20 +1502,26 @@ void UpdatePanel()
    bool sharedPaused=(!GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5);
    bool sharedDailyUnlocked=GlobalVariableCheck(dailyLockKey) &&
                             GlobalVariableGet(dailyLockKey)<0.5;
+   bool sharedDrawdownUnlocked=GlobalVariableCheck(drawdownLockKey) &&
+                               GlobalVariableGet(drawdownLockKey)<0.5;
    string mode=MGX_EXECUTION_BUILD_ENABLED && stateHealthy && dailyStateHealthy &&
                runtimeEnabled && InpStartEnabled && InpAllowNewEntries &&
-               !sharedPaused && sharedDailyUnlocked ? "ARMED" : "SAFE / PAUSED";
-   Comment("MGX MT5 RISK MANAGER\n",
-           "Mode: ",mode," | Symbol: ",_Symbol," | TF: ",EnumToString(InpSignalTimeframe),"\n",
-           "Equity: ",DoubleToString(equity,2)," | Daily loss: ",DoubleToString(dailyLoss,2),"%\n",
-           "Peak drawdown: ",DoubleToString(drawdown,2),"% | Positions: ",CountOwnPositions(),"\n",
-           "Trades today: ",CountTodayEntries()," | Spread: ",DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)," points\n",
-           "Daily lock: ",dailyLock ? "YES" : "NO"," | Magic: ",(string)InpMagicNumber,
-           "\nReminder: test on demo; no profitability guarantee.");
+               !sharedPaused && sharedDailyUnlocked &&
+               sharedDrawdownUnlocked && !equityDrawdownLock ? "ARMED" : "SAFE / PAUSED";
+   Comment("MGX MT5 RISK MANAGER\\n",
+           "Mode: ",mode," | Symbol: ",_Symbol," | TF: ",EnumToString(InpSignalTimeframe),"\\n",
+           "Equity: ",DoubleToString(equity,2)," | Daily loss: ",DoubleToString(dailyLoss,2),"%\\n",
+           "Peak drawdown: ",DoubleToString(drawdown,2),"% | Positions: ",CountOwnPositions(),"\\n",
+           "Trades today: ",CountTodayEntries()," | Spread: ",DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)," points\\n",
+           "Daily lock: ",dailyLock ? "YES" : "NO",
+           " | Lifetime DD lock: ",equityDrawdownLock ? "YES" : "NO",
+           " | Magic: ",(string)InpMagicNumber,
+           "\\nReminder: test on demo; no profitability guarantee.");
    ObjectSetString(0,buttonToggle,OBJPROP_TEXT,
                    !MGX_EXECUTION_BUILD_ENABLED ? "EXECUTION LOCKED" :
                    (stateHealthy && dailyStateHealthy && !sharedPaused &&
-                    sharedDailyUnlocked && runtimeEnabled &&
+                    sharedDailyUnlocked && sharedDrawdownUnlocked &&
+                    !equityDrawdownLock && runtimeEnabled &&
                     InpStartEnabled && InpAllowNewEntries) ?
                    "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES");
   }
@@ -1494,7 +1636,8 @@ void OnTick()
    UpdatePanel();
 
    if(!stateHealthy || !dailyStateHealthy || !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
-      !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5 || dailyLock)
+      !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5 ||
+      dailyLock || equityDrawdownLock)
       return;
    if(!TerminalInfoInteger(TERMINAL_CONNECTED) ||
       !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
