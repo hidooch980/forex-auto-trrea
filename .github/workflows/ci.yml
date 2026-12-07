@@ -34,6 +34,8 @@ jobs:
         run: python -m unittest mgx.tests.test_financial_intelligence_architecture -v
       - name: MGX offline walk-forward and frozen holdout strategy validation tests
         run: python -m unittest mgx.tests.test_strategy_validation -v
+      - name: MGX validated strategy selector tests
+        run: python -m unittest mgx.tests.test_strategy_selector -v
       - name: MGX conservative offline bid ask fill simulator tests
         run: python -m unittest mgx.tests.test_offline_fill_simulator -v
       - name: MGX persisted technical hypothesis generator tests
@@ -101,4 +103,9 @@ jobs:
         run: python -m pytest -q modules/broker_directory/tests
       - name: Control center tests
         working-directory: apps/control_center
+        env:
+          MGX_BOOTSTRAP_EMPTY_STORE: "true"
+          MGX_JOURNAL_PATH: ${{ runner.temp }}/mgx-control-center-tests.sqlite3
+          AUTH_BOOTSTRAP_EMPTY_DB: "true"
+          AUTH_DB_PATH: ${{ runner.temp }}/mgx-control-center-auth.sqlite3
         run: PYTHONPATH=. python -m pytest -q tests
