@@ -240,7 +240,9 @@ bool LoadOrMigrateRiskSnapshot()
       if(GlobalVariableCheck(peakKey))
         {
          double livePeak=GlobalVariableGet(peakKey);
-         if(MathIsValidNumber(livePeak) && livePeak>savedPeak)
+         if(!MathIsValidNumber(livePeak) || livePeak<=0.0)
+            ok=false; // A corrupt live peak may hide a higher historical watermark.
+         else if(livePeak>savedPeak)
            {
             savedPeak=livePeak;
             merged=true;
@@ -248,45 +250,91 @@ bool LoadOrMigrateRiskSnapshot()
         }
       bool liveLockExists=GlobalVariableCheck(dailyLockKey);
       bool liveDayExists=GlobalVariableCheck(dayKey);
-      if(!liveDayExists && liveLockExists && GlobalVariableGet(dailyLockKey)>0.5)
+      if(!liveDayExists && liveLockExists)
         {
-         savedDailyLock=true; // Unknown day + a latched lock: preserve the safer state.
-         merged=true;
+         double unknownDayLock=GlobalVariableGet(dailyLockKey);
+         // Missing day context or malformed lock state must never clear a
+         // persisted loss latch.
+         if(!MathIsValidNumber(unknownDayLock) || unknownDayLock<0.0 ||
+            unknownDayLock>1.0 || unknownDayLock>0.5)
+           {
+            savedDailyLock=true;
+            merged=true;
+           }
         }
       if(liveDayExists)
         {
-         int liveDay=(int)GlobalVariableGet(dayKey);
-         if(liveDay>savedDay)
+         double liveDayValue=GlobalVariableGet(dayKey);
+         if(!MathIsValidNumber(liveDayValue) || liveDayValue<20000101.0 ||
+            liveDayValue>29991231.0 || MathFloor(liveDayValue)!=liveDayValue)
+            ok=false;
+         else
            {
-            if(!GlobalVariableCheck(dayEqKey))
-               ok=false;
-            else
+            int liveDay=(int)liveDayValue;
+            if(liveDay>savedDay)
               {
-               savedDay=liveDay;
-               savedDayEquity=GlobalVariableGet(dayEqKey);
-               savedDailyLock=(!liveLockExists || GlobalVariableGet(dailyLockKey)>0.5);
-               merged=true;
-              }
-           }
-         else if(liveDay==savedDay)
-           {
-            if(GlobalVariableCheck(dayEqKey))
-              {
-               double liveDayEq=GlobalVariableGet(dayEqKey);
-               if(MathIsValidNumber(liveDayEq) && liveDayEq>savedDayEquity)
+               if(!GlobalVariableCheck(dayEqKey))
+                  ok=false;
+               else
                  {
-                  savedDayEquity=liveDayEq;
-                  merged=true;
+                  double liveDayEq=GlobalVariableGet(dayEqKey);
+                  if(!MathIsValidNumber(liveDayEq) || liveDayEq<=0.0)
+                     ok=false;
+                  else
+                    {
+                     savedDay=liveDay;
+                     savedDayEquity=liveDayEq;
+                     if(!liveLockExists)
+                        savedDailyLock=true;
+                     else
+                       {
+                        double liveLock=GlobalVariableGet(dailyLockKey);
+                        // Invalid lock state is treated as locked, never unlocked.
+                        savedDailyLock=(!MathIsValidNumber(liveLock) ||
+                                        liveLock<0.0 || liveLock>1.0 ||
+                                        liveLock>0.5);
+                       }
+                     merged=true;
+                    }
                  }
               }
-            if(!liveLockExists || GlobalVariableGet(dailyLockKey)>0.5)
+            else if(liveDay==savedDay)
               {
-               if(!savedDailyLock)
-                  merged=true;
-               savedDailyLock=true;
+               if(GlobalVariableCheck(dayEqKey))
+                 {
+                  double liveDayEq=GlobalVariableGet(dayEqKey);
+                  if(!MathIsValidNumber(liveDayEq) || liveDayEq<=0.0)
+                     ok=false;
+                  else if(liveDayEq>savedDayEquity)
+                    {
+                     savedDayEquity=liveDayEq;
+                     merged=true;
+                    }
+                 }
+               if(!liveLockExists)
+                 {
+                  if(!savedDailyLock)
+                     merged=true;
+                  savedDailyLock=true;
+                 }
+               else
+                 {
+                  double liveLock=GlobalVariableGet(dailyLockKey);
+                  if(!MathIsValidNumber(liveLock) || liveLock<0.0 ||
+                     liveLock>1.0 || liveLock>0.5)
+                    {
+                     if(!savedDailyLock)
+                        merged=true;
+                     savedDailyLock=true;
+                    }
+                 }
               }
            }
         }
+      if(savedDay<20000101 || savedDay>29991231 ||
+         !MathIsValidNumber(savedDayEquity) || savedDayEquity<=0.0 ||
+         !MathIsValidNumber(savedPeak) || savedPeak<=0.0)
+         ok=false;
       if(ok)
         {
          ok=GlobalVariableSet(dayKey,(double)savedDay)!=0 &&
