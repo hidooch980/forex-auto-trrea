@@ -1481,14 +1481,21 @@ void ManagePositions()
         {
          // The current stop may already be tightened by break-even/trailing.
          // It is not a valid substitute for the original risk distance.
+         // An unknown original risk baseline is an account-state integrity
+         // failure, not merely a position-management limitation. Latch the
+         // EA unhealthy so OnTick and the entry gateway reject new entries.
          if(GlobalVariableSet(riskKey,-1.0)==0)
-            stateHealthy=false;
+            AuditEvent("STATE_WRITE_FAILED","Could not persist missing initial-risk sentinel");
+         stateHealthy=false;
          AuditEvent("RISK_BASELINE_MISSING",
-                    "R-based management skipped; original stop risk cannot be reconstructed safely");
+                    "R-based management skipped and new entries disabled; original stop risk cannot be reconstructed safely");
          continue;
         }
-      if(risk<=0.0)
+      if(!MathIsValidNumber(risk) || risk<=0.0)
+        {
+         stateHealthy=false;
          continue;
+        }
       double profitDistance=type==POSITION_TYPE_BUY ? current-open : open-current;
       double rMultiple=profitDistance/risk;
       double newSL=sl;
