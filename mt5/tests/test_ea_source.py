@@ -104,6 +104,15 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertNotIn('HistoryDealGetString(deal,DEAL_SYMBOL)!=_Symbol', EA)
         self.assertIn("return(-1); // Fail closed when account history is unavailable", EA)
 
+    def test_entry_mutex_rechecks_shared_daily_lock_not_only_local_cache(self):
+        start = EA.index("bool PlaceEntry(bool isBuy,double atr)")
+        end = EA.index("void ManagePositions()", start)
+        entry = EA[start:end]
+        self.assertIn("bool sharedDailyUnlocked=GlobalVariableCheck(dailyLockKey)", entry)
+        self.assertIn("GlobalVariableGet(dailyLockKey)<0.5", entry)
+        self.assertIn("stateHealthy && dailyStateHealthy && tradesToday>=0", entry)
+        self.assertNotIn("&& !dailyLock", entry)
+
     def test_shared_pause_and_permissions_fail_closed(self):
         for token in (
             'GlobalVariableSet(pauseKey,1.0)',
