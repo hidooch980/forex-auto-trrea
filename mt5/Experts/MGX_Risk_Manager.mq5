@@ -503,11 +503,16 @@ bool EnsureDailyState(const int today,const double equity)
          return(false);
      }
    current=GlobalVariableGet(dayRolloverLockKey);
-   datetime leaseStart=(datetime)MathFloor(current);
-   double token=(double)TimeLocal()+((double)(ChartID()%1000000)/1000000.0);
-   if(current>0.0 && TimeLocal()-leaseStart<15)
+   if(!MathIsValidNumber(current) || current<0.0)
       return(false);
-   if(!GlobalVariableSetOnCondition(dayRolloverLockKey,token,current))
+   // Never steal a rollover lock based on elapsed wall-clock time. A paused
+   // chart must not resume beside a second chart and overwrite the daily base.
+   // A stale non-zero lock is deliberately fail-closed and needs operator review.
+   if(current>0.0)
+      return(false);
+   double token=(double)TimeLocal()+((double)(ChartID()%1000000)/1000000.0);
+   if(!MathIsValidNumber(token) || token<=0.0 ||
+      !GlobalVariableSetOnCondition(dayRolloverLockKey,token,0.0))
       return(false);
 
    bool ok=true;
@@ -1049,15 +1054,24 @@ bool PlaceEntry(bool isBuy,double atr)
    // Include chart identity in the lease token. Release is compare-and-swap:
    // an expired owner must never clear a lock acquired by another chart.
    double current=GlobalVariableGet(lockKey);
-   double lockToken=(double)TimeLocal()+
-                    ((double)(ChartID()%1000000)/1000000.0);
-   datetime lockStarted=(datetime)MathFloor(current);
-   if(current>0.0 && TimeLocal()-lockStarted<15)
+   if(!MathIsValidNumber(current) || current<0.0)
      {
-      AuditEvent("ENTRY_LOCK_BUSY","Another chart instance is processing an entry");
+      stateHealthy=false;
+      AuditEvent("ENTRY_LOCK_STATE_INVALID","Shared entry lock contains an invalid value; new entries disabled");
       return(false);
      }
-   if(!GlobalVariableSetOnCondition(lockKey,lockToken,current))
+   // Do not reclaim a non-zero lock by timeout: a paused chart could resume
+   // after a second chart takes over and submit a duplicate account-wide order.
+   // A stale lock is intentionally fail-closed and requires operator review.
+   if(current>0.0)
+     {
+      AuditEvent("ENTRY_LOCK_BUSY","Another chart instance owns the account-wide entry lock");
+      return(false);
+     }
+   double lockToken=(double)TimeLocal()+
+                    ((double)(ChartID()%1000000)/1000000.0);
+   if(!MathIsValidNumber(lockToken) || lockToken<=0.0 ||
+      !GlobalVariableSetOnCondition(lockKey,lockToken,0.0))
       return(false);
 
    // Re-check shared account limits while holding the cross-chart mutex.
