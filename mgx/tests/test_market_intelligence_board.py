@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 
 from mgx.gfimac import DataRecord, DataStatus
@@ -94,6 +95,8 @@ class MarketIntelligenceBoardTests(unittest.TestCase):
         self.assertTrue(brief.support_levels or brief.resistance_levels)
         self.assertFalse(brief.execution_allowed)
         self.assertTrue(brief.human_review_required)
+        self.assertIsNotNone(brief.indicators)
+        self.assertFalse(brief.indicators.is_trade_signal)
         for level in brief.support_levels + brief.resistance_levels:
             self.assertFalse(level.is_trade_signal)
 
@@ -127,6 +130,15 @@ class MarketIntelligenceBoardTests(unittest.TestCase):
         self.assertEqual(brief.technical_status, "TECHNICAL_LEVELS_AVAILABLE")
         self.assertEqual(brief.news_status, "NEWS_BLOCKED")
 
+    def test_news_record_scope_must_match_snapshot(self):
+        mismatched = replace(news_record(), symbol="GBPUSD")
+        news = snapshot(
+            "EURUSD", "news_event", (mismatched,),
+            categories=("news_event", "economic_event"),
+        )
+        with self.assertRaisesRegex(MarketIntelligenceBoardError, "news_record_scope_mismatch"):
+            analyze_symbol_snapshots(self.price, news_snapshot=news)
+
     def test_future_or_unmapped_news_is_rejected(self):
         row = news_record()
         object.__setattr__(row, "event_time_utc", "2026-12-05T10:50:00Z")
@@ -136,6 +148,18 @@ class MarketIntelligenceBoardTests(unittest.TestCase):
         )
         with self.assertRaises(MarketIntelligenceBoardError):
             analyze_symbol_snapshots(self.price, news_snapshot=future)
+
+    def test_news_without_explicit_affected_symbol_mapping_is_rejected(self):
+        row = news_record()
+        value = dict(row.value)
+        value.pop("affected_symbols")
+        object.__setattr__(row, "value", value)
+        unmapped = snapshot(
+            "EURUSD", "news_event", (row,),
+            categories=("news_event", "economic_event"),
+        )
+        with self.assertRaisesRegex(MarketIntelligenceBoardError, "news_affected_symbols_invalid"):
+            analyze_symbol_snapshots(self.price, news_snapshot=unmapped)
 
     def test_unhealthy_or_warned_snapshot_is_rejected(self):
         warned = PersistedEvidenceSnapshot(

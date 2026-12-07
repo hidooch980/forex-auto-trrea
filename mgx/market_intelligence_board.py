@@ -17,6 +17,7 @@ from mgx.market_structure import (
     validate_candles,
 )
 from mgx.persisted_evidence_intake import PersistedEvidenceSnapshot
+from mgx.technical_indicators import TechnicalIndicators, calculate_technical_indicators
 
 
 class MarketIntelligenceBoardError(ValueError):
@@ -71,6 +72,7 @@ class SymbolMarketBrief:
     news_status: str
     technical_status: str
     reasons: tuple[str, ...]
+    indicators: TechnicalIndicators | None = None
     human_review_required: bool = True
     execution_allowed: bool = False
 
@@ -149,7 +151,7 @@ def _news_item(record: DataRecord, symbol: str) -> NewsItem:
     impact = value["impact"].upper()
     if impact not in ("LOW", "MEDIUM", "HIGH", "CRITICAL"):
         raise MarketIntelligenceBoardError("news_impact_not_in_supported_scale")
-    affected = value.get("affected_symbols", (symbol,))
+    affected = value.get("affected_symbols")
     if (not isinstance(affected, (tuple, list)) or not affected
             or any(not isinstance(item, str) or not item.strip() for item in affected)):
         raise MarketIntelligenceBoardError("news_affected_symbols_invalid")
@@ -201,8 +203,9 @@ def analyze_symbol_snapshots(
         candles = validate_candles(tuple(item[0] for item in selected))
         pivots = confirmed_pivots(candles, left=pivot_left, right=pivot_right)
         lines = detect_trendlines(candles, left=pivot_left, right=pivot_right)
-    except MarketStructureError as exc:
-        raise MarketIntelligenceBoardError("technical_structure_validation_failed") from exc
+        indicators = calculate_technical_indicators(candles, pivots)
+    except (MarketStructureError, ValueError) as exc:
+        raise MarketIntelligenceBoardError("technical_structure_or_indicator_validation_failed") from exc
     ids = tuple(item[1] for item in selected)
     last_close = candles[-1].close
     levels = []
@@ -257,6 +260,10 @@ def analyze_symbol_snapshots(
             for record in news_snapshot.records:
                 if record.category not in ("news_event", "economic_event"):
                     raise MarketIntelligenceBoardError("unsupported_news_category")
+                if (record.symbol != ohlc_snapshot.symbol
+                        or record.asset_class != ohlc_snapshot.asset_class
+                        or record.market_scope != ohlc_snapshot.market_scope):
+                    raise MarketIntelligenceBoardError("news_record_scope_mismatch")
                 if _utc(record.event_time_utc, "news_event_time_utc") > cutoff:
                     raise MarketIntelligenceBoardError("future_news_record")
                 parsed.append(_news_item(record, ohlc_snapshot.symbol))
@@ -274,6 +281,7 @@ def analyze_symbol_snapshots(
         trendlines=trendlines, latest_news=news_items, news_status=news_status,
         technical_status="TECHNICAL_LEVELS_AVAILABLE",
         reasons=() if news_status == "VERIFIED_PERSISTED_NEWS" else (news_status,),
+        indicators=indicators,
     )
 
 
