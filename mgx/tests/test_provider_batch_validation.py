@@ -126,7 +126,10 @@ class ProviderBatchValidationTests(unittest.TestCase):
         self.assertEqual(report.rejected_records[0][1], "record_market_scope_mismatch")
 
     def test_receive_after_batch_is_rejected(self):
-        report = self.validate(batch(record(receive_time_utc="2026-12-07T12:00:10Z")))
+        report = self.validate(batch(record(
+            receive_time_utc="2026-12-07T12:00:09.500000Z",
+            processing_time_utc="2026-12-07T12:00:09.600000Z",
+        )))
         self.assertEqual(report.disposition, "REJECTED")
         self.assertEqual(report.rejected_records[0][1], "record_received_after_batch")
 
