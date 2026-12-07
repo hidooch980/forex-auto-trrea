@@ -530,8 +530,18 @@ bool GetSignal(bool &buySignal,bool &sellSignal,double &atrValue)
 bool PlaceEntryUnderLock(bool isBuy,double atr)
   {
    MqlTick tick;
-   if(!SymbolInfoTick(_Symbol,tick))
+   if(!SymbolInfoTick(_Symbol,tick) || tick.bid<=0.0 || tick.ask<=0.0 ||
+      tick.ask<tick.bid)
+     {
+      AuditEvent("QUOTE_INVALID","Missing, non-positive or crossed quote at order-send boundary");
       return(false);
+     }
+   double liveSpreadPoints=(tick.ask-tick.bid)/_Point;
+   if(!MathIsValidNumber(liveSpreadPoints) || liveSpreadPoints>InpMaxSpreadPoints)
+     {
+      AuditEvent("SPREAD_BLOCK","Spread changed beyond configured limit before order send");
+      return(false);
+     }
    long tradeMode=SymbolInfoInteger(_Symbol,SYMBOL_TRADE_MODE);
    if(tradeMode==SYMBOL_TRADE_MODE_DISABLED || tradeMode==SYMBOL_TRADE_MODE_CLOSEONLY)
       return(false);
