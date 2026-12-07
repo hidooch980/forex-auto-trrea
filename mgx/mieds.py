@@ -631,6 +631,7 @@ def scan_opportunities(
     session_open_by_opportunity: Mapping[str, bool] | None = None,
     source_health_state_by_id: Mapping[str, str] | None = None,
     require_source_health: bool = True,
+    defer_account_risk_gate: bool = False,
 ) -> OpportunityScanReport:
     """Rank evidence-backed candidates without producing execution instructions."""
     now = _utc(now_utc, "now_utc")
@@ -655,6 +656,8 @@ def scan_opportunities(
                 raise MIEDSError("session_status_value_must_be_boolean")
     if not isinstance(require_source_health, bool):
         raise MIEDSError("require_source_health_must_be_boolean")
+    if not isinstance(defer_account_risk_gate, bool):
+        raise MIEDSError("defer_account_risk_gate_must_be_boolean")
     if source_health_state_by_id is not None:
         if not isinstance(source_health_state_by_id, Mapping):
             raise MIEDSError("source_health_state_must_be_mapping")
@@ -708,10 +711,19 @@ def scan_opportunities(
         elif opportunity.risk_gate in {"BLOCKED", "VETO"} or opportunity.prop_gate == "BLOCKED":
             item = OpportunityScanItem(oid, "REJECTED", "risk_or_prop_veto", score)
             rejected.append(item)
-        elif opportunity.prop_gate == "RULE_UNVERIFIED":
+        elif not defer_account_risk_gate and opportunity.prop_gate == "RULE_UNVERIFIED":
             item = OpportunityScanItem(oid, "WAIT", "prop_rules_unverified", score)
             waiting.append(item)
-        elif opportunity.risk_gate not in {"APPROVED", "APPROVED_WITH_LIMITS"} or opportunity.prop_gate not in {"APPROVED", "APPROVED_WITH_LIMITS", "NOT_APPLICABLE"}:
+        elif defer_account_risk_gate and (
+            opportunity.risk_gate not in {"WAIT", "APPROVED", "APPROVED_WITH_LIMITS"}
+            or opportunity.prop_gate not in {"RULE_UNVERIFIED", "APPROVED", "APPROVED_WITH_LIMITS", "NOT_APPLICABLE"}
+        ):
+            item = OpportunityScanItem(oid, "WAIT", "account_gate_input_status_unknown", score)
+            waiting.append(item)
+        elif not defer_account_risk_gate and (
+            opportunity.risk_gate not in {"APPROVED", "APPROVED_WITH_LIMITS"}
+            or opportunity.prop_gate not in {"APPROVED", "APPROVED_WITH_LIMITS", "NOT_APPLICABLE"}
+        ):
             item = OpportunityScanItem(oid, "WAIT", "risk_or_prop_review_pending", score)
             waiting.append(item)
         elif require_source_health and source_health_state_by_id is None:
