@@ -64,3 +64,13 @@ Unit tests for each detector; integration and multi-timeframe alignment; strict 
 
 ### Current explicit limitations
 This v1 baseline implements validation, confirmed pivots, trendline candidates, horizontal pivot clustering, score completeness and initial breakout classification. It does not implement all drawing families, UI rendering, live feed, all-strategy call-site wiring, full multi-timeframe confluence, complete retest/failure lifecycle, broker execution, or production certification.
+
+
+## Follow-up hardening — volume provenance and malformed geometry
+
+- Volume-confirmed breakout classification now requires the candle's volume semantics and the supplied baseline semantics to match explicitly. Unknown, omitted or mismatched semantics cannot upgrade a momentum break to a volume-confirmed break.
+- Non-finite line equations and invalid volume baselines are rejected before classification.
+- Horizontal-zone clustering validates externally supplied pivot type, kind, indices, positive finite price and UTC timestamp before sorting or grouping.
+- Regression tests cover matching/missing/mismatched volume semantics and malformed line, baseline and pivot inputs.
+
+This strengthens the existing research primitive only. It does not implement a chart renderer, full Fibonacci/channel/order-block/volume-profile detector family, broker feed, or execution path. Missing tool families remain explicitly unavailable rather than being represented as completed detections.
