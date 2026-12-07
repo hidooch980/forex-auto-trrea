@@ -94,10 +94,16 @@ def assess_production_readiness(
     if cutoff is None:
         raise ReadinessEvidenceError("as_of_utc_must_be_timezone_aware")
 
-    rows = tuple(evidence)
+    try:
+        rows = tuple(evidence)
+    except TypeError as exc:
+        raise ReadinessEvidenceError("evidence_must_be_iterable") from exc
     if any(not isinstance(row, OperationalGateEvidence) for row in rows):
         raise ReadinessEvidenceError("evidence_rows_must_be_typed")
+
     gates = [row.gate for row in rows]
+    # Validate names before set/dict operations: malformed list/dict values
+    # must produce a stable domain error, never an incidental TypeError.
     if any(not isinstance(gate, str) or not gate.strip() for gate in gates):
         raise ReadinessEvidenceError("gate_name_must_be_nonempty_string")
     if len(gates) != len(set(gates)):
@@ -105,7 +111,13 @@ def assess_production_readiness(
 
     by_gate = {row.gate: row for row in rows}
     missing = tuple(gate for gate in REQUIRED_OPERATIONAL_GATES if gate not in by_gate)
-    invalid: list[tuple[str, tuple[str, ...]]] = []
+    # Unknown evidence is a hard blocker. Previously it was silently ignored
+    # because the validation loop only visited the required gate names.
+    invalid: list[tuple[str, tuple[str, ...]]] = [
+        (gate, ("unknown_gate",))
+        for gate in gates
+        if gate not in REQUIRED_OPERATIONAL_GATES
+    ]
     satisfied: list[str] = []
     for gate in REQUIRED_OPERATIONAL_GATES:
         row = by_gate.get(gate)
