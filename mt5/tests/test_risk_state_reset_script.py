@@ -17,6 +17,7 @@ class DrawdownLockResetScriptTests(unittest.TestCase):
         self.assertIn("fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN)", SCRIPT)
         self.assertIn("fields[2]!=(string)InpMagicNumber", SCRIPT)
         self.assertIn("fields[3]!=RiskScopeHash()", SCRIPT)
+        self.assertIn('fields[8]!="1"', SCRIPT)
         self.assertIn("RiskStateChecksum(payload)", SCRIPT)
 
     def test_preserves_peak_and_daily_lock_and_clears_only_dd_latch(self):
@@ -27,6 +28,8 @@ class DrawdownLockResetScriptTests(unittest.TestCase):
 
     def test_uses_exclusive_lock_and_atomic_snapshot_replacement(self):
         self.assertIn("FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON", SCRIPT)
+        self.assertIn("FileCopy(stateName,FILE_COMMON,backupName,FILE_COMMON)", SCRIPT)
+        self.assertIn("FileIsExist(backupName,FILE_COMMON)", SCRIPT)
         self.assertIn("FileFlush(out)", SCRIPT)
         self.assertIn("FileMove(tempName,FILE_COMMON,stateName,FILE_COMMON|FILE_REWRITE)", SCRIPT)
 
