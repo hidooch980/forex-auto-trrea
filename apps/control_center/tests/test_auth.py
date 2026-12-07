@@ -5,7 +5,7 @@ def test_bootstrap_admin_password_hash_and_session(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
     monkeypatch.setenv("ADMIN_USERNAME", "root_admin")
     monkeypatch.setenv("ADMIN_PASSWORD", "A-very-long-admin-password-2026")
-    auth.init_auth()
+    auth.init_auth(initialize=True)
 
     admin = auth.authenticate("root_admin", "A-very-long-admin-password-2026")
     assert admin is not None
@@ -27,7 +27,7 @@ def test_user_deactivation_revokes_sessions(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
     monkeypatch.delenv("ADMIN_USERNAME", raising=False)
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
-    auth.init_auth()
+    auth.init_auth(initialize=True)
 
     user = auth.add_user("viewer_test", "a-very-long-user-password", "viewer")
     token, _, _ = auth.create_session(user["id"])
@@ -42,7 +42,7 @@ def test_admin_cannot_deactivate_self_or_last_active_admin(tmp_path, monkeypatch
     monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
     monkeypatch.setenv("ADMIN_USERNAME", "root_admin")
     monkeypatch.setenv("ADMIN_PASSWORD", "A-very-long-admin-password-2026")
-    auth.init_auth()
+    auth.init_auth(initialize=True)
     admin = auth.authenticate("root_admin", "A-very-long-admin-password-2026")
 
     try:
@@ -61,7 +61,7 @@ def test_admin_cannot_deactivate_self_or_last_active_admin(tmp_path, monkeypatch
 
 def test_login_throttle_persists_and_expires(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
-    auth.init_auth()
+    auth.init_auth(initialize=True)
     identity = "127.0.0.1|trader"
     assert auth.login_is_blocked(identity, now=1000) == (False, 0)
     for _ in range(8):
@@ -74,9 +74,47 @@ def test_login_throttle_persists_and_expires(tmp_path, monkeypatch):
 
 def test_successful_login_clears_throttle_state(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
-    auth.init_auth()
+    auth.init_auth(initialize=True)
     identity = "127.0.0.1|trader"
     for index in range(7):
         auth.record_login_failure(identity, now=2000 + index)
     auth.clear_login_failures(identity)
     assert auth.login_is_blocked(identity, now=2008) == (False, 0)
+
+
+
+def test_missing_auth_database_after_restart_fails_without_recreation(tmp_path, monkeypatch):
+    monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
+    monkeypatch.delenv("ADMIN_USERNAME", raising=False)
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    auth.init_auth(initialize=True)
+    user = auth.add_user("restart_viewer", "a-very-long-user-password", "viewer")
+    assert user["active"] is True
+    auth.DB_PATH.unlink()
+    try:
+        auth.init_auth()
+        assert False, "missing auth database must fail closed"
+    except RuntimeError as exc:
+        assert "AUTH_DATABASE_MISSING_OR_UNAVAILABLE" in str(exc)
+    assert not auth.DB_PATH.exists()
+
+
+def test_empty_auth_database_is_rejected_without_schema_bootstrap(tmp_path, monkeypatch):
+    monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
+    auth.DB_PATH.write_bytes(b"")
+    try:
+        auth.init_auth()
+        assert False, "empty auth database must fail closed"
+    except RuntimeError as exc:
+        assert "AUTH_DATABASE_SCHEMA" in str(exc)
+    assert auth.DB_PATH.stat().st_size == 0
+
+
+def test_explicit_auth_bootstrap_refuses_existing_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
+    auth.init_auth(initialize=True)
+    try:
+        auth.init_auth(initialize=True)
+        assert False, "existing auth database must not be reinitialized"
+    except RuntimeError as exc:
+        assert "AUTH_DATABASE_ALREADY_EXISTS" in str(exc)

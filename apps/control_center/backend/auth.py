@@ -19,16 +19,54 @@ DB_PATH = Path(os.getenv("AUTH_DB_PATH", "data/auth.sqlite3"))
 SESSION_TTL_SECONDS = int(os.getenv("SESSION_TTL_SECONDS", "28800"))
 
 
-def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=10)
+def _connect(*, create: bool = False) -> sqlite3.Connection:
+    path = Path(DB_PATH).expanduser().resolve()
+    if create:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=10)
+    else:
+        if not path.is_file():
+            raise RuntimeError("AUTH_DATABASE_MISSING_OR_UNAVAILABLE")
+        conn = sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=10)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=10000")
     return conn
 
 
-def init_auth() -> None:
-    with _connect() as db:
-        db.execute("""
+def _verify_schema(db: sqlite3.Connection) -> None:
+    required = {
+        "users": {"id", "username", "password_hash", "salt", "role", "active", "created_at"},
+        "login_attempts": {"identity_hash", "attempts", "window_started", "blocked_until"},
+        "sessions": {"token_hash", "user_id", "csrf_token", "expires_at"},
+    }
+    try:
+        if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise RuntimeError("AUTH_DATABASE_INTEGRITY_FAILED")
+        tables = {row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()}
+        for table, columns in required.items():
+            if table not in tables:
+                raise RuntimeError("AUTH_DATABASE_SCHEMA_MISSING")
+            actual = {row[1] for row in db.execute(f"PRAGMA table_info({table})").fetchall()}
+            if not columns.issubset(actual):
+                raise RuntimeError("AUTH_DATABASE_SCHEMA_INVALID")
+    except sqlite3.Error as exc:
+        raise RuntimeError("AUTH_DATABASE_SCHEMA_INVALID") from exc
+
+
+def init_auth(*, initialize: bool = False) -> None:
+    path = Path(DB_PATH).expanduser().resolve()
+    if initialize:
+        if path.exists():
+            raise RuntimeError("AUTH_DATABASE_ALREADY_EXISTS_REFUSING_REINITIALIZE")
+        db = _connect(create=True)
+    else:
+        db = _connect()
+    with db:
+        if initialize:
+            db.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -55,6 +93,8 @@ def init_auth() -> None:
                 expires_at INTEGER NOT NULL
             )
         """)
+        else:
+            _verify_schema(db)
         db.execute("DELETE FROM sessions WHERE expires_at < ?", (int(time.time()),))
         # Bootstrap only when explicitly configured; never overwrite an existing user.
         username = os.getenv("ADMIN_USERNAME", "").strip()

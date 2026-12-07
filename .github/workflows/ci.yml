@@ -104,4 +104,6 @@ jobs:
         env:
           MGX_BOOTSTRAP_EMPTY_STORE: "true"
           MGX_JOURNAL_PATH: ${{ runner.temp }}/mgx-control-center-tests.sqlite3
+          AUTH_BOOTSTRAP_EMPTY_DB: "true"
+          AUTH_DB_PATH: ${{ runner.temp }}/mgx-control-center-auth.sqlite3
         run: PYTHONPATH=. python -m pytest -q tests

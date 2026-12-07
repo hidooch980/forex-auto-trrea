@@ -80,3 +80,8 @@ A successful batch write does not create a source-health observation, does not v
 
 
 Provider batch pagination uses the canonical Phase 3 journal sequence, including non-market events. The response includes `next_after_sequence` and exact `has_more` (determined by a one-event look-ahead); clients must advance using that cursor even when a page contains zero provider batches. Page limits are 1–999 so the journal can safely fetch the look-ahead event. This avoids skipped ranges or stalled readers in a mixed-event journal.
+
+
+## Authentication database lifecycle
+
+The authentication database is opened in read/write-existing mode during normal startup. A missing, empty, corrupt, or incomplete database is a startup error; it is never silently recreated. For a controlled first-time installation only, set `AUTH_BOOTSTRAP_EMPTY_DB=true` for one startup and provide `ADMIN_USERNAME` and `ADMIN_PASSWORD` (minimum 14 characters). Remove the bootstrap flag after the database is created. Keep `AUTH_DB_PATH` on durable local storage and back it up securely. CI uses an isolated temporary database and the explicit bootstrap flag.

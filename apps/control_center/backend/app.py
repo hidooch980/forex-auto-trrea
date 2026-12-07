@@ -33,7 +33,10 @@ from modules.risk_state_store import PersistentRiskLedger
 
 app = FastAPI(title="Forex AI Hybrid Scalper", version="5.2.0")
 cfg = AppConfig()
-auth.init_auth()
+if os.getenv("AUTH_BOOTSTRAP_EMPTY_DB", "").strip().lower() == "true" and not auth.DB_PATH.expanduser().exists():
+    auth.init_auth(initialize=True)
+else:
+    auth.init_auth()
 
 @app.middleware("http")
 async def apply_security_headers(request: Request, call_next):
