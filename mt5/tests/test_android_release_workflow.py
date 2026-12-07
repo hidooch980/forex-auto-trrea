@@ -8,6 +8,14 @@ WORKFLOW = (ROOT / ".github" / "workflows" / "android-apk.yml").read_text(encodi
 
 
 class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
+    def test_gradle_distribution_is_downloaded_over_tls_and_sha256_verified(self):
+        expected = "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab"
+        self.assertIn("GRADLE_SHA256: " + expected, WORKFLOW)
+        self.assertIn("https://services.gradle.org/distributions/gradle-8.9-bin.zip", WORKFLOW)
+        self.assertIn("sha256sum --check --status", WORKFLOW)
+        self.assertIn("--proto-redir '=https'", WORKFLOW)
+        self.assertNotIn("gradle/actions/setup-gradle@", WORKFLOW)
+
     def test_debug_job_is_read_only_and_release_job_is_environment_gated(self):
         self.assertIn("debug-apk:\n    permissions:\n      contents: read", WORKFLOW)
         self.assertIn("signed-release:\n    permissions:\n      contents: write", WORKFLOW)
