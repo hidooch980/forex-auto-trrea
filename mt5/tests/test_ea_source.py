@@ -50,7 +50,6 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("savedDailyLock=true", loader)
         self.assertIn("if(liveDay==savedDay)", loader)
         self.assertIn("savedDailyLock=true", loader)
-        self.assertIn("Unknown day + a latched lock", loader) if "Unknown day + a latched lock" in loader else None
         self.assertIn("if(ok && merged)", loader)
         self.assertIn("WriteRiskSnapshotUnlocked()", loader)
 
