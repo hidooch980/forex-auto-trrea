@@ -1221,6 +1221,7 @@ void UpdatePanel()
            "Daily lock: ",dailyLock ? "YES" : "NO"," | Magic: ",(string)InpMagicNumber,
            "\nReminder: test on demo; no profitability guarantee.");
    ObjectSetString(0,buttonToggle,OBJPROP_TEXT,
+                   !MGX_EXECUTION_BUILD_ENABLED ? "EXECUTION LOCKED" :
                    (stateHealthy && dailyStateHealthy && !sharedPaused &&
                     sharedDailyUnlocked && runtimeEnabled &&
                     InpStartEnabled && InpAllowNewEntries) ?
@@ -1265,7 +1266,7 @@ int OnInit()
    trade.SetTypeFillingBySymbol(_Symbol);
    runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries;
    LoadRiskState();
-   CreateButton(buttonToggle,runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES",14,clrDarkSlateGray);
+   CreateButton(buttonToggle,MGX_EXECUTION_BUILD_ENABLED ? (runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES") : "EXECUTION LOCKED",14,clrDarkSlateGray);
    CreateButton(buttonClose,"CLOSE MGX POSITIONS",46,clrFireBrick);
    UpdatePanel();
    Print("MGX EA initialized. New entries default to disabled unless explicitly enabled.");
