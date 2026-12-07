@@ -29,15 +29,15 @@ The snapshot is local terminal storage, not an independent external backup or an
 - Quote validity and spread are rechecked at the order-send boundary, not only earlier in the tick flow.
 - The cross-chart entry lock uses compare-and-swap and owner-checked release.
 - The original R baseline is associated with the exact deal's position identifier. Missing baselines are never reconstructed from a tightened stop; exit/partial-close deals cannot overwrite the missing-baseline sentinel.
-- Daily-loss lock and equity peak are persisted and synchronized across charts sharing the same account and Magic Number.
+- Daily-loss lock and equity peak are persisted in a local account/Magic/broker-scoped snapshot; terminal Global Variables are only a cache.
 - Order, modify and close events are logged locally; accepted broker retcodes are distinguished from confirmed fills/changes.
 - This is not a full connection to all MGX research engines. The EA's embedded signal remains a baseline strategy; MGX research modules remain separately governed until their typed data and review gates are connected and tested.
 
 ## Build and verification
 
-- Latest exact PR head: `8040220df6ed3f86630c5267a921d920ad3cda5c` (the latest source-code revision is unchanged from tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; later commits only updated documentation).
-- Exact latest-head GitHub checks passed: Python project checks #47777302721, MT5 source validation #47777302771, MGX Registry #47777302709 and MGX Broker Intelligence #47777302725; push Python checks #47777295918 also passed.
-- Source artifact is a ZIP, not a compiled EX5. The artifact digest for the identical EA source revision is `sha256:384fc4a895fb040be23e1d8b05c3bd2573aa4252bbb57a731dcb18ce83e0c658`.
+- Latest exact PR head: `03b89aa7da917868b36a99053c57ba7a8c59e412`.
+- Exact-head GitHub checks passed: Python PR #47783559640, Python push #47783551290, MT5 source validation #47783559667 (81 tests), MGX Registry #47783559746 and MGX Broker Intelligence #47783559759.
+- Source artifact is a ZIP, not a compiled EX5. Exact-head artifact digest: `sha256:001405ba3d9802b11307392a5613478a99abd09c95c179f014adf5f711f7023e`.
 - Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts by default, requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output, then writes SHA-256 manifests.
 - The helper has not been run here. MetaEditor is a Windows desktop application; MQL5 compile, Strategy Tester and demo-terminal verification remain mandatory before any release.
 
