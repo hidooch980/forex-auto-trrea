@@ -18,6 +18,8 @@ def packet(**changes):
         prop_compliance_disposition="NOT_APPLICABLE",
         adversarial_review_complete=True, material_conflict=False,
         critical_audit_flags=(),
+        strategy_validation_hash="b"*64,
+        pre_trade_council_hash="c"*64,
     )
     values.update(changes)
     return ResearchPacket(**values)
@@ -54,6 +56,26 @@ class FinancialIntelligenceArchitectureTests(unittest.TestCase):
         result=evaluate_research_gate(packet(dataset_hash="not-a-sha256"))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("dataset_hash_must_be_sha256",result.reasons)
+
+    def test_missing_strategy_validation_hash_fails_closed(self):
+        result=evaluate_research_gate(packet(strategy_validation_hash=None))
+        self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("strategy_validation_hash_missing_or_invalid",result.reasons)
+
+    def test_malformed_strategy_validation_hash_fails_closed(self):
+        result=evaluate_research_gate(packet(strategy_validation_hash="not-a-hash"))
+        self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("strategy_validation_hash_missing_or_invalid",result.reasons)
+
+    def test_missing_pre_trade_council_hash_fails_closed(self):
+        result=evaluate_research_gate(packet(pre_trade_council_hash=None))
+        self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("pre_trade_council_hash_missing_or_invalid",result.reasons)
+
+    def test_malformed_pre_trade_council_hash_fails_closed(self):
+        result=evaluate_research_gate(packet(pre_trade_council_hash="xyz"))
+        self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("pre_trade_council_hash_missing_or_invalid",result.reasons)
 
     def test_bad_quality_fails_closed(self):
         result=evaluate_research_gate(packet(data_quality="QUARANTINED"))
