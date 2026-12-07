@@ -57,7 +57,7 @@ def analyze_news(articles, now=None, max_age_hours=24):
         raise ValueError("max_age_hours_must_be_positive_finite_number")
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None or now.utcoffset() is None:
-        raise ValueError("now_must_be_timezone_aware")
+        raise ValueError("now must be timezone-aware")
     now = now.astimezone(timezone.utc)
     totals, weights = {}, {}
     used = stale = 0
