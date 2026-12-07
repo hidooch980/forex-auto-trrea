@@ -259,7 +259,17 @@ def detect_horizontal_zones(pivots: Iterable[PivotPoint], *, symbol: str,
 
 
 def score_geometry_line(evidence: ScoreEvidence) -> tuple[float | None, str, tuple[str, ...]]:
-    """Weighted 100-point score; missing dimensions are not silently zeroed."""
+    """Weighted 100-point score; malformed inputs fail closed and missing dimensions stay explicit."""
+    if not isinstance(evidence, ScoreEvidence):
+        raise GeometryError("evidence_must_be_score_evidence")
+
+    # Validate penalties before the missing-evidence return. Invalid caller input
+    # must never be hidden merely because another score dimension is absent.
+    penalties = evidence.penalties
+    if (isinstance(penalties, bool) or not isinstance(penalties, (int, float))
+            or not math.isfinite(penalties) or not 0 <= penalties <= 100):
+        raise GeometryError("invalid_penalties")
+
     weights = (("valid_touches", 15), ("freshness", 10), ("reaction_strength", 15),
                ("mtf_confirmation", 15), ("liquidity_confluence", 15),
                ("volume_confirmation", 10), ("structure_confirmation", 10),
@@ -270,14 +280,13 @@ def score_geometry_line(evidence: ScoreEvidence) -> tuple[float | None, str, tup
         if value is None:
             missing.append(name)
             continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or not 0 <= value <= 1):
             raise GeometryError(f"invalid_score_component:{name}")
         total += weight * float(value)
     if missing:
         return None, "INSUFFICIENT_DATA", tuple(missing)
-    if isinstance(evidence.penalties, bool) or not math.isfinite(evidence.penalties) or not 0 <= evidence.penalties <= 100:
-        raise GeometryError("invalid_penalties")
-    return round(max(0.0, total-evidence.penalties), 2), "SCORED", ()
+    return round(max(0.0, total-float(penalties)), 2), "SCORED", ()
 
 
 def classify_line_break(line: GeometryLine, candles: Iterable[GeometryCandle], *,
