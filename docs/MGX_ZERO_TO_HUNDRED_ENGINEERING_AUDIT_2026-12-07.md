@@ -125,3 +125,36 @@ Stage A reaching 100% must never be reported as Stage B completion, production r
 ### Progress reporting rule
 
 Report progress separately for Stage A offline core, Stage B operational readiness, mainline integration and any open PR branch. A documentation-only change does not increase implementation completion. Passing GitHub CI does not substitute for MetaEditor, terminal, broker-demo or production evidence.
+
+
+## Re-audit addendum — MT5 risk and collector hardening (2026-12-07)
+
+### PR77 exact-head evidence
+
+- PR77 latest tested code/test head: `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; PR remains Draft and unmerged.
+- Exact-head GitHub checks passed: Python project checks #47776580883, MT5 source validation #47776581181, MGX Registry #47776581169 and MGX Broker Intelligence #47776580864.
+- Source artifact from the identical EA source revision (code commit `3691c4bc99b9115be1416f34d94aae44f143b794`) has SHA-256 `384fc4a895fb040be23e1d8b05c3bd2573aa4252bbb57a731dcb18ce83e0c658`; this is a source ZIP, not an EX5.
+- PR77 remains unmerged. The current source changes are not MetaEditor-compiled or terminal-tested.
+
+### Additional source defects found and addressed
+
+1. Initial risk baseline is bound to the exact deal's `DEAL_POSITION_ID`; latest-position guessing was removed.
+2. Missing-risk sentinel is preserved. Exit/partial-close deals cannot reconstruct R from a potentially tightened current stop.
+3. Daily risk lock is persisted in terminal Global Variables and synchronized across charts sharing account and Magic Number.
+4. Shared equity peak is synchronized monotonically across those chart instances.
+5. Quote validity and spread are rechecked at the order-send boundary, after earlier signal-stage checks.
+6. Collector receive time is serialized as ISO-8601 UTC to match the Python importer contract.
+7. Collector validates the existing CSV header before append and refuses incompatible legacy headers rather than silently shifting columns.
+8. Regression tests cover the added guards and schema/timestamp contracts.
+
+### Remaining limitations
+
+- GitHub CI source checks do not compile MQL5. MetaEditor, Strategy Tester and broker demo forward tests remain unavailable and required.
+- The EA remains a baseline EMA/RSI/ATR strategy and local risk manager, not a fully connected runtime adapter for every MGX research engine.
+- Market Watch symbols other than the chart symbol are timer-sampled; this is not a complete tick tape.
+- Live data provider, scheduler, broker account integration, external backup/hash anchor, identity/MFA, operational Control Center and independent production review remain deferred Stage B infrastructure.
+- Live order execution remains disabled by default; PR77 has not been merged or promoted.
+
+### Completion accounting
+
+The passing checks increase confidence in the exact source revision but do not close external validation gates or establish 100% offline-core completion. Stage A must still include full engine inventory, typed integration paths, source-level implementation status, fail-closed behavior, regression/integration coverage and documented ownership. Stage B remains separate.
