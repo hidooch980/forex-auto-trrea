@@ -88,6 +88,11 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("return(gvPrefix+RiskScopeHash()+\"_\"+suffix);", EA)
         self.assertIn("return(gvPrefix+RiskScopeHash()+\"_R_\"+(string)identifier);", EA)
 
+    def test_symbol_state_keys_stay_below_terminal_global_variable_name_limit(self):
+        self.assertIn("string SymbolStateHash()", EA)
+        self.assertIn("RiskScopeHash()+\"_S\"+SymbolStateHash()+\"_\"+suffix", EA)
+        self.assertIn("63-char limit", EA)
+
     def test_broker_mismatch_cannot_load_another_brokers_snapshot(self):
         self.assertIn("RiskScopeHash()+\".csv\"", EA)
         self.assertIn("fields[3]!=RiskScopeHash()", EA)
