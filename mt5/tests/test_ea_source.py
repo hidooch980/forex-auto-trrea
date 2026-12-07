@@ -79,6 +79,13 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertNotIn("GlobalVariableGet(riskKey)<=0.0", transaction)
         self.assertIn("GlobalVariableSet(riskKey,-1.0)", transaction)
 
+    def test_exit_deals_never_reconstruct_initial_risk_from_current_stop(self):
+        start = EA.index("void OnTradeTransaction(")
+        end = EA.index("void OnChartEvent(", start)
+        transaction = EA[start:end]
+        self.assertIn("entryType==DEAL_ENTRY_IN || entryType==DEAL_ENTRY_INOUT", transaction)
+        self.assertIn("Exit/partial-close deals must never reconstruct R", transaction)
+
     def test_duplicate_bar_intent_and_cross_chart_mutex(self):
         for token in (
             'DUPLICATE_SUPPRESSED',
