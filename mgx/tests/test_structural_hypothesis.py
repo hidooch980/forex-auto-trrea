@@ -146,8 +146,8 @@ class StructuralHypothesisTests(unittest.TestCase):
         records = tuple(DataRecord(
             record_id=f"persisted-{i}", source_id="source-reviewed-1", source_version="r1",
             symbol="EURUSD", asset_class="FX", category="ohlc_candles",
-            event_time_utc=timestamps[i], receive_time_utc="2026-01-01T01:00:00Z",
-            processing_time_utc="2026-01-01T01:00:01Z", timezone_name="UTC",
+            event_time_utc=timestamps[i], receive_time_utc="2026-01-01T00:07:00Z",
+            processing_time_utc="2026-01-01T00:07:00Z", timezone_name="UTC",
             value=dict(zip(("open","high","low","close"), values[i])), unit="OHLC",
             quality_status=DataStatus.VALID, confidence_metadata={"timeframe":"M5"},
             version="1", market_scope="SPOT", rights_basis="LICENSED"
