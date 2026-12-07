@@ -356,8 +356,9 @@ bool SessionAllowed()
 bool SpreadAllowed()
   {
    MqlTick tick;
-   if(!SymbolInfoTick(_Symbol,tick) || tick.ask<=0.0 || tick.bid<=0.0)
-      return(false);
+   if(!SymbolInfoTick(_Symbol,tick) || tick.ask<=0.0 || tick.bid<=0.0 ||
+      tick.ask<tick.bid)
+      return(false); // Missing, invalid or crossed quotes fail closed.
    double spread=(tick.ask-tick.bid)/_Point;
    return(spread<=InpMaxSpreadPoints);
   }
