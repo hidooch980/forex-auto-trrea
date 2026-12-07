@@ -1,5 +1,8 @@
 from types import SimpleNamespace
+import inspect
 import secrets
+
+from fastapi.routing import APIRoute
 
 from backend import app as app_module
 from backend import auth
@@ -17,6 +20,26 @@ def make_user(role):
     user = auth.add_user("test_" + role + "_" + secrets.token_hex(4), "a-long-test-password-2026", role)
     token, csrf, _ = auth.create_session(user["id"])
     return make_request(token, csrf), csrf
+
+
+def test_every_api_route_has_an_explicit_authentication_boundary():
+    public_api_allowlist = {"/api/health", "/api/auth/login"}
+    unguarded = []
+    for route in app_module.app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        if not route.path.startswith("/api/"):
+            continue
+        if route.path in public_api_allowlist:
+            continue
+        try:
+            source = inspect.getsource(route.endpoint)
+        except (OSError, TypeError):
+            unguarded.append(route.path)
+            continue
+        if "require_role(" not in source and "current_session(" not in source:
+            unguarded.append(route.path)
+    assert unguarded == []
 
 
 def test_unauthenticated_api_request_is_rejected():
