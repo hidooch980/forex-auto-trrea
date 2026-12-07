@@ -628,6 +628,9 @@ def scan_opportunities(
     material_conflicts: Iterable[str] = (),
     max_age_seconds: int = 300, high_quality_threshold: float = 80.0,
     developing_threshold: float = 65.0, limit: int = 10,
+    session_open_by_opportunity: Mapping[str, bool] | None = None,
+    source_health_state_by_id: Mapping[str, str] | None = None,
+    require_source_health: bool = True,
 ) -> OpportunityScanReport:
     """Rank evidence-backed candidates without producing execution instructions."""
     now = _utc(now_utc, "now_utc")
@@ -642,6 +645,24 @@ def scan_opportunities(
         raise MIEDSError("developing_threshold_cannot_exceed_high_quality_threshold")
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise MIEDSError("limit_must_be_positive_integer")
+    if session_open_by_opportunity is not None:
+        if not isinstance(session_open_by_opportunity, Mapping):
+            raise MIEDSError("session_status_must_be_mapping")
+        for opportunity_id, is_open in session_open_by_opportunity.items():
+            if not isinstance(opportunity_id, str) or not opportunity_id.strip():
+                raise MIEDSError("session_status_opportunity_id_required")
+            if not isinstance(is_open, bool):
+                raise MIEDSError("session_status_value_must_be_boolean")
+    if not isinstance(require_source_health, bool):
+        raise MIEDSError("require_source_health_must_be_boolean")
+    if source_health_state_by_id is not None:
+        if not isinstance(source_health_state_by_id, Mapping):
+            raise MIEDSError("source_health_state_must_be_mapping")
+        for source_id, state in source_health_state_by_id.items():
+            if not isinstance(source_id, str) or not source_id.strip():
+                raise MIEDSError("source_health_source_id_required")
+            if not isinstance(state, str) or not state.strip():
+                raise MIEDSError("source_health_state_must_be_nonempty_string")
     conflicts = set(material_conflicts)
     seen = set()
     ranked = []
@@ -660,6 +681,15 @@ def scan_opportunities(
         as_of = _utc(opportunity.as_of_utc, "opportunity_as_of_utc")
         score = opportunity.score.score
         item = None
+        evidence_source_ids: set[str] = set()
+        if require_source_health or source_health_state_by_id is not None:
+            for evidence in opportunity.supporting_evidence + opportunity.contradictory_evidence:
+                if not isinstance(evidence, Evidence):
+                    raise MIEDSError("source_health_gate_requires_typed_evidence")
+                for source_id in evidence.source_ids:
+                    if not isinstance(source_id, str) or not source_id.strip():
+                        raise MIEDSError("source_health_evidence_source_id_required")
+                    evidence_source_ids.add(source_id)
         if as_of > now:
             item = OpportunityScanItem(oid, "REJECTED", "future_opportunity_snapshot", score)
             rejected.append(item)
@@ -683,6 +713,27 @@ def scan_opportunities(
             waiting.append(item)
         elif opportunity.risk_gate not in {"APPROVED", "APPROVED_WITH_LIMITS"} or opportunity.prop_gate not in {"APPROVED", "APPROVED_WITH_LIMITS", "NOT_APPLICABLE"}:
             item = OpportunityScanItem(oid, "WAIT", "risk_or_prop_review_pending", score)
+            waiting.append(item)
+        elif require_source_health and source_health_state_by_id is None:
+            item = OpportunityScanItem(oid, "WAIT", "source_health_snapshot_missing", score)
+            waiting.append(item)
+        elif source_health_state_by_id is not None and not evidence_source_ids:
+            item = OpportunityScanItem(oid, "WAIT", "source_health_evidence_missing", score)
+            waiting.append(item)
+        elif source_health_state_by_id is not None and evidence_source_ids.difference(source_health_state_by_id):
+            item = OpportunityScanItem(oid, "WAIT", "source_health_status_missing", score)
+            waiting.append(item)
+        elif source_health_state_by_id is not None and any(
+            source_health_state_by_id[source_id] != "RECENT_SUCCESS_REPORTED"
+            for source_id in evidence_source_ids
+        ):
+            item = OpportunityScanItem(oid, "WAIT", "source_health_not_eligible", score)
+            waiting.append(item)
+        elif session_open_by_opportunity is not None and oid not in session_open_by_opportunity:
+            item = OpportunityScanItem(oid, "WAIT", "session_status_missing", score)
+            waiting.append(item)
+        elif session_open_by_opportunity is not None and session_open_by_opportunity[oid] is False:
+            item = OpportunityScanItem(oid, "WAIT", "outside_configured_trading_session", score)
             waiting.append(item)
         elif oid in conflicts:
             item = OpportunityScanItem(oid, "WAIT", "material_evidence_conflict", score)

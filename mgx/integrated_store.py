@@ -1,0 +1,1078 @@
+"""Single-file local composition for Phase 3 and persistent source-health journals.
+
+Both append-only journals share one SQLite database file and can therefore be
+snapshotted and restored as one consistent backup set. This remains offline
+storage, not authenticated identity or production-grade external immutability.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import tempfile
+
+from mgx.phase3_runtime import Phase3Journal, Phase3StoreError
+from mgx.source_health import PersistentSourceRegistry, SourceHealthError
+
+
+@dataclass(frozen=True)
+class ProviderIngestResult:
+    validation: object
+    persisted: bool
+    event: object | None
+
+
+class IntegratedStoreError(ValueError):
+    """Invalid integrated journal or backup state."""
+
+
+@dataclass(frozen=True)
+class IntegratedBackupReport:
+    path: str
+    phase3_event_count: int
+    phase3_head_hash: str
+    source_event_count: int
+    source_head_hash: str
+    both_chains_valid: bool
+
+
+@dataclass(frozen=True)
+class PersistedResearchRankingResult:
+    report: object
+    event: object
+    source_revisions: tuple[tuple[str, int], ...]
+    source_health_states: tuple[tuple[str, str], ...]
+
+
+class MGXIntegratedStore:
+    """Place Phase 3 and source-health append-only journals in one SQLite file."""
+
+    def __init__(self, path: str | Path):
+        self.path = str(path)
+        if self.path == ":memory:":
+            raise IntegratedStoreError("file_backed_integrated_store_required")
+        self.phase3 = Phase3Journal(path)
+        self.sources = PersistentSourceRegistry(path)
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed")
+
+    def verify(self) -> bool:
+        return self.phase3.verify() and self.sources.verify()
+
+    def gfimac_snapshot(self, *, as_of_utc: str):
+        """Return source contracts and health states from one verified point-in-time snapshot."""
+        return self.sources.gfimac_snapshot(as_of_utc=as_of_utc)
+
+    def fuse_evidence(self, records, *, as_of_utc: str, **options):
+        """Run GFIMAC fusion with the registry and health map from one snapshot.
+
+        Snapshot inputs are owned by this store and cannot be overridden by
+        caller-supplied registries or health maps.
+        """
+        forbidden = {"source_registry", "source_health_by_id", "require_source_health"}
+        if forbidden.intersection(options):
+            raise IntegratedStoreError("gfimac_snapshot_inputs_are_store_managed")
+        from mgx.gfimac import fuse_evidence
+
+        registry, health = self.gfimac_snapshot(as_of_utc=as_of_utc)
+        return fuse_evidence(
+            records, as_of_utc=as_of_utc, source_registry=registry,
+            source_health_by_id=health, require_source_health=True, **options,
+        )
+
+    def scan_opportunities(self, opportunities, *, now_utc: str, **options):
+        """Run MIEDS with the source-health map from one verified point-in-time snapshot."""
+        forbidden = {"source_health_state_by_id", "require_source_health"}
+        if forbidden.intersection(options):
+            raise IntegratedStoreError("mieds_source_health_inputs_are_store_managed")
+        from mgx.mieds import scan_opportunities
+
+        _, health = self.gfimac_snapshot(as_of_utc=now_utc)
+        return scan_opportunities(
+            opportunities, now_utc=now_utc, source_health_state_by_id=health,
+            require_source_health=True, **options,
+        )
+
+    def gfimac_snapshot_details(self, *, as_of_utc: str):
+        """Return one atomic source contract, health and revision snapshot."""
+        return self.sources.gfimac_snapshot_details(as_of_utc=as_of_utc)
+
+    def evaluate_research_pipeline(
+        self, opportunities, *, now_utc: str, trigger_confirmations,
+        fusion_by_opportunity_id, research_packets_by_opportunity_id,
+        strategy_validation_reports=None, pre_trade_council_envelopes=None,
+        **scan_options,
+    ):
+        """Run store-gated discovery with mandatory typed strategy and council reviews."""
+        from collections.abc import Mapping
+        from mgx.research_pipeline import evaluate_research_pipeline
+
+        if strategy_validation_reports is None:
+            strategy_validation_reports = {}
+        if pre_trade_council_envelopes is None:
+            pre_trade_council_envelopes = {}
+        if not isinstance(strategy_validation_reports, Mapping):
+            raise IntegratedStoreError("strategy_validation_reports_must_be_mapping")
+        if not isinstance(pre_trade_council_envelopes, Mapping):
+            raise IntegratedStoreError("pre_trade_council_envelopes_must_be_mapping")
+
+        rows = tuple(opportunities)
+        scan_report = self.scan_opportunities(
+            rows, now_utc=now_utc,
+            trigger_confirmations=trigger_confirmations,
+            **scan_options,
+        )
+        return evaluate_research_pipeline(
+            scan_report, rows,
+            fusion_by_opportunity_id=fusion_by_opportunity_id,
+            research_packets_by_opportunity_id=research_packets_by_opportunity_id,
+            strategy_validation_reports=strategy_validation_reports,
+            require_strategy_validation=True,
+            pre_trade_council_envelopes=pre_trade_council_envelopes,
+            require_pre_trade_council=True,
+        )
+
+    def persist_research_pipeline_report(
+        self, report, *, actor_ref: str, recorded_at_utc: str,
+        event_id: str, idempotency_key: str, ranking_event_id: str | None = None,
+    ):
+        """Append one idempotent audit event for a non-executing research gate report.
+
+        Caller attribution is not authenticated identity. READY_FOR_HUMAN_REVIEW
+        entries must carry verified strategy and council reports; blocked entries
+        may be recorded without them so fail-closed outcomes remain auditable.
+        """
+        from mgx.financial_intelligence_architecture import (
+            ResearchDisposition, assert_no_execution_authority,
+        )
+        from mgx.research_pipeline import ResearchPipelineReport
+        from mgx.strategy_validation import (
+            StrategyValidationReport, ValidationDisposition,
+            assert_no_execution_authority as assert_no_strategy_execution_authority,
+            verify_strategy_validation_report,
+        )
+        from mgx.pre_trade_council import (
+            PreTradeCouncilEnvelope, CouncilStatus,
+            verify_pre_trade_council_envelope,
+        )
+
+        if not isinstance(report, ResearchPipelineReport):
+            raise IntegratedStoreError("research_pipeline_report_required")
+        if report.human_approval_required is not True or report.execution_allowed is not False:
+            raise IntegratedStoreError("research_pipeline_report_execution_authority_invalid")
+        if not isinstance(report.evaluations, tuple):
+            raise IntegratedStoreError("research_pipeline_evaluations_must_be_tuple")
+
+        evaluations = []
+        for item in report.evaluations:
+            assert_no_execution_authority(item.gate_result)
+            strategy = item.strategy_validation
+            council = item.pre_trade_council
+            if strategy is not None:
+                if not isinstance(strategy, StrategyValidationReport):
+                    raise IntegratedStoreError("strategy_validation_report_type_invalid")
+                assert_no_strategy_execution_authority(strategy)
+                if not verify_strategy_validation_report(strategy):
+                    raise IntegratedStoreError("strategy_validation_report_integrity_invalid")
+            if council is not None:
+                if not isinstance(council, PreTradeCouncilEnvelope):
+                    raise IntegratedStoreError("pre_trade_council_envelope_type_invalid")
+                if not verify_pre_trade_council_envelope(council):
+                    raise IntegratedStoreError("pre_trade_council_envelope_integrity_invalid")
+
+            if item.gate_result.disposition is ResearchDisposition.READY_FOR_HUMAN_REVIEW:
+                if (strategy is not None
+                        and strategy.disposition is not ValidationDisposition.PASS_FOR_HUMAN_REVIEW):
+                    raise IntegratedStoreError("ready_research_strategy_validation_not_passed")
+                if strategy is None or council is None:
+                    raise IntegratedStoreError("ready_research_requires_strategy_and_council_reports")
+                if (council.proposal.proposal_id != item.opportunity_id
+                        or strategy.instrument_id != council.proposal.instrument_id
+                        or strategy.as_of_utc != council.proposal.as_of_utc
+                        or council.result.status is not CouncilStatus.READY_FOR_HUMAN_REVIEW):
+                    raise IntegratedStoreError("ready_research_report_identity_mismatch")
+
+            account = item.account_risk
+            evaluations.append({
+                "opportunity_id": item.opportunity_id,
+                "scan_disposition": item.scan_disposition,
+                "research_disposition": item.gate_result.disposition.value,
+                "reasons": list(item.gate_result.reasons),
+                "human_approval_required": item.gate_result.human_approval_required,
+                "execution_allowed": item.gate_result.execution_allowed,
+                "strategy_validation": ({
+                    "report_hash": strategy.report_hash,
+                    "strategy_id": strategy.strategy_id,
+                    "instrument_id": strategy.instrument_id,
+                    "as_of_utc": strategy.as_of_utc,
+                    "disposition": strategy.disposition.value,
+                    "dataset_manifest_hash": strategy.dataset_manifest_hash,
+                    "dataset_ids": list(strategy.dataset_ids),
+                    "source_ids": list(strategy.source_ids),
+                    "evidence_ids": list(strategy.evidence_ids),
+                } if strategy is not None else None),
+                "pre_trade_council": ({
+                    "report_hash": council.report_hash,
+                    "proposal_id": council.proposal.proposal_id,
+                    "instrument_id": council.proposal.instrument_id,
+                    "side": council.proposal.side.value,
+                    "timeframe": council.proposal.timeframe,
+                    "as_of_utc": council.proposal.as_of_utc,
+                    "dataset_hash": council.proposal.dataset_hash,
+                    "source_ids": list(council.proposal.source_ids),
+                    "evidence_ids": list(council.proposal.evidence_ids),
+                    "status": council.result.status.value,
+                } if council is not None else None),
+                "account_risk": ({
+                    "account_id": account.account_id,
+                    "dataset_hash": account.dataset_hash,
+                    "source_ids": list(account.source_ids),
+                    "evidence_ids": list(account.evidence_ids),
+                    "guard_status": account.guard.compliance_status if account.guard else None,
+                    "guard_blockers": list(account.guard.blockers) if account.guard else [],
+                    "permission_status": (
+                        account.permission_decision.status.value
+                        if account.permission_decision else None
+                    ),
+                } if account is not None else None),
+            })
+
+        has_ready_decision = any(
+            item.gate_result.disposition is ResearchDisposition.READY_FOR_HUMAN_REVIEW
+            for item in report.evaluations
+        )
+        if ranking_event_id is None and has_ready_decision:
+            raise IntegratedStoreError("ready_research_requires_ranking_event_reference")
+        ranking_reference = (
+            self._resolve_research_ranking_reference(ranking_event_id, evaluations)
+            if ranking_event_id is not None else None
+        )
+        payload = {
+            "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
+            "evaluation_count": len(evaluations),
+            "human_approval_required": True,
+            "execution_allowed": False,
+            "ranking_reference": ranking_reference,
+            "evaluations": evaluations,
+        }
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed")
+        event = self.phase3.append(
+            event_id=event_id, event_type="research_gate_decision",
+            subject_id=event_id, actor_ref=actor_ref,
+            recorded_at_utc=recorded_at_utc,
+            idempotency_key=idempotency_key, payload=payload,
+        )
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed_after_append")
+        return event
+
+    def evaluate_account_research_pipeline(
+        self, opportunities, *, now_utc: str, trigger_confirmations,
+        fusion_by_opportunity_id, research_packets_by_opportunity_id,
+        account_risk_contexts, strategy_validation_reports,
+        pre_trade_council_envelopes, **scan_options,
+    ):
+        """Run the full research path with mandatory Account Survival context.
+
+        Every MIEDS human-review candidate must have a fresh, provenance-bound
+        account snapshot and verified applicable rule contract. Account vetoes
+        precede the financial research disposition. No pre-trade proposal or
+        order is constructed and execution authority remains disabled.
+        """
+        from dataclasses import replace
+        from collections.abc import Mapping
+        from mgx.account_survival import AccountType, PropRuleSet
+        from mgx.gfimac import GFIMACError, SourceStatus
+        from mgx.research_pipeline import AccountRiskContext, evaluate_research_pipeline
+
+        if not isinstance(account_risk_contexts, Mapping):
+            raise IntegratedStoreError("account_risk_contexts_must_be_mapping")
+        registry, health, revisions = self.gfimac_snapshot_details(as_of_utc=now_utc)
+        verified_contexts = {}
+        for opportunity_id, context in account_risk_contexts.items():
+            if not isinstance(context, AccountRiskContext):
+                verified_contexts[opportunity_id] = context
+                continue
+            try:
+                context.validate()
+            except (TypeError, ValueError):
+                verified_contexts[opportunity_id] = context
+                continue
+
+            source_revisions = []
+            source_health_states = []
+            source_failures = []
+            for source_id in context.source_ids:
+                try:
+                    source = registry.get(source_id)
+                except GFIMACError:
+                    source_health_states.append((source_id, "SOURCE_NOT_REGISTERED"))
+                    source_failures.append("account_source_not_registered:" + source_id)
+                    continue
+                revision = revisions.get(source_id)
+                state = health.get(source_id, "SOURCE_HEALTH_MISSING")
+                if revision is not None:
+                    source_revisions.append((source_id, revision))
+                source_health_states.append((source_id, state))
+                if source.status is not SourceStatus.REVIEWED:
+                    source_failures.append("account_source_not_reviewed:" + source_id)
+                if "account_snapshot" not in source.data_categories:
+                    source_failures.append("account_snapshot_category_missing:" + source_id)
+                if context.profile.account_id not in source.coverage:
+                    source_failures.append("account_source_scope_mismatch:" + source_id)
+                if state != "RECENT_SUCCESS_REPORTED":
+                    source_failures.append("account_source_health_not_recent_success:" + source_id)
+
+            rules_source_revisions = []
+            rules_source_health_states = []
+            rules_source_failures = []
+            if context.profile.account_type is AccountType.PROP:
+                if not isinstance(context.rules, PropRuleSet):
+                    rules_source_failures.append("prop_ruleset_missing_or_unverified")
+                elif not context.rules_source_ids:
+                    rules_source_failures.append("prop_rules_source_ids_missing")
+                for rules_source_id in context.rules_source_ids:
+                    try:
+                        rules_source = registry.get(rules_source_id)
+                    except GFIMACError:
+                        rules_source_health_states.append((rules_source_id, "SOURCE_NOT_REGISTERED"))
+                        rules_source_failures.append("prop_rules_source_not_registered:" + rules_source_id)
+                        continue
+                    rules_revision = revisions.get(rules_source_id)
+                    rules_state = health.get(rules_source_id, "SOURCE_HEALTH_MISSING")
+                    if rules_revision is not None:
+                        rules_source_revisions.append((rules_source_id, rules_revision))
+                    rules_source_health_states.append((rules_source_id, rules_state))
+                    if rules_source.status is not SourceStatus.REVIEWED:
+                        rules_source_failures.append("prop_rules_source_not_reviewed:" + rules_source_id)
+                    if "prop_rules" not in rules_source.data_categories:
+                        rules_source_failures.append("prop_rules_category_missing:" + rules_source_id)
+                    if isinstance(context.rules, PropRuleSet):
+                        covered = {value.casefold() for value in rules_source.coverage}
+                        if context.rules.firm.casefold() not in covered:
+                            rules_source_failures.append("prop_rules_firm_scope_mismatch:" + rules_source_id)
+                        if rules_source.official_url != context.rules.official_source_url:
+                            rules_source_failures.append("prop_rules_official_url_mismatch:" + rules_source_id)
+                        if rules_source.reviewed_at_utc != context.rules.retrieved_at_utc:
+                            rules_source_failures.append("prop_rules_review_timestamp_mismatch:" + rules_source_id)
+                    if rules_state != "RECENT_SUCCESS_REPORTED":
+                        rules_source_failures.append("prop_rules_source_health_not_recent_success:" + rules_source_id)
+
+            verified_contexts[opportunity_id] = replace(
+                context,
+                source_revisions=tuple(source_revisions),
+                source_health_states=tuple(source_health_states),
+                source_validation_reasons=tuple(sorted(set(source_failures))),
+                rules_source_revisions=tuple(rules_source_revisions),
+                rules_source_health_states=tuple(rules_source_health_states),
+                rules_source_validation_reasons=tuple(sorted(set(rules_source_failures))),
+            )
+
+        rows = tuple(opportunities)
+        scan_report = self.scan_opportunities(
+            rows, now_utc=now_utc,
+            trigger_confirmations=trigger_confirmations,
+            **scan_options,
+        )
+        return evaluate_research_pipeline(
+            scan_report, rows,
+            fusion_by_opportunity_id=fusion_by_opportunity_id,
+            research_packets_by_opportunity_id=research_packets_by_opportunity_id,
+            account_risk_contexts=verified_contexts,
+            require_account_context=True,
+            require_trade_permission=True,
+            require_rule_source_validation=True,
+            strategy_validation_reports=strategy_validation_reports,
+            require_strategy_validation=True,
+            pre_trade_council_envelopes=pre_trade_council_envelopes,
+            require_pre_trade_council=True,
+        )
+
+    def persist_account_research_report(
+        self, report, *, actor_ref: str, recorded_at_utc: str,
+        event_id: str, idempotency_key: str,
+    ):
+        """Append one immutable account-aware research decision report.
+
+        This records caller-supplied attribution and evidence provenance; it
+        does not authenticate actor_ref or independently verify account data.
+        One report is one atomic Phase 3 journal event.
+        """
+        from mgx.financial_intelligence_architecture import assert_no_execution_authority
+        from mgx.research_pipeline import ResearchPipelineReport
+        from mgx.strategy_validation import (
+            StrategyValidationReport,
+            assert_no_execution_authority as assert_no_strategy_execution_authority,
+            verify_strategy_validation_report,
+        )
+        from mgx.pre_trade_council import (
+            PreTradeCouncilEnvelope, verify_pre_trade_council_envelope,
+        )
+
+        if not isinstance(report, ResearchPipelineReport):
+            raise IntegratedStoreError("account_research_report_required")
+        if report.human_approval_required is not True or report.execution_allowed is not False:
+            raise IntegratedStoreError("account_research_report_execution_authority_invalid")
+
+        evaluations = []
+        for item in report.evaluations:
+            assert_no_execution_authority(item.gate_result)
+            account = item.account_risk
+            if account is None:
+                raise IntegratedStoreError("account_risk_evaluation_required_for_persistence")
+            if not isinstance(item.strategy_validation, StrategyValidationReport):
+                raise IntegratedStoreError("strategy_validation_report_required_for_persistence")
+            assert_no_strategy_execution_authority(item.strategy_validation)
+            if not verify_strategy_validation_report(item.strategy_validation):
+                raise IntegratedStoreError("strategy_validation_report_integrity_invalid")
+            if not isinstance(item.pre_trade_council, PreTradeCouncilEnvelope):
+                raise IntegratedStoreError("pre_trade_council_envelope_required_for_persistence")
+            if not verify_pre_trade_council_envelope(item.pre_trade_council):
+                raise IntegratedStoreError("pre_trade_council_envelope_integrity_invalid")
+            evaluations.append({
+                "opportunity_id": item.opportunity_id,
+                "scan_disposition": item.scan_disposition,
+                "research_disposition": item.gate_result.disposition.value,
+                "reasons": list(item.gate_result.reasons),
+                "human_approval_required": item.gate_result.human_approval_required,
+                "execution_allowed": item.gate_result.execution_allowed,
+                "strategy_validation": asdict(item.strategy_validation),
+                "pre_trade_council": asdict(item.pre_trade_council),
+                "account_risk": {
+                    "account_id": account.account_id,
+                    "source_ids": list(account.source_ids),
+                    "evidence_ids": list(account.evidence_ids),
+                    "dataset_hash": account.dataset_hash,
+                    "source_revisions": [list(row) for row in account.source_revisions],
+                    "source_health_states": [list(row) for row in account.source_health_states],
+                    "source_validation_reasons": list(account.source_validation_reasons),
+                    "rules_source_ids": list(account.rules_source_ids),
+                    "rules_source_revisions": [list(row) for row in account.rules_source_revisions],
+                    "rules_source_health_states": [list(row) for row in account.rules_source_health_states],
+                    "rules_source_validation_reasons": list(account.rules_source_validation_reasons),
+                    "twin": asdict(account.twin) if account.twin is not None else None,
+                    "guard": asdict(account.guard) if account.guard is not None else None,
+                    "permission_decision": (
+                        asdict(account.permission_decision)
+                        if account.permission_decision is not None else None
+                    ),
+                    "maximum_permitted_position_size": account.maximum_permitted_position_size,
+                },
+            })
+
+        payload = {
+            "schema_version": "MGX_ACCOUNT_RESEARCH_GATE_V1",
+            "evaluation_count": len(evaluations),
+            "human_approval_required": True,
+            "execution_allowed": False,
+            "evaluations": evaluations,
+        }
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed")
+        event = self.phase3.append(
+            event_id=event_id, event_type="account_guard_decision",
+            subject_id=event_id, actor_ref=actor_ref,
+            recorded_at_utc=recorded_at_utc,
+            idempotency_key=idempotency_key, payload=payload,
+        )
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed_after_append")
+        return event
+
+
+    def rank_and_persist_research_opportunities(
+        self, opportunities, *, contexts_by_opportunity, now_utc: str,
+        trigger_confirmations, actor_ref: str, event_id: str,
+        idempotency_key: str, **rank_options,
+    ) -> PersistedResearchRankingResult:
+        """Rank from store-owned source health and append one replayable audit event.
+
+        Source contracts, revisions and health are read from one verified
+        point-in-time registry snapshot. Caller-supplied health overrides are
+        forbidden. The journal stores the exact opportunity/context manifest
+        and ranking output in one idempotent analysis_run event. Attribution is
+        not authenticated identity and the result never grants execution.
+        """
+        from mgx.gfimac import GFIMACError, SourceStatus
+        from mgx.mieds import Evidence, Opportunity
+        from mgx.research_opportunity_ranker import (
+            ResearchRankingContext, rank_research_opportunities,
+        )
+
+        forbidden = {"source_health_state_by_id", "require_source_health"}
+        if forbidden.intersection(rank_options):
+            raise IntegratedStoreError("research_ranking_source_health_is_store_managed")
+        rows = tuple(opportunities)
+        if any(not isinstance(item, Opportunity) for item in rows):
+            raise IntegratedStoreError("research_ranking_opportunities_must_be_typed")
+        if not isinstance(contexts_by_opportunity, dict):
+            from collections.abc import Mapping
+            if not isinstance(contexts_by_opportunity, Mapping):
+                raise IntegratedStoreError("research_ranking_contexts_must_be_mapping")
+        opportunity_ids = [item.opportunity_id for item in rows]
+        if len(set(opportunity_ids)) != len(opportunity_ids):
+            raise IntegratedStoreError("research_ranking_opportunity_ids_must_be_unique")
+        extra_contexts = set(contexts_by_opportunity).difference(opportunity_ids)
+        if extra_contexts:
+            raise IntegratedStoreError("research_ranking_context_manifest_mismatch")
+        for opportunity_id, context in contexts_by_opportunity.items():
+            if not isinstance(context, ResearchRankingContext):
+                raise IntegratedStoreError(
+                    "research_ranking_context_invalid:" + str(opportunity_id)
+                )
+
+        if not self.verify():
+            raise IntegratedStoreError("integrated_journal_integrity_failed")
+        registry, health, revisions = self.gfimac_snapshot_details(as_of_utc=now_utc)
+
+        used_source_ids = set()
+        for opportunity in rows:
+            for evidence in (
+                tuple(opportunity.supporting_evidence)
+                + tuple(opportunity.contradictory_evidence)
+            ):
+                if not isinstance(evidence, Evidence):
+                    raise IntegratedStoreError("research_ranking_evidence_must_be_typed")
+                used_source_ids.update(evidence.source_ids)
+
+        # A registered source must be reviewed and cover the exact instrument.
+        # This is still registry metadata and caller-reported health, not a live
+        # network probe or proof that a broker/provider is currently connected.
+        source_health = dict(health)
+        for source_id in sorted(used_source_ids):
+            try:
+                source = registry.get(source_id)
+            except GFIMACError:
+                source_health[source_id] = "SOURCE_NOT_REGISTERED"
+                continue
+            if source.status is not SourceStatus.REVIEWED:
+                source_health[source_id] = "SOURCE_NOT_REVIEWED"
+                continue
+            scoped_instruments = {
+                opportunity.instrument_id
+                for opportunity in rows
+                if any(
+                    source_id in evidence.source_ids
+                    for evidence in (
+                        tuple(opportunity.supporting_evidence)
+                        + tuple(opportunity.contradictory_evidence)
+                    )
+                )
+            }
+            if not scoped_instruments.issubset(set(source.coverage)):
+                source_health[source_id] = "SOURCE_SCOPE_MISMATCH"
+
+        report = rank_research_opportunities(
+            rows,
+            contexts_by_opportunity=contexts_by_opportunity,
+            now_utc=now_utc,
+            trigger_confirmations=trigger_confirmations,
+            source_health_state_by_id=source_health,
+            **rank_options,
+        )
+        if report.human_review_required is not True or report.execution_allowed is not False:
+            raise IntegratedStoreError("research_ranking_execution_authority_invalid")
+
+        source_revisions = tuple(
+            (source_id, revisions[source_id])
+            for source_id in sorted(used_source_ids)
+            if source_id in revisions
+        )
+        source_health_states = tuple(
+            (source_id, source_health.get(source_id, "SOURCE_HEALTH_MISSING"))
+            for source_id in sorted(used_source_ids)
+        )
+        payload = {
+            "schema_version": "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
+            "run_id": event_id,
+            "as_of_utc": report.as_of_utc,
+            "opportunity_count": len(rows),
+            "context_count": len(contexts_by_opportunity),
+            "source_revisions": [list(row) for row in source_revisions],
+            "source_health_states": [list(row) for row in source_health_states],
+            "evidence_ids": sorted({
+                evidence.evidence_id
+                for opportunity in rows
+                for evidence in (
+                    tuple(opportunity.supporting_evidence)
+                    + tuple(opportunity.contradictory_evidence)
+                )
+            }),
+            "opportunities": [
+                asdict(opportunity) for opportunity in rows
+            ],
+            "contexts_by_opportunity": {
+                opportunity_id: asdict(context)
+                for opportunity_id, context in sorted(contexts_by_opportunity.items())
+            },
+            "report": asdict(report),
+            "human_review_required": True,
+            "execution_allowed": False,
+            "actor_ref_is_authenticated": False,
+        }
+        try:
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise IntegratedStoreError(
+                "research_ranking_payload_not_finite_json"
+            ) from exc
+
+        event = self.phase3.append(
+            event_id=event_id,
+            event_type="analysis_run",
+            subject_id=event_id,
+            actor_ref=actor_ref,
+            recorded_at_utc=now_utc,
+            idempotency_key=idempotency_key,
+            payload=payload,
+        )
+        if not self.verify():
+            raise IntegratedStoreError(
+                "integrated_journal_integrity_failed_after_research_ranking"
+            )
+        return PersistedResearchRankingResult(
+            report=report,
+            event=event,
+            source_revisions=source_revisions,
+            source_health_states=source_health_states,
+        )
+
+    def validate_provider_batch(self, batch, *, request):
+        """Validate a normalized batch against the exact registered source revision."""
+        from mgx.provider_adapter import (
+            ProviderAdapterError, ProviderBatch, validate_provider_batch,
+        )
+        if not isinstance(batch, ProviderBatch):
+            raise ProviderAdapterError("provider_batch_type_required")
+        if not isinstance(batch.source_id, str) or not batch.source_id.strip():
+            raise ProviderAdapterError("batch_source_id_required")
+        revision, source = self.sources.get(batch.source_id)
+        return validate_provider_batch(
+            batch, request=request, source=source,
+            expected_source_revision=revision,
+        )
+
+    @staticmethod
+    def _parse_utc(value: str, field: str) -> datetime:
+        if not isinstance(value, str) or not value.strip():
+            raise IntegratedStoreError(f"{field}_required")
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise IntegratedStoreError(f"{field}_invalid") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
+            raise IntegratedStoreError(f"{field}_must_be_utc")
+        return parsed.astimezone(timezone.utc)
+
+    def ingest_provider_batch(
+        self, batch, *, request, actor_ref: str, recorded_at_utc: str,
+    ) -> ProviderIngestResult:
+        """Validate and append a complete provider batch to the canonical journal.
+
+        This stores caller-supplied normalized data only. It does not fetch a
+        provider, create a health observation, or mark the source connected.
+        """
+        from mgx.provider_adapter import ProviderAdapterError
+        validation = self.validate_provider_batch(batch, request=request)
+        if not validation.promotion_eligible:
+            return ProviderIngestResult(validation, False, None)
+        recorded = self._parse_utc(recorded_at_utc, "recorded_at_utc")
+        received = self._parse_utc(batch.received_at_utc, "batch_received_at_utc")
+        if recorded < received:
+            raise IntegratedStoreError("journal_record_time_before_provider_batch_receive")
+        records = []
+        for record in batch.records:
+            processed = self._parse_utc(record.processing_time_utc, "record_processing_time_utc")
+            if recorded < processed:
+                raise IntegratedStoreError("journal_record_time_before_record_processing")
+            item = asdict(record)
+            item["quality_status"] = record.quality_status.value
+            records.append(item)
+        payload = {
+            "schema_version": "MGX_PROVIDER_BATCH_V1",
+            "request": asdict(request),
+            "source_id": batch.source_id,
+            "source_revision": batch.source_revision,
+            "adapter_id": batch.adapter_id,
+            "adapter_version": batch.adapter_version,
+            "source_version": batch.source_version,
+            "rights_basis": batch.rights_basis,
+            "received_at_utc": batch.received_at_utc,
+            "complete": batch.complete,
+            "records": records,
+            "validation": {
+                "disposition": validation.disposition,
+                "accepted_record_ids": list(validation.accepted_record_ids),
+                "promotion_eligible": validation.promotion_eligible,
+            },
+        }
+        request_identity = {
+            "payload": payload, "actor_ref": actor_ref,
+            "recorded_at_utc": recorded.isoformat().replace("+00:00", "Z"),
+        }
+        try:
+            digest = hashlib.sha256(
+                json.dumps(request_identity, sort_keys=True, separators=(",", ":"),
+                           ensure_ascii=False, allow_nan=False).encode("utf-8")
+            ).hexdigest()
+        except (TypeError, ValueError) as exc:
+            raise ProviderAdapterError("provider_batch_payload_not_canonical_json") from exc
+        event = self.phase3.append(
+            event_id=f"provider-batch:{digest[:48]}",
+            event_type="market_data_batch",
+            subject_id=request.request_id,
+            actor_ref=actor_ref,
+            recorded_at_utc=recorded.isoformat().replace("+00:00", "Z"),
+            idempotency_key=f"provider-batch:{digest}",
+            payload=payload,
+        )
+        return ProviderIngestResult(validation, True, event)
+
+    def list_provider_batches_page(
+        self, *, after_sequence: int = 0, limit: int = 100,
+    ):
+        """Return one journal page plus a cursor that includes non-market events.
+
+        Pagination is over the canonical journal sequence, not only filtered
+        market-data events. This prevents a consumer from becoming stuck when
+        a page contains only other MGX event types.
+        """
+        if (isinstance(after_sequence, bool) or not isinstance(after_sequence, int)
+                or after_sequence < 0):
+            raise IntegratedStoreError("after_sequence_must_be_nonnegative_integer")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 999:
+            raise IntegratedStoreError("limit_out_of_range")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        # Fetch one look-ahead event so has_more is exact, not a guess based
+        # on a page that happens to be full.
+        lookahead = self.phase3.list_events(
+            after_sequence=after_sequence, limit=limit + 1,
+        )
+        has_more = len(lookahead) > limit
+        journal_page = lookahead[:limit]
+        next_after_sequence = (
+            journal_page[-1].sequence if journal_page else after_sequence
+        )
+        batches = tuple(
+            event for event in journal_page
+            if event.event_type == "market_data_batch"
+        )
+        return batches, next_after_sequence, has_more
+
+    def list_provider_batches(self, *, after_sequence: int = 0, limit: int = 100):
+        """Backward-compatible filtered view of a single journal page."""
+        batches, _, _ = self.list_provider_batches_page(
+            after_sequence=after_sequence, limit=limit,
+        )
+        return batches
+
+    def _resolve_research_ranking_reference(self, ranking_event_id, evaluation_rows):
+        """Validate an immutable analysis_run reference and exact opportunity identity."""
+        if not isinstance(ranking_event_id, str) or not ranking_event_id.strip():
+            raise IntegratedStoreError("research_ranking_event_id_required")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        try:
+            event = self.phase3.get_event(ranking_event_id)
+        except Phase3StoreError as exc:
+            raise IntegratedStoreError("research_ranking_event_lookup_failed") from exc
+        if event is None:
+            raise IntegratedStoreError("research_ranking_event_not_found")
+        payload = event.payload
+        if (event.event_type != "analysis_run"
+                or event.event_id != ranking_event_id
+                or event.subject_id != ranking_event_id
+                or payload.get("schema_version") != "MGX_RESEARCH_OPPORTUNITY_RANKING_V1"
+                or payload.get("run_id") != ranking_event_id
+                or payload.get("human_review_required") is not True
+                or payload.get("execution_allowed") is not False):
+            raise IntegratedStoreError("research_ranking_event_invalid")
+        opportunities = payload.get("opportunities")
+        if not isinstance(opportunities, list):
+            raise IntegratedStoreError("research_ranking_opportunity_manifest_invalid")
+        by_id = {}
+        for opportunity in opportunities:
+            if not isinstance(opportunity, dict):
+                raise IntegratedStoreError("research_ranking_opportunity_manifest_invalid")
+            opportunity_id = opportunity.get("opportunity_id")
+            if not isinstance(opportunity_id, str) or not opportunity_id.strip():
+                raise IntegratedStoreError("research_ranking_opportunity_manifest_invalid")
+            if opportunity_id in by_id:
+                raise IntegratedStoreError("research_ranking_opportunity_manifest_duplicate")
+            by_id[opportunity_id] = opportunity
+        for row in evaluation_rows:
+            if not isinstance(row, dict):
+                raise IntegratedStoreError("research_gate_evaluation_invalid")
+            opportunity = by_id.get(row.get("opportunity_id"))
+            if opportunity is None:
+                raise IntegratedStoreError("research_ranking_opportunity_reference_mismatch")
+            strategy = row.get("strategy_validation")
+            if strategy is not None:
+                if (not isinstance(strategy, dict)
+                        or strategy.get("strategy_id") != opportunity.get("strategy_id")
+                        or strategy.get("instrument_id") != opportunity.get("instrument_id")
+                        or strategy.get("as_of_utc") != opportunity.get("as_of_utc")):
+                    raise IntegratedStoreError("research_ranking_strategy_reference_mismatch")
+            council = row.get("pre_trade_council")
+            if council is not None:
+                if (not isinstance(council, dict)
+                        or council.get("proposal_id") != opportunity.get("opportunity_id")
+                        or council.get("instrument_id") != opportunity.get("instrument_id")
+                        or council.get("as_of_utc") != opportunity.get("as_of_utc")):
+                    raise IntegratedStoreError("research_ranking_council_reference_mismatch")
+        return {
+            "event_id": event.event_id,
+            "event_type": event.event_type,
+            "sequence": event.sequence,
+            "event_hash": event.event_hash,
+        }
+
+    def list_research_gate_decisions_page(
+        self, *, after_sequence: int = 0, limit: int = 100,
+    ):
+        """Return persisted research-gate decisions with canonical journal cursors."""
+        if (isinstance(after_sequence, bool) or not isinstance(after_sequence, int)
+                or after_sequence < 0):
+            raise IntegratedStoreError("after_sequence_must_be_nonnegative_integer")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 999:
+            raise IntegratedStoreError("limit_out_of_range")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        lookahead = self.phase3.list_events(
+            after_sequence=after_sequence, limit=limit + 1,
+        )
+        has_more = len(lookahead) > limit
+        journal_page = lookahead[:limit]
+        next_after_sequence = (
+            journal_page[-1].sequence if journal_page else after_sequence
+        )
+        decisions = tuple(
+            event for event in journal_page
+            if event.event_type == "research_gate_decision"
+        )
+        for decision in decisions:
+            ranking_reference = decision.payload.get("ranking_reference")
+            if ranking_reference is not None:
+                if not isinstance(ranking_reference, dict):
+                    raise IntegratedStoreError("research_ranking_reference_invalid")
+                expected = self._resolve_research_ranking_reference(
+                    ranking_reference.get("event_id"),
+                    decision.payload.get("evaluations", []),
+                )
+                if expected["sequence"] >= decision.sequence:
+                    raise IntegratedStoreError("research_ranking_reference_not_prior_to_decision")
+                if ranking_reference != expected:
+                    raise IntegratedStoreError("research_ranking_reference_integrity_mismatch")
+        return decisions, next_after_sequence, has_more
+
+    def load_provider_records(
+        self, *, as_of_utc: str, after_sequence: int = 0, page_size: int = 500,
+    ):
+        """Replay only batches and source revisions known at the requested instant."""
+        from mgx.gfimac import DataRecord, DataStatus
+        cutoff = self._parse_utc(as_of_utc, "as_of_utc")
+        if isinstance(after_sequence, bool) or not isinstance(after_sequence, int) or after_sequence < 0:
+            raise IntegratedStoreError("after_sequence_must_be_nonnegative_integer")
+        if isinstance(page_size, bool) or not isinstance(page_size, int) or not 1 <= page_size <= 1000:
+            raise IntegratedStoreError("page_size_out_of_range")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        _, _, source_revisions = self.gfimac_snapshot_details(
+            as_of_utc=cutoff.isoformat().replace("+00:00", "Z")
+        )
+        records = []
+        cursor = after_sequence
+        while True:
+            page = self.phase3.list_events(after_sequence=cursor, limit=page_size)
+            if not page:
+                break
+            for event in page:
+                cursor = event.sequence
+                if event.event_type != "market_data_batch":
+                    continue
+                event_time = self._parse_utc(event.recorded_at_utc, "event_recorded_at_utc")
+                if event_time > cutoff:
+                    continue
+                payload = event.payload
+                source_id = payload.get("source_id")
+                if not isinstance(source_id, str) or not source_id:
+                    raise IntegratedStoreError("persisted_provider_source_id_invalid")
+                if source_id not in source_revisions:
+                    raise IntegratedStoreError("provider_source_not_registered_at_replay_time")
+                if payload.get("source_revision") != source_revisions[source_id]:
+                    continue
+                if payload.get("validation", {}).get("promotion_eligible") is not True:
+                    raise IntegratedStoreError("unapproved_provider_batch_in_journal")
+                raw_records = payload.get("records")
+                if not isinstance(raw_records, list):
+                    raise IntegratedStoreError("persisted_provider_records_malformed")
+                for raw in raw_records:
+                    if not isinstance(raw, dict):
+                        raise IntegratedStoreError("persisted_provider_record_malformed")
+                    item = dict(raw)
+                    try:
+                        item["quality_status"] = DataStatus(item["quality_status"])
+                        record = DataRecord(**item)
+                        record.validate()
+                    except (KeyError, TypeError, ValueError) as exc:
+                        raise IntegratedStoreError("persisted_provider_record_invalid") from exc
+                    records.append(record)
+            if len(page) < page_size:
+                break
+        return tuple(records)
+
+    def fuse_persisted_gfimac_evidence(
+        self, *, policies, as_of_utc: str, after_sequence: int = 0,
+        page_size: int = 500, **kwargs,
+    ):
+        """Replay time-bounded provider records through strict GFIMAC source-health gates."""
+        records = self.load_provider_records(
+            as_of_utc=as_of_utc, after_sequence=after_sequence, page_size=page_size,
+        )
+        return self.fuse_evidence(
+            records, policies=policies, as_of_utc=as_of_utc, **kwargs,
+        )
+
+
+def _report(path: Path) -> IntegratedBackupReport:
+    if not path.is_file():
+        raise IntegratedStoreError("integrated_backup_file_missing")
+    try:
+        with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as conn:
+            if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise IntegratedStoreError("sqlite_integrity_check_failed")
+            tables = {
+                row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            triggers = {
+                row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                ).fetchall()
+            }
+        required_tables = {"mgx_events", "source_events"}
+        required_triggers = {
+            "mgx_events_no_update", "mgx_events_no_delete",
+            "source_events_no_update", "source_events_no_delete",
+        }
+        if not required_tables.issubset(tables):
+            raise IntegratedStoreError("integrated_backup_missing_journal_table")
+        if not required_triggers.issubset(triggers):
+            raise IntegratedStoreError("integrated_backup_missing_append_only_trigger")
+        store = MGXIntegratedStore(path)
+        if not store.verify():
+            raise IntegratedStoreError("integrated_backup_hash_chain_invalid")
+        return IntegratedBackupReport(
+            str(path), store.phase3.count, store.phase3.head_hash,
+            store.sources.event_count, store.sources.head_hash, True,
+        )
+    except IntegratedStoreError:
+        raise
+    except (sqlite3.Error, Phase3StoreError, SourceHealthError, OSError, ValueError) as exc:
+        raise IntegratedStoreError("integrated_backup_unreadable_or_invalid") from exc
+
+
+def _publish_no_overwrite(temp: Path, target: Path) -> None:
+    os.link(temp, target)
+    temp.unlink()
+    try:
+        directory_fd = os.open(target.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except OSError:
+        pass
+
+
+def create_verified_integrated_backup(
+    store: MGXIntegratedStore, destination: str | Path
+) -> IntegratedBackupReport:
+    """Take one consistent SQLite snapshot containing both complete journals."""
+    if not isinstance(store, MGXIntegratedStore):
+        raise TypeError("store_must_be_MGXIntegratedStore")
+    source = Path(store.path).expanduser().resolve()
+    target = Path(destination).expanduser().resolve()
+    if source == target:
+        raise IntegratedStoreError("backup_destination_must_differ_from_live_store")
+    if target.exists():
+        raise IntegratedStoreError("backup_destination_exists_refusing_overwrite")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    os.close(fd)
+    temp = Path(temp_name)
+    try:
+        source_conn = sqlite3.connect(store.path, timeout=10.0)
+        backup_conn = sqlite3.connect(temp)
+        try:
+            source_conn.backup(backup_conn)
+        finally:
+            backup_conn.close()
+            source_conn.close()
+        with temp.open("rb") as stream:
+            os.fsync(stream.fileno())
+        report = _report(temp)
+        _publish_no_overwrite(temp, target)
+        return IntegratedBackupReport(
+            str(target), report.phase3_event_count, report.phase3_head_hash,
+            report.source_event_count, report.source_head_hash, True,
+        )
+    except Exception:
+        temp.unlink(missing_ok=True)
+        raise
+
+
+def verify_integrated_backup(path: str | Path) -> IntegratedBackupReport:
+    """Verify SQLite integrity and both append-only hash chains."""
+    return _report(Path(path).expanduser().resolve())
+
+
+def restore_verified_integrated_backup(
+    backup_path: str | Path, destination: str | Path
+) -> IntegratedBackupReport:
+    """Restore both journals to a new file; existing files are never overwritten."""
+    source = Path(backup_path).expanduser().resolve()
+    target = Path(destination).expanduser().resolve()
+    if source == target:
+        raise IntegratedStoreError("restore_destination_must_differ_from_backup")
+    if target.exists():
+        raise IntegratedStoreError("restore_destination_exists_refusing_overwrite")
+    verified = verify_integrated_backup(source)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".restore", dir=target.parent)
+    os.close(fd)
+    temp = Path(temp_name)
+    try:
+        with source.open("rb") as src, temp.open("wb") as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+            dst.flush()
+            os.fsync(dst.fileno())
+        restored = _report(temp)
+        expected = (
+            verified.phase3_event_count, verified.phase3_head_hash,
+            verified.source_event_count, verified.source_head_hash,
+        )
+        actual = (
+            restored.phase3_event_count, restored.phase3_head_hash,
+            restored.source_event_count, restored.source_head_hash,
+        )
+        if actual != expected:
+            raise IntegratedStoreError("restored_journals_do_not_match_verified_backup")
+        _publish_no_overwrite(temp, target)
+        return IntegratedBackupReport(
+            str(target), restored.phase3_event_count, restored.phase3_head_hash,
+            restored.source_event_count, restored.source_head_hash, True,
+        )
+    except Exception:
+        temp.unlink(missing_ok=True)
+        raise
+
+

@@ -73,7 +73,7 @@ DOMAINS = (
     IntelligenceDomain("LIQUIDITY", "Liquidity & Smart Money", "MIEDS", ("mgx/market_structure.py", "mgx/chart_geometry.py"), DomainState.PARTIAL, ("confirmed_pivots", "timeframe", "invalidation"), ("lookahead", "unconfirmed_zone_as_fact")),
     IntelligenceDomain("VOLUME", "Volume & Order Flow", "GFIMAC", ("mgx/market_data_ingest.py",), DomainState.CONTRACT_ONLY, ("volume_type", "venue_scope", "source_id"), ("spot_fx_tick_volume_mislabeled_as_global_volume",)),
     IntelligenceDomain("CROSS_MARKET", "Cross-Market Intelligence", "GFIMAC", (), DomainState.CONTRACT_ONLY, ("canonical_instrument_ids", "synchronized_as_of_utc"), ("unlike_contracts_compared_as_identical",)),
-    IntelligenceDomain("SESSIONS", "Trading Sessions", "GFIMAC", (), DomainState.CONTRACT_ONLY, ("iana_timezone", "calendar_date", "session_definition_version"), ("fixed_offset_used_for_dst_region",)),
+    IntelligenceDomain("SESSIONS", "Trading Sessions", "GFIMAC", ("mgx/session_calendar.py",), DomainState.PARTIAL, ("iana_timezone", "calendar_date", "session_definition_version", "as_of_utc"), ("fixed_offset_used_for_dst_region", "ambiguous_dst_boundary_without_explicit_fold", "unverified_exchange_holiday_assumption")),
     IntelligenceDomain("BROKER", "Broker Intelligence", "BROKER_INTELLIGENCE", ("mgx/brokers.py",), DomainState.PARTIAL, ("legal_entity_id", "evidence_date", "source_reference"), ("entity_mismatch", "stale_critical_evidence")),
     IntelligenceDomain("VOLATILITY", "Volatility Intelligence", "ANALYSIS_UNITS", ("mgx/analysis_units.py",), DomainState.PARTIAL, ("instrument_id", "window", "method", "as_of_utc"), ("future_observations",)),
     IntelligenceDomain("CORRELATION", "Correlation & Exposure", "PORTFOLIO_RISK", ("mgx/phase2_services.py", "modules/portfolio_risk_guard"), DomainState.PARTIAL, ("instrument_pair", "window", "sample_count", "as_of_utc"), ("insufficient_sample_as_certain",)),
@@ -235,9 +235,20 @@ class SourceRegistry:
         return tuple(self._sources[key] for key in sorted(self._sources))
 
 
-def assess_record(record: DataRecord, *, policy: FreshnessPolicy, as_of_utc: str, source: SourceContract | None = None) -> DataStatus:
+def assess_record(
+    record: DataRecord, *, policy: FreshnessPolicy, as_of_utc: str,
+    source: SourceContract | None = None,
+    source_health_state: str | None = None,
+    require_source_health: bool = True,
+) -> DataStatus:
     record.validate()
     policy.validate()
+    if not isinstance(require_source_health, bool):
+        raise GFIMACError("require_source_health_must_be_boolean")
+    if source_health_state is not None and (
+        not isinstance(source_health_state, str) or not source_health_state.strip()
+    ):
+        raise GFIMACError("source_health_state_must_be_nonempty_string")
     now = _utc(as_of_utc, "as_of_utc")
     event = _utc(record.event_time_utc, "event_time_utc")
     age = (now - event).total_seconds()
@@ -257,6 +268,13 @@ def assess_record(record: DataRecord, *, policy: FreshnessPolicy, as_of_utc: str
             return DataStatus.UNVERIFIED
     if age > policy.max_age_seconds:
         return DataStatus.STALE
+    if require_source_health:
+        if source_health_state in {"INVALID_FUTURE_OBSERVATION", "DISABLED", "FAILURE_REPORTED"}:
+            return DataStatus.INVALID
+        if source_health_state == "OBSERVATION_STALE":
+            return DataStatus.STALE
+        if source_health_state != "RECENT_SUCCESS_REPORTED":
+            return DataStatus.UNVERIFIED
     if record.quality_status in (DataStatus.INVALID, DataStatus.CONFLICTED, DataStatus.INCOMPLETE, DataStatus.UNVERIFIED):
         return record.quality_status
     if source is not None and source.status is SourceStatus.REGISTERED_UNVERIFIED:
@@ -291,6 +309,8 @@ def fuse_evidence(
     source_registry: SourceRegistry | None = None,
     conflict_tolerance: Mapping[str, float] | None = None,
     time_tolerance_seconds: Mapping[str, int] | None = None,
+    source_health_by_id: Mapping[str, str] | None = None,
+    require_source_health: bool = True,
 ) -> FusionResult:
     """Assess and group comparable evidence; never average unlike contracts.
 
@@ -301,6 +321,16 @@ def fuse_evidence(
     cross-source contradiction. Numeric values use a relative category
     tolerance; non-numeric values must match.
     """
+    if not isinstance(require_source_health, bool):
+        raise GFIMACError("require_source_health_must_be_boolean")
+    if source_health_by_id is not None and (
+        not isinstance(source_health_by_id, Mapping) or any(
+            not isinstance(key, str) or not key.strip()
+            or not isinstance(value, str) or not value.strip()
+            for key, value in source_health_by_id.items()
+        )
+    ):
+        raise GFIMACError("source_health_by_id_must_map_source_ids_to_states")
     rows = tuple(records)
     counts: dict[str, int] = {}
     for row in rows:
@@ -324,7 +354,12 @@ def fuse_evidence(
             except GFIMACError:
                 status = DataStatus.UNVERIFIED
             else:
-                status = assess_record(row, policy=policy, as_of_utc=as_of_utc, source=source)
+                health_state = source_health_by_id.get(row.source_id) if source_health_by_id is not None else None
+                status = assess_record(
+                    row, policy=policy, as_of_utc=as_of_utc, source=source,
+                    source_health_state=health_state,
+                    require_source_health=require_source_health,
+                )
         assessed.append((row, status))
         if status in (DataStatus.INVALID, DataStatus.STALE, DataStatus.INCOMPLETE, DataStatus.UNVERIFIED, DataStatus.CONFLICTED):
             rejected.append(row.record_id)

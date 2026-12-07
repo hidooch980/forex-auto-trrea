@@ -4,7 +4,8 @@ from dataclasses import replace
 from mgx.pre_trade_council import (
     COUNCIL_ROLES, CouncilStatus, IndependentRiskReview, MemberOpinion,
     RiskDecision, Stance, TradeProposal, TradeSide, brier_score,
-    evaluate_pre_trade_council, validate_opinions, validate_proposal,
+    evaluate_pre_trade_council, evaluate_pre_trade_council_envelope,
+    verify_pre_trade_council_envelope, validate_opinions, validate_proposal,
 )
 
 NOW = "2026-12-04T12:00:00Z"
@@ -48,6 +49,22 @@ def risk_review(**overrides):
 
 
 class PreTradeCouncilTests(unittest.TestCase):
+    def test_pre_trade_council_envelope_is_recomputed_and_hash_checked(self):
+        candidate = proposal(dataset_hash="a" * 64)
+        envelope = evaluate_pre_trade_council_envelope(
+            candidate, opinions(), risk_review(), now_utc=NOW,
+        )
+        self.assertEqual(envelope.result.status, CouncilStatus.READY_FOR_HUMAN_REVIEW)
+        self.assertTrue(envelope.human_approval_required)
+        self.assertFalse(envelope.execution_allowed)
+        self.assertTrue(verify_pre_trade_council_envelope(envelope))
+        self.assertFalse(verify_pre_trade_council_envelope(
+            replace(envelope, report_hash="b" * 64)
+        ))
+        self.assertFalse(verify_pre_trade_council_envelope(
+            replace(envelope, result=replace(envelope.result, reasons=("modified",)))
+        ))
+
     def test_exactly_sixteen_unique_seats(self):
         self.assertEqual(len(COUNCIL_ROLES), 16)
         self.assertEqual(len(set(COUNCIL_ROLES)), 16)

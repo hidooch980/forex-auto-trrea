@@ -23,9 +23,9 @@ ALLOWED_EVENT_TYPES = {
     "research_artifact", "analysis_run", "decision_review", "security_event",
     "omnibrain_run", "omnibrain_desk_output",
     "omnibrain_forecast", "omnibrain_forecast_resolution",
-    "omnibrain_task_status", "market_data_quote", "market_data_rejected",
+    "omnibrain_task_status", "market_data_quote", "market_data_rejected", "market_data_batch",
     "account_twin_snapshot", "account_guard_decision", "account_ruleset_registered",
-    "account_emergency_state",
+    "account_emergency_state", "research_gate_decision",
 }
 
 
@@ -140,6 +140,16 @@ class Phase3Journal:
             payload=json.loads(row["payload_json"]),
             previous_hash=row["previous_hash"], event_hash=row["event_hash"],
         )
+
+    def get_event(self, event_id: str) -> StoredEvent | None:
+        if not isinstance(event_id, str) or not event_id.strip() or len(event_id) > 200:
+            raise Phase3StoreError("event_id must be a non-empty string up to 200 chars")
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT * FROM mgx_events WHERE event_id=?",
+                (event_id,),
+            ).fetchone()
+            return self._from_row(row) if row is not None else None
 
     @property
     def count(self) -> int:

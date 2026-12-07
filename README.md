@@ -44,13 +44,16 @@ The EA contains a transparent EMA/RSI baseline signal, ATR stop/target, risk-bas
 
 See `mt5/README.md` for install instructions and the exact implementation boundaries.
 
+- [MGX structural audit and release readiness](docs/MGX_STRUCTURAL_AUDIT_2026-12-05.md): canonical component map, PR reconciliation, CI evidence, operational blockers and release gates.
+
 ## MGX Global Financial Intelligence & Market Awareness Center (GFIMAC)
 
 - [GFIMAC architecture](docs/MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md): 20 canonical intelligence domains, unified source/data contracts, category-specific freshness, quality states, conflict detection and deterministic evidence fusion.
 - Contract implementation: `mgx/gfimac.py`; dedicated tests: `mgx/tests/test_gfimac.py`.
 - Canonical instrument/venue/broker-symbol registry and deterministic point-in-time replay: `mgx/instrument_registry.py`; tests: `mgx/tests/test_instrument_registry.py`. These are offline contracts and do not invent instruments or connect providers.
 - GFIMAC is an offline evidence layer, not a connected market-data service. It reuses MIEDS, Broker Intelligence, Quant, Portfolio Risk, Account Survival, OMNIBRAIN and the Phase 3 journal as canonical domain owners.
-- Provider adapters, licensed live feeds, always-on scheduling, news/COT/options/sentiment providers and live broker connections are not included. No live execution permission is created.
+- Provider-neutral request/batch contracts and offline persistence/replay are included in `mgx/provider_adapter.py` and `mgx/integrated_store.py`; no provider-specific network client, licensed live feed, credentials, always-on scheduler, news/COT/options/sentiment collector or live broker connection is active. No live execution permission is created.
+- Trading sessions: `mgx/session_calendar.py` provides offline IANA/DST-safe schedules; MIEDS can apply caller-supplied session snapshots as a fail-closed WAIT gate. No official holiday feed, broker clock mapping or live session provider is connected.
 
 ## MGX Market Intelligence & Entry Discovery System (MIEDS)
 
@@ -59,6 +62,7 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - Reuses existing MT5 quote collector/importer, data-quality, market-structure, chart-geometry, risk, prop, broker, OMNIBRAIN and Phase 3 journal modules. No second feed, geometry, risk ledger or order engine is created.
 - `load_quotes_from_phase3_journal` bridges accepted local MT5 quote journal events into MIEDS using explicit broker-symbol/contract/rights mappings; it is not a live feed or daemon.
 - Provider adapters and full regime/news/order-flow scanners are not connected by this baseline. Every MIEDS result is research-only; it cannot authorize BUY/SELL execution.
+- Integrated MIEDS → GFIMAC → financial research review pipeline: `mgx/research_pipeline.py`; exact evidence/packet identity checks; fail-closed human-review only, never execution. See `docs/MGX_RESEARCH_PIPELINE.md`.
 
 ## MGX Advanced Financial Intelligence Architecture
 
@@ -101,6 +105,10 @@ See `mt5/README.md` for install instructions and the exact implementation bounda
 - Runtime contracts: `mgx/omnibrain.py`; tests: `mgx/tests/test_omnibrain.py`.
 - OMNIBRAIN reuses the canonical four divisions, 12 departments, six market halls, ten shared services and existing role blueprints. The 24 desks are not extra departments or deployed AI agents.
 - Research/simulation/shadow-only. No broker connection, paid provider, hosted runtime or live order permission is added.
+
+## MGX implementation baseline
+
+- [Canonical implementation and integration map](docs/MGX_IMPLEMENTATION_BASELINE.md): source-of-truth component map, safety invariants, CI/runtime boundaries, PR reconciliation and remaining external dependencies.
 
 ## MGX Phase 3 — Local Integration & Durable Audit
 

@@ -96,9 +96,18 @@ class HistoricalReplayTests(unittest.TestCase):
             [future, late, early], as_of_utc="2026-12-04T10:00:00Z",
             policies={"spot_quote": FreshnessPolicy("spot_quote", 10)},
             sources=SourceRegistry([source()]),
+            source_health_by_id={"src-a": "RECENT_SUCCESS_REPORTED"},
         )
         self.assertEqual(result.eligible_record_ids, ("r1",))
         self.assertEqual(result.evidence_status, "VALID")
+
+    def test_replay_requires_source_health_snapshot_by_default(self):
+        result = replay_as_of(
+            [record()], as_of_utc="2026-12-04T10:00:00Z",
+            policies={"spot_quote": FreshnessPolicy("spot_quote", 10)},
+            sources=SourceRegistry([source()]),
+        )
+        self.assertEqual(result.evidence_status, "INSUFFICIENT_DATA")
 
     def test_replay_is_deterministic_and_input_order_independent(self):
         a, b = record("a"), record("b", event_time_utc="2026-12-04T09:59:57Z",
@@ -106,7 +115,8 @@ class HistoricalReplayTests(unittest.TestCase):
                                 processing_time_utc="2026-12-04T09:59:59Z")
         kwargs = dict(as_of_utc="2026-12-04T10:00:00Z",
                       policies={"spot_quote": FreshnessPolicy("spot_quote", 10)},
-                      sources=SourceRegistry([source()]))
+                      sources=SourceRegistry([source()]),
+                      source_health_by_id={"src-a": "RECENT_SUCCESS_REPORTED"})
         first = replay_as_of([a, b], **kwargs)
         second = replay_as_of([b, a], **kwargs)
         self.assertEqual(first.snapshot_hash, second.snapshot_hash)

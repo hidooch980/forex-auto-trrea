@@ -1,6 +1,8 @@
 import os
 import json
 import sys
+from dataclasses import asdict
+from typing import Any
 from pathlib import Path
 
 _REPO_ROOT = str(Path(__file__).resolve().parents[3])
@@ -11,6 +13,10 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from . import auth
 from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, IdempotencyConflict
+from mgx.integrated_store import MGXIntegratedStore, IntegratedStoreError
+from mgx.gfimac import CostClass, DataRecord, DataStatus, SourceContract, SourceStatus, GFIMACError
+from mgx.provider_adapter import ProviderAdapterError, ProviderBatch, ProviderRequest
+from mgx.source_health import ObservationOutcome, SourceHealthError
 from mgx.omnibrain_runtime import EvidenceEnvelope, OmniBrainCoordinator, OmniBrainValidationError
 from .config import AppConfig
 from .engine import choose_regime, choose_strategy, authorize_trade
@@ -90,6 +96,81 @@ class PortfolioRiskPreviewPayload(BaseModel):
     positions: list[RiskPositionPayload] = Field(default_factory=list, max_length=500)
     proposed_order: RiskTradePayload
     market_data_valid: bool = True
+
+class MGXSourcePayload(BaseModel):
+    source_id: str = Field(min_length=1, max_length=200)
+    provider_name: str = Field(min_length=1, max_length=200)
+    source_type: str = Field(min_length=1, max_length=80)
+    official_url: str = Field(min_length=1, max_length=1000)
+    data_categories: list[str] = Field(min_length=1, max_length=30)
+    terms_reference: str = Field(min_length=1, max_length=1000)
+    cost_class: str = Field(pattern="^(FREE|PAID|UNKNOWN)$")
+    rate_limit_reference: str = Field(min_length=1, max_length=300)
+    coverage: list[str] = Field(min_length=1, max_length=100)
+    auth_method: str = Field(min_length=1, max_length=80)
+    update_cadence_seconds: int = Field(gt=0, le=31536000)
+    status: str = Field(default="REGISTERED_UNVERIFIED", pattern="^(REGISTERED_UNVERIFIED|REVIEWED|DISABLED)$")
+    reviewed_at_utc: str | None = Field(default=None, max_length=40)
+    expected_revision: int = Field(default=0, ge=0)
+    event_id: str = Field(min_length=1, max_length=200)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+
+
+class MGXSourceObservationPayload(BaseModel):
+    outcome: str = Field(pattern="^(SUCCESS|FAILURE)$")
+    observed_at_utc: str = Field(min_length=1, max_length=40)
+    latency_ms: int | None = Field(default=None, ge=0)
+    error_code: str | None = Field(default=None, max_length=80)
+    event_id: str = Field(min_length=1, max_length=200)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+
+
+class MGXProviderRequestPayload(BaseModel):
+    request_id: str = Field(min_length=1, max_length=128)
+    symbol: str = Field(min_length=1, max_length=64)
+    asset_class: str = Field(min_length=1, max_length=40)
+    category: str = Field(min_length=1, max_length=80)
+    market_scope: str = Field(min_length=1, max_length=128)
+    as_of_utc: str = Field(min_length=1, max_length=40)
+    max_age_seconds: int = Field(ge=0, le=31536000)
+
+
+class MGXProviderRecordPayload(BaseModel):
+    record_id: str = Field(min_length=1, max_length=200)
+    source_id: str = Field(min_length=1, max_length=200)
+    source_version: str = Field(min_length=1, max_length=128)
+    symbol: str = Field(min_length=1, max_length=64)
+    asset_class: str = Field(min_length=1, max_length=40)
+    category: str = Field(min_length=1, max_length=80)
+    event_time_utc: str = Field(min_length=1, max_length=40)
+    receive_time_utc: str = Field(min_length=1, max_length=40)
+    processing_time_utc: str = Field(min_length=1, max_length=40)
+    timezone_name: str = Field(min_length=1, max_length=80)
+    value: Any
+    unit: str = Field(min_length=1, max_length=80)
+    quality_status: str = Field(pattern="^(VALID|VALID_WITH_WARNING)$")
+    confidence_metadata: dict[str, Any] = Field(default_factory=dict)
+    version: str = Field(min_length=1, max_length=80)
+    market_scope: str = Field(min_length=1, max_length=128)
+    rights_basis: str = Field(min_length=1, max_length=128)
+
+
+class MGXProviderBatchPayload(BaseModel):
+    request: MGXProviderRequestPayload
+    request_id: str = Field(min_length=1, max_length=128)
+    source_id: str = Field(min_length=1, max_length=200)
+    source_revision: int = Field(ge=1)
+    adapter_id: str = Field(min_length=1, max_length=128)
+    adapter_version: str = Field(min_length=1, max_length=80)
+    source_version: str = Field(min_length=1, max_length=128)
+    rights_basis: str = Field(min_length=1, max_length=128)
+    received_at_utc: str = Field(min_length=1, max_length=40)
+    complete: bool
+    records: list[MGXProviderRecordPayload] = Field(min_length=1, max_length=10000)
+    recorded_at_utc: str = Field(min_length=1, max_length=40)
+
 
 class MGXServiceOutputPayload(BaseModel):
     service: str = Field(min_length=1, max_length=40)
@@ -182,7 +263,327 @@ app.include_router(build_erp_router(require_role, ERP_LEDGER))
 MGX_JOURNAL_PATH = os.getenv(
     "MGX_JOURNAL_PATH", str(Path.home() / ".mgx" / "phase3.sqlite3")
 )
-MGX_JOURNAL = Phase3Journal(MGX_JOURNAL_PATH)
+MGX_STORE = MGXIntegratedStore(MGX_JOURNAL_PATH)
+MGX_JOURNAL = MGX_STORE.phase3
+
+
+@app.get("/api/mgx/integrity")
+def mgx_integrity(request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        valid = MGX_STORE.verify()
+    except (IntegratedStoreError, SourceHealthError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=503, detail="MGX journal integrity verification failed.") from exc
+    return {
+        "integrity_valid": valid,
+        "phase3_event_count": MGX_STORE.phase3.count,
+        "source_event_count": MGX_STORE.sources.event_count,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/sources")
+def mgx_sources(request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        rows = MGX_STORE.sources.snapshot()
+    except SourceHealthError as exc:
+        raise HTTPException(status_code=503, detail="MGX source registry is unavailable or invalid.") from exc
+    return {
+        "sources": [
+            {
+                "revision": revision, "source_id": source.source_id,
+                "provider_name": source.provider_name, "source_type": source.source_type,
+                "official_url": source.official_url,
+                "data_categories": list(source.data_categories),
+                "terms_reference": source.terms_reference,
+                "cost_class": source.cost_class.value,
+                "rate_limit_reference": source.rate_limit_reference,
+                "coverage": list(source.coverage), "auth_method": source.auth_method,
+                "update_cadence_seconds": source.update_cadence_seconds,
+                "status": source.status.value,
+                "reviewed_at_utc": source.reviewed_at_utc,
+            }
+            for revision, source in rows
+        ],
+        "connected_provider_count": 0,
+        "live_data_available": False,
+    }
+
+
+@app.get("/api/mgx/source-health")
+def mgx_source_health(request: Request, as_of_utc: str):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        registry, states = MGX_STORE.gfimac_snapshot(as_of_utc=as_of_utc)
+        # Build the response exclusively from the same verified snapshot;
+        # do not issue per-source reads that could race a concurrent revision.
+        details = {
+            source.source_id: {"state": states[source.source_id]}
+            for source in registry.snapshot()
+        }
+    except (SourceHealthError, GFIMACError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid as-of timestamp or source registry state.") from exc
+    return {
+        "as_of_utc": as_of_utc, "health": details,
+        "health_states": states, "provider_checks_are_automatic": False,
+    }
+
+
+@app.post("/api/mgx/sources")
+def mgx_register_source(payload: MGXSourcePayload, request: Request):
+    actor = require_role(request, "admin")
+    try:
+        source = SourceContract(
+            source_id=payload.source_id, provider_name=payload.provider_name,
+            source_type=payload.source_type, official_url=payload.official_url,
+            data_categories=tuple(payload.data_categories),
+            terms_reference=payload.terms_reference,
+            cost_class=CostClass(payload.cost_class),
+            rate_limit_reference=payload.rate_limit_reference,
+            coverage=tuple(payload.coverage), auth_method=payload.auth_method,
+            update_cadence_seconds=payload.update_cadence_seconds,
+            status=SourceStatus(payload.status),
+            reviewed_at_utc=payload.reviewed_at_utc,
+        )
+        source.validate()
+        revision = MGX_STORE.sources.register(
+            source, expected_revision=payload.expected_revision,
+            event_id=payload.event_id, actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc,
+            idempotency_key=payload.idempotency_key,
+        )
+    except (SourceHealthError, GFIMACError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "ok": True, "source_id": source.source_id, "revision": revision,
+        "provider_connected": False, "execution_allowed": False,
+    }
+
+
+@app.post("/api/mgx/sources/{source_id}/observations")
+def mgx_record_source_observation(
+    source_id: str, payload: MGXSourceObservationPayload, request: Request
+):
+    actor = require_role(request, "admin")
+    try:
+        MGX_STORE.sources.observe(
+            source_id=source_id, outcome=ObservationOutcome(payload.outcome),
+            observed_at_utc=payload.observed_at_utc,
+            latency_ms=payload.latency_ms, error_code=payload.error_code,
+            event_id=payload.event_id, actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc,
+            idempotency_key=payload.idempotency_key,
+        )
+    except (SourceHealthError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "ok": True, "source_id": source_id,
+        "observation_recorded": True,
+        "provider_checked_by_server": False,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/sources/{source_id}/history")
+def mgx_source_history(source_id: str, request: Request):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        history = MGX_STORE.sources.history(source_id)
+    except SourceHealthError as exc:
+        raise HTTPException(status_code=404, detail="Source not found or registry invalid.") from exc
+    return {
+        "source_id": source_id,
+        "revisions": [
+            {"revision": revision, "provider_name": source.provider_name,
+             "official_url": source.official_url, "status": source.status.value,
+             "reviewed_at_utc": source.reviewed_at_utc}
+            for revision, source in history
+        ],
+    }
+
+
+@app.post("/api/mgx/provider-batches")
+def mgx_ingest_provider_batch(payload: MGXProviderBatchPayload, request: Request):
+    actor = require_role(request, "admin")
+    try:
+        provider_request = ProviderRequest(**payload.request.model_dump())
+        records = tuple(
+            DataRecord(
+                **{
+                    **item.model_dump(),
+                    "quality_status": DataStatus(item.quality_status),
+                }
+            )
+            for item in payload.records
+        )
+        batch = ProviderBatch(
+            request_id=payload.request_id, source_id=payload.source_id,
+            source_revision=payload.source_revision, adapter_id=payload.adapter_id,
+            adapter_version=payload.adapter_version, source_version=payload.source_version,
+            rights_basis=payload.rights_basis, received_at_utc=payload.received_at_utc,
+            complete=payload.complete, records=records,
+        )
+        result = MGX_STORE.ingest_provider_batch(
+            batch, request=provider_request,
+            actor_ref=f"local-user:{actor['id']}",
+            recorded_at_utc=payload.recorded_at_utc,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (ProviderAdapterError, IntegratedStoreError, GFIMACError,
+            Phase3StoreError, SourceHealthError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "ok": result.persisted,
+        "disposition": result.validation.disposition,
+        "accepted_record_ids": list(result.validation.accepted_record_ids),
+        "rejected_records": [
+            {"record_id": record_id, "reason": reason}
+            for record_id, reason in result.validation.rejected_records
+        ],
+        "persisted": result.persisted,
+        "event_sequence": result.event.sequence if result.event else None,
+        "source_health_observation_created": False,
+        "provider_connected": False,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/provider-batches")
+def mgx_list_provider_batches(
+    request: Request, after_sequence: int = 0, limit: int = 100,
+):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        events, next_after_sequence, has_more = MGX_STORE.list_provider_batches_page(
+            after_sequence=after_sequence, limit=limit,
+        )
+    except (IntegratedStoreError, Phase3StoreError) as exc:
+        raise HTTPException(status_code=503, detail="Provider batch journal unavailable.") from exc
+    return {
+        "batches": [
+            {
+                "sequence": event.sequence, "event_id": event.event_id,
+                "request_id": event.subject_id,
+                "source_id": event.payload.get("source_id"),
+                "source_revision": event.payload.get("source_revision"),
+                "adapter_id": event.payload.get("adapter_id"),
+                "adapter_version": event.payload.get("adapter_version"),
+                "received_at_utc": event.payload.get("received_at_utc"),
+                "record_count": len(event.payload.get("records", [])),
+                "disposition": event.payload.get("validation", {}).get("disposition"),
+                "event_hash": event.event_hash,
+            }
+            for event in events
+        ],
+        "next_after_sequence": next_after_sequence,
+        "has_more": has_more,
+        "live_data_available": False,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/research-gate-decisions")
+def mgx_list_research_gate_decisions(
+    request: Request, after_sequence: int = 0, limit: int = 100,
+):
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        events, next_after_sequence, has_more = MGX_STORE.list_research_gate_decisions_page(
+            after_sequence=after_sequence, limit=limit,
+        )
+        decisions = []
+        for event in events:
+            payload = event.payload
+            rows = payload.get("evaluations")
+            if (payload.get("schema_version") != "MGX_RESEARCH_GATE_DECISION_V1"
+                    or not isinstance(rows, list)):
+                raise IntegratedStoreError("research_gate_decision_payload_invalid")
+            if (payload.get("human_approval_required") is not True
+                    or payload.get("execution_allowed") is not False):
+                raise IntegratedStoreError("research_gate_authority_flags_invalid")
+            summaries = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise IntegratedStoreError("research_gate_decision_item_invalid")
+                if (row.get("human_approval_required") is not True
+                        or row.get("execution_allowed") is not False):
+                    raise IntegratedStoreError("research_gate_authority_flags_invalid")
+                strategy = row.get("strategy_validation")
+                council = row.get("pre_trade_council")
+                account = row.get("account_risk")
+                for name, value in (("strategy_validation", strategy),
+                                    ("pre_trade_council", council),
+                                    ("account_risk", account)):
+                    if value is not None and not isinstance(value, dict):
+                        raise IntegratedStoreError(f"research_gate_{name}_invalid")
+                summaries.append({
+                    "opportunity_id": row.get("opportunity_id"),
+                    "scan_disposition": row.get("scan_disposition"),
+                    "research_disposition": row.get("research_disposition"),
+                    "reasons": row.get("reasons", []),
+                    "strategy_validation_hash": (
+                        strategy.get("report_hash") if strategy else None
+                    ),
+                    "strategy_id": strategy.get("strategy_id") if strategy else None,
+                    "pre_trade_council_hash": (
+                        council.get("report_hash") if council else None
+                    ),
+                    "council_status": council.get("status") if council else None,
+                    "account_guard_status": (
+                        account.get("guard_status") if account else None
+                    ),
+                    "human_approval_required": True,
+                    "execution_allowed": False,
+                })
+            ranking_reference = payload.get("ranking_reference")
+            if ranking_reference is not None:
+                if (not isinstance(ranking_reference, dict)
+                        or set(ranking_reference) != {"event_id", "event_type", "sequence", "event_hash"}
+                        or ranking_reference.get("event_type") != "analysis_run"
+                        or not isinstance(ranking_reference.get("event_id"), str)
+                        or isinstance(ranking_reference.get("sequence"), bool)
+                        or not isinstance(ranking_reference.get("sequence"), int)
+                        or not isinstance(ranking_reference.get("event_hash"), str)):
+                    raise IntegratedStoreError("research_ranking_reference_invalid")
+            decisions.append({
+                "sequence": event.sequence,
+                "event_id": event.event_id,
+                "recorded_at_utc": event.recorded_at_utc,
+                "event_hash": event.event_hash,
+                "ranking_reference": ranking_reference,
+                "evaluations": summaries,
+            })
+    except (IntegratedStoreError, Phase3StoreError) as exc:
+        if str(exc) in {"after_sequence_must_be_nonnegative_integer", "limit_out_of_range"}:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail="Research gate audit journal unavailable or invalid.") from exc
+    return {
+        "decisions": decisions,
+        "next_after_sequence": next_after_sequence,
+        "has_more": has_more,
+        "human_approval_required": True,
+        "execution_allowed": False,
+    }
+
+
+@app.get("/api/mgx/provider-records")
+def mgx_replay_provider_records(request: Request, as_of_utc: str):
+    require_role(request, "admin", "trader", "analyst")
+    try:
+        records = MGX_STORE.load_provider_records(as_of_utc=as_of_utc)
+    except (IntegratedStoreError, Phase3StoreError, SourceHealthError, GFIMACError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    rows = []
+    for record in records:
+        item = asdict(record)
+        item["quality_status"] = record.quality_status.value
+        rows.append(item)
+    return {
+        "as_of_utc": as_of_utc, "record_count": len(rows), "records": rows,
+        "live_data_available": False, "execution_allowed": False,
+    }
 
 
 @app.get("/api/mgx/readiness")
