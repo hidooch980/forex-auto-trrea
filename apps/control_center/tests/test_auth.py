@@ -115,6 +115,21 @@ def test_login_rate_limit_keys_cover_ip_and_account_independently():
     assert first[1] != rotated_ip[1]
 
 
+def test_ipv6_rate_limit_groups_privacy_addresses_by_subnet():
+    first = auth.login_rate_limit_identities("2001:db8:abcd:12::1", "TraderA")
+    rotated = auth.login_rate_limit_identities("2001:db8:abcd:12::beef", "TraderA")
+    other_subnet = auth.login_rate_limit_identities("2001:db8:abcd:13::1", "TraderA")
+    assert first[0] == rotated[0]
+    assert first[1] != rotated[1]
+    assert first[0] != other_subnet[0]
+
+
+def test_ipv4_rate_limit_keeps_exact_source_address():
+    first = auth.login_rate_limit_identities("192.0.2.10", "TraderA")
+    other = auth.login_rate_limit_identities("192.0.2.11", "TraderA")
+    assert first[0] != other[0]
+
+
 def test_missing_auth_database_after_restart_fails_without_recreation(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
     monkeypatch.delenv("ADMIN_USERNAME", raising=False)

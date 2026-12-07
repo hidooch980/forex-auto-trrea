@@ -6,6 +6,7 @@ administrator. No default credentials are created.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import hmac
 import os
 import secrets
@@ -260,11 +261,28 @@ def login_rate_limit_identities(peer: str, username: str) -> tuple[str, str]:
     Avoid a hard global account lockout: it would let an attacker deny service
     to a known username by deliberately exhausting its shared account bucket.
     """
-    normalized_peer = str(peer).strip() or "unknown"
+    normalized_peer = str(peer).strip()
     normalized_user = str(username).strip().casefold() or "unknown"
+    try:
+        address = ipaddress.ip_address(normalized_peer)
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        # Aggregate IPv6 privacy-address rotation within the normal /64
+        # subscriber prefix; IPv4 remains keyed by its exact address.
+        network = ipaddress.ip_network(
+            f"{address}/{64 if address.version == 6 else 32}",
+            strict=False,
+        )
+        source_key = str(network)
+        pair_peer = str(address)
+    except ValueError:
+        # Non-IP ASGI peer names are kept distinct and are never taken from
+        # untrusted X-Forwarded-For headers.
+        source_key = normalized_peer or "unknown"
+        pair_peer = source_key
     return (
-        f"ip:{normalized_peer}",
-        f"pair:{normalized_peer}|{normalized_user}",
+        f"ip:{source_key}",
+        f"pair:{pair_peer}|{normalized_user}",
     )
 
 
