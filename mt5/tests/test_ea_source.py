@@ -64,6 +64,20 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn('DAILY_STATE_REFRESH_FAILED', EA)
         self.assertIn("stateHealthy=false", EA)
 
+    def test_transient_daily_rollover_contention_can_recover_without_enabling_entries(self):
+        self.assertIn("bool dailyStateHealthy=true;", EA)
+        start = EA.index("void RefreshRiskState()")
+        end = EA.index("bool IsNewBar()", start)
+        refresh = EA[start:end]
+        self.assertIn("dailyStateHealthy=false", refresh)
+        self.assertIn("dailyStateHealthy=true", refresh)
+        self.assertIn("until a later refresh succeeds", refresh)
+        tick_start = EA.index("void OnTick()")
+        tick_end = EA.index("void OnTradeTransaction(", tick_start)
+        tick = EA[tick_start:tick_end]
+        self.assertIn("!stateHealthy || !dailyStateHealthy", tick)
+        self.assertIn("!InpStartEnabled || !InpAllowNewEntries", tick)
+
     def test_daily_trade_counter_is_magic_scoped_across_symbols(self):
         self.assertIn("int CountTodayEntries()", EA)
         self.assertIn("DEAL_MAGIC", EA)
