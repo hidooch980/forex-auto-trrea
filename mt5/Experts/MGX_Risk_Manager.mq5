@@ -559,16 +559,25 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
 bool PlaceEntry(bool isBuy,double atr)
   {
    string lockKey=StateKey("ENTRY_LOCK");
-   if(!GlobalVariableCheck(lockKey))
-      GlobalVariableSet(lockKey,0.0);
+   if(!GlobalVariableCheck(lockKey) && GlobalVariableSet(lockKey,0.0)==0)
+     {
+      stateHealthy=false;
+      AuditEvent("ENTRY_LOCK_STATE_FAILED","Could not initialize shared entry lock");
+      return(false);
+     }
+
+   // Include chart identity in the lease token. Release is compare-and-swap:
+   // an expired owner must never clear a lock acquired by another chart.
    double current=GlobalVariableGet(lockKey);
-   double now=(double)TimeLocal();
-   if(current>0.0 && now-current<15.0)
+   double lockToken=(double)TimeLocal()+
+                    ((double)(ChartID()%1000000)/1000000.0);
+   datetime lockStarted=(datetime)MathFloor(current);
+   if(current>0.0 && TimeLocal()-lockStarted<15)
      {
       AuditEvent("ENTRY_LOCK_BUSY","Another chart instance is processing an entry");
       return(false);
      }
-   if(!GlobalVariableSetOnCondition(lockKey,now,current))
+   if(!GlobalVariableSetOnCondition(lockKey,lockToken,current))
       return(false);
 
    // Re-check shared account limits while holding the cross-chart mutex.
@@ -586,9 +595,12 @@ bool PlaceEntry(bool isBuy,double atr)
    else
       AuditEvent("ENTRY_RECHECK_BLOCK","Shared account limits changed before order send");
 
-   GlobalVariableSet(lockKey,0.0);
+   // Only the instance holding this exact lease token may release it.
+   if(!GlobalVariableSetOnCondition(lockKey,0.0,lockToken))
+      AuditEvent("ENTRY_LOCK_RELEASE_SKIPPED","Lease ownership changed; refusing to clear another instance's lock");
    return(result);
   }
+//+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
 void ManagePositions()
   {
