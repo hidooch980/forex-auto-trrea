@@ -7,7 +7,7 @@ EA = Path("mt5/Experts/MGX_Risk_Manager.mq5").read_text(encoding="utf-8")
 
 def function_block(source, signature):
     start = source.index(signature)
-    end = source.index("\\n  }", start) + len("\\n  }")
+    end = source.index("\n  }", start) + len("\n  }")
     return source[start:end]
 
 
