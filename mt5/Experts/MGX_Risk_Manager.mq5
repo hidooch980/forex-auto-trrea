@@ -673,6 +673,24 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
    AuditEvent("ORDER_INTENT",StringFormat("side=%s lots=%.3f sl=%.*f tp=%.*f",
               isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp));
 
+   // Last-moment fail-closed permission check immediately before OrderSend.
+   // Shared pause or daily lock may change while sizing and broker checks run.
+   bool finalPauseClear=GlobalVariableCheck(pauseKey) &&
+                        GlobalVariableGet(pauseKey)<0.5;
+   bool finalDailyClear=GlobalVariableCheck(dailyLockKey) &&
+                        GlobalVariableGet(dailyLockKey)<0.5;
+   if(!stateHealthy || !dailyStateHealthy || !finalPauseClear ||
+      !finalDailyClear || !runtimeEnabled || !InpStartEnabled ||
+      !InpAllowNewEntries || !TerminalInfoInteger(TERMINAL_CONNECTED) ||
+      !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
+      !MQLInfoInteger(MQL_TRADE_ALLOWED) ||
+      !AccountInfoInteger(ACCOUNT_TRADE_ALLOWED))
+     {
+      AuditEvent("FINAL_PERMISSION_RECHECK_BLOCK",
+                 "Permission, connection, pause or daily-risk state changed before OrderSend");
+      return(false);
+     }
+
    bool ok=false;
    if(isBuy)
       ok=trade.Buy(lots,_Symbol,0.0,sl,tp,"MGX EMA-RSI-ATR");
