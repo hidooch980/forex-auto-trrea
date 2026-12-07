@@ -13,13 +13,13 @@
 
 Current target: GitHub-only source package + local MetaTrader 5 terminal.
 
-Latest exact PR source/test head: `03b89aa7da917868b36a99053c57ba7a8c59e412`; PR77 remains Draft and unmerged.
+PR77 final source/test head `88b0bea4ed6a2ef65f8db74e26d7d2fd11a2c7f4` was squash-merged to main as `93f7075d392a2f9d5cbda4613a5ac074a885376d`.
 Exact-head checks passed:
-- Python project checks — PR #47783559640 and push #47783551290.
-- MT5 source validation #47783559667: 81 tests passed.
-- MGX Registry tests #47783559746.
-- MGX Broker Intelligence tests #47783559759.
-- Source artifact `MGX-MT5-EA-Source`: SHA-256 `001405ba3d9802b11307392a5613478a99abd09c95c179f014adf5f711f7023e`. The artifact is a source ZIP, not an EX5.
+- Python project checks — final PR head passed; exact merge-commit main push #47784441613 passed (50/50 steps).
+- MT5 source validation — exact merge-commit main push #47784441315 passed (9/9 steps).
+- MGX Registry tests — final PR head passed.
+- MGX Broker Intelligence tests — final PR head passed.
+- Source artifact `MGX-MT5-EA-Source`: SHA-256 `dd2de151901bc2f1dbd76bfc93fd788822fdc32551ddcdc9e144ca244b159a28`. The artifact is a source ZIP, not an EX5.
 
 No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted.
 
