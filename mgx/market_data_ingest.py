@@ -180,6 +180,7 @@ def ingest_mt5_csv(
                     "symbol": symbol,
                     "calc_mode": calc_mode,
                     "source_time_msc": source_msc,
+                    "source_time_server_utc_offset_seconds": server_offset,
                     "source_time_utc": source_time.isoformat().replace("+00:00", "Z"),
                     "received_utc": received.isoformat().replace("+00:00", "Z"),
                     "bid": bid,
