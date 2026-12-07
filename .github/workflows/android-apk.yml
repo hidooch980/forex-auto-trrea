@@ -62,7 +62,10 @@ jobs:
             echo "Release requires an annotated tag"
             exit 1
           }
-          git fetch --no-tags origin main
+          git show-ref --verify --quiet refs/remotes/origin/main || {
+            echo "origin/main reference is unavailable"
+            exit 1
+          }
           TAG_COMMIT="$(git rev-list -n 1 "$GITHUB_REF")"
           git merge-base --is-ancestor "$TAG_COMMIT" origin/main || {
             echo "Release tag must point to a commit reachable from main"
