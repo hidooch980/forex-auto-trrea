@@ -83,4 +83,4 @@ The current work closes several source and CI configuration weaknesses but does 
 - Repository rulesets API returned an empty list at audit time. No repository rulesets were visible/configured through that endpoint.
 - Branch-protection read returned HTTP 403 for the connected integration, so required-review, status-check and tag-protection settings could not be independently verified. Do not claim they are enabled.
 - Android dependency verification metadata and Gradle wrapper distribution checksum enforcement remain outstanding.
-- PR #83 is Draft and stacked on PR #82; no workflow result is claimed until exact-head CI is visible and completed.
+- PR #83 exact-head push workflow #47791822558 completed successfully (50/50 steps). The log confirms installation from the pinned requirements file and successful MT5 source tests (83 tests). The full Python CI suite also completed successfully. PR #83 remains Draft and stacked on PR #82.
