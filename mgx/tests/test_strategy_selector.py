@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 import unittest
 
 from mgx.account_survival import GuardResult
@@ -70,19 +68,18 @@ def candidate(strategy_id, version, *, regimes=("TREND",), validation=None,
 
 class StrategySelectorTests(unittest.TestCase):
     def test_selects_best_validated_candidate_for_human_review(self):
-    slow = candidate("slow", "a" * 64, validation=report("slow", "a" * 64, expectancy=0.8))
-    fast = candidate("fast", "b" * 64, validation=report("fast", "b" * 64, expectancy=1.4))
-    result = select_strategy_for_review(
-        (slow, fast), instrument_id="EURUSD", regime_id="TREND",
-        as_of_utc=NOW, available_risk_pct=1.0,
-    )
+        slow = candidate("slow", "a" * 64, validation=report("slow", "a" * 64, expectancy=0.8))
+        fast = candidate("fast", "b" * 64, validation=report("fast", "b" * 64, expectancy=1.4))
+        result = select_strategy_for_review(
+            (slow, fast), instrument_id="EURUSD", regime_id="TREND",
+            as_of_utc=NOW, available_risk_pct=1.0,
+        )
         self.assertEqual(result.status, "SELECTED_FOR_HUMAN_REVIEW")
         self.assertEqual(result.selected_candidate_id, "fast:" + "b" * 64)
         self.assertEqual(result.ranked_candidate_ids[0], result.selected_candidate_id)
         self.assertTrue(result.human_approval_required)
         self.assertFalse(result.execution_allowed)
         self.assertFalse(result.is_trade_signal)
-
 
     def test_candidate_gates_fail_closed(self):
         cases = [
@@ -108,23 +105,21 @@ class StrategySelectorTests(unittest.TestCase):
                 reasons = dict(result.rejected_candidates)[item.strategy_id + ":" + item.version_hash]
                 self.assertIn(expected, reasons)
 
-
     def test_instrument_and_version_mismatch_are_rejected(self):
-    item = candidate(
-        "mean_reversion", "a" * 64,
-        validation=report("other", "a" * 64, instrument="GBPUSD"),
-    )
-    result = select_strategy_for_review(
-        (item,), instrument_id="EURUSD", regime_id="TREND",
-        as_of_utc=NOW, available_risk_pct=1.0,
-    )
+        item = candidate(
+            "mean_reversion", "a" * 64,
+            validation=report("other", "a" * 64, instrument="GBPUSD"),
+        )
+        result = select_strategy_for_review(
+            (item,), instrument_id="EURUSD", regime_id="TREND",
+            as_of_utc=NOW, available_risk_pct=1.0,
+        )
         reasons = dict(result.rejected_candidates)[item.strategy_id + ":" + item.version_hash]
         self.assertIn("validation_strategy_mismatch", reasons)
         self.assertIn("validation_instrument_mismatch", reasons)
 
-
     def test_duplicate_candidates_and_untyped_rows_rejected(self):
-    item = candidate("mean_reversion", "a" * 64)
+        item = candidate("mean_reversion", "a" * 64)
         with self.assertRaisesRegex(StrategySelectorError, "duplicate_strategy_candidate"):
             select_strategy_for_review(
                 (item, item), instrument_id="EURUSD", regime_id="TREND",
@@ -136,13 +131,12 @@ class StrategySelectorTests(unittest.TestCase):
                 as_of_utc=NOW, available_risk_pct=1.0,
             )
 
-
     def test_zero_risk_budget_returns_no_candidate(self):
-    item = candidate("mean_reversion", "a" * 64)
-    result = select_strategy_for_review(
-        (item,), instrument_id="EURUSD", regime_id="TREND",
-        as_of_utc=NOW, available_risk_pct=0.0,
-    )
+        item = candidate("mean_reversion", "a" * 64)
+        result = select_strategy_for_review(
+            (item,), instrument_id="EURUSD", regime_id="TREND",
+            as_of_utc=NOW, available_risk_pct=0.0,
+        )
         self.assertEqual(result.status, "NO_VALIDATED_CANDIDATE")
 
 
