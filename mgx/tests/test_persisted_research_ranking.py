@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from mgx.gfimac import CostClass, SourceContract, SourceStatus
+from mgx.integrated_store import IntegratedStoreError, MGXIntegratedStore
+from mgx.financial_intelligence_architecture import ResearchDisposition, ResearchGateResult
+from mgx.research_pipeline import ResearchPipelineItem, ResearchPipelineReport
+from mgx.mieds import (
+    DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScore,
+    build_entry_map,
+)
+from mgx.phase3_runtime import IdempotencyConflict
+from mgx.research_opportunity_ranker import (
+    REQUIRED_COST_COMPONENTS, ResearchRankingContext,
+)
+from mgx.source_health import ObservationOutcome
+
+
+NOW = "2026-12-05T12:00:00Z"
+OBSERVED = "2026-12-05T11:59:50Z"
+
+
+def make_source(*, coverage=("EURUSD",), status=SourceStatus.REVIEWED):
+    return SourceContract(
+        source_id="feed-a",
+        provider_name="Reviewed local fixture",
+        source_type="market_data",
+        official_url="https://example.test/market-data",
+        data_categories=("spot_quote",),
+        terms_reference="https://example.test/terms",
+        cost_class=CostClass.FREE,
+        rate_limit_reference="fixture-only",
+        coverage=coverage,
+        auth_method="none",
+        update_cadence_seconds=60,
+        status=status,
+        reviewed_at_utc="2026-12-05T11:59:00Z",
+    )
+
+
+def make_opportunity(*, source_id="feed-a", risk="APPROVED"):
+    entry = build_entry_map(
+        side="BUY", entry_low=1.1, entry_high=1.101,
+        ideal_entry=1.1005, trigger_price=1.101, stop_loss=1.099,
+        take_profits=(1.103,), transaction_cost_price=0.0001,
+        setup_expires_at_utc="2026-12-05T13:00:00Z",
+    )
+    evidence = Evidence(
+        "evidence-1", "price", "persisted source-backed observation",
+        (source_id,), OBSERVED, "M5", DataVerdict.PASS,
+    )
+    return Opportunity(
+        "opp-1", "EURUSD", MarketKind.SPOT_FX, "BUY", "strategy-v1",
+        "BREAKOUT", OBSERVED, DataVerdict.PASS, entry,
+        OpportunityScore(86.0, "UNVALIDATED_BASELINE", ()),
+        (evidence,), (), ("close below invalidation",), "BULLISH", "M5",
+        "LOW", "GOOD", risk, "APPROVED",
+    )
+
+
+def make_context(*, spread=0.1):
+    costs = {name: 0.1 for name in REQUIRED_COST_COMPONENTS}
+    costs["spread"] = spread
+    return ResearchRankingContext(
+        mtf_status="VALIDATED",
+        news_status="ASSESSED",
+        costs=costs,
+        cost_currency="USD",
+        cost_basis="per_standard_lot",
+        evidence_observed_at_utc={"evidence-1": OBSERVED},
+    )
+
+
+class PersistedResearchRankingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.store = MGXIntegratedStore(Path(self.temp.name) / "mgx.sqlite3")
+        self.store.sources.register(
+            make_source(),
+            event_id="source-revision-1",
+            actor_ref="fixture",
+            recorded_at_utc="2026-12-05T11:59:00Z",
+            idempotency_key="source-register-1",
+        )
+        self.store.sources.observe(
+            source_id="feed-a",
+            outcome=ObservationOutcome.SUCCESS,
+            observed_at_utc=OBSERVED,
+            latency_ms=20,
+            event_id="source-health-1",
+            actor_ref="fixture",
+            recorded_at_utc=OBSERVED,
+            idempotency_key="source-health-idem-1",
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def evaluate(self, *, context=None, opportunity=None, **options):
+        return self.store.rank_and_persist_research_opportunities(
+            (opportunity or make_opportunity(),),
+            contexts_by_opportunity={"opp-1": context or make_context()},
+            now_utc=NOW,
+            trigger_confirmations={"opp-1": True},
+            actor_ref="local-reviewer-reference",
+            event_id="ranking-run-1",
+            idempotency_key="ranking-run-idem-1",
+            **options,
+        )
+
+    def test_store_owned_snapshot_ranks_and_persists_one_audit_event(self):
+        result = self.evaluate()
+        self.assertEqual(
+            result.report.scan.best_opportunities[0].disposition,
+            "CANDIDATE_FOR_HUMAN_REVIEW",
+        )
+        self.assertEqual(result.source_revisions, (("feed-a", 1),))
+        self.assertEqual(
+            result.source_health_states,
+            (("feed-a", "RECENT_SUCCESS_REPORTED"),),
+        )
+        self.assertEqual(result.event.event_type, "analysis_run")
+        self.assertEqual(
+            result.event.payload["schema_version"],
+            "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
+        )
+        self.assertEqual(result.event.payload["evidence_ids"], ["evidence-1"])
+        self.assertTrue(result.event.payload["human_review_required"])
+        self.assertFalse(result.event.payload["execution_allowed"])
+        self.assertFalse(result.event.payload["actor_ref_is_authenticated"])
+        self.assertTrue(self.store.verify())
+
+    def test_end_to_end_ranked_opportunity_links_to_final_gate_audit(self):
+        ranking = self.evaluate()
+        self.assertEqual(ranking.event.event_type, "analysis_run")
+        blocked_report = ResearchPipelineReport(
+            scan_report=ranking.report.scan,
+            evaluations=(ResearchPipelineItem(
+                opportunity_id="opp-1",
+                scan_disposition="CANDIDATE_FOR_HUMAN_REVIEW",
+                gate_result=ResearchGateResult(
+                    ResearchDisposition.INSUFFICIENT_DATA,
+                    ("typed_strategy_review_not_supplied",),
+                ),
+            ),),
+        )
+        decision = self.store.persist_research_pipeline_report(
+            blocked_report,
+            actor_ref="local-reviewer-reference",
+            recorded_at_utc=NOW,
+            event_id="gate-run-1",
+            idempotency_key="gate-run-idem-1",
+            ranking_event_id=ranking.event.event_id,
+        )
+        reference = decision.payload["ranking_reference"]
+        self.assertEqual(reference["event_id"], ranking.event.event_id)
+        self.assertEqual(reference["event_type"], "analysis_run")
+        self.assertEqual(reference["sequence"], ranking.event.sequence)
+        self.assertEqual(reference["event_hash"], ranking.event.event_hash)
+        page, cursor, has_more = self.store.list_research_gate_decisions_page(
+            after_sequence=0, limit=100,
+        )
+        self.assertEqual(len(page), 1)
+        self.assertEqual(page[0].event_hash, decision.event_hash)
+        self.assertEqual(cursor, decision.sequence)
+        self.assertFalse(has_more)
+        self.assertTrue(self.store.verify())
+
+    def test_identical_retry_is_idempotent_and_does_not_duplicate_audit(self):
+        first = self.evaluate()
+        count = self.store.phase3.count
+        second = self.evaluate()
+        self.assertEqual(second.event.sequence, first.event.sequence)
+        self.assertEqual(self.store.phase3.count, count)
+        self.assertTrue(self.store.verify())
+
+    def test_same_idempotency_key_with_changed_context_is_rejected(self):
+        self.evaluate()
+        with self.assertRaises(IdempotencyConflict):
+            self.evaluate(context=make_context(spread=0.2))
+
+    def test_caller_cannot_override_store_managed_source_health(self):
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "source_health_is_store_managed"
+        ):
+            self.evaluate(source_health_state_by_id={"feed-a": "RECENT_SUCCESS_REPORTED"})
+
+    def test_unregistered_evidence_source_never_reaches_ranked_queue(self):
+        result = self.evaluate(opportunity=make_opportunity(source_id="unknown-feed"))
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertEqual(
+            result.report.scan.waiting_for_confirmation[0].reason,
+            "source_health_not_eligible",
+        )
+        self.assertEqual(
+            result.source_health_states,
+            (("unknown-feed", "SOURCE_NOT_REGISTERED"),),
+        )
+
+    def test_source_scope_mismatch_never_reaches_ranked_queue(self):
+        self.store.sources.register(
+            make_source(coverage=("XAUUSD",)),
+            event_id="source-revision-2",
+            actor_ref="fixture",
+            recorded_at_utc="2026-12-05T11:59:55Z",
+            idempotency_key="source-register-2",
+            expected_revision=1,
+        )
+        result = self.evaluate()
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertEqual(
+            result.report.scan.waiting_for_confirmation[0].reason,
+            "source_health_not_eligible",
+        )
+        self.assertEqual(
+            result.source_health_states,
+            (("feed-a", "SOURCE_SCOPE_MISMATCH"),),
+        )
+
+    def test_risk_veto_survives_persisted_ranking_integration(self):
+        result = self.evaluate(opportunity=make_opportunity(risk="VETO"))
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertEqual(
+            result.report.scan.rejected_opportunities[0].reason,
+            "risk_or_prop_veto",
+        )
+
+    def test_extra_context_for_unknown_opportunity_is_rejected(self):
+        with self.assertRaisesRegex(
+            IntegratedStoreError, "context_manifest_mismatch"
+        ):
+            self.store.rank_and_persist_research_opportunities(
+                (make_opportunity(),),
+                contexts_by_opportunity={
+                    "opp-1": make_context(),
+                    "not-in-run": make_context(),
+                },
+                now_utc=NOW,
+                trigger_confirmations={"opp-1": True},
+                actor_ref="reviewer",
+                event_id="ranking-run-extra",
+                idempotency_key="ranking-run-extra-idem",
+            )
+
+    def test_caller_attribution_does_not_claim_authenticated_identity(self):
+        result = self.evaluate()
+        self.assertEqual(result.event.actor_ref, "local-reviewer-reference")
+        self.assertFalse(result.event.payload["actor_ref_is_authenticated"])
+
+
+if __name__ == "__main__":
+    unittest.main()

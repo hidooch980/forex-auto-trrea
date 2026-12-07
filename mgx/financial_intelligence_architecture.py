@@ -210,6 +210,10 @@ def evaluate_research_gate(packet: ResearchPacket) -> ResearchGateResult:
         reasons.append("as_of_must_be_valid_utc")
     if not re.fullmatch(r"[0-9a-fA-F]{64}", packet.dataset_hash or ""):
         reasons.append("dataset_hash_must_be_sha256")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", packet.strategy_validation_hash or ""):
+        reasons.append("strategy_validation_hash_missing_or_invalid")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", packet.pre_trade_council_hash or ""):
+        reasons.append("pre_trade_council_hash_missing_or_invalid")
     if not packet.source_ids or not packet.evidence_ids:
         reasons.append("source_or_evidence_missing")
     if packet.data_quality != "PASS":
