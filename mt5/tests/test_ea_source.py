@@ -100,6 +100,13 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertNotIn("SYMBOL_TRADE_TICK_VALUE", sizing)
         self.assertIn("CalculateLots(isBuy,entry,sl)", EA)
 
+    def test_missing_initial_risk_never_uses_tightened_current_stop_as_r_baseline(self):
+        self.assertIn("RISK_BASELINE_MISSING", EA)
+        self.assertIn("GlobalVariableSet(riskKey,-1.0)", EA)
+        self.assertIn("if(risk<=0.0)", EA)
+        self.assertNotIn("RISK_BASELINE_RECOVERED", EA)
+        self.assertIn("GlobalVariableGet(riskKey)<=0.0", EA)
+
     def test_position_close_requires_timed_second_confirmation(self):
         self.assertIn('CONFIRM CLOSE (10s)', EA)
         self.assertIn('CLOSE_CONFIRM_REQUIRED', EA)
