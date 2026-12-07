@@ -98,3 +98,12 @@ Stage A reaching 100% must never be reported as Stage B completion, production r
 ## Mainline merge status — 2026-12-07
 
 PR77 is merged to `main` as `93f7075d392a2f9d5cbda4613a5ac074a885376d`. Main push Python checks #47784441613 and MT5 EA Source Validation #47784441315 passed. Artifact `MGX-MT5-EA-Source` is source ZIP only (SHA-256 `dd2de151901bc2f1dbd76bfc93fd788822fdc32551ddcdc9e144ca244b159a28`), not compiled EX5. MetaEditor compilation, runtime file-lock/restart/long-shutdown/multi-chart tests, Strategy Tester and broker demo remain mandatory external gates. Live trading remains disabled.
+
+
+## Risk-state regression follow-up — 2026-12-07
+
+- The EA now validates broker-day values as real calendar dates and rejects future-day state, malformed lock values and partial state rather than rebuilding from current equity.
+- Snapshot V2 persists a separate lifetime equity-drawdown lock alongside the daily-loss latch. Daily rollover may clear only the daily latch; the lifetime lock remains latched.
+- V1 migration maps an active legacy combined lock to the lifetime lock conservatively. This can require operator review before new entries are permitted.
+- Exact-head CI is required for every follow-up PR. MetaEditor compilation, EX5 generation, terminal restart, multi-chart contention, Strategy Tester and broker demo remain unverified external gates.
+- A dedicated approval-gated lifetime-lock reset utility is still required before operational use; do not clear the lock by deleting or editing files manually.
