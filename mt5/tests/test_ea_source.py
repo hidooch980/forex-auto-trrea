@@ -29,19 +29,40 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn('return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);', EA)
         self.assertNotIn('"_"+_Symbol+"_"+suffix', EA)
 
-    def test_daily_risk_lock_persists_across_restarts_and_is_shared(self):
+    def test_daily_risk_lock_is_latched_and_never_cleared_by_normal_refresh(self):
         self.assertIn('dailyLockKey=StateKey("DAILY_LOCK")', EA)
-        self.assertIn('dailyLock=GlobalVariableCheck(dailyLockKey) && GlobalVariableGet(dailyLockKey)>0.5', EA)
-        self.assertIn('GlobalVariableSet(dailyLockKey,dailyLock ? 1.0 : 0.0)', EA)
-        start = EA.index("void RefreshRiskState()")
-        end = EA.index("bool IsNewBar()", start)
-        refresh = EA[start:end]
-        self.assertIn("dailyLock=false", refresh)
-        self.assertIn("GlobalVariableGet(dailyLockKey)>0.5", refresh)
-        self.assertIn("dailyLock || GlobalVariableGet(dailyLockKey)>0.5", refresh)
-        self.assertIn('string sharedPeakKey=StateKey("PEAK_EQ")', refresh)
-        self.assertIn("MathMax(equityPeak,GlobalVariableGet(sharedPeakKey))", refresh)
-        self.assertIn("SaveRiskState();", refresh)
+        self.assertIn("GlobalVariableSetOnCondition(dailyLockKey,1.0,0.0)", EA)
+        self.assertNotIn("GlobalVariableSet(dailyLockKey,dailyLock ? 1.0 : 0.0)", EA)
+        start = EA.index("bool SaveRiskState()")
+        end = EA.index("void LoadRiskState()", start)
+        save = EA[start:end]
+        self.assertIn("one-way latch during the broker-server day", save)
+        self.assertIn("if(dailyLock && !GlobalVariableSetOnCondition", save)
+
+    def test_daily_rollover_is_serialized_and_commits_day_marker_last(self):
+        start = EA.index("bool EnsureDailyState(")
+        end = EA.index("bool SaveRiskState()", start)
+        rollover = EA[start:end]
+        self.assertIn('dayRolloverLockKey=StateKey("DAY_ROLLOVER_LOCK")', EA)
+        self.assertIn("GlobalVariableSetOnCondition(dayRolloverLockKey,token,current)", rollover)
+        self.assertIn('GlobalVariableSet(dayEqKey,equity)', rollover)
+        self.assertIn('GlobalVariableSet(dailyLockKey,0.0)', rollover)
+        self.assertIn('GlobalVariableSet(dayKey,(double)today)', rollover)
+        self.assertIn("// DAY is the commit marker and is written last.", rollover)
+        self.assertIn("GlobalVariableSetOnCondition(dayRolloverLockKey,0.0,token)", rollover)
+
+    def test_peak_equity_update_uses_compare_and_swap_maximum(self):
+        start = EA.index("bool UpdateSharedMaximum(")
+        end = EA.index("bool EnsureDailyState(", start)
+        update = EA[start:end]
+        self.assertIn("GlobalVariableSetOnCondition(key,value,current)", update)
+        self.assertIn("if(current>=value)", update)
+        self.assertIn('UpdateSharedMaximum(StateKey("PEAK_EQ"),equityPeak)', EA)
+
+    def test_daily_state_failure_blocks_new_entries(self):
+        self.assertIn('DAILY_STATE_INIT_FAILED', EA)
+        self.assertIn('DAILY_STATE_REFRESH_FAILED', EA)
+        self.assertIn("stateHealthy=false", EA)
 
     def test_daily_trade_counter_is_magic_scoped_across_symbols(self):
         self.assertIn("int CountTodayEntries()", EA)
