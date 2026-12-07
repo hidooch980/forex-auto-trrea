@@ -38,6 +38,23 @@ class Phase3JournalTests(unittest.TestCase):
         self.assertTrue(reopened.verify())
         self.assertEqual(reopened.head_hash, event.event_hash)
 
+    def test_wal_checkpoint_and_sqlite_integrity_preserve_journal(self):
+        first = self.add()
+        conn = sqlite3.connect(self.path)
+        try:
+            integrity_before = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            checkpoint = conn.execute("PRAGMA wal_checkpoint(FULL)").fetchone()
+            integrity_after = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            conn.close()
+
+        self.assertEqual(integrity_before, "ok")
+        self.assertEqual(integrity_after, "ok")
+        self.assertEqual(checkpoint[0], 0)
+        reopened = Phase3Journal(self.path)
+        self.assertEqual(reopened.get_event(first.event_id), first)
+        self.assertTrue(reopened.verify())
+
     def test_synchronous_full_is_applied_to_every_connection(self):
         conn = sqlite3.connect(self.path)
         try:
