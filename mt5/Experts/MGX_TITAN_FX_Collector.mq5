@@ -227,13 +227,15 @@ void OnTimer()
       for(int i=0;i<total;i++)
         {
          string symbol=SymbolName(i,true);
+         // The chart symbol is captured from OnTick when that mode is enabled.
+         // Do not let timer polling consume its shared signature first.
+         if(InpCollectChartSymbol && symbol==_Symbol)
+            continue;
          if(AddSymbol(symbol))
             CaptureSymbol(symbol,"POLL_LATEST");
         }
      }
 
-   if(InpCollectChartSymbol)
-      CaptureSymbol(_Symbol,"POLL_LATEST");
   }
 
 void OnDeinit(const int reason)
