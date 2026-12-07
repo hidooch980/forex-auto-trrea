@@ -249,7 +249,10 @@ void RefreshRiskState()
       if(GlobalVariableCheck(sharedDayKey) &&
          (int)GlobalVariableGet(sharedDayKey)==today &&
          GlobalVariableCheck(sharedDayEquityKey))
-         dayStartEquity=GlobalVariableGet(sharedDayEquityKey);
+         {
+          dayStartEquity=GlobalVariableGet(sharedDayEquityKey);
+          dailyLock=GlobalVariableCheck(dailyLockKey) && GlobalVariableGet(dailyLockKey)>0.5;
+         }
       else
         {
          dayStartEquity=equity;
