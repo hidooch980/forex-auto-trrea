@@ -693,13 +693,17 @@ void ManagePositions()
             continue;
          if(type==POSITION_TYPE_SELL && (newSL-tick.ask)<minModifyDistance)
             continue;
-         if(!trade.PositionModify(ticket,newSL,tp))
-            {
-             AuditEvent("SL_MODIFY_REJECTED",StringFormat("ticket=%I64u retcode=%u",
-                        ticket,trade.ResultRetcode()));
-             PrintFormat("MGX: position modify failed ticket=%I64u ret=%u",
-                         ticket,trade.ResultRetcode());
-            }
+         bool modifySent=trade.PositionModify(ticket,newSL,tp);
+         uint modifyRetcode=trade.ResultRetcode();
+         if(!modifySent || modifyRetcode!=TRADE_RETCODE_DONE)
+           {
+            AuditEvent("SL_MODIFY_NOT_CONFIRMED",StringFormat(
+                       "ticket=%I64u sent=%s retcode=%u %s",
+                       ticket,modifySent ? "true" : "false",
+                       modifyRetcode,trade.ResultRetcodeDescription()));
+            PrintFormat("MGX: position modify not confirmed ticket=%I64u ret=%u",
+                        ticket,modifyRetcode);
+           }
          else
             AuditEvent("SL_MODIFIED",StringFormat("ticket=%I64u new_sl=%.*f",
                        ticket,_Digits,newSL));
@@ -918,9 +922,22 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
             continue;
          if((ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
             continue;
-         if(!trade.PositionClose(ticket))
-            PrintFormat("MGX: close failed ticket=%I64u ret=%u",
-                        ticket,trade.ResultRetcode());
+         bool closeSent=trade.PositionClose(ticket);
+         uint closeRetcode=trade.ResultRetcode();
+         if(!closeSent || (closeRetcode!=TRADE_RETCODE_DONE &&
+                           closeRetcode!=TRADE_RETCODE_DONE_PARTIAL &&
+                           closeRetcode!=TRADE_RETCODE_PLACED))
+           {
+            AuditEvent("POSITION_CLOSE_NOT_CONFIRMED",StringFormat(
+                       "ticket=%I64u sent=%s retcode=%u %s",
+                       ticket,closeSent ? "true" : "false",
+                       closeRetcode,trade.ResultRetcodeDescription()));
+            PrintFormat("MGX: close not confirmed ticket=%I64u ret=%u",
+                        ticket,closeRetcode);
+           }
+         else
+            AuditEvent("POSITION_CLOSE_REQUEST_ACCEPTED",StringFormat(
+                       "ticket=%I64u retcode=%u",ticket,closeRetcode));
         }
       UpdatePanel();
      }
