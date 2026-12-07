@@ -73,17 +73,30 @@ def test_duplicate_news_identity_is_counted_once():
     assert result["articles_identity_conflicts"] == 0
 
 
-def test_conflicting_news_payload_with_same_identity_is_quarantined():
+def test_conflicting_news_payload_with_same_identity_quarantines_all_variants():
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     first = {"id": "wire-2", "source": "Desk", "url": "https://example.test/b",
         "title": "Strong growth", "currencies": ["USD"],
         "published_at": now, "impact": "high"}
     conflict = dict(first, title="Crisis and recession")
-    result = analyze_news([first, conflict], now=now)
-    assert result["articles_used"] == 1
-    assert result["articles_duplicate"] == 0
-    assert result["articles_identity_conflicts"] == 1
-    assert result["articles_invalid"] == 1
+    for articles in ([first, conflict], [conflict, first], [first, dict(first), conflict]):
+        result = analyze_news(articles, now=now)
+        assert result["articles_used"] == 0
+        assert result["available"] is False
+        assert result["articles_duplicate"] == (1 if len(articles) == 3 else 0)
+        assert result["articles_identity_conflicts"] == 1
+        assert result["articles_invalid"] == len(articles)
+
+
+def test_missing_source_does_not_create_a_shared_deduplication_namespace():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    first = {"id": "wire-shared", "title": "Strong growth",
+        "currencies": ["USD"], "published_at": now, "impact": "high"}
+    second = dict(first, title="Weak decline")
+    result = analyze_news([first, second], now=now)
+    assert result["articles_used"] == 2
+    assert result["articles_identity_conflicts"] == 0
+    assert result["articles_invalid"] == 0
 
 
 def test_duplicate_detection_is_scoped_to_source_identity():
