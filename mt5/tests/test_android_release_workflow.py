@@ -44,6 +44,14 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn('if: always()\n        run: rm -f "$RUNNER_TEMP/forex-ai-release.jks"', WORKFLOW)
         self.assertIn("umask 077", WORKFLOW)
 
+
+    def test_release_checks_apk_signature_and_pinned_certificate_fingerprint(self):
+        self.assertIn("vars.MGX_RELEASE_CERT_SHA256", WORKFLOW)
+        self.assertIn('verify --verbose --print-certs "$APK"', WORKFLOW)
+        self.assertIn('test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256"', WORKFLOW)
+        self.assertLess(WORKFLOW.index("ACTUAL_CERT_SHA256"),
+                        WORKFLOW.index("uses: softprops/action-gh-release@"))
+
     def test_all_actions_are_pinned_to_full_commit_shas(self):
         uses = re.findall(r"^\s*-\s*uses:\s*([^\s]+)", WORKFLOW, re.MULTILINE)
         self.assertTrue(uses)
