@@ -17,6 +17,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
     def test_release_requires_annotated_semver_tag_reachable_from_main(self):
         self.assertIn("v[0-9]+\\.[0-9]+\\.[0-9]+", WORKFLOW)
         self.assertIn('git cat-file -t "$GITHUB_REF"', WORKFLOW)
+        self.assertIn('git show-ref --verify --quiet refs/remotes/origin/main', WORKFLOW)
         self.assertIn('git merge-base --is-ancestor "$TAG_COMMIT" origin/main', WORKFLOW)
 
     def test_release_uses_only_environment_scoped_secret_names(self):
