@@ -20,7 +20,7 @@ class SupplyChainWorkflowTests(unittest.TestCase):
             if "==" in line and not line.lstrip().startswith("#")
         ]
         hashes = re.findall(r"--hash=sha256:([0-9a-f]{64})", REQUIREMENTS)
-        self.assertEqual(len(entries), 20)
+        self.assertEqual(len(entries), 21)
         self.assertEqual(len(hashes), len(entries))
         self.assertIn("--require-hashes", CI)
         self.assertIn("--only-binary=:all:", CI)
