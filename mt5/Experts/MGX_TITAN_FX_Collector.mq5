@@ -53,7 +53,10 @@ bool AddSymbol(const string symbol)
    if(ArrayResize(g_symbols,n+1)!=n+1)
       return(false);
    if(ArrayResize(g_last_signatures,n+1)!=n+1)
+     {
+      ArrayResize(g_symbols,n);
       return(false);
+     }
    g_symbols[n]=symbol;
    g_last_signatures[n]="";
    return(true);
@@ -78,7 +81,7 @@ bool OpenOutput()
    if(FileSize(g_file)==0)
      {
       FileWrite(g_file,
-                "schema_version","source","broker_server","symbol",
+                "schema_version","source","symbol",
                 "calc_mode","source_time_msc","received_utc",
                 "bid","ask","last","volume","volume_real","flags",
                 "digits","point","tick_size","quality","capture_mode");
@@ -102,7 +105,7 @@ string TickSignature(const MqlTick &tick,const string symbol)
 
 void CaptureSymbol(const string symbol,const string capture_mode)
   {
-   if(!OpenOutput())
+   if(g_write_failed || !OpenOutput())
       return;
 
    int index=FindSymbolIndex(symbol);
@@ -134,7 +137,7 @@ void CaptureSymbol(const string symbol,const string capture_mode)
                   ? "VALID" : "INVALID_QUOTE";
 
    uint written=FileWrite(g_file,
-      "1","MT5_TERMINAL",AccountInfoString(ACCOUNT_SERVER),symbol,
+      "1","MT5_TERMINAL",symbol,
       (string)calc_mode,(string)tick.time_msc,
       TimeToString(TimeGMT(),TIME_DATE|TIME_SECONDS),
       DoubleToString(tick.bid,digits),DoubleToString(tick.ask,digits),
@@ -147,7 +150,7 @@ void CaptureSymbol(const string symbol,const string capture_mode)
      {
       g_write_failed=true;
       Print("MGX collector: CSV write failed for ",symbol,
-            ". Error=",GetLastError());
+            ". Collection paused until the file can be reopened. Error=",GetLastError());
       return;
      }
 
@@ -205,10 +208,17 @@ void OnTimer()
   {
    if(g_write_failed)
      {
-      // Retry opening only if the file handle was lost; do not hide prior write failures.
-      if(g_file==INVALID_HANDLE)
-         OpenOutput();
-      return;
+      if(g_file!=INVALID_HANDLE)
+        {
+         FileFlush(g_file);
+         FileClose(g_file);
+         g_file=INVALID_HANDLE;
+        }
+      if(!OpenOutput())
+         return;
+      g_write_failed=false;
+      g_records_since_flush=0;
+      Print("MGX collector: local CSV handle recovered; collection resumed.");
      }
 
    if(InpCollectMarketWatchFXSymbols)
@@ -237,3 +247,4 @@ void OnDeinit(const int reason)
      }
    Print("MGX read-only collector stopped. Reason=",reason);
   }
+}
