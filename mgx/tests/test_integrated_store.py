@@ -85,6 +85,19 @@ class IntegratedStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(IntegratedStoreError, "integrated_store_missing_or_invalid"):
             MGXIntegratedStore(self.live)
 
+    def test_integrated_open_rejects_zero_byte_database_without_recreating_schema(self):
+        self.live.write_bytes(b"")
+        with self.assertRaisesRegex(IntegratedStoreError, "integrated_store_missing_or_invalid"):
+            MGXIntegratedStore(self.live)
+        self.assertEqual(self.live.stat().st_size, 0)
+
+    def test_integrated_open_rejects_non_sqlite_corruption_without_reinitializing(self):
+        corrupted = b"not-a-valid-sqlite-database"
+        self.live.write_bytes(corrupted)
+        with self.assertRaisesRegex(IntegratedStoreError, "integrated_store_missing_or_invalid"):
+            MGXIntegratedStore(self.live)
+        self.assertEqual(self.live.read_bytes(), corrupted)
+
     def test_account_guard_rejects_source_revision_changed_before_finalization(self):
         revised = replace(source(), update_cadence_seconds=120)
         self.store.sources.revise(
