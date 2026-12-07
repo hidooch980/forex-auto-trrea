@@ -243,9 +243,27 @@ void RefreshRiskState()
    if(today!=currentDayKey)
      {
       currentDayKey=today;
-      dayStartEquity=equity;
-      dailyLock=false;
+      string sharedDayKey=StateKey("DAY");
+      string sharedDayEquityKey=StateKey("DAY_EQ");
+      // Reuse a day baseline already established by another chart instance.
+      if(GlobalVariableCheck(sharedDayKey) &&
+         (int)GlobalVariableGet(sharedDayKey)==today &&
+         GlobalVariableCheck(sharedDayEquityKey))
+         dayStartEquity=GlobalVariableGet(sharedDayEquityKey);
+      else
+        {
+         dayStartEquity=equity;
+         dailyLock=false;
+        }
      }
+   else if(GlobalVariableCheck(dailyLockKey))
+      dailyLock=(dailyLock || GlobalVariableGet(dailyLockKey)>0.5);
+   else
+     {
+      stateHealthy=false;
+      AuditEvent("RISK_STATE_MISSING","Shared daily-lock state unavailable; new entries disabled");
+     }
+
    if(equity>equityPeak)
       equityPeak=equity;
 
