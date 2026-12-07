@@ -171,6 +171,89 @@ class StructuralHypothesisTests(unittest.TestCase):
         with self.assertRaises(StructuralHypothesisError):
             generate_structural_hypotheses_from_snapshot(wrong_scope)
 
+    def test_snapshot_rejects_duplicate_source_revision_and_health_rows(self):
+        timestamps = [f"2026-01-01T00:{i:02d}:00Z" for i in range(8)]
+        values = [(9,10,8,9.5),(11,12,9,11.5),(12,15,10,14),(12,13,9,11),
+                  (11,12,8,9),(10,17,9,16),(14,16,10,15),(8,13,7,7.5)]
+        records = tuple(DataRecord(
+            record_id=f"persisted-{i}", source_id="source-reviewed-1", source_version="r1",
+            symbol="EURUSD", asset_class="FX", category="ohlc_candles",
+            event_time_utc=timestamps[i], receive_time_utc="2026-01-01T00:06:00Z",
+            processing_time_utc="2026-01-01T00:06:01Z", timezone_name="UTC",
+            value=dict(zip(("open","high","low","close"), values[i])), unit="OHLC",
+            quality_status=DataStatus.VALID, confidence_metadata={"timeframe":"M5"},
+            version="1", market_scope="SPOT", rights_basis="LICENSED"
+        ) for i in range(8))
+        fusion = FusionResult(
+            accepted_record_ids=tuple(f"persisted-{i}" for i in range(8)),
+            warning_record_ids=(), rejected_record_ids=(), conflicts=(),
+            status="VALID", evidence_hash="a"*64,
+        )
+        base = PersistedEvidenceSnapshot(
+            symbol="EURUSD", asset_class="FX", market_scope="SPOT",
+            as_of_utc="2026-01-01T00:07:00Z", requested_categories=("ohlc_candles",),
+            record_ids=tuple(f"persisted-{i}" for i in range(8)), records=records,
+            source_ids=("source-reviewed-1",),
+            source_revisions=(("source-reviewed-1",1),),
+            source_health_states=(("source-reviewed-1","RECENT_SUCCESS_REPORTED"),),
+            fusion=fusion, disposition="READY_FOR_ANALYST_ASSEMBLY", reasons=(),
+        )
+        duplicate_revision = dataclasses.replace(
+            base, source_revisions=(("source-reviewed-1",1),("source-reviewed-1",2))
+        )
+        with self.assertRaisesRegex(StructuralHypothesisError, "source_revisions_manifest_invalid"):
+            generate_structural_hypotheses_from_snapshot(duplicate_revision)
+        duplicate_health = dataclasses.replace(
+            base, source_health_states=(
+                ("source-reviewed-1","RECENT_SUCCESS_REPORTED"),
+                ("source-reviewed-1","RECENT_SUCCESS_REPORTED"),
+            )
+        )
+        with self.assertRaisesRegex(StructuralHypothesisError, "source_health_manifest_invalid"):
+            generate_structural_hypotheses_from_snapshot(duplicate_health)
+        duplicate_acceptance = dataclasses.replace(
+            base, fusion=dataclasses.replace(
+                fusion, accepted_record_ids=fusion.accepted_record_ids + ("persisted-0",)
+            )
+        )
+        with self.assertRaisesRegex(StructuralHypothesisError, "all_snapshot_records_must_be_gfimac_accepted"):
+            generate_structural_hypotheses_from_snapshot(duplicate_acceptance)
+        extra_category = dataclasses.replace(
+            base, requested_categories=("ohlc_candles","news_event")
+        )
+        with self.assertRaisesRegex(StructuralHypothesisError, "category_scope_mismatch"):
+            generate_structural_hypotheses_from_snapshot(extra_category)
+
+    def test_snapshot_rejects_records_processed_after_cutoff(self):
+        timestamps = [f"2026-01-01T00:{i:02d}:00Z" for i in range(8)]
+        values = [(9,10,8,9.5),(11,12,9,11.5),(12,15,10,14),(12,13,9,11),
+                  (11,12,8,9),(10,17,9,16),(14,16,10,15),(8,13,7,7.5)]
+        records = tuple(DataRecord(
+            record_id=f"persisted-{i}", source_id="source-reviewed-1", source_version="r1",
+            symbol="EURUSD", asset_class="FX", category="ohlc_candles",
+            event_time_utc=timestamps[i], receive_time_utc="2026-01-01T00:06:00Z",
+            processing_time_utc="2026-01-01T00:08:00Z", timezone_name="UTC",
+            value=dict(zip(("open","high","low","close"), values[i])), unit="OHLC",
+            quality_status=DataStatus.VALID, confidence_metadata={"timeframe":"M5"},
+            version="1", market_scope="SPOT", rights_basis="LICENSED"
+        ) for i in range(8))
+        fusion = FusionResult(
+            accepted_record_ids=tuple(f"persisted-{i}" for i in range(8)),
+            warning_record_ids=(), rejected_record_ids=(), conflicts=(),
+            status="VALID", evidence_hash="a"*64,
+        )
+        snapshot = PersistedEvidenceSnapshot(
+            symbol="EURUSD", asset_class="FX", market_scope="SPOT",
+            as_of_utc="2026-01-01T00:07:00Z", requested_categories=("ohlc_candles",),
+            record_ids=tuple(f"persisted-{i}" for i in range(8)), records=records,
+            source_ids=("source-reviewed-1",),
+            source_revisions=(("source-reviewed-1",1),),
+            source_health_states=(("source-reviewed-1","RECENT_SUCCESS_REPORTED"),),
+            fusion=fusion, disposition="READY_FOR_ANALYST_ASSEMBLY", reasons=(),
+        )
+        with self.assertRaisesRegex(StructuralHypothesisError, "record_processed_after_snapshot_cutoff"):
+            generate_structural_hypotheses_from_snapshot(snapshot)
+
     def test_boolean_cutoff_rejected(self):
         with self.assertRaises(StructuralHypothesisError):
             build(as_of_index=True)
