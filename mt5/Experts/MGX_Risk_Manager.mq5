@@ -86,6 +86,7 @@ string buttonToggle="MGX_EA_TOGGLE";
 string buttonClose="MGX_EA_CLOSE";
 string gvPrefix="MGX_EA_";
 string pauseKey="";
+string dailyLockKey="";
 int currentDayKey=0;
 double dayStartEquity=0.0;
 double equityPeak=0.0;
@@ -191,6 +192,7 @@ bool SaveRiskState()
    if(GlobalVariableSet(StateKey("DAY"),(double)currentDayKey)==0) ok=false;
    if(GlobalVariableSet(StateKey("DAY_EQ"),dayStartEquity)==0) ok=false;
    if(GlobalVariableSet(StateKey("PEAK_EQ"),equityPeak)==0) ok=false;
+   if(GlobalVariableSet(dailyLockKey,dailyLock ? 1.0 : 0.0)==0) ok=false;
    if(!ok)
      {
       stateHealthy=false;
@@ -203,11 +205,15 @@ void LoadRiskState()
   {
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    pauseKey=StateKey("PAUSED");
+   dailyLockKey=StateKey("DAILY_LOCK");
    string entryLockKey=StateKey("ENTRY_LOCK");
    if(!GlobalVariableCheck(entryLockKey) && GlobalVariableSet(entryLockKey,0.0)==0)
       stateHealthy=false;
    if(!GlobalVariableCheck(pauseKey) && GlobalVariableSet(pauseKey,1.0)==0)
       stateHealthy=false; // fail-safe: all charts start paused
+   if(!GlobalVariableCheck(dailyLockKey) && GlobalVariableSet(dailyLockKey,0.0)==0)
+      stateHealthy=false;
+   dailyLock=GlobalVariableCheck(dailyLockKey) && GlobalVariableGet(dailyLockKey)>0.5;
    int today=DayKey(TimeCurrent());
    string dayKey=StateKey("DAY");
    string dayEqKey=StateKey("DAY_EQ");
@@ -242,7 +248,6 @@ void RefreshRiskState()
      }
    if(equity>equityPeak)
       equityPeak=equity;
-   SaveRiskState();
 
    if(InpStopAfterDailyLoss && InpMaxDailyLossPercent>0.0 && dayStartEquity>0.0)
      {
@@ -256,8 +261,12 @@ void RefreshRiskState()
       if(ddPct>=InpMaxEquityDrawdownPercent)
          dailyLock=true;
      }
+
+   // Persist the lock across restarts and share it across all charts using
+   // the same account and Magic Number. A daily rollover is the only reset.
+   SaveRiskState();
    if(!wasLocked && dailyLock)
-      AuditEvent("RISK_LOCK","Daily loss or peak drawdown threshold reached; new entries blocked");
+      AuditEvent("RISK_LOCK","Daily loss or peak drawdown threshold reached; shared persistent lock activated");
   }
 //+------------------------------------------------------------------+
 bool IsNewBar()
