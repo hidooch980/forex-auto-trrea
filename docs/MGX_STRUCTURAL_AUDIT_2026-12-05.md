@@ -196,3 +196,45 @@ These are engineering estimates, not measured production completeness:
 7. **Optional live-data/runtime expansion:** only after a separate approval that changes the $0/month and local-only constraints. No paid provider, hosting, remote scheduler or live account is enabled by this audit.
 
 **Release disposition:** MGX is a CI-validated offline research and local-MT5 source package. It is not 100% operational, not production-verified and not online as an always-on service. Live order entry remains disabled. No percentage increase is awarded for planned, documented or untested capabilities.
+
+
+---
+
+## 9. Follow-up audit addendum — 2026-12-08 (PR #138–#140)
+
+**Current main commit at this addendum:** `ab0a9c81bde905964a1a6791afa1b14215f2a3d4`  
+**Operating profile:** local Windows + MT5; GitHub source/CI; $0/month; no hosting, paid provider or live-order activation.
+
+### Verified changes
+
+| PR | Result | Verified effect |
+|---|---|---|
+| #138 | Merged | Missing/unavailable accepted-deal history now marks EA state unhealthy and emits an audit event; entries remain fail-closed. |
+| #139 | Merged | Missing, invalid or non-finite initial position-risk baseline marks EA unhealthy; OnTick entry gate blocks new entries. |
+| #140 | Merged | Regression tests cover partial-fill acceptance and per-position risk mapping, cross-chart entry-lock ownership/CAS release, and fail-closed daily rollover-lock behavior. |
+
+### Exact CI evidence
+
+- PR #139 exact head `6f6c9fc41be496f908f303522b4868b23930de24`:
+  - Python checks run `47927655215`: success, 51/51 steps.
+  - MT5 EA Source Validation run `47927655506`: success.
+- Main after PR #139 merge, commit `3b8102952e1322216eee7295db8345be4fbdcdb0`:
+  - Python checks run `47927838605`: success, 51/51 steps.
+  - MT5 EA Source Validation run `47927838825`: success.
+- PR #140 exact head `3ec7bdd83e389dba2e63ae257b76ce21260a02a9`:
+  - Python checks run `47929372415`: success, 51/51 steps.
+  - MT5 EA Source Validation run `47929372356`: success.
+- PR #140 merge commit: `ab0a9c81bde905964a1a6791afa1b14215f2a3d4`.
+
+These checks validate source-level contracts and offline Python tests. They do not simulate broker partial fills, multi-chart races, process crashes or MT5 account-state restoration.
+
+### Updated release gates
+
+1. Windows workstation commissioning and local Control Center bootstrap.
+2. Compile the four MQL5 sources with MetaEditor; retain logs, reviewed warnings, EX5 outputs and SHA-256 manifests.
+3. Run MT5 Strategy Tester scenarios: partial fills, multiple hedged positions, ambiguous retcodes, spread/slippage/commission/swap, concurrent charts, terminal restart and day rollover.
+4. Demo-only forward validation, with new entries disabled initially; validate collector/importer and evidence-quality rejection.
+5. Exercise backup/restore and crash/restart recovery; retain risk-state and lock-recovery evidence.
+6. Independent risk/security review before any release decision.
+
+**Progress accounting:** no percentage increase is awarded for these added source tests because operational gates remain unexecuted. The current estimate remains 83% overall and 12% operational readiness. Production verification and live execution remain disabled.
