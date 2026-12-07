@@ -127,7 +127,7 @@ def ingest_mt5_csv(
                 source_time = datetime.fromtimestamp(source_msc / 1000, tz=timezone.utc) - timedelta(seconds=server_offset)
                 if source_time.timestamp() > received.timestamp() + 300:
                     raise ValueError("source_timestamp_too_far_in_future")
-                if clean.get("schema_version") != "1":
+                if clean.get("schema_version") != "2":
                     raise ValueError("unsupported_mt5_csv_schema_version")
                 if clean.get("source") != "MT5_TERMINAL":
                     raise ValueError("untrusted_mt5_csv_source_label")
