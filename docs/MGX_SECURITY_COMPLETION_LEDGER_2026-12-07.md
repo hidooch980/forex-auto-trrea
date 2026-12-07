@@ -53,8 +53,9 @@ This ledger records source-level security work for Stage A (offline/research-onl
 - PR #87: initial CSV schema/privacy hardening merged to main as `fb188774bd9999b556e8e95e798568eed41fafab`.
 - PR #89: malformed CSV row and rejected-identity hardening merged as `db0deaa5ae1822b6cae469e14822d2ec631718b4`; exact-head Python, Registry and Broker Intelligence checks passed.
 - PR #90: immutable action pins and checkout credential hardening merged as `7a0fdbba300f655fb0e6a791c1ddf4bad5d9985c`; Python, Registry, Broker Intelligence and MT5 source validation passed.
-- PR #91: Android release-environment, Python dependency pinning, Dependabot and MT5 risk-lock/input hardening remain Draft; exact-head Python (751 tests plus 99 MT5 source tests), Registry, Broker Intelligence and Android Debug APK checks passed. Signed release was skipped as intended.
-- PR #91 is not merged because repository environment reviewers, release secrets/fingerprint, and tag protections remain unverified. These source controls are not a substitute for compiled terminal and demo validation.
+- PR #91: superseded by PR #92; do not merge the stale, diverged branch.
+- PR #92: current rebased security changes are Draft on top of main (`a6ad53e2404322b8e73a8144877fb66050a94db6`), head `432f8adb422822ff5531a51037e08117d0c972ae`; 14 commits ahead, zero behind. Exact-head Python, Registry, Broker Intelligence and MT5 source validation passed. Android Debug APK job passed and signed-release job was skipped as intended. The workflow run itself was still finalizing at the time of this ledger update.
+- PR #92 is not merged while final CI run completion and review remain pending. Repository environment reviewers, release secrets/fingerprint, and tag protections are unverified. These source controls are not a substitute for compiled terminal and demo validation.
 
 ## PR #91 security hardening carried forward to v4
 
