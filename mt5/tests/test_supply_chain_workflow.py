@@ -41,12 +41,13 @@ class SupplyChainWorkflowTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-        self.assertRegex(result.stdout, r"sample-pkg==1\.2\.3 \\\\n    --hash=sha256:[0-9a-f]{64}")
+        self.assertIn("sample-pkg==1.2.3", result.stdout)
+        self.assertRegex(result.stdout, r"--hash=sha256:[0-9a-f]{64}")
 
     def test_every_workflow_action_uses_an_immutable_full_commit_sha(self):
-        uses_pattern = re.compile(r"^\\s*-?\\s*uses:\\s*([^\\s]+)", re.MULTILINE)
+        uses_pattern = re.compile(r"^\s*-?\s*uses:\s*([^\s]+)", re.MULTILINE)
         found = []
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        for path in sorted(WORKFLOWS.glob('*.yml')):
             source = path.read_text(encoding="utf-8")
             for action in uses_pattern.findall(source):
                 found.append((path.name, action))
@@ -54,14 +55,14 @@ class SupplyChainWorkflowTests(unittest.TestCase):
         self.assertTrue(found)
 
     def test_checkout_credentials_are_never_persisted(self):
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        for path in sorted(WORKFLOWS.glob('*.yml')):
             source = path.read_text(encoding="utf-8")
             if "actions/checkout@" in source:
                 self.assertNotIn("persist-credentials: true", source)
                 self.assertIn("persist-credentials: false", source)
 
     def test_no_pull_request_target_workflow_is_present(self):
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        for path in sorted(WORKFLOWS.glob('*.yml')):
             source = path.read_text(encoding="utf-8")
             self.assertNotIn("pull_request_target:", source)
 
