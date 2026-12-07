@@ -4,7 +4,7 @@
 
 Current target: GitHub-only source package + local MetaTrader 5 terminal.
 
-Latest source/test head: `06219dc461ed6ac3e34949c6bfaab4ba7511e772`. The immediately preceding head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` passed all five listed workflows; exact-head CI for the latest revision is pending.
+Latest source/test head: `c65a5c6f061b8b9ef067f3256a31ec4a590f2262`. The immediately preceding head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` passed all five listed workflows; exact-head CI for the latest revision is pending.
 Pull-request checks on preceding exact head `1b017d16beedb1d895f30e3f0854a4c2855d9f34`:
 - Python project checks #47777302721: passed.
 - MT5 source validation #47777302771: passed.
@@ -45,7 +45,7 @@ No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report 
 - Quotes and spread are revalidated immediately before order submission.
 - Entry-lock release is owner-checked compare-and-swap.
 - Initial R baseline is associated with the exact deal's position identifier. Missing baseline is represented by a sentinel and never reconstructed from a tightened current stop; exit/partial-close deals cannot overwrite it.
-- Daily-loss lock is persisted as a one-way latch and synchronized across charts sharing account and Magic Number; rollover is serialized with a commit marker written last; shared equity peak uses compare-and-swap maximum. The all-time peak is initialized only during first-ever bootstrap and preserved across day rollover; if historical peak state is missing, new entries remain blocked rather than resetting drawdown. Transient rollover contention blocks new entries but can recover on a later refresh; persistent state errors remain fail-closed.
+- Daily-loss lock is persisted as a one-way latch and synchronized across charts sharing account and Magic Number; the entry mutex re-reads this shared latch immediately before order send, and the Control Panel reports SAFE / PAUSED when either risk-state subsystem is unhealthy; rollover is serialized with a commit marker written last; shared equity peak uses compare-and-swap maximum. The all-time peak is initialized only during first-ever bootstrap and preserved across day rollover; if historical peak state is missing, new entries remain blocked rather than resetting drawdown. Transient rollover contention blocks new entries but can recover on a later refresh; persistent state errors remain fail-closed.
 - Trade modification/close audit events distinguish accepted retcodes from unconfirmed/rejected operations.
 - New entries remain disabled by default.
 - These source checks do not prove MQL5 compiler correctness, Strategy Tester behavior or broker execution.
