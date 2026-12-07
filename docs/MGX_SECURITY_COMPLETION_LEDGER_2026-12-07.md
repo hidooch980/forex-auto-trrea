@@ -111,3 +111,15 @@ The current work closes several source and CI configuration weaknesses but does 
 - A non-zero stale lock is deliberately not auto-cleared. After a terminal crash, the operator must inspect broker orders/positions and risk state before manually recovering the lock. This trades availability for avoiding duplicate or concurrent account-wide order submission.
 - Added regression assertions that neither lock is reclaimed based on elapsed local wall-clock time.
 - Source/CI tests verify code structure only; actual MT5 Global Variable scheduling, terminal crash and multi-chart concurrency still require terminal-level tests.
+
+
+## EA runtime parameter validation (PR #86)
+
+- OnInit now rejects non-finite numeric inputs (NaN/Inf) across lot sizing, margin, daily/drawdown/open-risk limits, RSI bounds, ATR/RR and position-management thresholds.
+- Added upper bounds for percentage risk limits and rejects negative deviation/offsets, invalid stop distance, fixed lots above configured maximum, and unknown lot-sizing enum values.
+- Regression tests assert these validation boundaries. MetaEditor compile and terminal-level parameter fuzzing remain outstanding.
+
+## Lock recovery trade-off
+
+- Account-entry and daily-rollover locks no longer use automatic time-based takeover. This prevents a delayed or paused chart from resuming after another chart has stolen its lock.
+- A non-zero stale lock can block activity until an operator verifies account state and performs controlled recovery. This is intentional fail-closed behavior, not an automatic recovery feature.
