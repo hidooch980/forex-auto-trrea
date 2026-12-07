@@ -568,16 +568,16 @@ void LoadRiskState()
   {
    datetime brokerNow=TimeCurrent();
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   pauseKey=StateKey("PAUSED");
+   dailyLockKey=StateKey("DAILY_LOCK");
+   dayRolloverLockKey=StateKey("DAY_ROLLOVER_LOCK");
+   string entryLockKey=StateKey("ENTRY_LOCK");
    if(brokerNow<=0)
      {
       dailyStateHealthy=false;
       AuditEvent("BROKER_TIME_UNAVAILABLE","Risk state initialization blocked until valid broker server time is available");
       return;
      }
-   pauseKey=StateKey("PAUSED");
-   dailyLockKey=StateKey("DAILY_LOCK");
-   dayRolloverLockKey=StateKey("DAY_ROLLOVER_LOCK");
-   string entryLockKey=StateKey("ENTRY_LOCK");
    if(!GlobalVariableCheck(entryLockKey) && GlobalVariableSet(entryLockKey,0.0)==0)
       stateHealthy=false;
    if(!GlobalVariableCheck(pauseKey) && GlobalVariableSet(pauseKey,1.0)==0)
