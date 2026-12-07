@@ -107,7 +107,8 @@ def ingest_mt5_csv(
                     raise ValueError("unsupported_mt5_csv_schema_version")
                 if clean.get("source") != "MT5_TERMINAL":
                     raise ValueError("untrusted_mt5_csv_source_label")
-                if clean.get("capture_mode") != "ON_TICK":
+                capture_mode = clean.get("capture_mode", "")
+                if capture_mode not in {"ON_TICK", "POLL_LATEST"}:
                     raise ValueError("unsupported_mt5_capture_mode")
                 symbol = clean.get("symbol", "").strip().upper()
                 server = clean.get("broker_server", "").strip()
@@ -168,7 +169,7 @@ def ingest_mt5_csv(
                     "digits": digits,
                     "point": point,
                     "tick_size": tick_size,
-                    "capture_mode": clean["capture_mode"],
+                    "capture_mode": capture_mode,
                     "quality": "VALID",
                     "raw_row_hash": row_hash,
                 }
