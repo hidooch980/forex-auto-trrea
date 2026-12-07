@@ -68,3 +68,19 @@ This ledger records source-level security work for Stage A (offline/research-onl
 ## Security assurance boundary
 
 The current work closes several source and CI configuration weaknesses but does not establish a production security certification. In particular, a non-cryptographic checksum is not an authenticity control; local files remain subject to host compromise; anti-rollback is not anchored outside the terminal; and the MQL5 file locking/recovery semantics still require real-terminal testing.
+
+
+## Python dependency pinning and update automation (PR #84)
+
+- Added `requirements-ci.txt` with exact versions for the Python 3.11 CI package set, including transitive dependencies observed in the successful CI install.
+- CI installs from this exact-version file rather than resolving floating latest package versions on each run.
+- pip cache is keyed to `requirements-ci.txt`.
+- Dependabot weekly update checks are configured for Python, Android Gradle and GitHub Actions. Updates remain review-only; no auto-merge is configured.
+
+### Remaining supply-chain assurance limits
+
+- The Python requirements file pins versions but does not yet include SHA-256 hashes for every allowed distribution. It is not a `--require-hashes` lock and should not be described as artifact-authenticated or fully reproducible.
+- Repository rulesets API returned an empty list at audit time. No repository rulesets were visible/configured through that endpoint.
+- Branch-protection read returned HTTP 403 for the connected integration, so required-review, status-check and tag-protection settings could not be independently verified. Do not claim they are enabled.
+- Android dependency verification metadata and Gradle wrapper distribution checksum enforcement remain outstanding.
+- PR #84 exact-head push workflow #47791822558 passed for the same Python CI and dependency content on its earlier stacked branch; the new rebased branch must rerun CI because it includes PR #82's final keystore-cleanup commit.
