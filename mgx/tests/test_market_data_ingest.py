@@ -18,7 +18,7 @@ FIELDS = [
 
 def row(**overrides):
     data = {
-        "schema_version": "1", "source": "MT5_TERMINAL",
+        "schema_version": "2", "source": "MT5_TERMINAL",
         "broker_server": "Demo-Server", "symbol": "EURUSD", "calc_mode": "0",
         "source_time_msc": "1796385600000", "server_utc_offset_seconds": "0", "received_utc": "2026-12-04T12:00:00Z",
         "bid": "1.10000", "ask": "1.10010", "last": "0", "volume": "0",
@@ -139,7 +139,8 @@ class MarketDataIngestTests(unittest.TestCase):
 
     def test_untrusted_schema_source_and_capture_mode_are_rejected(self):
         for overrides, expected in (
-            ({"schema_version": "2"}, "unsupported_mt5_csv_schema_version"),
+            ({"schema_version": "1"}, "unsupported_mt5_csv_schema_version"),
+            ({"schema_version": "3"}, "unsupported_mt5_csv_schema_version"),
             ({"source": "USER_SUPPLIED"}, "untrusted_mt5_csv_source_label"),
             ({"capture_mode": "TIMER"}, "unsupported_mt5_capture_mode"),
             ({"symbol": "EUR/USD"}, "instrument_symbol_invalid"),

@@ -38,7 +38,7 @@ class MIEDSDataTests(unittest.TestCase):
             fields=["schema_version","source","broker_server","symbol","calc_mode",
                 "source_time_msc","server_utc_offset_seconds","received_utc","bid","ask","last","volume",
                 "volume_real","flags","digits","point","tick_size","quality","capture_mode"]
-            row={"schema_version":"1","source":"MT5_TERMINAL","broker_server":"Demo-Server",
+            row={"schema_version":"2","source":"MT5_TERMINAL","broker_server":"Demo-Server",
                 "symbol":"EURUSD","calc_mode":"0","source_time_msc":"1796385600000",
                 "server_utc_offset_seconds":"0","received_utc":"2026-12-04T12:00:01Z","bid":"1.10000","ask":"1.10010",
                 "last":"0","volume":"0","volume_real":"0","flags":"6","digits":"5",
