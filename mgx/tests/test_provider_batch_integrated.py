@@ -161,7 +161,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
 
     def test_integrated_store_uses_exact_persistent_source_revision(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite3")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
             store.sources.register(
                 reviewed_source(), event_id="register", actor_ref="test",
                 recorded_at_utc="2026-12-05T00:00:00Z",
@@ -177,7 +177,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
 
     def test_validated_batch_is_persisted_idempotently_without_claiming_source_health(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite3")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
             store.sources.register(
                 reviewed_source(), event_id="register", actor_ref="test",
                 recorded_at_utc="2026-12-05T00:00:00Z",
@@ -204,7 +204,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
 
     def test_persisted_provider_records_replay_through_strict_gfimac_health_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite3")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
             store.sources.register(
                 reviewed_source(), event_id="register", actor_ref="test",
                 recorded_at_utc="2026-12-05T00:00:00Z",
@@ -236,7 +236,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
 
     def test_provider_record_replay_paginates_all_journal_pages(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite3")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
             store.sources.register(
                 reviewed_source(), event_id="register", actor_ref="test",
                 recorded_at_utc="2026-12-05T00:00:00Z",
@@ -255,7 +255,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
 
     def test_partial_or_invalid_batch_is_never_persisted(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite3")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
             store.sources.register(
                 reviewed_source(), event_id="register", actor_ref="test",
                 recorded_at_utc="2026-12-05T00:00:00Z",
@@ -272,7 +272,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
 
     def test_provider_batch_cannot_be_journaled_before_its_receive_time(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite3")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
             store.sources.register(
                 reviewed_source(), event_id="register", actor_ref="test",
                 recorded_at_utc="2026-12-05T00:00:00Z",
@@ -308,7 +308,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
 
     def test_replay_excludes_provider_batches_recorded_after_as_of(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite3")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
             store.sources.register(
                 reviewed_source(), event_id="register", actor_ref="test",
                 recorded_at_utc="2026-12-05T00:00:00Z",
@@ -327,7 +327,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
 
     def test_replay_uses_source_revision_known_at_historical_as_of(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite3")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
             store.sources.register(
                 reviewed_source(), event_id="register", actor_ref="test",
                 recorded_at_utc="2026-12-05T00:00:00Z",
@@ -359,7 +359,7 @@ class ProviderAdapterContractTests(unittest.TestCase):
 
     def test_batch_journal_time_cannot_precede_record_processing_time(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite3")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
             store.sources.register(
                 reviewed_source(), event_id="register", actor_ref="test",
                 recorded_at_utc="2026-12-05T00:00:00Z",
