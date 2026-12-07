@@ -333,7 +333,7 @@ These are deterministic unit tests; they are not proof of provider clock correct
 
 ### Verification boundary and remaining blockers
 
-Exact-head Python CI passed for all three PRs. This is not a verified post-merge mainline push result, and it does not compile MQL5 or execute MT5.
+Exact-head Python CI passed for all three PRs. After PR #149 merged, mainline MT5 EA Source Validation run `47945734534` also completed successfully. Mainline Python push checks were still running when this addendum was prepared; no Python mainline success is claimed here. Neither source validation nor Python CI compiles MQL5 to EX5 or executes MT5.
 
 Still not performed and therefore not accepted:
 1. Local Windows Control Center commissioning and secure first-admin bootstrap.
