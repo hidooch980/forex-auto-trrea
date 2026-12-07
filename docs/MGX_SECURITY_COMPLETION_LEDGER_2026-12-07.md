@@ -4,9 +4,9 @@
 
 This ledger records source-level security work for Stage A (offline/research-only). It does not certify production security, broker execution safety, profitability, or compiled MQL5 behavior. A passing GitHub Actions run validates the tested source on that commit only.
 
-## Implemented in reviewed work branches
+## Implemented and merged / under review
 
-### Stage A execution hard lock (PR #79)
+### Stage A execution hard lock (PR #79 — merged to main as `279e33ad392e4ffa50fe7d7111d70e0581e744d3`)
 - Compile-time `MGX_EXECUTION_BUILD_ENABLED=false` gate.
 - New broker order submission is denied at the entry boundary.
 - Position modification and EA close controls are blocked in Stage A.
@@ -14,10 +14,12 @@ This ledger records source-level security work for Stage A (offline/research-onl
 - Source tests assert the gate precedes all known CTrade mutation calls.
 - This remains a source-level guarantee until MetaEditor compilation and terminal behavior are independently verified.
 
-### Input and privacy hardening (PR #80)
+### Input and privacy hardening (base schema controls on main; additional row-shape/privacy hardening in PR #89)
 - CSV headers must contain required columns, may contain only the optional legacy `broker_server` field, and may not contain duplicate names.
 - Unknown fields (including account/identity fields) are rejected before rows are processed.
-- Rejected rows no longer persist raw input values in the journal; only a reason and stable row digest remain.
+- Rejected rows persist only a fixed rejection subject, reason, and stable row digest; untrusted source identity fields are not copied into journal payloads or subject IDs.
+- Rows with extra or missing CSV cells are rejected; extra-cell content is represented only by a digest for idempotency.
+- Midpoint arithmetic uses a difference-based form to avoid intermediate overflow for large finite quotes.
 - Broker-server identity is restricted to a conservative safe-character set to reject formula/control injection.
 - Regression tests cover unknown sensitive columns, duplicate headers, raw-row minimization, spreadsheet-formula-like identity values, and all EA trade mutation call sites.
 
@@ -44,6 +46,7 @@ This ledger records source-level security work for Stage A (offline/research-onl
 
 ## Current PR state at audit time
 
-- PR #79: Stage A execution lock; Draft, open, not merged.
-- PR #80: CSV privacy/schema hardening and expanded source tests; Draft, open, stacked on PR #79, not merged.
-- Main remains unchanged by these two PRs.
+- PR #79: merged to main; source-level execution hard lock is now in main.
+- PR #80: original stacked branch closed as superseded; its initial schema/privacy changes are present in main at `fb188774bd9999b556e8e95e798568eed41fafab`.
+- PR #89: follow-up hardening for malformed CSV rows and rejected identity minimization; exact-head Python, Registry and Broker Intelligence workflows passed on `0ffd470eeac2b6740bb9f4d389ace79445d083d3`; merge pending at audit time.
+- These source controls are not a substitute for compiled terminal and demo validation.

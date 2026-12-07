@@ -145,6 +145,38 @@ class MarketDataIngestTests(unittest.TestCase):
             ingest_mt5_csv(self.csv_path, self.journal)
         self.assertEqual(self.journal.count, 0)
 
+    def test_rejected_row_identity_fields_are_not_persisted(self):
+        hostile = row(symbol="=HYPERLINK(\"https://evil.invalid\")", broker_server="=CMD()")
+        self.write_rows([hostile])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.rows_rejected, 1)
+        event = self.journal.list_events()[0]
+        self.assertEqual(event.subject_id, "MT5_TERMINAL:REJECTED")
+        self.assertEqual(set(event.payload), {"reason", "raw_row_hash"})
+        self.assertNotIn("evil.invalid", repr(event.payload))
+        self.assertNotIn("CMD", repr(event.payload))
+
+    def test_extra_csv_cells_are_rejected_and_not_journaled_as_quotes(self):
+        with self.csv_path.open("w", newline="", encoding="utf-8") as stream:
+            stream.write(",".join(FIELDS) + "\n")
+            stream.write(",".join(row().get(field, "") for field in FIELDS) + ",SECRET\\n")
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.quotes_accepted, 0)
+        self.assertEqual(result.rows_rejected, 1)
+        event = self.journal.list_events()[0]
+        self.assertEqual(event.payload["reason"], "mt5_csv_row_shape_invalid")
+        self.assertNotIn("SECRET", repr(event.payload))
+
+    def test_missing_csv_cells_are_rejected(self):
+        data = row()
+        with self.csv_path.open("w", newline="", encoding="utf-8") as stream:
+            stream.write(",".join(FIELDS) + "\n")
+            stream.write(",".join(data.get(field, "") for field in FIELDS[:-1]) + "\n")
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.quotes_accepted, 0)
+        self.assertEqual(result.rows_rejected, 1)
+        self.assertEqual(self.journal.list_events()[0].payload["reason"], "mt5_csv_row_shape_invalid")
+
     def test_bad_receive_time_is_not_journaled_as_quote(self):
         self.write_rows([row(received_utc="not-a-time")])
         result = ingest_mt5_csv(self.csv_path, self.journal)

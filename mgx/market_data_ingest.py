@@ -100,10 +100,21 @@ def ingest_mt5_csv(
             seen += 1
             data_index += 1
             next_line = data_index
+            extra_values = row.get(None, [])
+            missing_values = any(value is None for key, value in row.items() if key is not None)
             clean = {str(k): ("" if v is None else str(v)) for k, v in row.items() if k is not None}
-            row_hash = _identity_hash(clean)
+            identity_row = dict(clean)
+            if extra_values:
+                identity_row["__extra_values_sha256__"] = hashlib.sha256(
+                    json.dumps(extra_values, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                ).hexdigest()
+            if missing_values:
+                identity_row["__missing_values__"] = "1"
+            row_hash = _identity_hash(identity_row)
             reason = None
             try:
+                if extra_values or missing_values:
+                    raise ValueError("mt5_csv_row_shape_invalid")
                 received = _utc(clean.get("received_utc", ""))
                 source_msc = int(clean.get("source_time_msc", ""))
                 if source_msc <= 0:
@@ -166,7 +177,7 @@ def ingest_mt5_csv(
                     "received_utc": received.isoformat().replace("+00:00", "Z"),
                     "bid": bid,
                     "ask": ask,
-                    "mid_derived": (bid + ask) / 2.0,
+                    "mid_derived": bid + (ask - bid) / 2.0,
                     "spread": ask - bid,
                     "last": last,
                     "tick_volume_source_value": volume,
@@ -186,17 +197,14 @@ def ingest_mt5_csv(
             else:
                 reasons.append(reason)
                 payload = {
-                    "source": clean.get("source", ""),
-                    "broker_server": clean.get("broker_server", ""),
-                    "symbol": clean.get("symbol", ""),
+                    # Rejected source identity fields are untrusted and may
+                    # contain control characters or spreadsheet formulas.
+                    # Keep only a fixed reason and a digest of the row.
                     "reason": reason,
-                    # Never persist raw input values from rejected rows.
-                    # The digest supports deduplication without retaining
-                    # untrusted or potentially sensitive source fields.
                     "raw_row_hash": row_hash,
                 }
                 event_type = "market_data_rejected"
-                subject = f"{clean.get('broker_server') or 'MT5_TERMINAL'}:{clean.get('symbol', 'unknown')}"
+                subject = "MT5_TERMINAL:REJECTED"
 
             # A row without a trustworthy UTC receive timestamp cannot be
             # journaled; retain the rejection in the returned report.
