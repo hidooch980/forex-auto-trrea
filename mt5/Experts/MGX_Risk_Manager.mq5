@@ -530,8 +530,18 @@ void StoreInitialRiskForDeal(ulong dealTicket)
    // Bind the risk baseline to the exact deal's position identifier. Selecting
    // the newest chart position is ambiguous when two hedged entries share a
    // millisecond timestamp or a netting position already exists.
-   if(dealTicket==0 || !HistoryDealSelect(dealTicket))
-      return; // OnTradeTransaction remains the authoritative retry path.
+   if(dealTicket==0)
+     {
+      stateHealthy=false;
+      AuditEvent("DEAL_HISTORY_UNAVAILABLE","Order accepted without a selectable deal ticket; R-based management remains fail-closed");
+      return;
+     }
+   if(!HistoryDealSelect(dealTicket))
+     {
+      stateHealthy=false;
+      AuditEvent("DEAL_HISTORY_UNAVAILABLE","Accepted deal history is not selectable; R-based management remains fail-closed");
+      return;
+     }
 
    if((ulong)HistoryDealGetInteger(dealTicket,DEAL_MAGIC)!=InpMagicNumber ||
       HistoryDealGetString(dealTicket,DEAL_SYMBOL)!=_Symbol)
@@ -1728,10 +1738,15 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result)
   {
-   if(trans.type!=TRADE_TRANSACTION_DEAL_ADD || trans.deal==0)
+   if(trans.type!=TRADE_TRANSACTION_DEAL_ADD || trans.deal==0 ||
+      trans.symbol!=_Symbol)
       return;
    if(!HistoryDealSelect(trans.deal))
+     {
+      stateHealthy=false;
+      AuditEvent("DEAL_HISTORY_UNAVAILABLE","Trade event deal history is not selectable; R-based management remains fail-closed");
       return;
+     }
    if((ulong)HistoryDealGetInteger(trans.deal,DEAL_MAGIC)!=InpMagicNumber)
       return;
    string dealSymbol=HistoryDealGetString(trans.deal,DEAL_SYMBOL);
