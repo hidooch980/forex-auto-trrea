@@ -22,7 +22,7 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
         self.assertIn('"POLL_LATEST"', COLLECTOR)
 
     def test_records_market_timestamps_and_quote_fields_without_account_identity(self):
-        for field in ("time_msc", "UtcTimestamp(TimeGMT())", "tick.bid", "tick.ask",
+        for field in ("time_msc", "TimeTradeServer()", "TimeGMT()", "serverUtcOffsetSeconds", "tick.bid", "tick.ask",
                       "tick.last", "tick.volume", "tick.volume_real", "tick.flags"):
             self.assertIn(field, COLLECTOR)
         for forbidden in ("AccountInfo", "ACCOUNT_SERVER", "ACCOUNT_LOGIN", "broker_server"):
@@ -35,6 +35,13 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
         self.assertIn('StringReplace(timestamp,".","-")', formatter)
         self.assertIn('StringReplace(timestamp," ","T")', formatter)
         self.assertIn('return(timestamp+"Z")', formatter)
+
+    def test_server_utc_offset_is_recorded_per_quote(self):
+        self.assertIn("server_utc_offset_seconds", COLLECTOR)
+        self.assertIn("long serverUtcOffsetSeconds=(long)(serverNow-utcNow)", COLLECTOR)
+        self.assertIn('(string)serverUtcOffsetSeconds,UtcTimestamp(utcNow)', COLLECTOR)
+        self.assertIn("serverUtcOffsetSeconds < -50400", COLLECTOR)
+        self.assertIn("serverUtcOffsetSeconds > 50400", COLLECTOR)
 
     def test_fx_classification_uses_terminal_metadata(self):
         self.assertIn("SYMBOL_TRADE_CALC_MODE", COLLECTOR)

@@ -71,7 +71,7 @@ bool ExistingHeaderMatches()
    string expected[]=
      {
       "schema_version","source","symbol","calc_mode","source_time_msc",
-      "received_utc","bid","ask","last","volume","volume_real","flags",
+      "server_utc_offset_seconds","received_utc","bid","ask","last","volume","volume_real","flags",
       "digits","point","tick_size","quality","capture_mode"
      };
    bool matches=true;
@@ -111,7 +111,7 @@ bool OpenOutput()
      {
       uint headerWritten=FileWrite(g_file,
                 "schema_version","source","symbol",
-                "calc_mode","source_time_msc","received_utc",
+                "calc_mode","source_time_msc","server_utc_offset_seconds","received_utc",
                 "bid","ask","last","volume","volume_real","flags",
                 "digits","point","tick_size","quality","capture_mode");
       if(headerWritten==0)
@@ -188,10 +188,20 @@ void CaptureSymbol(const string symbol,const string capture_mode)
    string quality=(tick.bid>0.0 && tick.ask>0.0 && tick.ask>=tick.bid)
                   ? "VALID" : "INVALID_QUOTE";
 
+   datetime serverNow=TimeTradeServer();
+   datetime utcNow=TimeGMT();
+   if(serverNow<=0 || utcNow<=0)
+      return;
+   long serverUtcOffsetSeconds=(long)(serverNow-utcNow);
+   // MqlTick timestamps use broker-server time. Persist the contemporaneous
+   // server-to-UTC offset so the importer can normalize each row across DST.
+   if(serverUtcOffsetSeconds < -50400 || serverUtcOffsetSeconds > 50400)
+      return;
+
    uint written=FileWrite(g_file,
       "1","MT5_TERMINAL",symbol,
       (string)calc_mode,(string)tick.time_msc,
-      UtcTimestamp(TimeGMT()),
+      (string)serverUtcOffsetSeconds,UtcTimestamp(utcNow),
       DoubleToString(tick.bid,digits),DoubleToString(tick.ask,digits),
       DoubleToString(tick.last,digits),(string)tick.volume,
       DoubleToString(tick.volume_real,8),(string)tick.flags,

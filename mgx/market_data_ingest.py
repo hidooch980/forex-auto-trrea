@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -70,7 +70,7 @@ def ingest_mt5_csv(
     path = Path(csv_path)
     required = {
         "schema_version", "source", "symbol", "calc_mode",
-        "source_time_msc", "received_utc", "bid", "ask", "last", "volume",
+        "source_time_msc", "server_utc_offset_seconds", "received_utc", "bid", "ask", "last", "volume",
         "volume_real", "flags", "digits", "point", "tick_size", "quality",
         "capture_mode",
     }
@@ -119,7 +119,12 @@ def ingest_mt5_csv(
                 source_msc = int(clean.get("source_time_msc", ""))
                 if source_msc <= 0:
                     raise ValueError("source_time_msc_invalid")
-                source_time = datetime.fromtimestamp(source_msc / 1000, tz=timezone.utc)
+                server_offset = int(clean.get("server_utc_offset_seconds", ""))
+                if not -50400 <= server_offset <= 50400:
+                    raise ValueError("server_utc_offset_out_of_range")
+                # MqlTick.time_msc is broker-server time, not UTC. Normalize
+                # using the per-row offset captured by the MT5 collector.
+                source_time = datetime.fromtimestamp(source_msc / 1000, tz=timezone.utc) - timedelta(seconds=server_offset)
                 if source_time.timestamp() > received.timestamp() + 300:
                     raise ValueError("source_timestamp_too_far_in_future")
                 if clean.get("schema_version") != "1":
@@ -136,8 +141,10 @@ def ingest_mt5_csv(
                 if (server and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .:_-]{0,127}", server)):
                     raise ValueError("broker_server_identity_invalid")
                 calc_mode = int(clean.get("calc_mode", ""))
-                if not 0 <= calc_mode <= 20:
-                    raise ValueError("calc_mode_out_of_range")
+                # The collector is explicitly FX-only. MQL5 calculation
+                # modes 0 and 1 are FOREX and FOREX_NO_LEVERAGE.
+                if calc_mode not in {0, 1}:
+                    raise ValueError("calc_mode_not_forex")
                 flags = int(clean.get("flags", ""))
                 if not 0 <= flags <= 4294967295:
                     raise ValueError("tick_flags_out_of_range")
@@ -173,6 +180,7 @@ def ingest_mt5_csv(
                     "symbol": symbol,
                     "calc_mode": calc_mode,
                     "source_time_msc": source_msc,
+                    "source_time_server_utc_offset_seconds": server_offset,
                     "source_time_utc": source_time.isoformat().replace("+00:00", "Z"),
                     "received_utc": received.isoformat().replace("+00:00", "Z"),
                     "bid": bid,
