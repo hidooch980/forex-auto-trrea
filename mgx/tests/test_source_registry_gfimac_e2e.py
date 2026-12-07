@@ -93,8 +93,11 @@ class SourceRegistryGfimacEndToEndTests(unittest.TestCase):
         )
 
     def fuse(self, row, registry, health):
+        return self.fuse_many([row], registry, health)
+
+    def fuse_many(self, rows, registry, health):
         return fuse_evidence(
-            [row],
+            rows,
             policies=self.policy,
             as_of_utc=AS_OF,
             source_registry=registry,
@@ -144,6 +147,39 @@ class SourceRegistryGfimacEndToEndTests(unittest.TestCase):
         result = self.fuse(record(), registry, health)
         self.assertEqual(health["feed-a"], "NO_OBSERVATION")
         self.assertEqual(result.accepted_record_ids, ())
+
+    def test_persistent_two_source_price_disagreement_requires_wait_review(self):
+        self.register(source_id="feed-a")
+        self.register(source_id="feed-b")
+        self.observe(source_id="feed-a")
+        self.observe(source_id="feed-b")
+        registry, health, revisions = self.store.gfimac_snapshot_details(as_of_utc=AS_OF)
+        result = self.fuse_many(
+            [record("quote-a", "feed-a", 1.1), record("quote-b", "feed-b", 1.2)],
+            registry,
+            health,
+        )
+        self.assertEqual(revisions, {"feed-a": 1, "feed-b": 1})
+        self.assertEqual(set(health.values()), {"RECENT_SUCCESS_REPORTED"})
+        self.assertEqual(result.status, "CONFLICTED")
+        self.assertEqual(result.accepted_record_ids, ())
+        self.assertEqual(result.rejected_record_ids, ("quote-a", "quote-b"))
+        self.assertEqual(len(result.conflicts), 1)
+        self.assertEqual(result.conflicts[0].disposition, "WAIT_REVIEW_REQUIRED")
+        self.assertEqual(set(result.conflicts[0].source_ids), {"feed-a", "feed-b"})
+
+    def test_same_source_price_revisions_do_not_create_cross_source_conflict(self):
+        self.register(source_id="feed-a")
+        self.observe(source_id="feed-a")
+        registry, health, _ = self.store.gfimac_snapshot_details(as_of_utc=AS_OF)
+        result = self.fuse_many(
+            [record("quote-a", "feed-a", 1.1), record("quote-b", "feed-a", 1.2)],
+            registry,
+            health,
+        )
+        self.assertEqual(result.status, "VALID")
+        self.assertEqual(result.accepted_record_ids, ("quote-a", "quote-b"))
+        self.assertEqual(result.conflicts, ())
 
     def test_missing_source_health_snapshot_fails_closed(self):
         registry = SourceRegistry([source()])
