@@ -518,7 +518,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         from mgx.technical_research_pipeline import evaluate_and_persist_technical_account_research
 
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx-e2e.sqlite3")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx-e2e.sqlite3")
 
             market_source = SourceContract(
                 "src-ohlc", "Reviewed local OHLC fixture", "LOCAL_TEST_FEED",

@@ -77,7 +77,7 @@ def make_context(*, spread=0.1):
 class PersistedResearchRankingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.store = MGXIntegratedStore(Path(self.temp.name) / "mgx.sqlite3")
+        self.store = MGXIntegratedStore.create_new(Path(self.temp.name) / "mgx.sqlite3")
         self.store.sources.register(
             make_source(),
             event_id="source-revision-1",

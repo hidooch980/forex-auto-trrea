@@ -240,7 +240,7 @@ def register_all_account_sources(store, *, account_outcome=ObservationOutcome.SU
 
 def run_integrated_account_pipeline(context):
     with tempfile.TemporaryDirectory() as tmp:
-        store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+        store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
         register_all_account_sources(store)
         with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
             report = store.evaluate_account_research_pipeline(
@@ -307,7 +307,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_account_pipeline_cannot_accept_caller_controlled_gate_deferral(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             with self.assertRaisesRegex(ValueError, "account_risk_gate_deferral_is_store_managed"):
                 store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
@@ -325,7 +325,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_real_store_scanner_defers_pending_risk_to_account_survival_and_reaches_human_review(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
             market_source = SourceContract(
                 "market-feed", "Reviewed Test Market Feed", "LOCAL_TEST_FEED",
@@ -400,7 +400,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_integrated_pipeline_rechecks_snapshot_freshness_at_actual_cutoff(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
             with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
@@ -419,7 +419,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_batch_fails_closed_for_multiple_candidates_on_same_account(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
             first = opportunity()
             second = replace(first, opportunity_id="opp-account-2")
@@ -472,7 +472,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_account_guard_persistence_rejects_incomplete_source_lineage(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
             with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
@@ -544,7 +544,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_missing_official_prop_rules_source_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             register_account_source(store)
             with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
@@ -567,7 +567,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             ({"coverage": ("Other Firm",)}, "prop_rules_firm_scope_mismatch"),
         ):
             with tempfile.TemporaryDirectory() as tmp:
-                store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+                store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
                 register_account_source(store)
                 register_prop_rules_source(store, **source_options)
                 with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
@@ -586,7 +586,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_failed_official_prop_rules_health_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store, rules_outcome=ObservationOutcome.FAILURE)
             with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
@@ -604,7 +604,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_unregistered_account_source_fails_closed_in_integrated_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
@@ -624,7 +624,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_failed_operator_reported_account_source_health_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store, account_outcome=ObservationOutcome.FAILURE)
             with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
@@ -642,7 +642,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_integrated_store_exposes_mandatory_account_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
             with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
@@ -826,7 +826,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_account_guard_lineage_rejects_changed_account_source_revision(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "lineage.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "lineage.sqlite")
             account = {
                 "source_ids": ["account-feed"],
                 "source_revisions": [["account-feed", 1]],
@@ -851,7 +851,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_account_guard_lineage_rejects_changed_prop_rules_revision(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "lineage.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "lineage.sqlite")
             account = {
                 "source_ids": ["account-feed"],
                 "source_revisions": [["account-feed", 1]],
@@ -876,7 +876,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_account_guard_lineage_rejects_stale_source_health_at_finalization(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "lineage.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "lineage.sqlite")
             account = {
                 "source_ids": ["account-feed"],
                 "source_revisions": [["account-feed", 1]],
@@ -901,7 +901,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_account_research_report_persists_atomically_and_idempotently(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
             with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
@@ -952,7 +952,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_fail_closed_missing_account_evidence_is_still_auditable(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             register_all_account_sources(store)
             with patch.object(store, "_scan_account_gate_opportunities", return_value=scan()):
                 report = store.evaluate_account_research_pipeline(
@@ -976,7 +976,7 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
 
     def test_account_research_persistence_rejects_non_account_report(self):
         with tempfile.TemporaryDirectory() as tmp:
-            store = MGXIntegratedStore(Path(tmp) / "mgx.sqlite")
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite")
             report = evaluate_research_pipeline(
                 scan(), (opportunity(),), fusion_by_opportunity_id={"opp-account-1": fusion()},
                 research_packets_by_opportunity_id={"opp-account-1": packet()},
