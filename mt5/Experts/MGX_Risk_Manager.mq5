@@ -148,11 +148,18 @@ void StoreInitialRiskForLatestPosition(double stopDistance)
    if(latestIdentifier>0)
      {
       string key=PositionRiskKey(latestIdentifier);
-      if(!GlobalVariableCheck(key) && PositionSelectByTicket(latestTicket))
+      if((!GlobalVariableCheck(key) || GlobalVariableGet(key)<=0.0) &&
+         PositionSelectByTicket(latestTicket))
         {
          double actualOpen=PositionGetDouble(POSITION_PRICE_OPEN);
          double actualSL=PositionGetDouble(POSITION_SL);
-         double actualRisk=(actualSL>0.0) ? MathAbs(actualOpen-actualSL) : stopDistance;
+         if(actualSL<=0.0)
+           {
+            stateHealthy=false;
+            AuditEvent("INITIAL_RISK_UNAVAILABLE","New position has no stop loss; initial R baseline not stored");
+            return;
+           }
+         double actualRisk=MathAbs(actualOpen-actualSL);
          if(GlobalVariableSet(key,actualRisk)==0)
            {
             stateHealthy=false;
@@ -636,12 +643,15 @@ void ManagePositions()
       double risk=0.0;
       if(GlobalVariableCheck(riskKey))
          risk=GlobalVariableGet(riskKey);
-      else if(sl>0.0)
+      else
         {
-         risk=MathAbs(open-sl);
-         GlobalVariableSet(riskKey,risk);
-         AuditEvent("RISK_BASELINE_RECOVERED",
-                    "Initial risk baseline missing; initialized from current stop (conservative history unavailable)");
+         // The current stop may already be tightened by break-even/trailing.
+         // It is not a valid substitute for the original risk distance.
+         if(GlobalVariableSet(riskKey,-1.0)==0)
+            stateHealthy=false;
+         AuditEvent("RISK_BASELINE_MISSING",
+                    "R-based management skipped; original stop risk cannot be reconstructed safely");
+         continue;
         }
       if(risk<=0.0)
          continue;
@@ -858,7 +868,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
      {
       ulong identifier=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
       string riskKey=PositionRiskKey(identifier);
-      if(!GlobalVariableCheck(riskKey))
+      if(!GlobalVariableCheck(riskKey) || GlobalVariableGet(riskKey)<=0.0)
         {
          double openPrice=PositionGetDouble(POSITION_PRICE_OPEN);
          double stopPrice=PositionGetDouble(POSITION_SL);
