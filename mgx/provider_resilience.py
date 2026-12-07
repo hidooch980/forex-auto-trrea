@@ -124,7 +124,7 @@ def circuit_permission(policy: CircuitPolicy, snapshot: CircuitSnapshot, *, now_
             raise ProviderResilienceError("open_circuit_cannot_have_probe_in_flight")
         if now - opened < timedelta(seconds=policy.recovery_timeout_seconds):
             return "WAIT"
-        return "ALLOW_PROBE"
+        return "TRANSITION_TO_HALF_OPEN"
     if snapshot.probe_in_flight:
         return "WAIT"
     return "ALLOW_PROBE"
