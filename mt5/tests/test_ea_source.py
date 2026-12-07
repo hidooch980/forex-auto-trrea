@@ -650,5 +650,65 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("netting/exchange modes are blocked", init)
 
 
+    def test_normalize_volume_rejects_nonfinite_inputs_and_broker_specs(self):
+        start = EA.index("double NormalizeVolume(")
+        end = EA.index("double CalculateLots(", start)
+        normalize = EA[start:end]
+        for token in (
+            "MathIsValidNumber(volume)",
+            "MathIsValidNumber(minVol)",
+            "MathIsValidNumber(rawMaxVol)",
+            "MathIsValidNumber(InpMaxLots)",
+            "MathIsValidNumber(step)",
+            "MathIsValidNumber(maxVol)",
+        ):
+            self.assertIn(token, normalize)
+
+    def test_calculate_lots_rejects_nonfinite_equity_and_loss_values(self):
+        start = EA.index("double CalculateLots(")
+        end = EA.index("bool SessionAllowed(", start)
+        calculate = EA[start:end]
+        for token in (
+            "MathIsValidNumber(equity)",
+            "MathIsValidNumber(riskCash)",
+            "MathIsValidNumber(lossForOneLot)",
+            "MathIsValidNumber(lossPerLot)",
+            "MathIsValidNumber(requestedLots)",
+        ):
+            self.assertIn(token, calculate)
+
+    def test_free_margin_guard_rejects_nonfinite_margin_and_account_values(self):
+        start = EA.index("bool FreeMarginAllowed(")
+        end = EA.index("bool GetSignal(", start)
+        margin = EA[start:end]
+        for token in (
+            "MathIsValidNumber(lots)",
+            "MathIsValidNumber(price)",
+            "MathIsValidNumber(required)",
+            "MathIsValidNumber(freeMargin)",
+            "MathIsValidNumber(equity)",
+            "MathIsValidNumber(requiredReserve)",
+        ):
+            self.assertIn(token, margin)
+
+    def test_order_send_requires_valid_normalized_stop_and_target_prices(self):
+        start = EA.index("bool PlaceEntryUnderLock(")
+        end = EA.index("bool PlaceEntry(", start)
+        send = EA[start:end]
+        self.assertIn("MathIsValidNumber(atr)", send)
+        self.assertIn("MathIsValidNumber(stopDistance)", send)
+        self.assertIn("MathIsValidNumber(sl)", send)
+        self.assertIn("MathIsValidNumber(tp)", send)
+        self.assertIn("NORMALIZED_PRICE_INVALID", send)
+
+    def test_price_normalization_rejects_invalid_price_and_tick_size(self):
+        start = EA.index("double NormalizePrice(")
+        end = EA.index("double NormalizeVolume(", start)
+        normalize = EA[start:end]
+        self.assertIn("MathIsValidNumber(price)", normalize)
+        self.assertIn("MathIsValidNumber(tickSize)", normalize)
+        self.assertIn("MathIsValidNumber(normalized)", normalize)
+
+
 if __name__ == "__main__":
     unittest.main()
