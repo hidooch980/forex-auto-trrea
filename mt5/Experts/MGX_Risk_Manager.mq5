@@ -306,27 +306,32 @@ double NormalizeVolume(double volume)
    return(volume);
   }
 //+------------------------------------------------------------------+
-double CalculateLots(double stopDistance)
+double CalculateLots(bool isBuy,double entryPrice,double stopPrice)
   {
    if(InpLotMode==MGX_LOT_FIXED)
       return(NormalizeVolume(InpFixedLots));
-   if(InpRiskPercent<=0.0 || stopDistance<=0.0)
+
+   if(InpRiskPercent<=0.0 || entryPrice<=0.0 || stopPrice<=0.0)
       return(0.0);
 
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   if(equity<=0.0)
+      return(0.0);
    double riskCash=equity*InpRiskPercent/100.0;
-   double tickSize=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_SIZE);
-   double tickValue=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_VALUE_LOSS);
-   if(tickValue<=0.0)
-      tickValue=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_VALUE);
-   if(tickSize<=0.0 || tickValue<=0.0)
+
+   // Use broker-calculated P/L in account currency, not an assumed tick-value
+   // conversion. A failed calculation must block the order.
+   ENUM_ORDER_TYPE orderType=isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+   double lossForOneLot=0.0;
+   if(!OrderCalcProfit(orderType,_Symbol,1.0,entryPrice,stopPrice,lossForOneLot))
+      return(0.0);
+   double lossPerLot=MathAbs(lossForOneLot);
+   if(!MathIsValidNumber(lossPerLot) || lossPerLot<=0.0)
       return(0.0);
 
-   double lossPerLot=(stopDistance/tickSize)*tickValue;
-   if(lossPerLot<=0.0)
-      return(0.0);
    return(NormalizeVolume(riskCash/lossPerLot));
   }
+//+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
 bool SessionAllowed()
   {
@@ -496,7 +501,7 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
       return(false);
      }
 
-   double lots=CalculateLots(stopDistance);
+   double lots=CalculateLots(isBuy,entry,sl);
    if(lots<=0.0)
      {
       Print("MGX: volume calculation returned zero; entry rejected.");
