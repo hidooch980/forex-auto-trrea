@@ -2,6 +2,13 @@ from pathlib import Path
 import unittest
 
 SCRIPT = Path("mt5/Scripts/MGX_Initialize_Risk_State.mq5").read_text(encoding="utf-8")
+EA = Path("mt5/Experts/MGX_Risk_Manager.mq5").read_text(encoding="utf-8")
+
+
+def function_block(source, signature):
+    start = source.index(signature)
+    end = source.index("\n  }", start) + len("\n  }")
+    return source[start:end]
 
 
 class RiskStateInitializerTests(unittest.TestCase):
@@ -14,6 +21,10 @@ class RiskStateInitializerTests(unittest.TestCase):
         self.assertIn("RiskScopeHash()", SCRIPT)
         self.assertIn("ulong hashA=2166136261", SCRIPT)
         self.assertIn("ulong hashB=2246822519", SCRIPT)
+
+    def test_initializer_and_ea_share_identical_scope_and_checksum_algorithms(self):
+        for signature in ("string RiskScopeHash()", "ulong RiskStateChecksum(const string payload)"):
+            self.assertEqual(function_block(EA, signature), function_block(SCRIPT, signature))
 
     def test_state_is_scoped_to_account_and_magic(self):
         self.assertIn("ACCOUNT_LOGIN", SCRIPT)
