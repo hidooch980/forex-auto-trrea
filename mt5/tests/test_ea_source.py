@@ -39,6 +39,8 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("dailyLock=false", refresh)
         self.assertIn("GlobalVariableGet(dailyLockKey)>0.5", refresh)
         self.assertIn("dailyLock || GlobalVariableGet(dailyLockKey)>0.5", refresh)
+        self.assertIn('string sharedPeakKey=StateKey("PEAK_EQ")', refresh)
+        self.assertIn("MathMax(equityPeak,GlobalVariableGet(sharedPeakKey))", refresh)
         self.assertIn("SaveRiskState();", refresh)
 
     def test_daily_trade_counter_is_magic_scoped_across_symbols(self):
