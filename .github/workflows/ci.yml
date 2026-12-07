@@ -36,6 +36,10 @@ jobs:
         run: python -m unittest mgx.tests.test_strategy_validation -v
       - name: MGX conservative offline bid ask fill simulator tests
         run: python -m unittest mgx.tests.test_offline_fill_simulator -v
+      - name: MGX persisted technical hypothesis generator tests
+        run: python -m unittest mgx.tests.test_technical_hypothesis_generator -v
+      - name: MGX persisted technical research pipeline tests
+        run: python -m unittest mgx.tests.test_technical_research_pipeline -v
       - name: MGX integrated MIEDS to financial research gate tests
         run: python -m unittest mgx.tests.test_research_pipeline -v
       - name: MGX Account Survival to financial research gate integration tests

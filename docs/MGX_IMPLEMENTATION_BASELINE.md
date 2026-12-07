@@ -193,3 +193,89 @@ This baseline is the source of truth for distinguishing architecture, source imp
 - This is a conservative OHLC research model, not tick-accurate broker
   simulation. Partial fills, depth, queue, latency, re-quotes and broker
   rejections remain unmodeled. No live orders or provider access are added.
+
+
+
+## Persisted technical hypothesis generation (PR50 candidate)
+
+- `mgx/technical_hypothesis_generator.py` derives confirmed swing-break research hypotheses from GFIMAC-fused, journal-persisted OHLC candle records only.
+- It requires a `READY_FOR_ANALYST_ASSEMBLY` snapshot, a clean `VALID` fusion, exact manifest/accepted-record agreement, one candle per timestamp, one timeframe, and no records beyond the snapshot cutoff.
+- A bullish/bearish hypothesis requires a close to cross a swing high/low whose pivot confirmation occurred strictly before the breakout candle. Supporting evidence IDs bind the pivot candle, pivot confirmation candle and breakout candle.
+- The output has no entry map, stop, target, score, probability, counter-evidence claim, position size or risk approval. Counter-evidence remains explicitly unassessed and must be completed by analyst/council review.
+- This is a technical hypothesis generator, not a complete MIEDS opportunity builder, strategy backtest, trade signal, or autonomous agent. Human review remains mandatory and execution remains disabled.
+- Only confirmed swing breaks are covered. FVG, Fibonacci, Gann, VWAP, order flow, volume profile, news, fundamentals and multi-timeframe confluence remain unimplemented.
+- No live provider, scheduler, UI, broker, account connection or order path is added.
+
+
+
+## Persisted technical research pipeline (PR52 candidate)
+
+- `mgx/technical_research_pipeline.py` connects `MGXIntegratedStore.load_provider_records` → point-in-time `build_persisted_evidence_snapshot` → store-owned GFIMAC source-health/fusion → confirmed swing-break hypothesis generation.
+- Non-ready snapshots return their explicit BLOCKED/INSUFFICIENT_DATA/WAIT disposition with no hypotheses; only clean GFIMAC-accepted OHLC evidence reaches structure analysis.
+- MIEDS conversion requires the exact generated hypothesis object and an analyst-authored Opportunity draft. Instrument, direction, setup type, opportunity ID, timeframe and invalidation condition must match exactly.
+- The analyst must provide an explicit entry map, trigger state, all generated supporting record IDs, counter-evidence record IDs and an explicit `counter_evidence_reviewed=True` attestation. Evidence is rebuilt only from the same persisted snapshot.
+- Reviewer reference is attribution only, not authenticated identity. The MIEDS session/source-health scan result is not financial/account approval; downstream canonical research, Account Survival, prop, strategy, independent council and human gates remain mandatory.
+- Persistence appends one idempotent Phase 3 analysis_run event containing the DISCOVERED lifecycle transition and counter-review attestation together with reviewer attribution, evidence IDs, snapshot cutoff and GFIMAC evidence hash. This avoids splitting the audit across non-atomic writes. No order, signal authorization or live execution is created.
+- No live provider, scheduler, broker, account connector, UI or authenticated reviewer is added.
+
+## Financial research gate evidence binding (PR53 candidate)
+
+- The canonical `evaluate_research_gate` now requires both
+  `strategy_validation_hash` and `pre_trade_council_hash` to be valid
+  64-character hexadecimal SHA-256 references before a packet can reach
+  `READY_FOR_HUMAN_REVIEW`.
+- Missing or malformed references fail closed as
+  `INSUFFICIENT_DATA`; prop-rule and risk vetoes retain their higher blocking
+  precedence.
+- These hashes are evidence references, not digital signatures. This check
+  does not independently retrieve or authenticate the referenced reports,
+  prove reviewer identity, or replace source-health and identity/MFA gates.
+- When typed strategy-validation or pre-trade council stages are enabled
+  in the orchestrator, their reports must pass integrity and identity checks,
+  and the packet hashes must match the exact report hashes. When those optional
+  typed stages are not enabled, the packet still needs explicit hash references;
+  those references alone do not authenticate or retrieve report contents.
+- Account, risk, prop, GFIMAC and typed-review checks retain their existing
+  configured precedence. A human-review disposition is not an approval to trade.
+- Human approval remains mandatory and execution remains disabled.
+
+- The MIEDS-to-financial research orchestrator now fails closed if either
+  mandatory typed stage is disabled: strategy validation and pre-trade council
+  must both be explicitly enabled and provide verified typed reports before
+  the final financial gate is evaluated. Missing stage activation or missing
+  report yields `INSUFFICIENT_DATA`.
+- Typed report verification recomputes deterministic report integrity and pins
+  each report to the opportunity, instrument, timeframe/as-of and evidence
+  manifest. These hashes are not digital signatures and do not authenticate
+  the human identities behind reviewer references.
+
+## Persisted final research-gate decisions (PR54 candidate)
+
+- `MGXIntegratedStore.evaluate_research_pipeline` now requires typed strategy
+  validation and pre-trade council report maps; absent maps become empty maps
+  and fail closed at the corresponding mandatory stage.
+- `persist_research_pipeline_report` appends one idempotent
+  `research_gate_decision` event to the canonical Phase 3 journal. Blocked
+  outcomes can be persisted without review reports so missing-evidence vetoes
+  remain auditable.
+- A `READY_FOR_HUMAN_REVIEW` report cannot be persisted unless both typed
+  reports are present, pass deterministic integrity verification, and the
+  strategy/council opportunity identity, instrument and as-of references agree.
+- Persisted payloads contain decision metadata and report hashes, not raw market
+  bars or full reviewer dossiers. `actor_ref` remains attribution only.
+- This remains a local SQLite hash-chain journal. It is not external immutable
+  storage, authenticated human approval, live market data, or execution authority.
+
+## Research-gate audit read API (PR55 candidate)
+
+- Added read-only `GET /api/mgx/research-gate-decisions` for authenticated
+  admin, trader, analyst and viewer roles.
+- Pagination advances over the canonical Phase 3 journal sequence, including
+  intervening non-research events; `has_more` uses one-event lookahead.
+- Response is intentionally redacted: opportunity/disposition/reasons and
+  strategy/council report hashes are exposed, while account IDs, raw source IDs,
+  evidence IDs and full report payloads are omitted.
+- Invalid pagination returns HTTP 400; unavailable or invalid journal state
+  returns HTTP 503. Viewer access is read-only.
+- This is a local Control Center API surface, not a hosted/always-on service.
+
