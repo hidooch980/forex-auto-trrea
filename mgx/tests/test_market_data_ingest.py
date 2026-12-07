@@ -54,6 +54,15 @@ class MarketDataIngestTests(unittest.TestCase):
                          "source_value_only_not_assumed_exchange_volume")
         self.assertTrue(self.journal.verify())
 
+    def test_timer_sampled_quote_is_normalized_and_journaled(self):
+        self.write_rows([row(capture_mode="POLL_LATEST")])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.quotes_accepted, 1)
+        self.assertEqual(result.rows_rejected, 0)
+        event = self.journal.list_events()[0]
+        self.assertEqual(event.event_type, "market_data_quote")
+        self.assertEqual(event.payload["capture_mode"], "POLL_LATEST")
+
     def test_privacy_minimized_collector_schema_without_broker_identity_is_accepted(self):
         data = row()
         data.pop("broker_server")
