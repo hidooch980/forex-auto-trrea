@@ -18,11 +18,12 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
         self.assertIn('CaptureSymbol(_Symbol,"ON_TICK")', COLLECTOR)
         self.assertIn('"POLL_LATEST"', COLLECTOR)
 
-    def test_records_source_and_receive_timestamps_and_quote_fields(self):
+    def test_records_market_timestamps_and_quote_fields_without_account_identity(self):
         for field in ("time_msc", "TimeGMT()", "tick.bid", "tick.ask",
-                      "tick.last", "tick.volume", "tick.volume_real",
-                      "tick.flags", "AccountInfoString(ACCOUNT_SERVER)"):
+                      "tick.last", "tick.volume", "tick.volume_real", "tick.flags"):
             self.assertIn(field, COLLECTOR)
+        for forbidden in ("AccountInfo", "ACCOUNT_SERVER", "ACCOUNT_LOGIN", "broker_server"):
+            self.assertNotIn(forbidden, COLLECTOR)
 
     def test_fx_classification_uses_terminal_metadata(self):
         self.assertIn("SYMBOL_TRADE_CALC_MODE", COLLECTOR)
@@ -40,6 +41,17 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
         self.assertIn("POLL_LATEST", COLLECTOR)
         self.assertIn("ON_TICK", COLLECTOR)
 
+    def test_write_failure_closes_and_reopens_file_before_resuming(self):
+        self.assertIn("g_write_failed=true", COLLECTOR)
+        self.assertIn("FileClose(g_file)", COLLECTOR)
+        self.assertIn("if(!OpenOutput())", COLLECTOR)
+        self.assertIn("g_write_failed=false", COLLECTOR)
+        self.assertIn("if(g_write_failed || !OpenOutput())", COLLECTOR)
+
+    def test_symbol_arrays_roll_back_on_partial_resize_failure(self):
+        self.assertIn("if(ArrayResize(g_last_signatures,n+1)!=n+1)", COLLECTOR)
+        self.assertIn("ArrayResize(g_symbols,n);", COLLECTOR)
+
     def test_no_network_or_remote_data_egress(self):
         for forbidden in ("WebRequest(", "SocketCreate(", "SocketConnect(",
                           "SocketSend(", "InternetOpen(", "SendFTP(", "SendMail(",
@@ -49,7 +61,7 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
     def test_no_account_financial_or_identity_fields_are_collected(self):
         for forbidden in ("ACCOUNT_BALANCE", "ACCOUNT_EQUITY", "ACCOUNT_MARGIN",
                           "ACCOUNT_FREEMARGIN", "ACCOUNT_CREDIT", "ACCOUNT_LOGIN",
-                          "ACCOUNT_LEVERAGE", "ACCOUNT_PROFIT"):
+                          "ACCOUNT_LEVERAGE", "ACCOUNT_PROFIT", "ACCOUNT_SERVER"):
             self.assertNotIn(forbidden, COLLECTOR)
 
 
