@@ -92,6 +92,200 @@ string dayRolloverLockKey="";
 int currentDayKey=0;
 double dayStartEquity=0.0;
 double equityPeak=0.0;
+bool durableStateLoaded=false;
+bool durableSnapshotCacheValid=false;
+int durableDayCache=0;
+double durableDayEqCache=0.0;
+double durablePeakCache=0.0;
+bool durableLockCache=false;
+
+//+------------------------------------------------------------------+
+string RiskStateFileName()
+  {
+   return("MGX_RiskState_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
+          (string)InpMagicNumber+".csv");
+  }
+//+------------------------------------------------------------------+
+string RiskStateLockName()
+  {
+   return("MGX_RiskState_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
+          (string)InpMagicNumber+".lock");
+  }
+//+------------------------------------------------------------------+
+ulong RiskStateChecksum(const string payload)
+  {
+   ulong hash=2166136261;
+   for(int i=0;i<StringLen(payload);i++)
+      hash=(hash*16777619+(ulong)StringGetCharacter(payload,i))%4294967291;
+   return(hash);
+  }
+//+------------------------------------------------------------------+
+bool ReadRiskSnapshotUnlocked(int &savedDay,double &savedDayEquity,
+                              double &savedPeak,bool &savedDailyLock)
+  {
+   string fileName=RiskStateFileName();
+   if(!FileIsExist(fileName,FILE_COMMON))
+      return(false);
+   int handle=FileOpen(fileName,FILE_READ|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
+   if(handle==INVALID_HANDLE)
+      return(false);
+   if(FileSize(handle)<=0 || FileSize(handle)>1024)
+     {
+      FileClose(handle);
+      return(false);
+     }
+   string fields[];
+   ArrayResize(fields,8);
+   for(int i=0;i<8;i++)
+      fields[i]=FileReadString(handle);
+   bool exactRecord=FileIsEnding(handle);
+   FileClose(handle);
+   if(!exactRecord || fields[0]!="MGX_RISK_STATE_V1" ||
+      fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN) ||
+      fields[2]!=(string)InpMagicNumber)
+      return(false);
+   string payload=fields[0]+"|"+fields[1]+"|"+fields[2]+"|"+fields[3]+"|"+
+                  fields[4]+"|"+fields[5]+"|"+fields[6];
+   if(StringToInteger(fields[7])!=(long)RiskStateChecksum(payload))
+      return(false);
+   savedDay=(int)StringToInteger(fields[3]);
+   savedDayEquity=StringToDouble(fields[4]);
+   savedPeak=StringToDouble(fields[5]);
+   savedDailyLock=(fields[6]=="1");
+   if(savedDay<20000101 || savedDay>29991231 ||
+      !MathIsValidNumber(savedDayEquity) || savedDayEquity<=0.0 ||
+      !MathIsValidNumber(savedPeak) || savedPeak<=0.0 ||
+      (fields[6]!="0" && fields[6]!="1"))
+      return(false);
+   return(true);
+  }
+//+------------------------------------------------------------------+
+bool WriteRiskSnapshotUnlocked()
+  {
+   string dayKey=StateKey("DAY");
+   string dayEqKey=StateKey("DAY_EQ");
+   string peakKey=StateKey("PEAK_EQ");
+   if(!GlobalVariableCheck(dayKey) || !GlobalVariableCheck(dayEqKey) ||
+      !GlobalVariableCheck(peakKey) || !GlobalVariableCheck(dailyLockKey))
+      return(false);
+   int savedDay=(int)GlobalVariableGet(dayKey);
+   double savedDayEquity=GlobalVariableGet(dayEqKey);
+   double savedPeak=GlobalVariableGet(peakKey);
+   bool savedDailyLock=GlobalVariableGet(dailyLockKey)>0.5;
+   if(savedDay<20000101 || savedDayEquity<=0.0 || savedPeak<=0.0 ||
+      !MathIsValidNumber(savedDayEquity) || !MathIsValidNumber(savedPeak))
+      return(false);
+
+   string payload="MGX_RISK_STATE_V1|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
+                  "|"+(string)InpMagicNumber+"|"+(string)savedDay+
+                  "|"+DoubleToString(savedDayEquity,8)+"|"+
+                  DoubleToString(savedPeak,8)+"|"+(savedDailyLock ? "1" : "0");
+   string tempName=RiskStateFileName()+".tmp";
+   FileDelete(tempName,FILE_COMMON);
+   int handle=FileOpen(tempName,FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
+   if(handle==INVALID_HANDLE)
+      return(false);
+   uint written=FileWrite(handle,"MGX_RISK_STATE_V1",
+                          (string)AccountInfoInteger(ACCOUNT_LOGIN),
+                          (string)InpMagicNumber,(string)savedDay,
+                          DoubleToString(savedDayEquity,8),
+                          DoubleToString(savedPeak,8),
+                          savedDailyLock ? "1" : "0",
+                          (string)RiskStateChecksum(payload));
+   FileFlush(handle);
+   FileClose(handle);
+   if(written==0)
+     {
+      FileDelete(tempName,FILE_COMMON);
+      return(false);
+     }
+   if(!FileMove(tempName,FILE_COMMON,RiskStateFileName(),FILE_COMMON|FILE_REWRITE) ||
+      !FileIsExist(RiskStateFileName(),FILE_COMMON))
+      return(false);
+   durableDayCache=savedDay;
+   durableDayEqCache=savedDayEquity;
+   durablePeakCache=savedPeak;
+   durableLockCache=savedDailyLock;
+   durableSnapshotCacheValid=true;
+   return(true);
+  }
+//+------------------------------------------------------------------+
+bool LoadOrMigrateRiskSnapshot()
+  {
+   // No FILE_SHARE flags: the lock file provides exclusive cross-chart access.
+   int lockHandle=FileOpen(RiskStateLockName(),FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON);
+   if(lockHandle==INVALID_HANDLE)
+      return(false);
+   int savedDay=0;
+   double savedDayEquity=0.0;
+   double savedPeak=0.0;
+   bool savedDailyLock=false;
+   bool exists=FileIsExist(RiskStateFileName(),FILE_COMMON);
+   bool ok=false;
+   if(exists)
+      ok=ReadRiskSnapshotUnlocked(savedDay,savedDayEquity,savedPeak,savedDailyLock);
+   else
+     {
+      // One-time migration is permitted only when the complete legacy state exists.
+      // Missing DAY/PEAK after long inactivity is never treated as first bootstrap.
+      bool legacyComplete=GlobalVariableCheck(StateKey("DAY")) &&
+                          GlobalVariableCheck(StateKey("DAY_EQ")) &&
+                          GlobalVariableCheck(StateKey("PEAK_EQ")) &&
+                          GlobalVariableCheck(dailyLockKey);
+      if(legacyComplete)
+         ok=WriteRiskSnapshotUnlocked() &&
+            ReadRiskSnapshotUnlocked(savedDay,savedDayEquity,savedPeak,savedDailyLock);
+     }
+   if(ok)
+     {
+      ok=GlobalVariableSet(StateKey("DAY"),(double)savedDay)!=0 &&
+         GlobalVariableSet(StateKey("DAY_EQ"),savedDayEquity)!=0 &&
+         GlobalVariableSet(StateKey("PEAK_EQ"),savedPeak)!=0 &&
+         GlobalVariableSet(dailyLockKey,savedDailyLock ? 1.0 : 0.0)!=0;
+      if(ok)
+        {
+         durableDayCache=savedDay;
+         durableDayEqCache=savedDayEquity;
+         durablePeakCache=savedPeak;
+         durableLockCache=savedDailyLock;
+         durableSnapshotCacheValid=true;
+         durableStateLoaded=true;
+        }
+     }
+   FileClose(lockHandle);
+   return(ok);
+  }
+//+------------------------------------------------------------------+
+bool PersistRiskSnapshot()
+  {
+   int lockHandle=FileOpen(RiskStateLockName(),FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON);
+   if(lockHandle==INVALID_HANDLE)
+      return(false);
+   bool changed=!durableSnapshotCacheValid;
+   string dayKey=StateKey("DAY");
+   string dayEqKey=StateKey("DAY_EQ");
+   string peakKey=StateKey("PEAK_EQ");
+   if(!GlobalVariableCheck(dayKey) || !GlobalVariableCheck(dayEqKey) ||
+      !GlobalVariableCheck(peakKey) || !GlobalVariableCheck(dailyLockKey))
+     {
+      FileClose(lockHandle);
+      return(false);
+     }
+   int sharedDay=(int)GlobalVariableGet(dayKey);
+   double sharedDayEq=GlobalVariableGet(dayEqKey);
+   double sharedPeak=GlobalVariableGet(peakKey);
+   bool sharedLock=GlobalVariableGet(dailyLockKey)>0.5;
+   if(!changed)
+      changed=(sharedDay!=durableDayCache ||
+               MathAbs(sharedDayEq-durableDayEqCache)>0.00000001 ||
+               MathAbs(sharedPeak-durablePeakCache)>0.00000001 ||
+               sharedLock!=durableLockCache);
+   bool ok=true;
+   if(changed)
+      ok=WriteRiskSnapshotUnlocked();
+   FileClose(lockHandle);
+   return(ok);
+  }
 
 //+------------------------------------------------------------------+
 string SymbolStateKey(string suffix)
@@ -288,6 +482,8 @@ bool SaveRiskState()
    if(dailyLock && !GlobalVariableSetOnCondition(dailyLockKey,1.0,0.0) &&
       (!GlobalVariableCheck(dailyLockKey) || GlobalVariableGet(dailyLockKey)<0.5))
       ok=false;
+   if(ok && !PersistRiskSnapshot())
+      ok=false;
    if(!ok)
      {
       stateHealthy=false;
@@ -307,25 +503,47 @@ void LoadRiskState()
       stateHealthy=false;
    if(!GlobalVariableCheck(pauseKey) && GlobalVariableSet(pauseKey,1.0)==0)
       stateHealthy=false; // fail-safe: all charts start paused
-   if(!GlobalVariableCheck(dailyLockKey) && GlobalVariableSet(dailyLockKey,0.0)==0)
-      stateHealthy=false;
+
+   if(!LoadOrMigrateRiskSnapshot())
+     {
+      dailyStateHealthy=false;
+      AuditEvent("DURABLE_RISK_STATE_UNAVAILABLE",
+                 "Missing, corrupt, identity-mismatched or busy durable risk snapshot; new entries disabled");
+      return;
+     }
+
    dailyStateHealthy=EnsureDailyState(DayKey(TimeCurrent()),equity);
    if(!dailyStateHealthy)
-      AuditEvent("DAILY_STATE_INIT_FAILED","Could not safely initialize shared daily risk state; new entries disabled until a later refresh succeeds");
+      AuditEvent("DAILY_STATE_INIT_FAILED",
+                 "Could not safely initialize shared daily risk state; new entries disabled until a later refresh succeeds");
    string peakKey=StateKey("PEAK_EQ");
    if(GlobalVariableCheck(peakKey))
       equityPeak=MathMax(GlobalVariableGet(peakKey),equity);
    else
      {
       stateHealthy=false;
-      AuditEvent("PEAK_EQUITY_STATE_MISSING","Historical equity peak unavailable; new entries disabled");
+      AuditEvent("PEAK_EQUITY_STATE_MISSING",
+                 "Historical equity peak unavailable; new entries disabled");
      }
-   if(stateHealthy && !SaveRiskState())
+   if(stateHealthy && dailyStateHealthy && !SaveRiskState())
       stateHealthy=false;
   }
 //+------------------------------------------------------------------+
 void RefreshRiskState()
   {
+   if(!durableStateLoaded)
+     {
+      if(!LoadOrMigrateRiskSnapshot())
+        {
+         dailyStateHealthy=false;
+         AuditEvent("DURABLE_RISK_STATE_RELOAD_FAILED",
+                    "Durable risk snapshot unavailable; new entries remain disabled");
+         return;
+        }
+      dailyStateHealthy=true;
+      double recoveredPeak=GlobalVariableGet(StateKey("PEAK_EQ"));
+      equityPeak=MathMax(equityPeak,recoveredPeak);
+     }
    bool wasLocked=dailyLock;
    int today=DayKey(TimeCurrent());
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
