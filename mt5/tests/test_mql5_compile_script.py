@@ -10,7 +10,8 @@ class LocalMetaEditorCompileScriptTests(unittest.TestCase):
         self.assertIn("MGX_TITAN_FX_Collector.mq5", SCRIPT)
         self.assertIn("foreach ($sourcePath in $SourcePaths)", SCRIPT)
 
-    def test_requires_zero_error_log_and_ex5_output(self):
+    def test_requires_zero_exit_code_zero_error_log_and_ex5_output(self):
+        self.assertIn("$process.ExitCode -ne 0", SCRIPT)
         self.assertIn("0\\s+errors?", SCRIPT)
         self.assertIn("Test-Path -LiteralPath $compiledPath", SCRIPT)
         self.assertIn("Get-FileHash -LiteralPath $destination -Algorithm SHA256", SCRIPT)
