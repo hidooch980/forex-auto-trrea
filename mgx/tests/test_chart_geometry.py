@@ -58,6 +58,16 @@ class ChartGeometryTests(unittest.TestCase):
         with self.assertRaises(GeometryError):
             score_geometry_line(ScoreEvidence(2,1,1,1,1,1,1,1))
 
+    def test_invalid_penalties_rejected_even_when_evidence_is_missing(self):
+        for penalty in (True, -1, 101, float("nan"), "12"):
+            with self.subTest(penalty=penalty):
+                with self.assertRaisesRegex(GeometryError, "invalid_penalties"):
+                    score_geometry_line(ScoreEvidence(valid_touches=None, penalties=penalty))
+
+    def test_score_rejects_wrong_evidence_type(self):
+        with self.assertRaisesRegex(GeometryError, "evidence_must_be_score_evidence"):
+            score_geometry_line(None)
+
     def test_manual_line_is_preserved(self):
         manual=GeometryLine("manual-1","TRENDLINE_SUPPORT","EURUSD","H1",
             "2026-01-01T00:00:00+00:00",None,((1,1.1),(2,1.2)),.1,1.0,
