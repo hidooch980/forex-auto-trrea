@@ -1507,21 +1507,15 @@ void UpdatePanel()
                runtimeEnabled && InpStartEnabled && InpAllowNewEntries &&
                !sharedPaused && sharedDailyUnlocked &&
                sharedDrawdownUnlocked && !equityDrawdownLock ? "ARMED" : "SAFE / PAUSED";
-   Comment("MGX MT5 RISK MANAGER
-",
-           "Mode: ",mode," | Symbol: ",_Symbol," | TF: ",EnumToString(InpSignalTimeframe),"
-",
-           "Equity: ",DoubleToString(equity,2)," | Daily loss: ",DoubleToString(dailyLoss,2),"%
-",
-           "Peak drawdown: ",DoubleToString(drawdown,2),"% | Positions: ",CountOwnPositions(),"
-",
-           "Trades today: ",CountTodayEntries()," | Spread: ",DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)," points
-",
+   Comment("MGX MT5 RISK MANAGER\\n",
+           "Mode: ",mode," | Symbol: ",_Symbol," | TF: ",EnumToString(InpSignalTimeframe),"\\n",
+           "Equity: ",DoubleToString(equity,2)," | Daily loss: ",DoubleToString(dailyLoss,2),"%\\n",
+           "Peak drawdown: ",DoubleToString(drawdown,2),"% | Positions: ",CountOwnPositions(),"\\n",
+           "Trades today: ",CountTodayEntries()," | Spread: ",DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)," points\\n",
            "Daily lock: ",dailyLock ? "YES" : "NO",
            " | Lifetime DD lock: ",equityDrawdownLock ? "YES" : "NO",
            " | Magic: ",(string)InpMagicNumber,
-           "
-Reminder: test on demo; no profitability guarantee.");
+           "\\nReminder: test on demo; no profitability guarantee.");
    ObjectSetString(0,buttonToggle,OBJPROP_TEXT,
                    !MGX_EXECUTION_BUILD_ENABLED ? "EXECUTION LOCKED" :
                    (stateHealthy && dailyStateHealthy && !sharedPaused &&
