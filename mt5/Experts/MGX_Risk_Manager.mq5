@@ -1395,6 +1395,16 @@ int OnInit()
       return(INIT_FAILED);
      }
 
+   // Netting accounts merge exposure for a symbol and cannot reliably isolate
+   // manual trades or other EAs by Magic Number. Until a separately audited
+   // netting ownership/reconciliation model exists, allow hedging accounts only.
+   long marginMode=AccountInfoInteger(ACCOUNT_MARGIN_MODE);
+   if(marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
+     {
+      Print("MGX: this build requires a retail hedging account; netting/exchange modes are blocked.");
+      return(INIT_FAILED);
+     }
+
    // Reject NaN/Inf and impossible bounds before creating indicators or state.
    // Invalid inputs must never be allowed to flow into lot sizing or stop math.
    if(!MathIsValidNumber(InpRiskPercent) ||
