@@ -324,6 +324,17 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
             self.assertNotIn("TimeLocal()-", block)
 
 
+
+    def test_oninit_rejects_unscoped_account_identity_and_zero_magic(self):
+        start = EA.index("int OnInit()")
+        end = EA.index("void OnDeinit(", start)
+        init = EA[start:end]
+        self.assertIn("AccountInfoInteger(ACCOUNT_LOGIN)<=0", init)
+        self.assertIn("InpMagicNumber==0", init)
+        self.assertIn("StringLen(AccountInfoString(ACCOUNT_SERVER))==0", init)
+        self.assertIn("StringLen(AccountInfoString(ACCOUNT_CURRENCY))==0", init)
+        self.assertIn("return(INIT_FAILED)", init)
+
     def test_oninit_rejects_nonfinite_and_out_of_range_risk_inputs(self):
         start = EA.index("int OnInit()")
         end = EA.index("void OnDeinit(", start)
