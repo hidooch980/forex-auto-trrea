@@ -351,7 +351,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
     def test_every_floating_input_is_checked_for_finite_value(self):
         import re
         floating_inputs = re.findall(
-            r"^\\s*input\\s+(?:double|float)\\s+(\\w+)\\s*=",
+            r"^\s*input\s+(?:double|float)\s+(\w+)\s*=",
             EA,
             re.MULTILINE,
         )
