@@ -37,6 +37,8 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("bool IsNewBar()", start)
         refresh = EA[start:end]
         self.assertIn("dailyLock=false", refresh)
+        self.assertIn("GlobalVariableGet(dailyLockKey)>0.5", refresh)
+        self.assertIn("dailyLock || GlobalVariableGet(dailyLockKey)>0.5", refresh)
         self.assertIn("SaveRiskState();", refresh)
 
     def test_daily_trade_counter_is_magic_scoped_across_symbols(self):
