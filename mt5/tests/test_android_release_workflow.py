@@ -1,0 +1,63 @@
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = (ROOT / ".github" / "workflows" / "android-apk.yml").read_text(encoding="utf-8")
+
+
+class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
+    def test_debug_job_is_read_only_and_release_job_is_environment_gated(self):
+        self.assertIn("debug-apk:\n    permissions:\n      contents: read", WORKFLOW)
+        self.assertIn("signed-release:\n    permissions:\n      contents: write", WORKFLOW)
+        self.assertIn("name: mgx-production-release", WORKFLOW)
+        self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", WORKFLOW)
+
+    def test_release_requires_annotated_semver_tag_reachable_from_main(self):
+        self.assertIn("v[0-9]+\\.[0-9]+\\.[0-9]+", WORKFLOW)
+        self.assertIn('git cat-file -t "$GITHUB_REF"', WORKFLOW)
+        self.assertIn('git show-ref --verify --quiet refs/remotes/origin/main', WORKFLOW)
+        self.assertIn('git merge-base --is-ancestor "$TAG_COMMIT" origin/main', WORKFLOW)
+
+    def test_release_uses_only_environment_scoped_secret_names(self):
+        expected = (
+            "MGX_RELEASE_KEYSTORE_BASE64",
+            "MGX_RELEASE_KEYSTORE_PASSWORD",
+            "MGX_RELEASE_KEY_ALIAS",
+            "MGX_RELEASE_KEY_PASSWORD",
+        )
+        for name in expected:
+            self.assertIn("secrets." + name, WORKFLOW)
+        for legacy in (
+            "secrets.ANDROID_KEYSTORE_BASE64",
+            "secrets.ANDROID_KEYSTORE_PASSWORD",
+            "secrets.ANDROID_KEY_ALIAS",
+            "secrets.ANDROID_KEY_PASSWORD",
+        ):
+            self.assertNotIn(legacy, WORKFLOW)
+
+    def test_signing_secrets_are_not_persisted_in_github_env(self):
+        self.assertNotIn("ANDROID_KEYSTORE_PASSWORD=$", WORKFLOW)
+        self.assertNotIn("ANDROID_KEY_ALIAS=$", WORKFLOW)
+        self.assertNotIn("ANDROID_KEY_PASSWORD=$", WORKFLOW)
+        self.assertIn('if: always()\n        run: rm -f "$RUNNER_TEMP/forex-ai-release.jks"', WORKFLOW)
+        self.assertIn("umask 077", WORKFLOW)
+
+
+    def test_release_checks_apk_signature_and_pinned_certificate_fingerprint(self):
+        self.assertIn("vars.MGX_RELEASE_CERT_SHA256", WORKFLOW)
+        self.assertIn('verify --verbose --print-certs "$APK"', WORKFLOW)
+        self.assertIn('test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256"', WORKFLOW)
+        self.assertLess(WORKFLOW.index("ACTUAL_CERT_SHA256"),
+                        WORKFLOW.index("uses: softprops/action-gh-release@"))
+
+    def test_all_actions_are_pinned_to_full_commit_shas(self):
+        uses = re.findall(r"^\s*-\s*uses:\s*([^\s]+)", WORKFLOW, re.MULTILINE)
+        self.assertTrue(uses)
+        for action in uses:
+            self.assertRegex(action, r"^[^@]+@[0-9a-f]{40}$")
+
+
+if __name__ == "__main__":
+    unittest.main()

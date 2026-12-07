@@ -43,12 +43,26 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("bool PersistRiskSnapshot()", start)
         loader = EA[start:end]
         self.assertIn("double livePeak=GlobalVariableGet(peakKey)", loader)
-        self.assertIn("if(MathIsValidNumber(livePeak) && livePeak>savedPeak)", loader)
+        self.assertIn("if(!MathIsValidNumber(livePeak) || livePeak<=0.0)", loader)
+        self.assertIn("liveDayValue<20000101.0", loader)
+        self.assertIn("!MathIsValidNumber(liveDayEq) || liveDayEq<=0.0", loader)
+        self.assertIn("liveLock>1.0", loader)
         self.assertIn("savedDailyLock=true", loader)
         self.assertIn("if(liveDay==savedDay)", loader)
-        self.assertIn("GlobalVariableGet(dailyLockKey)>0.5", loader)
+        self.assertIn("savedDailyLock=true", loader)
         self.assertIn("if(ok && merged)", loader)
         self.assertIn("WriteRiskSnapshotUnlocked()", loader)
+
+
+    def test_snapshot_restore_never_treats_corrupt_live_lock_as_unlocked(self):
+        start = EA.index("bool LoadOrMigrateRiskSnapshot()")
+        end = EA.index("bool PersistRiskSnapshot()", start)
+        loader = EA[start:end]
+        self.assertIn("!MathIsValidNumber(liveLock)", loader)
+        self.assertIn("liveLock<0.0", loader)
+        self.assertIn("liveLock>1.0", loader)
+        self.assertIn("savedDailyLock=true", loader)
+        self.assertIn("!MathIsValidNumber(unknownDayLock)", loader)
 
     def test_durable_snapshot_lock_is_exclusive_across_charts(self):
         self.assertIn("RiskStateLockName()", EA)
@@ -87,6 +101,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("ulong hashA=2166136261", EA)
         self.assertIn("ulong hashB=2246822519", EA)
         self.assertIn("AccountInfoString(ACCOUNT_SERVER)", EA)
+        self.assertIn("AccountInfoString(ACCOUNT_CURRENCY)", EA)
         self.assertIn("return(gvPrefix+RiskScopeHash()+\"_\"+suffix);", EA)
         self.assertIn("return(gvPrefix+RiskScopeHash()+\"_R_\"+(string)identifier);", EA)
 
@@ -115,7 +130,10 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("bool SaveRiskState()", start)
         rollover = EA[start:end]
         self.assertIn('dayRolloverLockKey=StateKey("DAY_ROLLOVER_LOCK")', EA)
-        self.assertIn("GlobalVariableSetOnCondition(dayRolloverLockKey,token,current)", rollover)
+        self.assertIn("GlobalVariableSetOnCondition(dayRolloverLockKey,token,0.0)", rollover)
+        self.assertIn("if(current>0.0)", rollover)
+        self.assertIn("stale non-zero lock is deliberately fail-closed", rollover)
+        self.assertNotIn("TimeLocal()-leaseStart", rollover)
         self.assertIn('GlobalVariableSet(dayEqKey,equity)', rollover)
         self.assertIn('GlobalVariableSet(dailyLockKey,0.0)', rollover)
         self.assertIn('GlobalVariableSet(dayKey,(double)today)', rollover)
@@ -275,7 +293,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
     def test_duplicate_bar_intent_and_cross_chart_mutex(self):
         for token in (
             'DUPLICATE_SUPPRESSED',
-            'GlobalVariableSetOnCondition(lockKey,lockToken,current)',
+            'GlobalVariableSetOnCondition(lockKey,lockToken,0.0)',
             'GlobalVariableSet(intentKey,(double)TimeCurrent())',
             'SymbolStateKey("LAST_BAR")',
             'ENTRY_LOCK',
@@ -296,10 +314,84 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("void ManagePositions()", start)
         lock_function = EA[start:end]
         self.assertIn("ChartID()%1000000", lock_function)
-        self.assertIn("GlobalVariableSetOnCondition(lockKey,lockToken,current)", lock_function)
+        self.assertIn("GlobalVariableSetOnCondition(lockKey,lockToken,0.0)", lock_function)
+        self.assertIn("if(current>0.0)", lock_function)
+        self.assertIn("Another chart instance owns the account-wide entry lock", lock_function)
+        self.assertNotIn("TimeLocal()-lockStarted", lock_function)
         self.assertIn("GlobalVariableSetOnCondition(lockKey,0.0,lockToken)", lock_function)
         self.assertNotIn("GlobalVariableSet(lockKey,0.0);", lock_function)
-        self.assertIn("MathFloor(current)", lock_function)
+        self.assertIn("MathIsValidNumber(current)", lock_function)
+
+
+    def test_account_entry_and_daily_rollover_locks_are_never_stolen_by_timeout(self):
+        entry_start = EA.index("bool PlaceEntry(bool isBuy,double atr)")
+        entry_end = EA.index("void ManagePositions()", entry_start)
+        entry = EA[entry_start:entry_end]
+        rollover_start = EA.index("bool EnsureDailyState(")
+        rollover_end = EA.index("bool SaveRiskState()", rollover_start)
+        rollover = EA[rollover_start:rollover_end]
+        for block in (entry, rollover):
+            self.assertIn("if(current>0.0)", block)
+            self.assertIn("GlobalVariableSetOnCondition", block)
+            self.assertNotIn("leaseStart", block)
+            self.assertNotIn("lockStarted", block)
+            self.assertNotIn("TimeLocal()-", block)
+
+
+
+    def test_oninit_rejects_unscoped_account_identity_and_zero_magic(self):
+        start = EA.index("int OnInit()")
+        end = EA.index("void OnDeinit(", start)
+        init = EA[start:end]
+        self.assertIn("AccountInfoInteger(ACCOUNT_LOGIN)<=0", init)
+        self.assertIn("InpMagicNumber==0", init)
+        self.assertIn("StringLen(AccountInfoString(ACCOUNT_SERVER))==0", init)
+        self.assertIn("StringLen(AccountInfoString(ACCOUNT_CURRENCY))==0", init)
+        self.assertIn("return(INIT_FAILED)", init)
+
+    def test_oninit_rejects_nonfinite_and_out_of_range_risk_inputs(self):
+        start = EA.index("int OnInit()")
+        end = EA.index("void OnDeinit(", start)
+        init = EA[start:end]
+        for name in (
+            "InpRiskPercent", "InpFixedLots", "InpMaxLots",
+            "InpMinFreeMarginPercent", "InpMaxDailyLossPercent",
+            "InpMaxEquityDrawdownPercent", "InpMaxAggregateOpenRiskPercent",
+            "InpRSIBuyMin", "InpRSIBuyMax", "InpRSISellMin",
+            "InpRSISellMax", "InpATRStopMultiplier",
+            "InpRewardRiskRatio", "InpBreakEvenAtR",
+            "InpTrailingStartR", "InpTrailingATRMultiplier",
+        ):
+            self.assertIn("MathIsValidNumber(" + name + ")", init)
+        self.assertIn("InpRiskPercent>100.0", init)
+        self.assertIn("InpMaxDailyLossPercent>100.0", init)
+        self.assertIn("InpMaxEquityDrawdownPercent>100.0", init)
+        self.assertIn("InpMaxAggregateOpenRiskPercent>100.0", init)
+        self.assertIn("(InpLotMode!=MGX_LOT_FIXED && InpLotMode!=MGX_LOT_RISK_PERCENT)", init)
+        self.assertIn("InpDeviationPoints<0", init)
+        self.assertIn("InpMinStopPoints<1", init)
+        self.assertIn("InpBreakEvenOffsetPoints<0", init)
+
+
+    def test_every_floating_input_is_checked_for_finite_value(self):
+        import re
+        floating_inputs = re.findall(
+            r"^\s*input\s+(?:double|float)\s+(\w+)\s*=",
+            EA,
+            re.MULTILINE,
+        )
+        self.assertTrue(floating_inputs)
+        start = EA.index("int OnInit()")
+        end = EA.index("void OnDeinit(", start)
+        init = EA[start:end]
+        for name in floating_inputs:
+            with self.subTest(input_name=name):
+                self.assertIn("MathIsValidNumber(" + name + ")", init)
+
+    def test_signal_timeframe_must_be_supported(self):
+        start = EA.index("int OnInit()")
+        end = EA.index("void OnDeinit(", start)
+        self.assertIn("PeriodSeconds(InpSignalTimeframe)<=0", EA[start:end])
 
     def test_risk_sizing_uses_broker_calculated_account_currency_loss(self):
         start = EA.index("double CalculateLots(bool isBuy,double entryPrice,double stopPrice)")

@@ -35,6 +35,13 @@ This ledger records source-level security work for Stage A (offline/research-onl
 | External bridge proposals | Legacy PR #1 and PR #6 contain a fixed external MT5 destination and account/market data payload; they are not part of main and must not be merged as-is. | Rebuild only with explicit endpoint allow-listing, TLS verification, data minimization, credential protection, replay protection, authenticated identity, audit and explicit user approval. |
 | Independent review | No independent security/risk reviewer has signed off the complete EA, storage and CI threat model. | Independent review with findings and closure evidence. |
 
+## CI and release workflow hardening now present on main
+
+- Primary Python, Registry, Broker Intelligence and MT5 source workflows use immutable full-SHA action references and disable persisted checkout credentials.
+- Android signed-release workflow is being hardened to require an annotated SemVer tag reachable from main, a protected `mgx-production-release` environment, environment-scoped signing secrets, and a matching APK signer certificate SHA-256 fingerprint.
+- Python CI dependencies are pinned by exact versions and installed with binary-only resolution; this is not yet a hash-verified `--require-hashes` lock.
+- Dependabot update checks are configured for Python, GitHub Actions and Android Gradle; updates do not auto-merge.
+
 ## Non-negotiable Stage A rules
 
 - No live broker order submission, position modification or EA-driven close action.
@@ -48,5 +55,7 @@ This ledger records source-level security work for Stage A (offline/research-onl
 
 - PR #79: merged to main; source-level execution hard lock is now in main.
 - PR #80: original stacked branch closed as superseded; its initial schema/privacy changes are present in main at `fb188774bd9999b556e8e95e798568eed41fafab`.
-- PR #89: follow-up hardening for malformed CSV rows and rejected identity minimization; exact-head Python, Registry and Broker Intelligence workflows passed on `0ffd470eeac2b6740bb9f4d389ace79445d083d3`; merge pending at audit time.
+- PR #89: merged to main as `db0deaa5ae1822b6cae469e14822d2ec631718b4`; exact-head Python, Registry and Broker Intelligence workflows passed.
+- PR #90: immutable action pins and checkout credential hardening merged to main as `7a0fdbba300f655fb0e6a791c1ddf4bad5d9985c`; Python, Registry, Broker Intelligence and MT5 source workflows passed.
+- PR #91: Android release-environment, Python dependency pinning, Dependabot, and additional MT5 risk-state/input validation are under exact-head CI review.
 - These source controls are not a substitute for compiled terminal and demo validation.
