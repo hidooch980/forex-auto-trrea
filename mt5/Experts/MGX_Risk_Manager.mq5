@@ -1267,7 +1267,7 @@ int OnInit()
    runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries;
    LoadRiskState();
    CreateButton(buttonToggle,MGX_EXECUTION_BUILD_ENABLED ? (runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES") : "EXECUTION LOCKED",14,clrDarkSlateGray);
-   CreateButton(buttonClose,"CLOSE MGX POSITIONS",46,clrFireBrick);
+   CreateButton(buttonClose,MGX_EXECUTION_BUILD_ENABLED ? "CLOSE MGX POSITIONS" : "POSITION ACTIONS LOCKED",46,clrFireBrick);
    UpdatePanel();
    Print("MGX EA initialized. New entries default to disabled unless explicitly enabled.");
    return(INIT_SUCCEEDED);
