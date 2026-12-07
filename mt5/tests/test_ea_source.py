@@ -115,7 +115,10 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("bool SaveRiskState()", start)
         rollover = EA[start:end]
         self.assertIn('dayRolloverLockKey=StateKey("DAY_ROLLOVER_LOCK")', EA)
-        self.assertIn("GlobalVariableSetOnCondition(dayRolloverLockKey,token,current)", rollover)
+        self.assertIn("GlobalVariableSetOnCondition(dayRolloverLockKey,token,0.0)", rollover)
+        self.assertIn("if(current>0.0)", rollover)
+        self.assertIn("stale non-zero lock is deliberately fail-closed", rollover)
+        self.assertNotIn("TimeLocal()-leaseStart", rollover)
         self.assertIn('GlobalVariableSet(dayEqKey,equity)', rollover)
         self.assertIn('GlobalVariableSet(dailyLockKey,0.0)', rollover)
         self.assertIn('GlobalVariableSet(dayKey,(double)today)', rollover)
@@ -296,10 +299,28 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("void ManagePositions()", start)
         lock_function = EA[start:end]
         self.assertIn("ChartID()%1000000", lock_function)
-        self.assertIn("GlobalVariableSetOnCondition(lockKey,lockToken,current)", lock_function)
+        self.assertIn("GlobalVariableSetOnCondition(lockKey,lockToken,0.0)", lock_function)
+        self.assertIn("if(current>0.0)", lock_function)
+        self.assertIn("Another chart instance owns the account-wide entry lock", lock_function)
+        self.assertNotIn("TimeLocal()-lockStarted", lock_function)
         self.assertIn("GlobalVariableSetOnCondition(lockKey,0.0,lockToken)", lock_function)
         self.assertNotIn("GlobalVariableSet(lockKey,0.0);", lock_function)
-        self.assertIn("MathFloor(current)", lock_function)
+        self.assertIn("MathIsValidNumber(current)", lock_function)
+
+
+    def test_account_entry_and_daily_rollover_locks_are_never_stolen_by_timeout(self):
+        entry_start = EA.index("bool PlaceEntry(bool isBuy,double atr)")
+        entry_end = EA.index("void ManagePositions()", entry_start)
+        entry = EA[entry_start:entry_end]
+        rollover_start = EA.index("bool EnsureDailyState(")
+        rollover_end = EA.index("bool SaveRiskState()", rollover_start)
+        rollover = EA[rollover_start:rollover_end]
+        for block in (entry, rollover):
+            self.assertIn("if(current>0.0)", block)
+            self.assertIn("GlobalVariableSetOnCondition", block)
+            self.assertNotIn("leaseStart", block)
+            self.assertNotIn("lockStarted", block)
+            self.assertNotIn("TimeLocal()-", block)
 
     def test_risk_sizing_uses_broker_calculated_account_currency_loss(self):
         start = EA.index("double CalculateLots(bool isBuy,double entryPrice,double stopPrice)")
