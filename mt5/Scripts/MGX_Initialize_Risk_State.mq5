@@ -15,7 +15,8 @@ input string InpBootstrapApprovalPhrase="";
 string RiskScopeHash()
   {
    string identity=(string)AccountInfoInteger(ACCOUNT_LOGIN)+"|"+
-                   (string)InpMagicNumber+"|"+AccountInfoString(ACCOUNT_SERVER);
+                   (string)InpMagicNumber+"|"+AccountInfoString(ACCOUNT_SERVER)+"|"+
+                   AccountInfoString(ACCOUNT_CURRENCY);
    ulong hashA=2166136261;
    ulong hashB=2246822519;
    for(int i=0;i<StringLen(identity);i++)
