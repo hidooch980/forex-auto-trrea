@@ -12,7 +12,7 @@ from mgx.phase3_runtime import Phase3Journal
 class OmniBrainRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.journal = Phase3Journal(Path(self.temp.name) / "omnibrain.sqlite3")
+        self.journal = Phase3Journal.create_new(Path(self.temp.name) / "omnibrain.sqlite3")
         self.coordinator = OmniBrainCoordinator(self.journal)
         self.envelope = EvidenceEnvelope.from_mapping({
             "subject_id": "EURUSD:H1",

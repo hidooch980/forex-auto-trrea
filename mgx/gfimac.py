@@ -264,6 +264,15 @@ def assess_record(
             return DataStatus.INVALID
         if record.category not in source.data_categories:
             return DataStatus.INVALID
+        if record.symbol not in source.coverage:
+            return DataStatus.INVALID
+        # A source cannot qualify historical evidence before its review or
+        # connection timestamp. This prevents future-dated registry metadata
+        # from leaking into point-in-time replay.
+        if source.reviewed_at_utc is not None and _utc(source.reviewed_at_utc, "reviewed_at_utc") > now:
+            return DataStatus.INVALID
+        if source.connected_at_utc is not None and _utc(source.connected_at_utc, "connected_at_utc") > now:
+            return DataStatus.INVALID
         if source.cost_class is CostClass.UNKNOWN or record.rights_basis in ("", "UNVERIFIED"):
             return DataStatus.UNVERIFIED
     if age > policy.max_age_seconds:

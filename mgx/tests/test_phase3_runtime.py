@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from mgx.phase3_runtime import (
@@ -12,7 +13,7 @@ class Phase3JournalTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "mgx.sqlite3"
-        self.store = Phase3Journal(self.path)
+        self.store = Phase3Journal.create_new(self.path)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -37,6 +38,23 @@ class Phase3JournalTests(unittest.TestCase):
         self.assertTrue(reopened.verify())
         self.assertEqual(reopened.head_hash, event.event_hash)
 
+    def test_wal_checkpoint_and_sqlite_integrity_preserve_journal(self):
+        first = self.add()
+        conn = sqlite3.connect(self.path)
+        try:
+            integrity_before = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            checkpoint = conn.execute("PRAGMA wal_checkpoint(FULL)").fetchone()
+            integrity_after = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            conn.close()
+
+        self.assertEqual(integrity_before, "ok")
+        self.assertEqual(integrity_after, "ok")
+        self.assertEqual(checkpoint[0], 0)
+        reopened = Phase3Journal(self.path)
+        self.assertEqual(reopened.get_event(first.event_id), first)
+        self.assertTrue(reopened.verify())
+
     def test_synchronous_full_is_applied_to_every_connection(self):
         conn = sqlite3.connect(self.path)
         try:
@@ -48,6 +66,42 @@ class Phase3JournalTests(unittest.TestCase):
             self.assertEqual(journal_conn.execute("PRAGMA synchronous").fetchone()[0], 2)
         finally:
             journal_conn.close()
+
+    def test_missing_journal_file_degrades_without_recreating_empty_database(self):
+        self.add()
+        self.path.unlink()
+
+        status = self.store.readiness()
+
+        self.assertFalse(status["journal_chain_valid"])
+        self.assertEqual(status["local_journal"], "degraded")
+        self.assertFalse(self.path.exists())
+        self.assertFalse(status["live_trading"])
+
+    def test_invalid_timeout_values_are_rejected(self):
+        for value in (True, False, 0, -1, float("nan"), float("inf"), "10"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(Phase3StoreError, "timeout_seconds_must_be_positive_finite_number"):
+                    Phase3Journal(self.path, timeout_seconds=value)
+
+    def test_create_new_refuses_existing_file_without_modifying_it(self):
+        self.path.write_bytes(b"preserve-existing-state")
+        with self.assertRaisesRegex(Phase3StoreError, "journal_already_exists"):
+            Phase3Journal.create_new(self.path)
+        self.assertEqual(self.path.read_bytes(), b"preserve-existing-state")
+
+    def test_new_process_open_after_journal_loss_fails_without_recreation(self):
+        self.add()
+        self.path.unlink()
+        with self.assertRaisesRegex(Phase3StoreError, "journal_missing_or_invalid_schema"):
+            Phase3Journal(self.path)
+        self.assertFalse(self.path.exists())
+
+    def test_empty_database_is_rejected_without_schema_bootstrap(self):
+        self.path.write_bytes(b"")
+        with self.assertRaisesRegex(Phase3StoreError, "journal_missing_or_invalid_schema"):
+            Phase3Journal(self.path)
+        self.assertEqual(self.path.stat().st_size, 0)
 
     def test_readiness_degrades_when_chain_is_tampered(self):
         self.add()
@@ -70,6 +124,40 @@ class Phase3JournalTests(unittest.TestCase):
         second = self.add()
         self.assertEqual(first, second)
         self.assertEqual(self.store.count, 1)
+
+    def test_concurrent_identical_idempotent_appends_create_one_event(self):
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            events = list(executor.map(lambda _: self.add(), range(16)))
+        self.assertTrue(all(event == events[0] for event in events))
+        self.assertEqual(self.store.count, 1)
+        self.assertTrue(self.store.verify())
+
+    def test_concurrent_conflicting_payloads_across_journal_instances_fail_closed(self):
+        journals = [Phase3Journal(self.path) for _ in range(8)]
+
+        def attempt(index):
+            journal = journals[index % len(journals)]
+            try:
+                event = journal.append(
+                    event_id=f"evt-race-{index}",
+                    event_type="research_artifact",
+                    subject_id="EURUSD:H1",
+                    actor_ref="local-operator",
+                    recorded_at_utc="2026-12-04T10:00:00Z",
+                    idempotency_key="shared-race-key",
+                    payload={"candidate": index},
+                )
+                return ("created", event.event_id)
+            except IdempotencyConflict:
+                return ("conflict", None)
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            outcomes = list(executor.map(attempt, range(16)))
+
+        self.assertEqual(sum(kind == "created" for kind, _ in outcomes), 1)
+        self.assertEqual(sum(kind == "conflict" for kind, _ in outcomes), 15)
+        self.assertEqual(self.store.count, 1)
+        self.assertTrue(self.store.verify())
 
     def test_reused_idempotency_key_with_different_payload_is_rejected(self):
         self.add()

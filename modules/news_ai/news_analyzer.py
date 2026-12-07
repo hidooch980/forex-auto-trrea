@@ -1,5 +1,6 @@
 """Explainable news sentiment features; no network access or order execution."""
 from datetime import datetime, timezone
+from math import isfinite
 import re
 
 POSITIVE = {
@@ -50,28 +51,38 @@ def score_article(title, summary="", language="auto"):
 
 def analyze_news(articles, now=None, max_age_hours=24):
     """Aggregate articles: title, summary, currencies, published_at, impact, source."""
+    if (isinstance(max_age_hours, bool)
+            or not isinstance(max_age_hours, (int, float))
+            or not isfinite(max_age_hours) or max_age_hours <= 0):
+        raise ValueError("max_age_hours_must_be_positive_finite_number")
     now = now or datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
     now = now.astimezone(timezone.utc)
     totals, weights = {}, {}
-    used = stale = 0
+    used = stale = invalid = 0
     for item in articles:
         published = item.get("published_at")
-        if not isinstance(published, datetime):
+        if not isinstance(published, datetime) or published.tzinfo is None or published.utcoffset() is None:
             stale += 1
             continue
-        if published.tzinfo is None:
-            published = published.replace(tzinfo=timezone.utc)
         age = (now - published.astimezone(timezone.utc)).total_seconds() / 3600
-        if age < -1 or age > max_age_hours:
+        if age < 0 or age > max_age_hours:
             stale += 1
             continue
-        currencies = {str(c).upper() for c in item.get("currencies", [])} & CURRENCIES
+        currency_values = item.get("currencies")
+        if (not isinstance(currency_values, (list, tuple, set))
+                or any(not isinstance(value, str) for value in currency_values)):
+            invalid += 1
+            continue
+        currencies = {value.strip().upper() for value in currency_values} & CURRENCIES
         if not currencies:
             continue
-        impact = str(item.get("impact", "medium")).lower()
-        impact_weight = {"high": 2.0, "medium": 1.0, "low": 0.5}.get(impact, 1.0)
+        impact = str(item.get("impact", "")).lower()
+        impact_weight = {"high": 2.0, "medium": 1.0, "low": 0.5}.get(impact)
+        if impact_weight is None:
+            invalid += 1
+            continue
         weight = impact_weight * max(0.1, 1.0 - max(0.0, age) / max_age_hours)
         score = score_article(item.get("title", ""), item.get("summary", ""))
         used += 1
@@ -80,7 +91,8 @@ def analyze_news(articles, now=None, max_age_hours=24):
             weights[currency] = weights.get(currency, 0.0) + weight
     values = {c: round(totals[c] / weights[c], 4) for c in sorted(totals) if weights[c]}
     return {"sentiment_by_currency": values, "articles_used": used,
-            "articles_stale_or_undated": stale, "available": bool(values),
+            "articles_stale_or_undated": stale, "articles_invalid": invalid,
+            "available": bool(values),
             "as_of": now.isoformat(),
             "disclaimer": "Lexicon baseline only; validate sources and model quality."}
 

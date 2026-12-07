@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -102,10 +103,25 @@ def ingest_mt5_csv(
                 source_time = datetime.fromtimestamp(source_msc / 1000, tz=timezone.utc)
                 if source_time.timestamp() > received.timestamp() + 300:
                     raise ValueError("source_timestamp_too_far_in_future")
+                if clean.get("schema_version") != "1":
+                    raise ValueError("unsupported_mt5_csv_schema_version")
+                if clean.get("source") != "MT5_TERMINAL":
+                    raise ValueError("untrusted_mt5_csv_source_label")
+                if clean.get("capture_mode") != "ON_TICK":
+                    raise ValueError("unsupported_mt5_capture_mode")
                 symbol = clean.get("symbol", "").strip().upper()
                 server = clean.get("broker_server", "").strip()
-                if not symbol or not server:
-                    raise ValueError("instrument_or_broker_identity_missing")
+                if not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,31}", symbol):
+                    raise ValueError("instrument_symbol_invalid")
+                if (not server or len(server) > 128
+                        or any(ord(char) < 32 or ord(char) == 127 for char in server)):
+                    raise ValueError("broker_server_identity_invalid")
+                calc_mode = int(clean.get("calc_mode", ""))
+                if not 0 <= calc_mode <= 20:
+                    raise ValueError("calc_mode_out_of_range")
+                flags = int(clean.get("flags", ""))
+                if not 0 <= flags <= 4294967295:
+                    raise ValueError("tick_flags_out_of_range")
                 bid = _number(clean.get("bid", ""), "bid", allow_zero=False)
                 ask = _number(clean.get("ask", ""), "ask", allow_zero=False)
                 if ask < bid:
@@ -136,7 +152,7 @@ def ingest_mt5_csv(
                     "source": clean["source"],
                     "broker_server": server,
                     "symbol": symbol,
-                    "calc_mode": clean["calc_mode"],
+                    "calc_mode": calc_mode,
                     "source_time_msc": source_msc,
                     "source_time_utc": source_time.isoformat().replace("+00:00", "Z"),
                     "received_utc": received.isoformat().replace("+00:00", "Z"),
@@ -148,7 +164,7 @@ def ingest_mt5_csv(
                     "tick_volume_source_value": volume,
                     "volume_real_source_value": volume_real,
                     "volume_semantics": "source_value_only_not_assumed_exchange_volume",
-                    "flags": clean["flags"],
+                    "flags": flags,
                     "digits": digits,
                     "point": point,
                     "tick_size": tick_size,

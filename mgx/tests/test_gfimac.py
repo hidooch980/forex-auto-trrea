@@ -126,6 +126,32 @@ class GFIMACTests(unittest.TestCase):
         status = assess_record(record(), policy=self.policy, as_of_utc=self.now, source=source(), source_health_state="RECENT_SUCCESS_REPORTED")
         self.assertEqual(status, DataStatus.VALID)
 
+    def test_source_coverage_must_include_record_symbol(self):
+        uncovered = replace(source(), coverage=("GBPUSD",))
+        self.assertEqual(
+            assess_record(
+                record(), policy=self.policy, as_of_utc=self.now,
+                source=uncovered, source_health_state="RECENT_SUCCESS_REPORTED",
+            ),
+            DataStatus.INVALID,
+        )
+
+    def test_future_source_review_or_connection_timestamp_is_rejected(self):
+        future_review = replace(source(), reviewed_at_utc="2026-12-04T10:00:01Z")
+        future_connection = replace(
+            source(status=SourceStatus.CONNECTED),
+            connected_at_utc="2026-12-04T10:00:01Z",
+        )
+        for candidate in (future_review, future_connection):
+            with self.subTest(candidate=candidate.status):
+                self.assertEqual(
+                    assess_record(
+                        record(), policy=self.policy, as_of_utc=self.now,
+                        source=candidate, source_health_state="RECENT_SUCCESS_REPORTED",
+                    ),
+                    DataStatus.INVALID,
+                )
+
     def test_unverified_source_and_unknown_cost_are_not_valid(self):
         unreviewed = source(status=SourceStatus.REGISTERED_UNVERIFIED)
         self.assertEqual(assess_record(record(), policy=self.policy, as_of_utc=self.now, source=unreviewed, source_health_state="RECENT_SUCCESS_REPORTED"), DataStatus.UNVERIFIED)

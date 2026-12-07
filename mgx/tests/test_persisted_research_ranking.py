@@ -77,7 +77,7 @@ def make_context(*, spread=0.1):
 class PersistedResearchRankingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.store = MGXIntegratedStore(Path(self.temp.name) / "mgx.sqlite3")
+        self.store = MGXIntegratedStore.create_new(Path(self.temp.name) / "mgx.sqlite3")
         self.store.sources.register(
             make_source(),
             event_id="source-revision-1",
@@ -168,6 +168,40 @@ class PersistedResearchRankingTests(unittest.TestCase):
         self.assertEqual(cursor, decision.sequence)
         self.assertFalse(has_more)
         self.assertTrue(self.store.verify())
+
+    def test_ready_final_gate_cannot_link_waiting_ranking_result(self):
+        waiting = self.evaluate(opportunity=make_opportunity(risk="WAIT"))
+        self.assertEqual(waiting.report.scan.best_opportunities, ())
+        self.assertTrue(waiting.report.scan.waiting_for_confirmation)
+        with self.assertRaisesRegex(
+            IntegratedStoreError,
+            "ready_research_opportunity_not_ranked_for_human_review",
+        ):
+            self.store._resolve_research_ranking_reference(
+                waiting.event.event_id,
+                [{
+                    "opportunity_id": "opp-1",
+                    "research_disposition": "READY_FOR_HUMAN_REVIEW",
+                    "strategy_validation": None,
+                    "pre_trade_council": None,
+                }],
+            )
+
+    def test_ready_final_gate_requires_persisted_account_guard_reference(self):
+        ranking = self.evaluate()
+        with self.assertRaisesRegex(
+            IntegratedStoreError,
+            "ready_research_account_guard_reference_required",
+        ):
+            self.store._resolve_research_ranking_reference(
+                ranking.event.event_id,
+                [{
+                    "opportunity_id": "opp-1",
+                    "research_disposition": "READY_FOR_HUMAN_REVIEW",
+                    "strategy_validation": None,
+                    "pre_trade_council": None,
+                }],
+            )
 
     def test_identical_retry_is_idempotent_and_does_not_duplicate_audit(self):
         first = self.evaluate()
