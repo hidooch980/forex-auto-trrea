@@ -148,7 +148,7 @@ def provider_health_permission(health_state: str) -> HealthPermission:
         return HealthPermission(True, "RECENT_SUCCESS_REPORTED")
     known_blocked = {
         "NO_OBSERVATION", "SOURCE_UNREVIEWED", "OBSERVATION_STALE",
-        "FAILURE_REPORTED", "DISABLED",
+        "FAILURE_REPORTED", "INVALID_FUTURE_OBSERVATION", "DISABLED",
     }
     if health_state in known_blocked:
         return HealthPermission(False, health_state)
