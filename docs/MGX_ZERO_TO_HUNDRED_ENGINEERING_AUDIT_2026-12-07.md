@@ -82,3 +82,46 @@ A workstream may be marked complete only when its required source changes, exact
 - The repository's only open PRs in this audit were PR1 and PR6. Both are Draft and blocked: they retain an unapproved hard-coded external MT5 bridge destination that sends account data. PR6 is stacked on the legacy PR1 branch. Neither is safe to merge wholesale.
 - A source audit found that `assess_production_readiness` silently ignored unknown gate names when all required gates were otherwise supplied, and malformed unhashable gate names could raise an incidental TypeError. The remediation branch adds fail-closed unknown-gate handling and typed errors, with regression tests for unknown gates, malformed names and non-iterable evidence.
 - Operational production status remains `PRODUCTION_BLOCKED` until all eight gates have real, current, independently reviewable evidence. CI and caller-supplied evidence references do not establish provider connectivity, MFA, broker account authenticity, external backup anchoring, MT5 terminal validation or deployment readiness.
+
+
+## Re-audit addendum — two-stage completion policy (2026-12-07)
+
+### Canonical mainline and reviewed work
+
+- PR76 is merged to `main` as `1648aaf928927525b1060fc35d936021021f0970`; exact main push CI run #47760000690 passed all 48 workflow steps.
+- PR74 and PR75 remain the accepted consolidation path. PR66 remains superseded and closed unmerged.
+- PR1 and PR6 remain unsafe legacy drafts because their MT5 bridge sends account data to a fixed, unapproved external endpoint. Do not merge either branch wholesale.
+- PR77 (`mgx/mt5-local-collector-package-hardening-v1`) is a Draft, unmerged branch based on the PR76 mainline. Its code head `fc1f47db485ff9638300236e178082462732b1e3` passed the MT5 source validation, full Python checks, registry tests and broker-intelligence tests. The source artifact is a ZIP, not a compiled EX5.
+- PR77's subsequent release-gate documentation update is commit `8390ef5803740e16d31e0b49f6e87536ae0bd886`; its exact-head Python workflow was queued at the time of this addendum. Do not attribute the previous code-head test result to a later code change; this latest commit changes documentation only.
+- PR77 remains unmerged. No MetaEditor compile, EX5 output, Strategy Tester report, broker demo forward test or production verification is available.
+
+### Stage A — offline core completion (the immediate 100% target)
+
+The immediate completion target is the complete offline/source-level MGX core, without requiring VPS, domain, paid APIs, remote runtime or broker account access. A module is complete only when it has:
+1. an explicit implementation status (implemented, partial, contract-only, blocked or deferred);
+2. typed inputs/outputs and validated provenance/freshness where applicable;
+3. a documented integration path and clear ownership;
+4. fail-closed behavior for missing, stale, malformed or contradictory evidence;
+5. regression and integration tests on the exact final revision;
+6. an audit trail, operator guidance and known limitations;
+7. no claim of autonomous execution where only role contracts or decision blueprints exist.
+
+Stage A includes the local EA source package, local market-data collector/importer, offline risk and account guardrails, deterministic research pipelines, test suites and reproducible documentation. New entries remain disabled by default; live order execution remains denied until separate operational acceptance.
+
+### Stage B — incremental infrastructure and operational enablement (deferred)
+
+Add only when explicitly approved and practically available:
+1. MetaEditor compile, EX5 artifact and checksum.
+2. Local Strategy Tester with realistic spread, commission, swap and slippage assumptions; frozen holdout and out-of-sample review.
+3. Broker demo forward test including netting/hedging, partial fills, rejection, restart, disconnect, stop-level and emergency-pause cases.
+4. Approved live market-data provider and persistent scheduler.
+5. Authenticated broker account snapshots, MFA and account isolation.
+6. External backup plus independently anchored anti-rollback evidence.
+7. Operational Control Center, monitoring, incident response and restore drill.
+8. Independent risk/security review and explicit owner acceptance.
+
+Stage A reaching 100% must never be reported as Stage B completion, production readiness or authorization to trade.
+
+### Progress reporting rule
+
+Report progress separately for Stage A offline core, Stage B operational readiness, mainline integration and any open PR branch. A documentation-only change does not increase implementation completion. Passing GitHub CI does not substitute for MetaEditor, terminal, broker-demo or production evidence.
