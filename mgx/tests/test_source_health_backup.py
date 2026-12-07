@@ -33,7 +33,7 @@ class SourceHealthBackupTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.live = self.root / "source-health.sqlite3"
-        self.registry = PersistentSourceRegistry(self.live)
+        self.registry = PersistentSourceRegistry.create_new(self.live)
         self.registry.register(
             source(), event_id="register-a", actor_ref="test",
             recorded_at_utc="2026-12-05T00:00:01Z", idempotency_key="register-a",
