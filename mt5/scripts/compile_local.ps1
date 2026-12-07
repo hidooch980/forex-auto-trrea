@@ -4,7 +4,9 @@ param(
     [string]$MetaEditorPath,
     [string[]]$SourcePaths = @(
         (Join-Path $PSScriptRoot "..\Experts\MGX_Risk_Manager.mq5"),
-        (Join-Path $PSScriptRoot "..\Experts\MGX_TITAN_FX_Collector.mq5")
+        (Join-Path $PSScriptRoot "..\Experts\MGX_TITAN_FX_Collector.mq5"),
+        (Join-Path $PSScriptRoot "..\Scripts\MGX_Initialize_Risk_State.mq5"),
+        (Join-Path $PSScriptRoot "..\Scripts\MGX_Reset_Drawdown_Lock.mq5")
     ),
     [string]$OutputDirectory = (Join-Path $PSScriptRoot "..\..\dist")
 )
