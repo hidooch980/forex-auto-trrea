@@ -5,7 +5,10 @@
 //+------------------------------------------------------------------+
 #property strict
 #property version   "1.00"
-#property description "MGX MT5 EA: EMA/RSI signal, ATR protection, risk sizing and local safeguards."
+#property description "MGX MT5 EA: offline research and risk safeguards; execution locked in Stage A."
+
+// Stage A is source/offline only. Enabling broker execution requires a separately reviewed build.
+#define MGX_EXECUTION_BUILD_ENABLED false
 
 #include <Trade/Trade.mqh>
 
@@ -913,6 +916,11 @@ bool GetSignal(bool &buySignal,bool &sellSignal,double &atrValue)
 //+------------------------------------------------------------------+
 bool PlaceEntryUnderLock(bool isBuy,double atr)
   {
+   if(!MGX_EXECUTION_BUILD_ENABLED)
+     {
+      AuditEvent("EXECUTION_BUILD_LOCKED","Stage A build cannot submit new broker orders");
+      return(false);
+     }
    MqlTick tick;
    if(!SymbolInfoTick(_Symbol,tick) || tick.bid<=0.0 || tick.ask<=0.0 ||
       tick.ask<tick.bid)
@@ -1081,6 +1089,8 @@ bool PlaceEntry(bool isBuy,double atr)
 //+------------------------------------------------------------------+
 void ManagePositions()
   {
+   if(!MGX_EXECUTION_BUILD_ENABLED)
+      return; // Stage A must not modify or close broker positions.
    double atr;
    if(!ReadValue(atrHandle,0,1,atr) || atr<=0.0)
       return;
@@ -1200,7 +1210,7 @@ void UpdatePanel()
    bool sharedPaused=(!GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5);
    bool sharedDailyUnlocked=GlobalVariableCheck(dailyLockKey) &&
                             GlobalVariableGet(dailyLockKey)<0.5;
-   string mode=stateHealthy && dailyStateHealthy &&
+   string mode=MGX_EXECUTION_BUILD_ENABLED && stateHealthy && dailyStateHealthy &&
                runtimeEnabled && InpStartEnabled && InpAllowNewEntries &&
                !sharedPaused && sharedDailyUnlocked ? "ARMED" : "SAFE / PAUSED";
    Comment("MGX MT5 RISK MANAGER\n",
@@ -1253,7 +1263,7 @@ int OnInit()
    trade.SetExpertMagicNumber(InpMagicNumber);
    trade.SetDeviationInPoints(InpDeviationPoints);
    trade.SetTypeFillingBySymbol(_Symbol);
-   runtimeEnabled=InpStartEnabled && InpAllowNewEntries;
+   runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries;
    LoadRiskState();
    CreateButton(buttonToggle,runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES",14,clrDarkSlateGray);
    CreateButton(buttonClose,"CLOSE MGX POSITIONS",46,clrFireBrick);
@@ -1374,6 +1384,16 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
   {
    if(id!=CHARTEVENT_OBJECT_CLICK)
       return;
+   if(!MGX_EXECUTION_BUILD_ENABLED && (sparam==buttonToggle || sparam==buttonClose))
+     {
+      runtimeEnabled=false;
+      if(GlobalVariableCheck(pauseKey))
+         GlobalVariableSet(pauseKey,1.0);
+      AuditEvent("EXECUTION_BUILD_LOCKED","Chart controls cannot enable, modify or close broker positions in Stage A");
+      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
+      UpdatePanel();
+      return;
+     }
    if(sparam==buttonToggle)
      {
       runtimeEnabled=!runtimeEnabled;
