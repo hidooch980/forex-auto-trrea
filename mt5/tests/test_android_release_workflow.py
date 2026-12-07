@@ -90,7 +90,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertNotIn("ANDROID_KEYSTORE_PASSWORD=$", WORKFLOW)
         self.assertNotIn("ANDROID_KEY_ALIAS=$", WORKFLOW)
         self.assertNotIn("ANDROID_KEY_PASSWORD=$", WORKFLOW)
-        self.assertIn('if: always()\\n        run: rm -f "$RUNNER_TEMP/forex-ai-release.jks"', WORKFLOW)
+        self.assertIn('if: always()\n        run: rm -f "$RUNNER_TEMP/forex-ai-release.jks"', WORKFLOW)
         self.assertIn("umask 077", WORKFLOW)
 
     def test_release_checks_apk_signature_and_pinned_certificate_fingerprint(self):
@@ -101,7 +101,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
                         WORKFLOW.index("uses: softprops/action-gh-release@"))
 
     def test_all_actions_are_pinned_to_full_commit_shas(self):
-        uses = re.findall(r"^\\s*-\\s*uses:\\s*([^\\s]+)", WORKFLOW, re.MULTILINE)
+        uses = re.findall(r"^\s*-\s*uses:\s*([^\s]+)", WORKFLOW, re.MULTILINE)
         self.assertTrue(uses)
         for action in uses:
             self.assertRegex(action, r"^[^@]+@[0-9a-f]{40}$")
