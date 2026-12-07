@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-import pytest
+import unittest
 
 from mgx.account_survival import GuardResult
 from mgx.strategy_selector import (
@@ -68,44 +68,48 @@ def candidate(strategy_id, version, *, regimes=("TREND",), validation=None,
     )
 
 
-def test_selects_best_validated_candidate_for_human_review():
+class StrategySelectorTests(unittest.TestCase):
+    def test_selects_best_validated_candidate_for_human_review(self):
     slow = candidate("slow", "a" * 64, validation=report("slow", "a" * 64, expectancy=0.8))
     fast = candidate("fast", "b" * 64, validation=report("fast", "b" * 64, expectancy=1.4))
     result = select_strategy_for_review(
         (slow, fast), instrument_id="EURUSD", regime_id="TREND",
         as_of_utc=NOW, available_risk_pct=1.0,
     )
-    assert result.status == "SELECTED_FOR_HUMAN_REVIEW"
-    assert result.selected_candidate_id == "fast:" + "b" * 64
-    assert result.ranked_candidate_ids[0] == result.selected_candidate_id
-    assert result.human_approval_required is True
-    assert result.execution_allowed is False
-    assert result.is_trade_signal is False
+        self.assertEqual(result.status, "SELECTED_FOR_HUMAN_REVIEW")
+        self.assertEqual(result.selected_candidate_id, "fast:" + "b" * 64)
+        self.assertEqual(result.ranked_candidate_ids[0], result.selected_candidate_id)
+        self.assertTrue(result.human_approval_required)
+        self.assertFalse(result.execution_allowed)
+        self.assertFalse(result.is_trade_signal)
 
 
-@pytest.mark.parametrize("changes,expected", [
-    ({"regimes": ("RANGE",)}, "regime_not_supported"),
-    ({"account_guard": guard("BLOCKED", ("daily_loss_limit_reached",))}, "account_guard_has_blockers"),
-    ({"account_guard": guard("UNKNOWN")}, "account_or_prop_compliance_not_passed"),
-    ({"risk": 2.0}, "candidate_risk_exceeds_available_budget"),
-    ({"validation": report(disposition=ValidationDisposition.REJECT)}, "strategy_not_validated_for_human_review"),
-    ({"validation": report(holdout=False)}, "frozen_holdout_metrics_missing"),
-    ({"validation": report(as_of="2026-12-08T00:00:00Z")}, "validation_report_from_future"),
-    ({"validation": report(human=False)}, "validation_execution_boundary_invalid"),
-    ({"validation": report(execution=True)}, "validation_execution_boundary_invalid"),
-])
-def test_candidate_gates_fail_closed(changes, expected):
-    item = candidate("mean_reversion", "a" * 64, **changes)
-    result = select_strategy_for_review(
-        (item,), instrument_id="EURUSD", regime_id="TREND",
-        as_of_utc=NOW, available_risk_pct=1.0,
-    )
-    assert result.status == "NO_VALIDATED_CANDIDATE"
-    assert result.selected_candidate_id is None
-    assert expected in dict(result.rejected_candidates)[item.strategy_id + ":" + item.version_hash]
+    def test_candidate_gates_fail_closed(self):
+        cases = [
+            ({"regimes": ("RANGE",)}, "regime_not_supported"),
+            ({"account_guard": guard("BLOCKED", ("daily_loss_limit_reached",))}, "account_guard_has_blockers"),
+            ({"account_guard": guard("UNKNOWN")}, "account_or_prop_compliance_not_passed"),
+            ({"risk": 2.0}, "candidate_risk_exceeds_available_budget"),
+            ({"validation": report(disposition=ValidationDisposition.REJECT)}, "strategy_not_validated_for_human_review"),
+            ({"validation": report(holdout=False)}, "frozen_holdout_metrics_missing"),
+            ({"validation": report(as_of="2026-12-08T00:00:00Z")}, "validation_report_from_future"),
+            ({"validation": report(human=False)}, "validation_execution_boundary_invalid"),
+            ({"validation": report(execution=True)}, "validation_execution_boundary_invalid"),
+        ]
+        for changes, expected in cases:
+            with self.subTest(expected=expected):
+                item = candidate("mean_reversion", "a" * 64, **changes)
+                result = select_strategy_for_review(
+                    (item,), instrument_id="EURUSD", regime_id="TREND",
+                    as_of_utc=NOW, available_risk_pct=1.0,
+                )
+                self.assertEqual(result.status, "NO_VALIDATED_CANDIDATE")
+                self.assertIsNone(result.selected_candidate_id)
+                reasons = dict(result.rejected_candidates)[item.strategy_id + ":" + item.version_hash]
+                self.assertIn(expected, reasons)
 
 
-def test_instrument_and_version_mismatch_are_rejected():
+    def test_instrument_and_version_mismatch_are_rejected(self):
     item = candidate(
         "mean_reversion", "a" * 64,
         validation=report("other", "a" * 64, instrument="GBPUSD"),
@@ -114,29 +118,33 @@ def test_instrument_and_version_mismatch_are_rejected():
         (item,), instrument_id="EURUSD", regime_id="TREND",
         as_of_utc=NOW, available_risk_pct=1.0,
     )
-    reasons = dict(result.rejected_candidates)[item.strategy_id + ":" + item.version_hash]
-    assert "validation_strategy_mismatch" in reasons
-    assert "validation_instrument_mismatch" in reasons
+        reasons = dict(result.rejected_candidates)[item.strategy_id + ":" + item.version_hash]
+        self.assertIn("validation_strategy_mismatch", reasons)
+        self.assertIn("validation_instrument_mismatch", reasons)
 
 
-def test_duplicate_candidates_and_untyped_rows_rejected():
+    def test_duplicate_candidates_and_untyped_rows_rejected(self):
     item = candidate("mean_reversion", "a" * 64)
-    with pytest.raises(StrategySelectorError, match="duplicate_strategy_candidate"):
-        select_strategy_for_review(
-            (item, item), instrument_id="EURUSD", regime_id="TREND",
-            as_of_utc=NOW, available_risk_pct=1.0,
-        )
-    with pytest.raises(StrategySelectorError, match="candidates_must_be_typed"):
-        select_strategy_for_review(
-            (object(),), instrument_id="EURUSD", regime_id="TREND",
-            as_of_utc=NOW, available_risk_pct=1.0,
-        )
+        with self.assertRaisesRegex(StrategySelectorError, "duplicate_strategy_candidate"):
+            select_strategy_for_review(
+                (item, item), instrument_id="EURUSD", regime_id="TREND",
+                as_of_utc=NOW, available_risk_pct=1.0,
+            )
+        with self.assertRaisesRegex(StrategySelectorError, "candidates_must_be_typed"):
+            select_strategy_for_review(
+                (object(),), instrument_id="EURUSD", regime_id="TREND",
+                as_of_utc=NOW, available_risk_pct=1.0,
+            )
 
 
-def test_zero_risk_budget_returns_no_candidate():
+    def test_zero_risk_budget_returns_no_candidate(self):
     item = candidate("mean_reversion", "a" * 64)
     result = select_strategy_for_review(
         (item,), instrument_id="EURUSD", regime_id="TREND",
         as_of_utc=NOW, available_risk_pct=0.0,
     )
-    assert result.status == "NO_VALIDATED_CANDIDATE"
+        self.assertEqual(result.status, "NO_VALIDATED_CANDIDATE")
+
+
+if __name__ == "__main__":
+    unittest.main()
