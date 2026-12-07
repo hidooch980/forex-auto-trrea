@@ -22,11 +22,19 @@ class TitanFXCollectorSourceTests(unittest.TestCase):
         self.assertIn('"POLL_LATEST"', COLLECTOR)
 
     def test_records_market_timestamps_and_quote_fields_without_account_identity(self):
-        for field in ("time_msc", "TimeGMT()", "tick.bid", "tick.ask",
+        for field in ("time_msc", "UtcTimestamp(TimeGMT())", "tick.bid", "tick.ask",
                       "tick.last", "tick.volume", "tick.volume_real", "tick.flags"):
             self.assertIn(field, COLLECTOR)
         for forbidden in ("AccountInfo", "ACCOUNT_SERVER", "ACCOUNT_LOGIN", "broker_server"):
             self.assertNotIn(forbidden, COLLECTOR)
+
+    def test_receive_timestamp_is_iso8601_utc_for_python_importer(self):
+        start = COLLECTOR.index("string UtcTimestamp(datetime value)")
+        end = COLLECTOR.index("string TickSignature(", start)
+        formatter = COLLECTOR[start:end]
+        self.assertIn('StringReplace(timestamp,".","-")', formatter)
+        self.assertIn('StringReplace(timestamp," ","T")', formatter)
+        self.assertIn('return(timestamp+"Z")', formatter)
 
     def test_fx_classification_uses_terminal_metadata(self):
         self.assertIn("SYMBOL_TRADE_CALC_MODE", COLLECTOR)
