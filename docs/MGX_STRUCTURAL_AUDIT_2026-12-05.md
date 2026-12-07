@@ -346,3 +346,42 @@ Still not performed and therefore not accepted:
 The local collector remains Forex-only and Market-Watch dependent. News has no verified live provider; news-dependent decisions must remain WAIT / unavailable. Full Fibonacci, channels, order blocks, FVG, complete retest/failure lifecycle, renderer and full strategy wiring remain incomplete. Local mode is not 24/7.
 
 **Progress accounting remains unchanged:** overall **83%**; operational readiness **12%**. The merged code/documentation changes improve source correctness and acceptance evidence, but do not satisfy the external/local operational gates. Stage A execution remains locked; no live orders are enabled.
+
+
+
+---
+
+## 13. Follow-up audit — geometry and news conflict hardening (PR #151–#152)
+
+**Current main commit after these merges:** `6f7a8648764c8718dd3b3f855dc3f2fe031a27e8`  
+**Operating profile unchanged:** local Windows + MT5, GitHub source/CI, $0/month, no hosting, no paid provider, no remote scheduler, no live-order activation.
+
+### Merged changes and exact-head CI evidence
+
+| PR | Result | Change | Exact-head CI |
+|---|---|---|---|
+| #151 | Merged | Geometry input boundaries: reject non-candle objects with domain errors; require non-empty volume semantics; validate symbol/timeframe and tolerance types/ranges | Python checks `47946189539` — success; Registry Tests `47946189506` — success; Broker Intelligence Tests `47946189542` — success |
+| #152 | Merged | News identity groups are resolved before sentiment aggregation; every variant of a conflicting source-scoped identity is quarantined, independent of input order; missing source does not create a shared deduplication namespace | Python checks `47946333777` — success, 97 steps |
+
+### Review notes
+
+- PR #151 strengthens malformed-input handling in research geometry. It does not add Fibonacci, channels, FVG, order blocks, full retest lifecycle, renderer or strategy wiring.
+- PR #152 removes input-order privilege from conflicting news records: a conflict no longer leaves the first payload contributing sentiment. The offline lexicon remains a baseline only; no source authentication, factual verification, live news provider or symbol-mapping validation is implied.
+- Missing source identity disables deduplication for that record; it does not certify the publisher.
+- These PRs change research validation only and do not enable trading or external data transmission.
+
+### Verification boundary
+
+The exact-head CI evidence above is successful. A post-merge push CI run for current main was not yet returned by the workflow query when this audit note was prepared. Do not treat exact-head PR CI as proof of MetaEditor compilation, EX5 output, MT5 Strategy Tester, demo forward performance, local Control Center commissioning or restart/recovery.
+
+Still outstanding:
+1. Windows local Control Center commissioning.
+2. MetaEditor compile of all four MQL5 sources with zero errors and reviewed warnings.
+3. MT5 Strategy Tester, including costs, slippage, partial fills, rejection paths, mutexes and rollover.
+4. Demo forward run with source and data-quality evidence.
+5. Local backup/restore and terminal restart/recovery drill.
+6. Independent risk/security sign-off.
+7. Full geometry tool-family implementation and strategy/UI integration.
+8. Verified news provider and source/symbol/licensing controls; until separately approved and validated, news-dependent decisions remain WAIT / unavailable.
+
+**Progress accounting remains unchanged:** overall **83%**; operational readiness **12%**. Stage A execution remains locked; no live orders are enabled.
