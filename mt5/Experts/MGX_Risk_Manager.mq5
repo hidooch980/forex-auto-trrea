@@ -240,7 +240,9 @@ bool LoadOrMigrateRiskSnapshot()
       if(GlobalVariableCheck(peakKey))
         {
          double livePeak=GlobalVariableGet(peakKey);
-         if(MathIsValidNumber(livePeak) && livePeak>savedPeak)
+         if(!MathIsValidNumber(livePeak) || livePeak<=0.0)
+            ok=false; // A corrupt live peak may hide a higher historical watermark.
+         else if(livePeak>savedPeak)
            {
             savedPeak=livePeak;
             merged=true;
@@ -248,45 +250,90 @@ bool LoadOrMigrateRiskSnapshot()
         }
       bool liveLockExists=GlobalVariableCheck(dailyLockKey);
       bool liveDayExists=GlobalVariableCheck(dayKey);
-      if(!liveDayExists && liveLockExists && GlobalVariableGet(dailyLockKey)>0.5)
+      if(!liveDayExists && liveLockExists)
         {
-         savedDailyLock=true; // Unknown day + a latched lock: preserve the safer state.
+         double unknownDayLock=GlobalVariableGet(dailyLockKey);
+         // Missing day context or malformed lock state must never clear a
+         // persisted loss latch.
+         // Without the day marker, even a zero lock value has no trustworthy
+         // same-day context. Preserve safety by latching until a validated
+         // rollover establishes the current day.
+         savedDailyLock=true;
          merged=true;
         }
       if(liveDayExists)
         {
-         int liveDay=(int)GlobalVariableGet(dayKey);
-         if(liveDay>savedDay)
+         double liveDayValue=GlobalVariableGet(dayKey);
+         if(!MathIsValidNumber(liveDayValue) || liveDayValue<20000101.0 ||
+            liveDayValue>29991231.0 || MathFloor(liveDayValue)!=liveDayValue)
+            ok=false;
+         else
            {
-            if(!GlobalVariableCheck(dayEqKey))
-               ok=false;
-            else
+            int liveDay=(int)liveDayValue;
+            if(liveDay>savedDay)
               {
-               savedDay=liveDay;
-               savedDayEquity=GlobalVariableGet(dayEqKey);
-               savedDailyLock=(!liveLockExists || GlobalVariableGet(dailyLockKey)>0.5);
-               merged=true;
-              }
-           }
-         else if(liveDay==savedDay)
-           {
-            if(GlobalVariableCheck(dayEqKey))
-              {
-               double liveDayEq=GlobalVariableGet(dayEqKey);
-               if(MathIsValidNumber(liveDayEq) && liveDayEq>savedDayEquity)
+               if(!GlobalVariableCheck(dayEqKey))
+                  ok=false;
+               else
                  {
-                  savedDayEquity=liveDayEq;
-                  merged=true;
+                  double liveDayEq=GlobalVariableGet(dayEqKey);
+                  if(!MathIsValidNumber(liveDayEq) || liveDayEq<=0.0)
+                     ok=false;
+                  else
+                    {
+                     savedDay=liveDay;
+                     savedDayEquity=liveDayEq;
+                     if(!liveLockExists)
+                        savedDailyLock=true;
+                     else
+                       {
+                        double liveLock=GlobalVariableGet(dailyLockKey);
+                        // Invalid lock state is treated as locked, never unlocked.
+                        savedDailyLock=(!MathIsValidNumber(liveLock) ||
+                                        liveLock<0.0 || liveLock>1.0 ||
+                                        liveLock>0.5);
+                       }
+                     merged=true;
+                    }
                  }
               }
-            if(!liveLockExists || GlobalVariableGet(dailyLockKey)>0.5)
+            else if(liveDay==savedDay)
               {
-               if(!savedDailyLock)
-                  merged=true;
-               savedDailyLock=true;
+               if(GlobalVariableCheck(dayEqKey))
+                 {
+                  double liveDayEq=GlobalVariableGet(dayEqKey);
+                  if(!MathIsValidNumber(liveDayEq) || liveDayEq<=0.0)
+                     ok=false;
+                  else if(liveDayEq>savedDayEquity)
+                    {
+                     savedDayEquity=liveDayEq;
+                     merged=true;
+                    }
+                 }
+               if(!liveLockExists)
+                 {
+                  if(!savedDailyLock)
+                     merged=true;
+                  savedDailyLock=true;
+                 }
+               else
+                 {
+                  double liveLock=GlobalVariableGet(dailyLockKey);
+                  if(!MathIsValidNumber(liveLock) || liveLock<0.0 ||
+                     liveLock>1.0 || liveLock>0.5)
+                    {
+                     if(!savedDailyLock)
+                        merged=true;
+                     savedDailyLock=true;
+                    }
+                 }
               }
            }
         }
+      if(savedDay<20000101 || savedDay>29991231 ||
+         !MathIsValidNumber(savedDayEquity) || savedDayEquity<=0.0 ||
+         !MathIsValidNumber(savedPeak) || savedPeak<=0.0)
+         ok=false;
       if(ok)
         {
          ok=GlobalVariableSet(dayKey,(double)savedDay)!=0 &&
@@ -345,7 +392,8 @@ bool PersistRiskSnapshot()
 string RiskScopeHash()
   {
    string identity=(string)AccountInfoInteger(ACCOUNT_LOGIN)+"|"+
-                   (string)InpMagicNumber+"|"+AccountInfoString(ACCOUNT_SERVER);
+                   (string)InpMagicNumber+"|"+AccountInfoString(ACCOUNT_SERVER)+"|"+
+                   AccountInfoString(ACCOUNT_CURRENCY);
    ulong hashA=2166136261;
    ulong hashB=2246822519;
    for(int i=0;i<StringLen(identity);i++)
@@ -503,11 +551,16 @@ bool EnsureDailyState(const int today,const double equity)
          return(false);
      }
    current=GlobalVariableGet(dayRolloverLockKey);
-   datetime leaseStart=(datetime)MathFloor(current);
-   double token=(double)TimeLocal()+((double)(ChartID()%1000000)/1000000.0);
-   if(current>0.0 && TimeLocal()-leaseStart<15)
+   if(!MathIsValidNumber(current) || current<0.0)
       return(false);
-   if(!GlobalVariableSetOnCondition(dayRolloverLockKey,token,current))
+   // Never steal a rollover lock based on elapsed wall-clock time. A paused
+   // chart must not resume beside a second chart and overwrite the daily base.
+   // A stale non-zero lock is deliberately fail-closed and needs operator review.
+   if(current>0.0)
+      return(false);
+   double token=(double)TimeLocal()+((double)(ChartID()%1000000)/1000000.0);
+   if(!MathIsValidNumber(token) || token<=0.0 ||
+      !GlobalVariableSetOnCondition(dayRolloverLockKey,token,0.0))
       return(false);
 
    bool ok=true;
@@ -1049,15 +1102,24 @@ bool PlaceEntry(bool isBuy,double atr)
    // Include chart identity in the lease token. Release is compare-and-swap:
    // an expired owner must never clear a lock acquired by another chart.
    double current=GlobalVariableGet(lockKey);
-   double lockToken=(double)TimeLocal()+
-                    ((double)(ChartID()%1000000)/1000000.0);
-   datetime lockStarted=(datetime)MathFloor(current);
-   if(current>0.0 && TimeLocal()-lockStarted<15)
+   if(!MathIsValidNumber(current) || current<0.0)
      {
-      AuditEvent("ENTRY_LOCK_BUSY","Another chart instance is processing an entry");
+      stateHealthy=false;
+      AuditEvent("ENTRY_LOCK_STATE_INVALID","Shared entry lock contains an invalid value; new entries disabled");
       return(false);
      }
-   if(!GlobalVariableSetOnCondition(lockKey,lockToken,current))
+   // Do not reclaim a non-zero lock by timeout: a paused chart could resume
+   // after a second chart takes over and submit a duplicate account-wide order.
+   // A stale lock is intentionally fail-closed and requires operator review.
+   if(current>0.0)
+     {
+      AuditEvent("ENTRY_LOCK_BUSY","Another chart instance owns the account-wide entry lock");
+      return(false);
+     }
+   double lockToken=(double)TimeLocal()+
+                    ((double)(ChartID()%1000000)/1000000.0);
+   if(!MathIsValidNumber(lockToken) || lockToken<=0.0 ||
+      !GlobalVariableSetOnCondition(lockKey,lockToken,0.0))
       return(false);
 
    // Re-check shared account limits while holding the cross-chart mutex.
@@ -1230,17 +1292,49 @@ void UpdatePanel()
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   if(InpFastEMA<2 || InpSlowEMA<=InpFastEMA || InpRSIPeriod<2 ||
-      InpATRPeriod<2 || InpRiskPercent<0.0 || InpMaxLots<=0.0 ||
-      (InpLotMode==MGX_LOT_FIXED && InpFixedLots<=0.0) ||
+   // Account identity is mandatory: never create unscoped risk state.
+   if(AccountInfoInteger(ACCOUNT_LOGIN)<=0 || InpMagicNumber==0 ||
+      StringLen(AccountInfoString(ACCOUNT_SERVER))==0 ||
+      StringLen(AccountInfoString(ACCOUNT_CURRENCY))==0)
+     {
+      Print("MGX: account identity is unavailable or Magic Number is zero; initialization refused.");
+      return(INIT_FAILED);
+     }
+
+   // Reject NaN/Inf and impossible bounds before creating indicators or state.
+   // Invalid inputs must never be allowed to flow into lot sizing or stop math.
+   if(!MathIsValidNumber(InpRiskPercent) ||
+      !MathIsValidNumber(InpFixedLots) ||
+      !MathIsValidNumber(InpMaxLots) ||
+      !MathIsValidNumber(InpMinFreeMarginPercent) ||
+      !MathIsValidNumber(InpMaxDailyLossPercent) ||
+      !MathIsValidNumber(InpMaxEquityDrawdownPercent) ||
+      !MathIsValidNumber(InpMaxAggregateOpenRiskPercent) ||
+      !MathIsValidNumber(InpRSIBuyMin) || !MathIsValidNumber(InpRSIBuyMax) ||
+      !MathIsValidNumber(InpRSISellMin) || !MathIsValidNumber(InpRSISellMax) ||
+      !MathIsValidNumber(InpATRStopMultiplier) ||
+      !MathIsValidNumber(InpRewardRiskRatio) ||
+      !MathIsValidNumber(InpBreakEvenAtR) ||
+      !MathIsValidNumber(InpTrailingStartR) ||
+      !MathIsValidNumber(InpTrailingATRMultiplier) ||
+      (InpLotMode!=MGX_LOT_FIXED && InpLotMode!=MGX_LOT_RISK_PERCENT) ||
+      PeriodSeconds(InpSignalTimeframe)<=0 ||
+      InpFastEMA<2 || InpSlowEMA<=InpFastEMA || InpRSIPeriod<2 ||
+      InpATRPeriod<2 || InpRiskPercent<=0.0 || InpRiskPercent>100.0 ||
+      InpMaxLots<=0.0 ||
+      (InpLotMode==MGX_LOT_FIXED && (InpFixedLots<=0.0 || InpFixedLots>InpMaxLots)) ||
       (InpLotMode==MGX_LOT_RISK_PERCENT && InpRiskPercent<=0.0) ||
-      InpMaxDailyLossPercent<=0.0 || InpMaxEquityDrawdownPercent<=0.0 || InpMaxAggregateOpenRiskPercent<=0.0 ||
-      InpMaxSpreadPoints<=0 || InpMinFreeMarginPercent<0.0 ||
-      InpMinFreeMarginPercent>100.0 || InpRewardRiskRatio<=0.0 ||
-      InpATRStopMultiplier<=0.0 || InpMaxPositionsPerSymbol<1 ||
-      InpMaxTradesPerDay<1 || InpMaxTotalPositions<1 || InpRSIBuyMin<0.0 || InpRSIBuyMax>100.0 ||
+      InpMaxDailyLossPercent<=0.0 || InpMaxDailyLossPercent>100.0 ||
+      InpMaxEquityDrawdownPercent<=0.0 || InpMaxEquityDrawdownPercent>100.0 ||
+      InpMaxAggregateOpenRiskPercent<=0.0 || InpMaxAggregateOpenRiskPercent>100.0 ||
+      InpMaxSpreadPoints<=0 || InpDeviationPoints<0 || InpMinStopPoints<1 ||
+      InpMinFreeMarginPercent<0.0 || InpMinFreeMarginPercent>100.0 ||
+      InpRewardRiskRatio<=0.0 || InpATRStopMultiplier<=0.0 ||
+      InpMaxPositionsPerSymbol<1 || InpMaxTradesPerDay<1 || InpMaxTotalPositions<1 ||
+      InpRSIBuyMin<0.0 || InpRSIBuyMax>100.0 ||
       InpRSISellMin<0.0 || InpRSISellMax>100.0 ||
       InpRSIBuyMin>InpRSIBuyMax || InpRSISellMin>InpRSISellMax ||
+      InpBreakEvenOffsetPoints<0 ||
       (InpUseBreakEven && InpBreakEvenAtR<=0.0) ||
       (InpUseTrailingStop && (InpTrailingStartR<=0.0 || InpTrailingATRMultiplier<=0.0)) ||
       InpSessionStartHour<0 || InpSessionStartHour>23 ||
