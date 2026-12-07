@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from mgx.gfimac import (
@@ -150,7 +151,7 @@ class SourceRegistryGfimacEndToEndTests(unittest.TestCase):
 
     def test_future_recorded_source_revision_is_not_used_for_historical_fusion(self):
         self.register()
-        revised = source()
+        revised = replace(source(), update_cadence_seconds=20)
         self.store.revise(
             revised,
             expected_revision=1,
