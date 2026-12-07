@@ -166,3 +166,9 @@ The passing checks increase confidence in the exact source revision but do not c
 - Exact PR-head checks on preceding complete audit head `197973acb33192c662c7267c62bb331242c697cc) all passed: Python #47776818745, MT5 source validation #47776818740, Registry #47776818725, Broker Intelligence #47776818719; push Python #47776810235 also passed.
 - The latest commits after `197973ac` update only README and release-gate evidence; they do not modify executable source or tests. Their exact-head CI is pending and must be checked before declaring the documentation revision fully verified.
 - PR77 remains Draft and unmerged. No automatic merge or live enablement has occurred.
+
+## PR77 latest source hardening addendum — 2026-12-07
+
+The MT5 risk-state expiry issue has been addressed at source level. Durable local snapshot, account/Magic/broker scoping, checksum validation, exclusive cross-chart file lock, temp-file replacement, expiry recovery, monotonic peak merge, and fail-closed missing/corrupt-state handling are implemented with source-contract regression tests. First-time initialization is separated into an explicit operator-run script that requires an account-specific confirmation phrase, manual historical-peak value and defaults the daily lock to enabled.
+
+The PR's latest source/test revision passed the four PR workflows (Python checks, MT5 source validation, Registry tests and Broker Intelligence tests); push Python checks also passed. The PR's Checks tab remains authoritative after any subsequent documentation-only commits. This does not constitute MQL5 compilation, terminal runtime verification, Strategy Tester evidence, broker demo validation or production readiness. PR77 remains Draft and unmerged until final exact-head checks and review are complete. New entries remain disabled by default.
