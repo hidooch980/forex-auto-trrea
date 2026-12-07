@@ -8,6 +8,7 @@
 
 input ulong InpMagicNumber=63012026;
 input bool InpConfirmReset=false;
+input bool InpConfirmAllEAsDetached=false;
 input string InpApprovalPhrase="";
 
 string RiskScopeHash()
@@ -38,7 +39,8 @@ void OnStart()
   {
    string approval="MGX_RESET_DRAWDOWN_LOCK_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
                    "_"+(string)InpMagicNumber+"_"+RiskScopeHash();
-   if(!InpConfirmReset || InpApprovalPhrase!=approval ||
+   if(!InpConfirmReset || !InpConfirmAllEAsDetached ||
+      InpApprovalPhrase!=approval ||
       AccountInfoInteger(ACCOUNT_LOGIN)<=0 || InpMagicNumber==0 ||
       StringLen(AccountInfoString(ACCOUNT_SERVER))==0)
      {
@@ -96,7 +98,24 @@ void OnStart()
    int day=(int)StringToInteger(fields[4]);
    double dayEquity=StringToDouble(fields[5]);
    double peak=StringToDouble(fields[6]);
-   if(day<20000101 || day>29991231 ||
+   int year=day/10000;
+   int month=(day/100)%100;
+   int dayOfMonth=day%100;
+   MqlDateTime parts;
+   parts.year=year;
+   parts.mon=month;
+   parts.day=dayOfMonth;
+   parts.hour=0;
+   parts.min=0;
+   parts.sec=0;
+   datetime dayStamp=StructToTime(parts);
+   MqlDateTime normalized;
+   bool validDate=(day>=20000101 && day<=29991231 &&
+                   month>=1 && month<=12 && dayOfMonth>=1 && dayOfMonth<=31 &&
+                   dayStamp>0 && TimeToStruct(dayStamp,normalized) &&
+                   normalized.year==year && normalized.mon==month &&
+                   normalized.day==dayOfMonth);
+   if(!validDate ||
       !MathIsValidNumber(dayEquity) || dayEquity<=0.0 ||
       !MathIsValidNumber(peak) || peak<=0.0)
      {
