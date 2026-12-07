@@ -1245,6 +1245,15 @@ void UpdatePanel()
 //+------------------------------------------------------------------+
 int OnInit()
   {
+   // Account identity is mandatory: never create unscoped risk state.
+   if(AccountInfoInteger(ACCOUNT_LOGIN)<=0 || InpMagicNumber==0 ||
+      StringLen(AccountInfoString(ACCOUNT_SERVER))==0 ||
+      StringLen(AccountInfoString(ACCOUNT_CURRENCY))==0)
+     {
+      Print("MGX: account identity is unavailable or Magic Number is zero; initialization refused.");
+      return(INIT_FAILED);
+     }
+
    // Reject NaN/Inf and impossible bounds before creating indicators or state.
    // Invalid inputs must never be allowed to flow into lot sizing or stop math.
    if(!MathIsValidNumber(InpRiskPercent) ||
