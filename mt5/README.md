@@ -36,7 +36,7 @@ The snapshot is local terminal storage, not an independent external backup or an
 ## Build and verification
 
 - The current PR check page is the source of truth for exact-head CI status; this README intentionally avoids pinning a commit or run IDs that become stale after documentation-only commits.
-- Mainline source artifact from merge commit `93f7075d392a2f9d5cbda4613a5ac074a885376d` is a ZIP, not a compiled EX5. SHA-256: `dd2de151901bc2f1dbd76bfc93fd788822fdc32551ddcdc9e144ca244b159a28`.
+- Historical source artifact from merge commit `93f7075d392a2f9d5cbda4613a5ac074a885376d` was a ZIP, not a compiled EX5 (SHA-256: `dd2de151901bc2f1dbd76bfc93fd788822fdc32551ddcdc9e144ca244b159a28`). It is not the latest source artifact; obtain a fresh artifact from the current successful mainline workflow.
 - Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts and both risk-state scripts by default from unique temporary staging copies; it does not delete source-side EX5 files or overwrite previous build outputs/logs. Each EX5, log and SHA-256 manifest receives a unique UTC build identifier. The helper requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output for each source.
 - The helper has not been run here. MetaEditor is a Windows desktop application; MQL5 compile, Strategy Tester and demo-terminal verification remain mandatory before any release.
 
@@ -64,3 +64,13 @@ powershell -ExecutionPolicy Bypass -File mt5/scripts/compile_local.ps1 -MetaEdit
 - Live trading remains disabled until all operational gates are satisfied.
 
 No EA guarantees returns. Static Python tests do not prove compiler correctness, broker compatibility or profitability.
+
+
+## Current repository verification — 2026-12-08
+
+- Mainline revision checked: `5f56521daf8e80d42b1c769e1563fcfad8843234`.
+- Mainline Python CI run `47946623326` completed successfully.
+- This confirms Python/source-contract tests only. It does not compile any MQL5 file or produce EX5 binaries.
+- The four-file MetaEditor build, Strategy Tester, demo forward, restart/recovery and independent risk/security acceptance remain unverified and mandatory.
+- Keep `InpStartEnabled=false` and `InpAllowNewEntries=false`; no live order permission is granted by this CI result.
+- The historical artifact hash above belongs to an older source revision. Download only an artifact associated with the exact current reviewed commit.
