@@ -20,6 +20,22 @@ jobs:
         run: python -m compileall -q apps modules mgx
       - name: MGX MT5 EA source safety contracts
         run: python -m unittest discover -s mt5/tests -v
+      - name: Package MT5 source verification bundle
+        run: |
+          mkdir -p dist/package/mt5/Experts dist/package/mt5/docs dist/package/mt5/tests dist/package/mt5/scripts
+          cp mt5/Experts/MGX_Risk_Manager.mq5 mt5/Experts/MGX_TITAN_FX_Collector.mq5 dist/package/mt5/Experts/
+          cp mt5/README.md dist/package/mt5/
+          cp mt5/docs/RELEASE_GATES.md mt5/docs/USER_GUIDE_FA.md dist/package/mt5/docs/
+          cp mt5/tests/test_ea_source.py mt5/tests/test_titan_fx_collector_source.py mt5/tests/test_mql5_compile_script.py dist/package/mt5/tests/
+          cp mt5/scripts/compile_local.ps1 dist/package/mt5/scripts/
+          (cd dist/package && zip -r ../MGX_MT5_Source_Verification.zip mt5)
+      - name: Upload MT5 source verification bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: MGX-MT5-Source-Verification
+          path: dist/MGX_MT5_Source_Verification.zip
+          if-no-files-found: error
+          retention-days: 30
       - name: MGX Phase 3 durable journal tests
         run: python -m unittest mgx.tests.test_phase3_runtime -v
       - name: MGX Phase 2 to Phase 3 typed bridge tests
