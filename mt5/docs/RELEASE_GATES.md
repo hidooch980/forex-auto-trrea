@@ -6,7 +6,7 @@
 - Snapshot schema contains day key, day-start equity, historical peak equity and daily lock, with version and rolling checksum.
 - Update path writes a temporary record, flushes it, then moves it into place with replacement; an exclusive lock file serializes chart instances.
 - On startup the EA restores terminal Global Variables from the snapshot. If the snapshot is absent, migration is permitted only when all four legacy state values are present. Partial expiry, missing, corrupt, malformed or identity-mismatched state fails closed.
-- A one-time initializer script is included for a genuinely new installation. It requires a default-off confirmation toggle and exact account/Magic-specific phrase; it refuses to overwrite an existing snapshot.
+- A one-time initializer script is included for a genuinely new installation or reviewed migration. It requires a default-off confirmation toggle, an exact account/Magic/broker-specific phrase and a manually supplied historical peak; it refuses to overwrite an existing snapshot.
 - This is local durability, not an external backup or anti-rollback anchor. File system semantics, MQL5 compilation, terminal restart, long-shutdown, concurrent-chart and crash-recovery behavior still require MetaEditor/MT5 runtime tests. Do not mark the gate operationally verified from source CI alone.
 
 ## Release classification
