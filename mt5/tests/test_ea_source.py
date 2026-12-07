@@ -68,8 +68,16 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("int DayKey(datetime value)", start)
         baseline = EA[start:end]
         self.assertIn("DEAL_POSITION_ID", baseline)
-        self.assertIn("if(GlobalVariableCheck(key) && GlobalVariableGet(key)>0.0)", baseline)
-        self.assertIn("Preserve the original baseline for an existing netting position", baseline)
+        self.assertIn("if(GlobalVariableCheck(key))", baseline)
+        self.assertIn("Preserve valid baselines and the missing-baseline sentinel", baseline)
+
+    def test_trade_event_does_not_overwrite_missing_risk_sentinel(self):
+        start = EA.index("void OnTradeTransaction(")
+        end = EA.index("void OnChartEvent(", start)
+        transaction = EA[start:end]
+        self.assertIn("if(!GlobalVariableCheck(riskKey))", transaction)
+        self.assertNotIn("GlobalVariableGet(riskKey)<=0.0", transaction)
+        self.assertIn("GlobalVariableSet(riskKey,-1.0)", transaction)
 
     def test_duplicate_bar_intent_and_cross_chart_mutex(self):
         for token in (
