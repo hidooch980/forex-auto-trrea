@@ -77,7 +77,7 @@ class ChartGeometryTests(unittest.TestCase):
     def test_volume_breakout_requires_matching_explicit_volume_semantics(self):
         rows=candles()
         line=GeometryLine("x","TRENDLINE_RESISTANCE","EURUSD","H1",
-            rows[0].timestamp_utc,None,((0,1.0),(1,1.0)),0,1.0,
+            rows[0].timestamp_utc,None,((0,1.2),(1,1.2)),0,1.2,
             rows[0].timestamp_utc,rows[0].timestamp_utc)
         without_kind,_=classify_line_break(line,rows,as_of_index=10,atr=.0001,
             volume_baseline=10)
