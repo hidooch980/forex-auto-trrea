@@ -148,6 +148,21 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("stateHealthy=false", load)
         self.assertNotIn(": equity;", load)
 
+    def test_invalid_broker_time_cannot_initialize_or_roll_back_daily_state(self):
+        start = EA.index("bool EnsureDailyState(")
+        end = EA.index("bool SaveRiskState()", start)
+        ensure = EA[start:end]
+        self.assertIn("today<20000101 || today>29991231", ensure)
+        load_start = EA.index("void LoadRiskState()")
+        load_end = EA.index("void RefreshRiskState()", load_start)
+        load = EA[load_start:load_end]
+        self.assertIn("datetime brokerNow=TimeCurrent()", load)
+        self.assertIn("if(brokerNow<=0)", load)
+        refresh_start = EA.index("void RefreshRiskState()")
+        refresh_end = EA.index("bool IsNewBar()", refresh_start)
+        refresh = EA[refresh_start:refresh_end]
+        self.assertIn("if(brokerNow<=0)", refresh)
+
     def test_daily_state_failure_blocks_new_entries(self):
         self.assertIn('DAILY_STATE_INIT_FAILED', EA)
         self.assertIn('DAILY_STATE_REFRESH_FAILED', EA)
