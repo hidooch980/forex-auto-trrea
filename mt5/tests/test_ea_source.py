@@ -84,6 +84,8 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
 
     def test_global_risk_keys_are_broker_scoped(self):
         self.assertIn("string RiskScopeHash()", EA)
+        self.assertIn("ulong hashA=2166136261", EA)
+        self.assertIn("ulong hashB=2246822519", EA)
         self.assertIn("AccountInfoString(ACCOUNT_SERVER)", EA)
         self.assertIn("return(gvPrefix+RiskScopeHash()+\"_\"+suffix);", EA)
         self.assertIn("return(gvPrefix+RiskScopeHash()+\"_R_\"+(string)identifier);", EA)
