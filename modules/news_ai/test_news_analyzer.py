@@ -62,6 +62,47 @@ def test_news_age_policy_rejects_invalid_values_and_naive_now():
         assert "timezone-aware" in str(exc)
 
 
+def test_duplicate_news_identity_is_counted_once():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    article = {"id": "wire-1", "source": "Desk", "url": "https://example.test/a",
+        "title": "Strong growth", "summary": "Growth beats expectations",
+        "currencies": ["USD"], "published_at": now, "impact": "high"}
+    result = analyze_news([article, dict(article)], now=now)
+    assert result["articles_used"] == 1
+    assert result["articles_duplicate"] == 1
+    assert result["articles_identity_conflicts"] == 0
+
+
+def test_conflicting_news_payload_with_same_identity_is_quarantined():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    first = {"id": "wire-2", "source": "Desk", "url": "https://example.test/b",
+        "title": "Strong growth", "currencies": ["USD"],
+        "published_at": now, "impact": "high"}
+    conflict = dict(first, title="Crisis and recession")
+    result = analyze_news([first, conflict], now=now)
+    assert result["articles_used"] == 1
+    assert result["articles_duplicate"] == 0
+    assert result["articles_identity_conflicts"] == 1
+    assert result["articles_invalid"] == 1
+
+
+def test_duplicate_detection_is_scoped_to_source_identity():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    first = {"id": "wire-3", "source": "Desk A", "title": "Strong growth",
+        "currencies": ["USD"], "published_at": now, "impact": "high"}
+    second = dict(first, source="Desk B", title="Weak decline")
+    result = analyze_news([first, second], now=now)
+    assert result["articles_used"] == 2
+    assert result["articles_identity_conflicts"] == 0
+
+
+def test_non_mapping_news_record_is_counted_invalid():
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    result = analyze_news([None], now=now)
+    assert result["articles_invalid"] == 1
+    assert result["articles_used"] == 0
+
+
 def test_unknown_currency_is_ignored():
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     result = analyze_news([{"title": "Strong growth", "currencies": ["ABC"],
