@@ -26,8 +26,8 @@
 
 ## Build and verification
 
-- Latest exact PR head: `0ebd3ccfb3b672082aefb6c3fc82a1628a83f243` (the latest source-code revision is unchanged from tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; later commits only updated documentation).
-- Exact latest-head GitHub checks passed: Python project checks #47776818745, MT5 source validation #47776818740, MGX Registry #47776818725 and MGX Broker Intelligence #47776818719.
+- Latest exact PR head: `8040220df6ed3f86630c5267a921d920ad3cda5c` (the latest source-code revision is unchanged from tested code/test head `2f827787ad2753662f4939bd7bfdfd2d2ad1c7cd`; later commits only updated documentation).
+- Exact latest-head GitHub checks passed: Python project checks #47777302721, MT5 source validation #47777302771, MGX Registry #47777302709 and MGX Broker Intelligence #47777302725; push Python checks #47777295918 also passed.
 - Source artifact is a ZIP, not a compiled EX5. The artifact digest for the identical EA source revision is `sha256:384fc4a895fb040be23e1d8b05c3bd2573aa4252bbb57a731dcb18ce83e0c658`.
 - Local helper: `mt5/scripts/compile_local.ps1`. It compiles both Experts by default, requires a zero MetaEditor process exit code, a log confirming zero errors and an EX5 output, then writes SHA-256 manifests.
 - The helper has not been run here. MetaEditor is a Windows desktop application; MQL5 compile, Strategy Tester and demo-terminal verification remain mandatory before any release.
