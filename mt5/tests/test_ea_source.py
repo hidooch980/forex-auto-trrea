@@ -255,6 +255,19 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("tick.ask<tick.bid", send_gate)
         self.assertIn("liveSpreadPoints>InpMaxSpreadPoints", send_gate)
 
+    def test_final_order_send_rechecks_shared_pause_daily_lock_and_permissions(self):
+        start = EA.index("bool PlaceEntryUnderLock(bool isBuy,double atr)")
+        end = EA.index("bool PlaceEntry(bool isBuy,double atr)", start)
+        send_gate = EA[start:end]
+        self.assertIn("FINAL_PERMISSION_RECHECK_BLOCK", send_gate)
+        self.assertIn("GlobalVariableGet(pauseKey)<0.5", send_gate)
+        self.assertIn("GlobalVariableGet(dailyLockKey)<0.5", send_gate)
+        self.assertIn("!stateHealthy || !dailyStateHealthy", send_gate)
+        self.assertIn("TERMINAL_CONNECTED", send_gate)
+        self.assertIn("ACCOUNT_TRADE_ALLOWED", send_gate)
+        self.assertLess(send_gate.index("FINAL_PERMISSION_RECHECK_BLOCK"),
+                        send_gate.index("ok=trade.Buy"))
+
     def test_volume_precision_is_derived_from_broker_step(self):
         start = EA.index("double NormalizeVolume(double volume)")
         end = EA.index("double CalculateLots(", start)
