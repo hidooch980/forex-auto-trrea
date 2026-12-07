@@ -21,6 +21,8 @@ def main() -> int:
     if not wheels:
         raise SystemExit("wheelhouse_contains_no_wheels")
 
+    print("# Linux x86_64 / CPython 3.11 CI wheel lock. Every artifact is SHA-256 pinned.")
+    print("# Install only with pip --require-hashes and --only-binary=:all:.")
     hashes: dict[tuple[str, str], list[str]] = defaultdict(list)
     for wheel in wheels:
         parts = wheel.name.split("-")
