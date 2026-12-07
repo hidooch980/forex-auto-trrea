@@ -4,13 +4,14 @@
 
 Current target: GitHub-only source package + local MetaTrader 5 terminal.
 
-Latest source revision under verification: `559cee091637cf90697a7af54591f496a6cf6770`.
-- Earlier exact source-validation revision `213d10409b0dc2c2f20804e98d2f80f075775321`: MT5 source validation passed (run `47766481040`); registry and broker-intelligence workflows also passed on that revision.
-- Full project CI on revision `d740ac79cd5587b5b51be223cda9c5143f431a54`: passed (run `47766415538`); this was before the later collector chart-symbol and CSV-header hardening.
-- Latest collector header-write and matching regression-test changes are on `559cee091637cf90697a7af54591f496a6cf6770`; exact-head CI is pending and must pass before this revision is marked verified.
+Latest source revision under verification: `8f31d423e8b0c65b787125558d964c400f9afb43`.
+- MT5 source validation run `47766802502`: passed; all 46 source-contract tests passed and the source verification ZIP was uploaded.
+- Source artifact: `MGX-MT5-EA-Source`, SHA-256 `30bf1b60e3a087d48642574abbcf529b995ba284b4faf755bf0ff214d0a1f1eb`.
+- Full project Python CI, registry tests and broker-intelligence tests on this exact revision were still running when this record was written; do not mark them passed until their exact-head runs complete.
 - The importer accepts both `ON_TICK` and `POLL_LATEST`; regression coverage verifies timer-sampled rows are normalized and journaled.
-- Risk Manager hardening now uses broker-calculated account-currency loss for risk-percent sizing, owner-checked compare-and-swap for entry-lock release, and fail-closed behavior when the original position-risk baseline is missing.
-- Position modification and close operations now require acceptable broker result retcodes before being recorded as confirmed.
+- Risk Manager hardening uses broker-calculated account-currency loss for risk-percent sizing, broker-step-derived volume precision, owner-checked compare-and-swap for entry-lock release, and fail-closed behavior when the original position-risk baseline is missing.
+- Position modification and close operations require acceptable broker result retcodes before being recorded as confirmed.
+- Entry filters reject missing, invalid and crossed quotes.
 - Collector hardening separates chart-symbol OnTick capture from timer polling and fails startup if the CSV header cannot be written.
 - No MetaEditor compile, EX5 artifact, Strategy Tester report, broker demo report or production verification is asserted.
 
@@ -19,7 +20,7 @@ Latest source revision under verification: `559cee091637cf90697a7af54591f496a6cf
 | Gate | Required evidence | Current status |
 |---|---|---|
 | G0 Repository integrity | Branch, reviewed diff, no secrets | PR #77 remains Draft and unmerged; final review and owner approval pending |
-| G1 Source and integration contracts | Local-only collector, no account identity/financial fields, write recovery, CSV ingestion, order-state and risk-safety contracts | Earlier revisions passed; latest exact-head CI pending |
+| G1 Source and integration contracts | Local-only collector, no account identity/financial fields, write recovery, CSV ingestion, order-state and risk-safety contracts | 46 source-contract tests passed on exact revision `8f31d423e8b0c65b787125558d964c400f9afb43`; broader exact-head CI pending |
 | G2 MQL5 compilation | MetaEditor build log, zero exit code, exact zero-error summary, warnings reviewed, EX5 output | Not run; requires Windows desktop MetaEditor |
 | G3 Strategy Tester | Reproducible report, spread/commission/swap assumptions | Not run |
 | G4 Demo forward test | Broker demo evidence, restart and disconnect tests | Not run |
@@ -38,8 +39,10 @@ Latest source revision under verification: `559cee091637cf90697a7af54591f496a6cf
 - The local MGX importer accepts the privacy-minimized schema and remains backward-compatible with older CSV rows containing `broker_server`.
 - Chart-symbol tick events are not overwritten by timer samples; other Market Watch symbols remain timer-sampled and may miss intermediate ticks. `POLL_LATEST` is not a complete tick tape.
 - Risk-percent lot sizing uses `OrderCalcProfit` from entry to stop in account currency. A failed calculation blocks the order.
+- Volume normalization follows the broker's actual volume step rather than a fixed decimal count.
 - Missing original position-risk history is not reconstructed from a possibly tightened current stop; R-based management is skipped until a valid baseline exists.
 - Trade modification/close audit events distinguish accepted retcodes from unconfirmed/rejected operations.
+- Entry filters reject crossed quotes.
 - New entries remain disabled by default in the Risk Manager EA.
 - CI source-contract checks are not a MetaEditor compile, Strategy Tester run or broker execution test.
 
