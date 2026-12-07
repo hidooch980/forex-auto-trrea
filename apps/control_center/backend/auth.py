@@ -16,18 +16,36 @@ from typing import Any
 
 ROLES = {"admin", "trader", "analyst", "viewer"}
 DB_PATH = Path(os.getenv("AUTH_DB_PATH", "data/auth.sqlite3"))
-SESSION_TTL_SECONDS = int(os.getenv("SESSION_TTL_SECONDS", "28800"))
+def _parse_session_ttl(raw: str) -> int:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("SESSION_TTL_SECONDS_MUST_BE_AN_INTEGER") from exc
+    if not 60 <= value <= 86400:
+        raise RuntimeError("SESSION_TTL_SECONDS_OUT_OF_ALLOWED_RANGE")
+    return value
+
+
+SESSION_TTL_SECONDS = _parse_session_ttl(os.getenv("SESSION_TTL_SECONDS", "28800"))
 
 
 def _connect(*, create: bool = False) -> sqlite3.Connection:
     path = Path(DB_PATH).expanduser().resolve()
     if create:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         conn = sqlite3.connect(path, timeout=10)
     else:
         if not path.is_file():
             raise RuntimeError("AUTH_DATABASE_MISSING_OR_UNAVAILABLE")
         conn = sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=10)
+    if os.name == "posix":
+        try:
+            path.parent.chmod(0o700)
+            if path.exists():
+                path.chmod(0o600)
+        except OSError as exc:
+            conn.close()
+            raise RuntimeError("AUTH_DATABASE_PERMISSIONS_NOT_SECURE") from exc
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=10000")
@@ -62,6 +80,8 @@ def init_auth(*, initialize: bool = False) -> None:
         raise RuntimeError("AUTH_DATABASE_ALREADY_EXISTS_REFUSING_REINITIALIZE")
     db = _connect(create=initialize)
     try:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA synchronous=FULL")
         with db:
             if initialize:
                 db.execute("""

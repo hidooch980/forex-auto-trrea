@@ -83,6 +83,27 @@ def test_successful_login_clears_throttle_state(tmp_path, monkeypatch):
 
 
 
+def test_session_ttl_is_bounded():
+    assert auth._parse_session_ttl("60") == 60
+    assert auth._parse_session_ttl("86400") == 86400
+    for invalid in ("0", "59", "86401", "not-a-number"):
+        try:
+            auth._parse_session_ttl(invalid)
+            assert False, f"invalid TTL accepted: {invalid}"
+        except RuntimeError:
+            pass
+
+
+def test_auth_database_permissions_are_private_on_posix(tmp_path, monkeypatch):
+    import os
+    import stat
+    monkeypatch.setattr(auth, "DB_PATH", tmp_path / "private" / "auth.sqlite3")
+    auth.init_auth(initialize=True)
+    if os.name == "posix":
+        assert stat.S_IMODE(auth.DB_PATH.stat().st_mode) == 0o600
+        assert stat.S_IMODE(auth.DB_PATH.parent.stat().st_mode) == 0o700
+
+
 def test_login_rate_limit_keys_cover_ip_and_account_independently():
     first = auth.login_rate_limit_identities("192.0.2.10", "TraderA")
     rotated_user = auth.login_rate_limit_identities("192.0.2.10", "TraderB")
