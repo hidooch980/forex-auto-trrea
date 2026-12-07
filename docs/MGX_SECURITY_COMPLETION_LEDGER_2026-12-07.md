@@ -162,3 +162,10 @@ The current work closes several source and CI configuration weaknesses but does 
 - Rejected events now persist only the validation reason and row digest; their subject is the fixed constant `MT5_TERMINAL:REJECTED`, never attacker-controlled row text.
 - Regression test injects untrusted source/server/symbol values and asserts none are retained in the event payload or subject.
 - The row digest remains a one-way identifier, not anonymization; it may still permit correlation of repeated identical input rows.
+
+
+## Manual stale-lock recovery controls (PR #86)
+
+- Added `docs/MGX_MT5_FAIL_CLOSED_LOCK_RECOVERY.md` describing stop conditions, account/position/order reconciliation, protected snapshot backup, independent review, single-instance restoration and evidence retention.
+- The runbook explicitly forbids clearing all terminal Global Variables or deleting the durable snapshot and does not authorize live trading.
+- Recovery remains manual and untested on a real terminal; this documentation does not remove the operational dependency.
