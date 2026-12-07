@@ -76,12 +76,21 @@ def validate_bars(
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("as_of must be timezone-aware")
     now = now.astimezone(timezone.utc)
-    if max_age_seconds <= 0 or not isfinite(max_age_seconds):
+    if (isinstance(max_age_seconds, bool)
+            or not isinstance(max_age_seconds, (int, float))
+            or max_age_seconds <= 0 or not isfinite(max_age_seconds)):
         raise ValueError("max_age_seconds must be positive and finite")
-    if expected_interval_seconds is not None and expected_interval_seconds <= 0:
-        raise ValueError("expected_interval_seconds must be positive")
-    if gap_tolerance < 1 or not isfinite(gap_tolerance):
+    if expected_interval_seconds is not None and (
+            isinstance(expected_interval_seconds, bool)
+            or not isinstance(expected_interval_seconds, int)
+            or expected_interval_seconds <= 0):
+        raise ValueError("expected_interval_seconds must be a positive integer")
+    if (isinstance(gap_tolerance, bool)
+            or not isinstance(gap_tolerance, (int, float))
+            or gap_tolerance < 1 or not isfinite(gap_tolerance)):
         raise ValueError("gap_tolerance must be finite and >= 1")
+    if not isinstance(require_volume, bool):
+        raise ValueError("require_volume must be boolean")
 
     errors: list[str] = []
     times: list[datetime] = []
@@ -114,6 +123,8 @@ def validate_bars(
         values = []
         try:
             for field in ("open", "high", "low", "close"):
+                if isinstance(row[field], bool):
+                    raise ValueError
                 value = float(row[field])
                 if not isfinite(value):
                     raise ValueError
@@ -126,7 +137,10 @@ def validate_bars(
 
         if "tick_volume" in row:
             try:
-                if float(row["tick_volume"]) < 0:
+                volume_value = row["tick_volume"]
+                if (isinstance(volume_value, bool)
+                        or not isfinite(float(volume_value))
+                        or float(volume_value) < 0):
                     negative_volume += 1
             except (TypeError, ValueError):
                 negative_volume += 1
@@ -135,7 +149,10 @@ def validate_bars(
 
         if "spread" in row:
             try:
-                if float(row["spread"]) < 0:
+                spread_value = row["spread"]
+                if (isinstance(spread_value, bool)
+                        or not isfinite(float(spread_value))
+                        or float(spread_value) < 0):
                     negative_spread += 1
             except (TypeError, ValueError):
                 negative_spread += 1

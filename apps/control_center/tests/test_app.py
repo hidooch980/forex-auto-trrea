@@ -1,5 +1,8 @@
 from types import SimpleNamespace
+import inspect
 import secrets
+
+from fastapi.routing import APIRoute
 
 from backend import app as app_module
 from backend import auth
@@ -17,6 +20,83 @@ def make_user(role):
     user = auth.add_user("test_" + role + "_" + secrets.token_hex(4), "a-long-test-password-2026", role)
     token, csrf, _ = auth.create_session(user["id"])
     return make_request(token, csrf), csrf
+
+
+def test_every_api_route_has_an_explicit_authentication_boundary():
+    public_api_allowlist = {"/api/health", "/api/auth/login"}
+    unguarded = []
+    for route in app_module.app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        if not route.path.startswith("/api/"):
+            continue
+        if route.path in public_api_allowlist:
+            continue
+        try:
+            source = inspect.getsource(route.endpoint)
+        except (OSError, TypeError):
+            unguarded.append(route.path)
+            continue
+        if "require_role(" not in source and "current_session(" not in source:
+            unguarded.append(route.path)
+    assert unguarded == []
+
+
+def test_unauthenticated_api_request_is_rejected():
+    request = make_request("invalid-session-token")
+    try:
+        app_module.status(request)
+        assert False, "unauthenticated API request must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 401
+
+
+def test_mutating_api_request_requires_csrf_even_for_allowed_role():
+    request, _ = make_user("trader")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": ""}
+    try:
+        app_module.activate_emergency_stop(request)
+        assert False, "missing CSRF token must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 403
+        assert exc.detail
+
+
+def test_user_administration_is_admin_only():
+    request, _ = make_user("viewer")
+    try:
+        app_module.users(request)
+        assert False, "viewer must not list user accounts"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 403
+
+
+def test_login_endpoint_applies_source_and_pair_throttles(monkeypatch):
+    checked = []
+    monkeypatch.setattr(
+        app_module.auth, "login_rate_limit_identities",
+        lambda peer, username: ("ip:" + peer, "pair:" + peer + "|" + username.casefold()),
+    )
+    monkeypatch.setattr(
+        app_module.auth, "login_is_blocked",
+        lambda identity: (checked.append(identity) or identity.startswith("pair:"), 120),
+    )
+    monkeypatch.setattr(
+        app_module.auth, "authenticate",
+        lambda username, password: (_ for _ in ()).throw(AssertionError("must not authenticate while blocked")),
+    )
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="192.0.2.25"),
+        headers={"x-ui-language": "en"},
+    )
+    try:
+        app_module.login(app_module.LoginPayload(username="TraderA", password="wrong"), request, app_module.Response())
+        assert False, "throttled login must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 429
+        assert exc.headers["Retry-After"] == "120"
+    assert checked == ["ip:192.0.2.25", "pair:192.0.2.25|tradera"]
 
 
 def test_status_is_safe_by_default():
@@ -203,7 +283,7 @@ def test_viewer_cannot_call_portfolio_risk_preview():
 
 def test_mgx_phase3_service_output_api_is_authenticated_and_persistent(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     payload = app_module.MGXServiceOutputPayload(
@@ -226,7 +306,7 @@ def test_mgx_phase3_service_output_api_is_authenticated_and_persistent(tmp_path,
 
 def test_mgx_phase3_api_denies_viewer_writes_and_allows_readiness(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx.sqlite3"))
     request, _ = make_user("viewer")
     readiness = app_module.mgx_readiness(request)
     assert readiness["live_trading"] is False
@@ -247,7 +327,7 @@ def test_mgx_phase3_api_denies_viewer_writes_and_allows_readiness(tmp_path, monk
 
 def test_mgx_phase3_api_rejects_unknown_service_and_idempotency_conflict(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     payload = app_module.MGXServiceOutputPayload(
@@ -293,7 +373,7 @@ def _omnibrain_fixture_envelope():
 
 def test_mgx_omnibrain_registry_and_dashboard_are_read_only(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("viewer")
     registry = app_module.mgx_omnibrain_registry(request)
     dashboard = app_module.mgx_omnibrain_dashboard(request)
@@ -307,7 +387,7 @@ def test_mgx_omnibrain_registry_and_dashboard_are_read_only(tmp_path, monkeypatc
 
 def test_mgx_omnibrain_plan_api_persists_idempotently_and_denies_viewer_writes(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     payload = app_module.MGXOmniBrainPlanPayload(
@@ -332,7 +412,7 @@ def test_mgx_omnibrain_plan_api_persists_idempotently_and_denies_viewer_writes(t
 
 def test_mgx_omnibrain_plan_api_rejects_bad_provenance(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     envelope = _omnibrain_fixture_envelope()
@@ -350,7 +430,7 @@ def test_mgx_omnibrain_plan_api_rejects_bad_provenance(tmp_path, monkeypatch):
 
 def test_mgx_omnibrain_forecast_api_and_resolution_are_audited(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     payload = app_module.MGXOmniBrainForecastPayload(
@@ -385,7 +465,7 @@ def test_mgx_omnibrain_dashboard_includes_registry_and_operational_status():
 
 def test_mgx_omnibrain_desk_output_api_requires_evidence_and_limits(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     plan_payload = app_module.MGXOmniBrainPlanPayload(
@@ -408,7 +488,7 @@ def test_mgx_omnibrain_desk_output_api_requires_evidence_and_limits(tmp_path, mo
 
 def test_mgx_omnibrain_task_status_api_enforces_output_before_completion(tmp_path, monkeypatch):
     from mgx.phase3_runtime import Phase3Journal
-    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal(tmp_path / "mgx-omnibrain.sqlite3"))
+    monkeypatch.setattr(app_module, "MGX_JOURNAL", Phase3Journal.create_new(tmp_path / "mgx-omnibrain.sqlite3"))
     request, _ = make_user("analyst")
     request.method = "POST"
     app_module.mgx_omnibrain_plan(

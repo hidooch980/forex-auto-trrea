@@ -33,7 +33,10 @@ from modules.risk_state_store import PersistentRiskLedger
 
 app = FastAPI(title="Forex AI Hybrid Scalper", version="5.2.0")
 cfg = AppConfig()
-auth.init_auth()
+if os.getenv("AUTH_BOOTSTRAP_EMPTY_DB", "").strip().lower() == "true" and not auth.DB_PATH.expanduser().exists():
+    auth.init_auth(initialize=True)
+else:
+    auth.init_auth()
 
 @app.middleware("http")
 async def apply_security_headers(request: Request, call_next):
@@ -263,7 +266,14 @@ app.include_router(build_erp_router(require_role, ERP_LEDGER))
 MGX_JOURNAL_PATH = os.getenv(
     "MGX_JOURNAL_PATH", str(Path.home() / ".mgx" / "phase3.sqlite3")
 )
-MGX_STORE = MGXIntegratedStore(MGX_JOURNAL_PATH)
+# Creating a missing journal is an explicit bootstrap action. Production startup
+# never recreates missing durable state; operators must restore it or explicitly
+# opt into a brand-new empty store during controlled provisioning.
+_mgx_path = Path(MGX_JOURNAL_PATH).expanduser()
+if os.getenv("MGX_BOOTSTRAP_EMPTY_STORE", "").strip().lower() == "true" and not _mgx_path.exists():
+    MGX_STORE = MGXIntegratedStore.create_new(_mgx_path)
+else:
+    MGX_STORE = MGXIntegratedStore(_mgx_path)
 MGX_JOURNAL = MGX_STORE.phase3
 
 
@@ -756,9 +766,11 @@ def health():
 @app.post("/api/auth/login")
 def login(payload: LoginPayload, request: Request, response: Response):
     peer = request.client.host if request.client else "unknown"
-    login_identity = f"{peer}|{payload.username.strip().casefold()}"
-    blocked, retry_after = auth.login_is_blocked(login_identity)
-    if blocked:
+    # Do not impose a global username lockout; that enables targeted account DoS.
+    login_identities = auth.login_rate_limit_identities(peer, payload.username)
+    blocked_states = [auth.login_is_blocked(identity) for identity in login_identities]
+    retry_after = max((retry for blocked, retry in blocked_states if blocked), default=0)
+    if retry_after:
         raise HTTPException(
             status_code=429,
             detail="Too many login attempts. Try again later.",
@@ -766,9 +778,11 @@ def login(payload: LoginPayload, request: Request, response: Response):
         )
     user = auth.authenticate(payload.username, payload.password)
     if not user:
-        auth.record_login_failure(login_identity)
+        for identity in login_identities:
+            auth.record_login_failure(identity)
         raise HTTPException(status_code=401, detail=translate("Invalid username or password.", request.headers.get("x-ui-language")))
-    auth.clear_login_failures(login_identity)
+    for identity in login_identities:
+        auth.clear_login_failures(identity)
     token, csrf, expires = auth.create_session(user["id"])
     response.set_cookie(
         "forex_session", token, httponly=True,

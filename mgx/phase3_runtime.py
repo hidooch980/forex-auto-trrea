@@ -12,6 +12,8 @@ from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
+import os
 from pathlib import Path
 import sqlite3
 from typing import Any
@@ -88,14 +90,59 @@ class Phase3Journal:
         self.path = str(path)
         if self.path == ":memory:":
             raise Phase3StoreError("use a file-backed SQLite journal so connections share durable state")
-        Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
-        if timeout_seconds <= 0:
-            raise Phase3StoreError("timeout_seconds must be positive")
-        self.timeout_seconds = float(timeout_seconds)
-        self._initialize()
+        self.timeout_seconds = self._validated_timeout(timeout_seconds)
+        self._assert_schema()
+
+    @staticmethod
+    def _validated_timeout(timeout_seconds: float) -> float:
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)):
+            raise Phase3StoreError("timeout_seconds_must_be_positive_finite_number")
+        try:
+            timeout = float(timeout_seconds)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise Phase3StoreError("timeout_seconds_must_be_positive_finite_number") from exc
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise Phase3StoreError("timeout_seconds_must_be_positive_finite_number")
+        return timeout
+
+    @classmethod
+    def _bootstrap_on_existing_file(cls, path: str | Path, *, timeout_seconds: float = 10.0) -> "Phase3Journal":
+        """Internal schema bootstrap used only after an exclusive new-file create."""
+        obj = cls.__new__(cls)
+        obj.path = str(Path(path).expanduser().resolve())
+        obj.timeout_seconds = cls._validated_timeout(timeout_seconds)
+        obj._initialize()
+        obj._assert_schema()
+        return obj
+
+    @classmethod
+    def create_new(cls, path: str | Path, *, timeout_seconds: float = 10.0) -> "Phase3Journal":
+        """Exclusively create a new journal; existing files are never bootstrapped."""
+        timeout = cls._validated_timeout(timeout_seconds)
+        target = Path(path).expanduser().resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(str(target), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+        except FileExistsError as exc:
+            raise Phase3StoreError("journal_already_exists_refusing_reinitialize") from exc
+        os.close(fd)
+        return cls._bootstrap_on_existing_file(target, timeout_seconds=timeout)
+
+    def _assert_schema(self) -> None:
+        try:
+            with closing(self._connect()) as conn:
+                conn.execute("SELECT sequence,event_hash FROM mgx_events LIMIT 0")
+                triggers = {row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                ).fetchall()}
+                if not {"mgx_events_no_update", "mgx_events_no_delete"}.issubset(triggers):
+                    raise Phase3StoreError("journal_schema_or_append_only_triggers_missing")
+        except sqlite3.Error as exc:
+            raise Phase3StoreError("journal_missing_or_invalid_schema") from exc
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=self.timeout_seconds,
+        database_uri = f"{Path(self.path).expanduser().resolve().as_uri()}?mode=rw"
+        conn = sqlite3.connect(database_uri, uri=True, timeout=self.timeout_seconds,
                                isolation_level=None)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
@@ -242,8 +289,11 @@ class Phase3Journal:
     def verify(self) -> bool:
         previous = GENESIS_HASH
         expected_sequence = 1
-        with closing(self._connect()) as conn:
-            rows = conn.execute("SELECT * FROM mgx_events ORDER BY sequence").fetchall()
+        try:
+            with closing(self._connect()) as conn:
+                rows = conn.execute("SELECT * FROM mgx_events ORDER BY sequence").fetchall()
+        except sqlite3.Error:
+            return False
         for row in rows:
             try:
                 event = self._from_row(row)

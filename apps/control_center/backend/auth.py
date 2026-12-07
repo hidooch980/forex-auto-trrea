@@ -6,6 +6,7 @@ administrator. No default credentials are created.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import hmac
 import os
 import secrets
@@ -16,60 +17,120 @@ from typing import Any
 
 ROLES = {"admin", "trader", "analyst", "viewer"}
 DB_PATH = Path(os.getenv("AUTH_DB_PATH", "data/auth.sqlite3"))
-SESSION_TTL_SECONDS = int(os.getenv("SESSION_TTL_SECONDS", "28800"))
+def _parse_session_ttl(raw: str) -> int:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("SESSION_TTL_SECONDS_MUST_BE_AN_INTEGER") from exc
+    if not 60 <= value <= 86400:
+        raise RuntimeError("SESSION_TTL_SECONDS_OUT_OF_ALLOWED_RANGE")
+    return value
 
 
-def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=10)
+SESSION_TTL_SECONDS = _parse_session_ttl(os.getenv("SESSION_TTL_SECONDS", "28800"))
+
+
+def _connect(*, create: bool = False) -> sqlite3.Connection:
+    path = Path(DB_PATH).expanduser().resolve()
+    if create:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=10)
+    else:
+        if not path.is_file():
+            raise RuntimeError("AUTH_DATABASE_MISSING_OR_UNAVAILABLE")
+        conn = sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=10)
+    if os.name == "posix":
+        try:
+            path.parent.chmod(0o700)
+            if path.exists():
+                path.chmod(0o600)
+        except OSError as exc:
+            conn.close()
+            raise RuntimeError("AUTH_DATABASE_PERMISSIONS_NOT_SECURE") from exc
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=10000")
     return conn
 
 
-def init_auth() -> None:
-    with _connect() as db:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                password_hash TEXT NOT NULL,
-                salt TEXT NOT NULL,
-                role TEXT NOT NULL CHECK(role IN ('admin','trader','analyst','viewer')),
-                active INTEGER NOT NULL DEFAULT 1,
-                created_at INTEGER NOT NULL
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS login_attempts (
-                identity_hash TEXT PRIMARY KEY,
-                attempts INTEGER NOT NULL,
-                window_started INTEGER NOT NULL,
-                blocked_until INTEGER NOT NULL DEFAULT 0
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS sessions (
-                token_hash TEXT PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                csrf_token TEXT NOT NULL,
-                expires_at INTEGER NOT NULL
-            )
-        """)
-        db.execute("DELETE FROM sessions WHERE expires_at < ?", (int(time.time()),))
-        # Bootstrap only when explicitly configured; never overwrite an existing user.
-        username = os.getenv("ADMIN_USERNAME", "").strip()
-        password = os.getenv("ADMIN_PASSWORD", "")
-        if username and password and not db.execute(
-            "SELECT 1 FROM users WHERE username = ?", (username,)
-        ).fetchone():
-            if len(password) < 14:
-                raise RuntimeError("ADMIN_PASSWORD must contain at least 14 characters.")
-            salt = secrets.token_bytes(16)
-            digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
-            db.execute(
-                "INSERT INTO users(username,password_hash,salt,role,active,created_at) VALUES(?,?,?,?,1,?)",
-                (username, digest.hex(), salt.hex(), "admin", int(time.time())),
-            )
+def _verify_schema(db: sqlite3.Connection) -> None:
+    required = {
+        "users": {"id", "username", "password_hash", "salt", "role", "active", "created_at"},
+        "login_attempts": {"identity_hash", "attempts", "window_started", "blocked_until"},
+        "sessions": {"token_hash", "user_id", "csrf_token", "expires_at"},
+    }
+    try:
+        if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise RuntimeError("AUTH_DATABASE_INTEGRITY_FAILED")
+        tables = {row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()}
+        for table, columns in required.items():
+            if table not in tables:
+                raise RuntimeError("AUTH_DATABASE_SCHEMA_MISSING")
+            actual = {row[1] for row in db.execute(f"PRAGMA table_info({table})").fetchall()}
+            if not columns.issubset(actual):
+                raise RuntimeError("AUTH_DATABASE_SCHEMA_INVALID")
+    except sqlite3.Error as exc:
+        raise RuntimeError("AUTH_DATABASE_SCHEMA_INVALID") from exc
+
+
+def init_auth(*, initialize: bool = False) -> None:
+    path = Path(DB_PATH).expanduser().resolve()
+    if initialize and path.exists():
+        raise RuntimeError("AUTH_DATABASE_ALREADY_EXISTS_REFUSING_REINITIALIZE")
+    db = _connect(create=initialize)
+    try:
+        with db:
+            if initialize:
+                db.execute("""
+                    CREATE TABLE users (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                        password_hash TEXT NOT NULL,
+                        salt TEXT NOT NULL,
+                        role TEXT NOT NULL CHECK(role IN ('admin','trader','analyst','viewer')),
+                        active INTEGER NOT NULL DEFAULT 1,
+                        created_at INTEGER NOT NULL
+                    )
+                """)
+                db.execute("""
+                    CREATE TABLE login_attempts (
+                        identity_hash TEXT PRIMARY KEY,
+                        attempts INTEGER NOT NULL,
+                        window_started INTEGER NOT NULL,
+                        blocked_until INTEGER NOT NULL DEFAULT 0
+                    )
+                """)
+                db.execute("""
+                    CREATE TABLE sessions (
+                        token_hash TEXT PRIMARY KEY,
+                        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        csrf_token TEXT NOT NULL,
+                        expires_at INTEGER NOT NULL
+                    )
+                """)
+            else:
+                _verify_schema(db)
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("DELETE FROM sessions WHERE expires_at < ?", (int(time.time()),))
+            # Bootstrap only when explicitly configured; never overwrite an existing user.
+            username = os.getenv("ADMIN_USERNAME", "").strip()
+            password = os.getenv("ADMIN_PASSWORD", "")
+            if username and password and not db.execute(
+                "SELECT 1 FROM users WHERE username = ?", (username,)
+            ).fetchone():
+                if len(password) < 14:
+                    raise RuntimeError("ADMIN_PASSWORD must contain at least 14 characters.")
+                salt = secrets.token_bytes(16)
+                digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+                db.execute(
+                    "INSERT INTO users(username,password_hash,salt,role,active,created_at) VALUES(?,?,?,?,1,?)",
+                    (username, digest.hex(), salt.hex(), "admin", int(time.time())),
+                )
+    finally:
+        db.close()
 
 
 def _password_digest(password: str, salt_hex: str) -> str:
@@ -192,6 +253,37 @@ def set_user_active(
         if not active:
             db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
         return True
+
+
+def login_rate_limit_identities(peer: str, username: str) -> tuple[str, str]:
+    """Build source-IP and IP/account-pair throttle keys.
+
+    Avoid a hard global account lockout: it would let an attacker deny service
+    to a known username by deliberately exhausting its shared account bucket.
+    """
+    normalized_peer = str(peer).strip()
+    normalized_user = str(username).strip().casefold() or "unknown"
+    try:
+        address = ipaddress.ip_address(normalized_peer)
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        # Aggregate IPv6 privacy-address rotation within the normal /64
+        # subscriber prefix; IPv4 remains keyed by its exact address.
+        network = ipaddress.ip_network(
+            f"{address}/{64 if address.version == 6 else 32}",
+            strict=False,
+        )
+        source_key = str(network)
+        pair_peer = str(address)
+    except ValueError:
+        # Non-IP ASGI peer names are kept distinct and are never taken from
+        # untrusted X-Forwarded-For headers.
+        source_key = normalized_peer or "unknown"
+        pair_peer = source_key
+    return (
+        f"ip:{source_key}",
+        f"pair:{pair_peer}|{normalized_user}",
+    )
 
 
 def login_is_blocked(identity: str, now: int | None = None) -> tuple[bool, int]:

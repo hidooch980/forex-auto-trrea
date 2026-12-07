@@ -56,6 +56,36 @@ def test_gaps_are_reported():
     assert report.gap_count == 1 and not report.valid
 
 
+def test_non_finite_volume_and_spread_fail_closed():
+    for field in ("tick_volume", "spread"):
+        for invalid in (float("nan"), float("inf"), -float("inf"), True):
+            sample = bars()
+            sample[1][field] = invalid
+            report = validate_bars(sample, as_of=NOW)
+            assert not report.valid
+            if field == "tick_volume":
+                assert report.negative_volume_rows == 1
+            else:
+                assert report.negative_spread_rows == 1
+
+
+def test_boolean_ohlc_and_invalid_policy_parameters_are_rejected():
+    sample = bars()
+    sample[0]["open"] = True
+    assert not validate_bars(sample, as_of=NOW).valid
+    for kwargs in (
+        {"max_age_seconds": True},
+        {"expected_interval_seconds": True},
+        {"gap_tolerance": True},
+        {"require_volume": 1},
+    ):
+        try:
+            validate_bars(bars(), as_of=NOW, **kwargs)
+            assert False, f"invalid policy accepted: {kwargs}"
+        except ValueError:
+            pass
+
+
 def test_empty_input_fails_closed():
     assert not validate_bars([], as_of=NOW).valid
 

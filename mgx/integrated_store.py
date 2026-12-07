@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -56,10 +58,27 @@ class MGXIntegratedStore:
         self.path = str(path)
         if self.path == ":memory:":
             raise IntegratedStoreError("file_backed_integrated_store_required")
-        self.phase3 = Phase3Journal(path)
-        self.sources = PersistentSourceRegistry(path)
-        if not self.verify():
-            raise IntegratedStoreError("integrated_journal_integrity_failed")
+        try:
+            self.phase3 = Phase3Journal(path)
+            self.sources = PersistentSourceRegistry(path)
+            if not self.verify():
+                raise IntegratedStoreError("integrated_journal_integrity_failed")
+        except (Phase3StoreError, SourceHealthError, sqlite3.Error) as exc:
+            raise IntegratedStoreError("integrated_store_missing_or_invalid") from exc
+
+    @classmethod
+    def create_new(cls, path: str | Path) -> "MGXIntegratedStore":
+        """Explicitly bootstrap both journals in a brand-new shared database."""
+        target = Path(path).expanduser().resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(str(target), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+        except FileExistsError as exc:
+            raise IntegratedStoreError("integrated_store_already_exists_refusing_reinitialize") from exc
+        os.close(fd)
+        Phase3Journal._bootstrap_on_existing_file(target)
+        PersistentSourceRegistry._bootstrap_on_existing_file(target)
+        return cls(target)
 
     def verify(self) -> bool:
         return self.phase3.verify() and self.sources.verify()
@@ -87,15 +106,28 @@ class MGXIntegratedStore:
 
     def scan_opportunities(self, opportunities, *, now_utc: str, **options):
         """Run MIEDS with the source-health map from one verified point-in-time snapshot."""
-        forbidden = {"source_health_state_by_id", "require_source_health"}
+        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate"}
         if forbidden.intersection(options):
-            raise IntegratedStoreError("mieds_source_health_inputs_are_store_managed")
+            raise IntegratedStoreError("mieds_source_health_and_account_gate_inputs_are_store_managed")
         from mgx.mieds import scan_opportunities
 
         _, health = self.gfimac_snapshot(as_of_utc=now_utc)
         return scan_opportunities(
             opportunities, now_utc=now_utc, source_health_state_by_id=health,
             require_source_health=True, **options,
+        )
+
+    def _scan_account_gate_opportunities(self, opportunities, *, now_utc: str, **options):
+        """Internal scanner path: defer pending risk labels only before mandatory Account Survival."""
+        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate"}
+        if forbidden.intersection(options):
+            raise IntegratedStoreError("account_gate_scanner_inputs_are_store_managed")
+        from mgx.mieds import scan_opportunities
+
+        _, health = self.gfimac_snapshot(as_of_utc=now_utc)
+        return scan_opportunities(
+            opportunities, now_utc=now_utc, source_health_state_by_id=health,
+            require_source_health=True, defer_account_risk_gate=True, **options,
         )
 
     def gfimac_snapshot_details(self, *, as_of_utc: str):
@@ -140,6 +172,7 @@ class MGXIntegratedStore:
     def persist_research_pipeline_report(
         self, report, *, actor_ref: str, recorded_at_utc: str,
         event_id: str, idempotency_key: str, ranking_event_id: str | None = None,
+        technical_research_event_id: str | None = None,
     ):
         """Append one idempotent audit event for a non-executing research gate report.
 
@@ -233,12 +266,20 @@ class MGXIntegratedStore:
                     "dataset_hash": account.dataset_hash,
                     "source_ids": list(account.source_ids),
                     "evidence_ids": list(account.evidence_ids),
-                    "guard_status": account.guard.compliance_status if account.guard else None,
-                    "guard_blockers": list(account.guard.blockers) if account.guard else [],
-                    "permission_status": (
-                        account.permission_decision.status.value
-                        if account.permission_decision else None
+                    "source_revisions": [list(row) for row in account.source_revisions],
+                    "source_health_states": [list(row) for row in account.source_health_states],
+                    "source_validation_reasons": list(account.source_validation_reasons),
+                    "rules_source_ids": list(account.rules_source_ids),
+                    "rules_source_revisions": [list(row) for row in account.rules_source_revisions],
+                    "rules_source_health_states": [list(row) for row in account.rules_source_health_states],
+                    "rules_source_validation_reasons": list(account.rules_source_validation_reasons),
+                    "twin": asdict(account.twin) if account.twin is not None else None,
+                    "guard": asdict(account.guard) if account.guard is not None else None,
+                    "permission_decision": (
+                        asdict(account.permission_decision)
+                        if account.permission_decision is not None else None
                     ),
+                    "maximum_permitted_position_size": account.maximum_permitted_position_size,
                 } if account is not None else None),
             })
 
@@ -249,15 +290,24 @@ class MGXIntegratedStore:
         if ranking_event_id is None and has_ready_decision:
             raise IntegratedStoreError("ready_research_requires_ranking_event_reference")
         ranking_reference = (
-            self._resolve_research_ranking_reference(ranking_event_id, evaluations)
+            self._resolve_research_ranking_reference(
+                ranking_event_id, evaluations, finalized_at_utc=recorded_at_utc,
+            )
             if ranking_event_id is not None else None
         )
+        technical_reference = (
+            self._resolve_technical_research_reference(technical_research_event_id, evaluations)
+            if technical_research_event_id is not None else None
+        )
+        if technical_research_event_id is not None and len(evaluations) != 1:
+            raise IntegratedStoreError("technical_research_reference_requires_single_evaluation")
         payload = {
             "schema_version": "MGX_RESEARCH_GATE_DECISION_V1",
             "evaluation_count": len(evaluations),
             "human_approval_required": True,
             "execution_allowed": False,
             "ranking_reference": ranking_reference,
+            "technical_research_reference": technical_reference,
             "evaluations": evaluations,
         }
         if not self.verify():
@@ -293,6 +343,9 @@ class MGXIntegratedStore:
 
         if not isinstance(account_risk_contexts, Mapping):
             raise IntegratedStoreError("account_risk_contexts_must_be_mapping")
+        if "defer_account_risk_gate" in scan_options:
+            raise IntegratedStoreError("account_risk_gate_deferral_is_store_managed")
+        rows = tuple(opportunities)
         registry, health, revisions = self.gfimac_snapshot_details(as_of_utc=now_utc)
         verified_contexts = {}
         for opportunity_id, context in account_risk_contexts.items():
@@ -301,10 +354,20 @@ class MGXIntegratedStore:
                 continue
             try:
                 context.validate()
+                evaluation_time = self._parse_utc(
+                    context.evaluation_time_utc, "account_evaluation_time_utc"
+                )
+                current_time = self._parse_utc(now_utc, "now_utc")
             except (TypeError, ValueError):
                 verified_contexts[opportunity_id] = context
                 continue
 
+            # Re-evaluate freshness against the actual pipeline cutoff, never
+            # against a caller-selected earlier or future timestamp.
+            context = replace(
+                context,
+                evaluation_time_utc=current_time.isoformat().replace("+00:00", "Z"),
+            )
             source_revisions = []
             source_health_states = []
             source_failures = []
@@ -374,8 +437,29 @@ class MGXIntegratedStore:
                 rules_source_validation_reasons=tuple(sorted(set(rules_source_failures))),
             )
 
-        rows = tuple(opportunities)
-        scan_report = self.scan_opportunities(
+        # Do not approve multiple simultaneous candidates against the same
+        # caller-supplied remaining-risk budget. No persistent reservation or
+        # batch portfolio allocator exists yet, so duplicate account allocation
+        # is deliberately held for an explicit aggregate-risk stage.
+        account_candidates = {}
+        for candidate in rows:
+            context = verified_contexts.get(candidate.opportunity_id)
+            if isinstance(context, AccountRiskContext):
+                account_key = context.profile.account_id.casefold()
+                account_candidates.setdefault(account_key, []).append(candidate.opportunity_id)
+        for candidate_ids in account_candidates.values():
+            if len(candidate_ids) > 1:
+                for candidate_id in candidate_ids:
+                    context = verified_contexts[candidate_id]
+                    reasons = tuple(sorted(set(
+                        context.source_validation_reasons
+                        + ("multiple_candidates_same_account_requires_aggregate_risk_gate",)
+                    )))
+                    verified_contexts[candidate_id] = replace(
+                        context, source_validation_reasons=reasons,
+                    )
+
+        scan_report = self._scan_account_gate_opportunities(
             rows, now_utc=now_utc,
             trigger_confirmations=trigger_confirmations,
             **scan_options,
@@ -404,7 +488,10 @@ class MGXIntegratedStore:
         does not authenticate actor_ref or independently verify account data.
         One report is one atomic Phase 3 journal event.
         """
-        from mgx.financial_intelligence_architecture import assert_no_execution_authority
+        from mgx.financial_intelligence_architecture import (
+            ResearchDisposition, assert_no_execution_authority,
+        )
+        from mgx.account_survival import PermissionStatus
         from mgx.research_pipeline import ResearchPipelineReport
         from mgx.strategy_validation import (
             StrategyValidationReport,
@@ -426,6 +513,90 @@ class MGXIntegratedStore:
             account = item.account_risk
             if account is None:
                 raise IntegratedStoreError("account_risk_evaluation_required_for_persistence")
+            if item.gate_result.disposition is ResearchDisposition.READY_FOR_HUMAN_REVIEW:
+                source_ids = tuple(account.source_ids)
+                evidence_ids = tuple(account.evidence_ids)
+                source_health = tuple(account.source_health_states)
+                source_revisions = tuple(account.source_revisions)
+                health_ids = tuple(row[0] for row in source_health if isinstance(row, (tuple, list)) and len(row) == 2)
+                revision_ids = tuple(row[0] for row in source_revisions if isinstance(row, (tuple, list)) and len(row) == 2)
+                lineage_invalid = (
+                    not source_ids or not evidence_ids
+                    or len(source_ids) != len(set(source_ids))
+                    or len(evidence_ids) != len(set(evidence_ids))
+                    or set(health_ids) != set(source_ids) or len(health_ids) != len(source_health)
+                    or set(revision_ids) != set(source_ids) or len(revision_ids) != len(source_revisions)
+                    or any(not isinstance(value, str) or not value.strip() for value in source_ids + evidence_ids)
+                    or any(not isinstance(row, (tuple, list)) or len(row) != 2
+                           or row[1] != "RECENT_SUCCESS_REPORTED" for row in source_health)
+                    or not isinstance(account.dataset_hash, str)
+                    or not re.fullmatch(r"[0-9a-fA-F]{64}", account.dataset_hash)
+                    or account.account_type not in {"REAL", "PROP"}
+                    or not isinstance(account.evaluation_time_utc, str)
+                    or not isinstance(account.max_snapshot_age_seconds, int)
+                    or isinstance(account.max_snapshot_age_seconds, bool)
+                    or account.max_snapshot_age_seconds < 0
+                )
+                if account.account_type == "PROP":
+                    rules_ids = tuple(account.rules_source_ids)
+                    rules_health = tuple(account.rules_source_health_states)
+                    rules_revisions = tuple(account.rules_source_revisions)
+                    rules_health_ids = tuple(row[0] for row in rules_health if isinstance(row, (tuple, list)) and len(row) == 2)
+                    rules_revision_ids = tuple(row[0] for row in rules_revisions if isinstance(row, (tuple, list)) and len(row) == 2)
+                    lineage_invalid = lineage_invalid or (
+                        not rules_ids
+                        or len(rules_ids) != len(set(rules_ids))
+                        or set(rules_health_ids) != set(rules_ids) or len(rules_health_ids) != len(rules_health)
+                        or set(rules_revision_ids) != set(rules_ids) or len(rules_revision_ids) != len(rules_revisions)
+                        or any(not isinstance(row, (tuple, list)) or len(row) != 2
+                               or row[1] != "RECENT_SUCCESS_REPORTED" for row in rules_health)
+                    )
+                elif account.rules_source_ids or account.rules_source_health_states or account.rules_source_revisions:
+                    lineage_invalid = True
+                try:
+                    account_eval_time = self._parse_utc(
+                        account.evaluation_time_utc, "account_evaluation_time_utc"
+                    )
+                    recorded_time = self._parse_utc(
+                        recorded_at_utc, "account_recorded_at_utc"
+                    )
+                    snapshot_time = self._parse_utc(
+                        account.twin.as_of_utc if account.twin is not None else "",
+                        "account_snapshot_as_of_utc",
+                    )
+                    snapshot_age = (recorded_time - snapshot_time).total_seconds()
+                except (TypeError, ValueError):
+                    lineage_invalid = True
+                    snapshot_age = -1
+                    account_eval_time = None
+                    recorded_time = None
+                if (account_eval_time is None or recorded_time is None
+                        or account_eval_time > recorded_time
+                        or snapshot_age < 0
+                        or snapshot_age > account.max_snapshot_age_seconds):
+                    lineage_invalid = True
+                if (lineage_invalid
+                        or not isinstance(account.account_id, str)
+                        or not account.account_id.strip()
+                        or account.guard is None
+                        or account.guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}
+                        or account.guard.blockers
+                        or account.twin is None
+                        or account.twin.account_id != account.account_id
+                        or account.twin.account_survival_status != "HEALTHY"
+                        or account.permission_decision is None
+                        or account.permission_decision.order_id != item.opportunity_id
+                        or account.maximum_permitted_position_size != account.twin.maximum_permitted_position_size
+                        or account.permission_decision.status not in {
+                            PermissionStatus.APPROVED, PermissionStatus.APPROVED_WITH_LIMITS,
+                        }
+                        or account.source_validation_reasons
+                        or account.rules_source_validation_reasons
+                        or any(state != "RECENT_SUCCESS_REPORTED"
+                               for _, state in account.source_health_states)
+                        or any(state != "RECENT_SUCCESS_REPORTED"
+                               for _, state in account.rules_source_health_states)):
+                    raise IntegratedStoreError("account_guard_ready_evaluation_not_verified")
             if not isinstance(item.strategy_validation, StrategyValidationReport):
                 raise IntegratedStoreError("strategy_validation_report_required_for_persistence")
             assert_no_strategy_execution_authority(item.strategy_validation)
@@ -446,6 +617,9 @@ class MGXIntegratedStore:
                 "pre_trade_council": asdict(item.pre_trade_council),
                 "account_risk": {
                     "account_id": account.account_id,
+                    "account_type": account.account_type,
+                    "evaluation_time_utc": account.evaluation_time_utc,
+                    "max_snapshot_age_seconds": account.max_snapshot_age_seconds,
                     "source_ids": list(account.source_ids),
                     "evidence_ids": list(account.evidence_ids),
                     "dataset_hash": account.dataset_hash,
@@ -486,10 +660,232 @@ class MGXIntegratedStore:
         return event
 
 
+    def _validate_account_source_lineage_at(self, account, *, valid_at_utc):
+        """Require the exact account/rules source revisions to remain healthy at finalization."""
+        try:
+            valid_time = self._parse_utc(valid_at_utc, "account_lineage_valid_at_utc")
+            _, current_health, current_revisions = self.gfimac_snapshot_details(
+                as_of_utc=valid_time.isoformat().replace("+00:00", "Z")
+            )
+        except (SourceHealthError, TypeError, ValueError) as exc:
+            raise IntegratedStoreError("account_guard_source_snapshot_unavailable") from exc
+
+        groups = (
+            ("account", account.get("source_ids"), account.get("source_revisions"),
+             account.get("source_health_states")),
+            ("rules", account.get("rules_source_ids", []),
+             account.get("rules_source_revisions", []),
+             account.get("rules_source_health_states", [])),
+        )
+        for label, source_ids, revisions, health_states in groups:
+            if not source_ids and label == "rules":
+                if revisions or health_states:
+                    raise IntegratedStoreError("account_guard_rules_source_lineage_invalid")
+                continue
+            if (not isinstance(source_ids, list) or not source_ids
+                    or not isinstance(revisions, list)
+                    or not isinstance(health_states, list)):
+                raise IntegratedStoreError(f"account_guard_{label}_source_lineage_invalid")
+            revision_map = {
+                row[0]: row[1] for row in revisions
+                if isinstance(row, list) and len(row) == 2
+            }
+            health_map = {
+                row[0]: row[1] for row in health_states
+                if isinstance(row, list) and len(row) == 2
+            }
+            if (len(revision_map) != len(revisions)
+                    or len(health_map) != len(health_states)
+                    or set(source_ids) != set(revision_map)
+                    or set(source_ids) != set(health_map)):
+                raise IntegratedStoreError(f"account_guard_{label}_source_lineage_invalid")
+            for source_id in source_ids:
+                if current_revisions.get(source_id) != revision_map[source_id]:
+                    raise IntegratedStoreError(
+                        f"account_guard_{label}_source_revision_changed"
+                    )
+                if (health_map[source_id] != "RECENT_SUCCESS_REPORTED"
+                        or current_health.get(source_id) != "RECENT_SUCCESS_REPORTED"):
+                    raise IntegratedStoreError(
+                        f"account_guard_{label}_source_health_not_current"
+                    )
+
+    def _resolve_account_guard_reference(
+        self, account_guard_event_id, opportunity_id, opportunity_manifest=None,
+        expected_recorded_at_utc=None, valid_at_utc=None,
+    ):
+        """Resolve a prior persisted Account Survival pass for one exact opportunity."""
+        from mgx.account_survival import PermissionStatus
+        import re
+
+        if not isinstance(account_guard_event_id, str) or not account_guard_event_id.strip():
+            raise IntegratedStoreError("account_guard_event_id_required")
+        if not isinstance(opportunity_id, str) or not opportunity_id.strip():
+            raise IntegratedStoreError("account_guard_opportunity_id_required")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        try:
+            event = self.phase3.get_event(account_guard_event_id)
+        except Phase3StoreError as exc:
+            raise IntegratedStoreError("account_guard_event_lookup_failed") from exc
+        if event is None:
+            raise IntegratedStoreError("account_guard_event_not_found")
+        payload = event.payload
+        if (event.event_type != "account_guard_decision"
+                or event.event_id != account_guard_event_id
+                or event.subject_id != account_guard_event_id
+                or payload.get("schema_version") != "MGX_ACCOUNT_RESEARCH_GATE_V1"
+                or payload.get("human_approval_required") is not True
+                or payload.get("execution_allowed") is not False):
+            raise IntegratedStoreError("account_guard_event_invalid")
+        if expected_recorded_at_utc is not None:
+            try:
+                expected_time = self._parse_utc(expected_recorded_at_utc, "expected_account_guard_time")
+                actual_time = self._parse_utc(event.recorded_at_utc, "account_guard_recorded_at_utc")
+            except (TypeError, ValueError) as exc:
+                raise IntegratedStoreError("account_guard_timestamp_invalid") from exc
+            if actual_time != expected_time:
+                raise IntegratedStoreError("account_guard_proof_not_fresh_for_ranking_cutoff")
+        evaluations = payload.get("evaluations")
+        if not isinstance(evaluations, list):
+            raise IntegratedStoreError("account_guard_evaluations_invalid")
+        matches = [
+            row for row in evaluations
+            if isinstance(row, dict) and row.get("opportunity_id") == opportunity_id
+        ]
+        if len(matches) != 1:
+            raise IntegratedStoreError("account_guard_opportunity_reference_mismatch")
+        row = matches[0]
+        account = row.get("account_risk")
+        guard = account.get("guard") if isinstance(account, dict) else None
+        twin = account.get("twin") if isinstance(account, dict) else None
+        permission = account.get("permission_decision") if isinstance(account, dict) else None
+        try:
+            account_eval_time = self._parse_utc(
+                account.get("evaluation_time_utc") if isinstance(account, dict) else None,
+                "account_guard_evaluation_time",
+            )
+            account_recorded_time = self._parse_utc(
+                event.recorded_at_utc, "account_guard_recorded_at_utc",
+            )
+            snapshot_time = self._parse_utc(
+                twin.get("as_of_utc") if isinstance(twin, dict) else None,
+                "account_guard_snapshot_time",
+            )
+            account_snapshot_age = (account_recorded_time - snapshot_time).total_seconds()
+        except (TypeError, ValueError) as exc:
+            raise IntegratedStoreError("account_guard_timestamp_invalid") from exc
+        if valid_at_utc is not None:
+            try:
+                valid_time = self._parse_utc(valid_at_utc, "account_guard_valid_at_utc")
+                validity_age = (valid_time - snapshot_time).total_seconds()
+            except (TypeError, ValueError) as exc:
+                raise IntegratedStoreError("account_guard_timestamp_invalid") from exc
+            if valid_time < account_recorded_time:
+                raise IntegratedStoreError("account_guard_finalization_precedes_decision")
+            if (validity_age < 0
+                    or not isinstance(account, dict)
+                    or isinstance(account.get("max_snapshot_age_seconds"), bool)
+                    or not isinstance(account.get("max_snapshot_age_seconds"), int)
+                    or validity_age > account.get("max_snapshot_age_seconds")):
+                raise IntegratedStoreError("account_guard_proof_expired_before_finalization")
+            if not isinstance(account, dict):
+                raise IntegratedStoreError("account_guard_source_lineage_invalid")
+            self._validate_account_source_lineage_at(
+                account, valid_at_utc=valid_time.isoformat().replace("+00:00", "Z")
+            )
+        if (row.get("research_disposition") != "READY_FOR_HUMAN_REVIEW"
+                or row.get("human_approval_required") is not True
+                or row.get("execution_allowed") is not False
+                or not isinstance(guard, dict)
+                or guard.get("compliance_status") not in {"PASS", "PASS_VERIFIED_RULESET"}
+                or guard.get("blockers") not in ([], ())
+                or not isinstance(twin, dict)
+                or twin.get("account_survival_status") != "HEALTHY"
+                or not isinstance(account.get("account_id"), str)
+                or not account.get("account_id")
+                or twin.get("account_id") != account.get("account_id")
+                or not isinstance(permission, dict)
+                or permission.get("order_id") != opportunity_id
+                or account.get("maximum_permitted_position_size") != twin.get("maximum_permitted_position_size")
+                or permission.get("status") not in {
+                    PermissionStatus.APPROVED.value,
+                    PermissionStatus.APPROVED_WITH_LIMITS.value,
+                }
+                or account.get("source_validation_reasons")
+                or account.get("rules_source_validation_reasons")
+                or account.get("account_type") not in {"REAL", "PROP"}
+                or not isinstance(account.get("source_ids"), list) or not account.get("source_ids")
+                or not isinstance(account.get("evidence_ids"), list) or not account.get("evidence_ids")
+                or len(account.get("source_ids", [])) != len(set(account.get("source_ids", [])))
+                or len(account.get("evidence_ids", [])) != len(set(account.get("evidence_ids", [])))
+                or not isinstance(account.get("dataset_hash"), str)
+                or not re.fullmatch(r"[0-9a-fA-F]{64}", account.get("dataset_hash", ""))
+                or not isinstance(account.get("source_health_states"), list)
+                or {row[0] for row in account.get("source_health_states", [])
+                    if isinstance(row, list) and len(row) == 2} != set(account.get("source_ids", []))
+                or len(account.get("source_health_states", [])) != len(account.get("source_ids", []))
+                or not isinstance(account.get("source_revisions"), list)
+                or {row[0] for row in account.get("source_revisions", [])
+                    if isinstance(row, list) and len(row) == 2} != set(account.get("source_ids", []))
+                or len(account.get("source_revisions", [])) != len(account.get("source_ids", []))
+                or any(not isinstance(row, list) or len(row) != 2
+                       or row[1] != "RECENT_SUCCESS_REPORTED"
+                       for row in account.get("source_health_states", []))
+                or (account.get("account_type") == "PROP" and (
+                    not isinstance(account.get("rules_source_ids"), list)
+                    or not account.get("rules_source_ids")
+                    or {row[0] for row in account.get("rules_source_health_states", [])
+                        if isinstance(row, list) and len(row) == 2} != set(account.get("rules_source_ids", []))
+                    or {row[0] for row in account.get("rules_source_revisions", [])
+                        if isinstance(row, list) and len(row) == 2} != set(account.get("rules_source_ids", []))
+                    or len(account.get("rules_source_health_states", [])) != len(account.get("rules_source_ids", []))
+                    or len(account.get("rules_source_revisions", [])) != len(account.get("rules_source_ids", []))
+                    or any(not isinstance(row, list) or len(row) != 2
+                           or row[1] != "RECENT_SUCCESS_REPORTED"
+                           for row in account.get("rules_source_health_states", []))
+                ))
+                or (account.get("account_type") == "REAL" and (
+                    account.get("rules_source_ids") or account.get("rules_source_health_states")
+                    or account.get("rules_source_revisions")
+                ))
+                or account_eval_time > account_recorded_time
+                or isinstance(account.get("max_snapshot_age_seconds"), bool)
+                or not isinstance(account.get("max_snapshot_age_seconds"), int)
+                or account.get("max_snapshot_age_seconds") < 0
+                or account_snapshot_age < 0
+                or account_snapshot_age > account.get("max_snapshot_age_seconds")):
+            raise IntegratedStoreError("account_guard_pass_not_verified_for_opportunity")
+        if opportunity_manifest is not None:
+            strategy = row.get("strategy_validation")
+            council = row.get("pre_trade_council")
+            proposal = council.get("proposal") if isinstance(council, dict) else None
+            if (not isinstance(strategy, dict)
+                    or not isinstance(proposal, dict)
+                    or strategy.get("disposition") != "PASS_FOR_HUMAN_REVIEW"
+                    or strategy.get("strategy_id") != opportunity_manifest.get("strategy_id")
+                    or strategy.get("instrument_id") != opportunity_manifest.get("instrument_id")
+                    or strategy.get("as_of_utc") != opportunity_manifest.get("as_of_utc")
+                    or proposal.get("proposal_id") != opportunity_id
+                    or proposal.get("instrument_id") != opportunity_manifest.get("instrument_id")
+                    or proposal.get("side") != opportunity_manifest.get("direction")
+                    or proposal.get("timeframe") != opportunity_manifest.get("entry_timeframe")
+                    or proposal.get("as_of_utc") != opportunity_manifest.get("as_of_utc")
+                    or council.get("result", {}).get("status") != "READY_FOR_HUMAN_REVIEW"):
+                raise IntegratedStoreError("account_guard_opportunity_identity_mismatch")
+        return {
+            "event_id": event.event_id,
+            "event_type": event.event_type,
+            "sequence": event.sequence,
+            "event_hash": event.event_hash,
+        }
+
+
     def rank_and_persist_research_opportunities(
         self, opportunities, *, contexts_by_opportunity, now_utc: str,
         trigger_confirmations, actor_ref: str, event_id: str,
-        idempotency_key: str, **rank_options,
+        idempotency_key: str, account_guard_event_id: str | None = None,
+        **rank_options,
     ) -> PersistedResearchRankingResult:
         """Rank from store-owned source health and append one replayable audit event.
 
@@ -579,6 +975,16 @@ class MGXIntegratedStore:
         if report.human_review_required is not True or report.execution_allowed is not False:
             raise IntegratedStoreError("research_ranking_execution_authority_invalid")
 
+        account_guard_references = {}
+        if account_guard_event_id is not None:
+            for opportunity in rows:
+                account_guard_references[opportunity.opportunity_id] = (
+                    self._resolve_account_guard_reference(
+                        account_guard_event_id, opportunity.opportunity_id,
+                        asdict(opportunity), expected_recorded_at_utc=now_utc,
+                        valid_at_utc=now_utc,
+                    )
+                )
         source_revisions = tuple(
             (source_id, revisions[source_id])
             for source_id in sorted(used_source_ids)
@@ -596,6 +1002,7 @@ class MGXIntegratedStore:
             "context_count": len(contexts_by_opportunity),
             "source_revisions": [list(row) for row in source_revisions],
             "source_health_states": [list(row) for row in source_health_states],
+            "account_guard_references": account_guard_references,
             "evidence_ids": sorted({
                 evidence.evidence_id
                 for opportunity in rows
@@ -773,7 +1180,99 @@ class MGXIntegratedStore:
         )
         return batches
 
-    def _resolve_research_ranking_reference(self, ranking_event_id, evaluation_rows):
+    def _resolve_technical_research_reference(self, technical_event_id, evaluation_rows):
+        """Validate the exact persisted technical assembly linked to one gate decision."""
+        import re
+
+        if not isinstance(technical_event_id, str) or not technical_event_id.strip():
+            raise IntegratedStoreError("technical_research_event_id_required")
+        if not self.phase3.verify():
+            raise IntegratedStoreError("phase3_journal_integrity_failed")
+        try:
+            event = self.phase3.get_event(technical_event_id)
+        except Phase3StoreError as exc:
+            raise IntegratedStoreError("technical_research_event_lookup_failed") from exc
+        if event is None:
+            raise IntegratedStoreError("technical_research_event_not_found")
+        payload = event.payload
+        opportunity_id = payload.get("opportunity_id")
+        hypothesis = payload.get("hypothesis")
+        snapshot_ids = payload.get("snapshot_record_ids")
+        supporting_ids = payload.get("supporting_record_ids")
+        counter_ids = payload.get("counter_evidence_record_ids")
+        evidence_hash = payload.get("gfimac_evidence_hash")
+        if (event.event_type != "analysis_run"
+                or event.event_id != technical_event_id
+                or event.subject_id != opportunity_id
+                or payload.get("schema_version") != "mgx.technical_research_assembly.v1"
+                or payload.get("human_review_required") is not True
+                or payload.get("execution_allowed") is not False
+                or not isinstance(opportunity_id, str) or not opportunity_id.strip()
+                or not isinstance(hypothesis, dict)
+                or hypothesis.get("hypothesis_id") != opportunity_id
+                or not isinstance(hypothesis.get("instrument_id"), str)
+                or not hypothesis.get("instrument_id").strip()
+                or not isinstance(snapshot_ids, list) or not snapshot_ids
+                or any(not isinstance(value, str) or not value.strip() for value in snapshot_ids)
+                or len(snapshot_ids) != len(set(snapshot_ids))
+                or not isinstance(supporting_ids, list) or not supporting_ids
+                or any(not isinstance(value, str) or not value.strip() for value in supporting_ids)
+                or len(supporting_ids) != len(set(supporting_ids))
+                or not isinstance(counter_ids, list)
+                or any(not isinstance(value, str) or not value.strip() for value in counter_ids)
+                or len(counter_ids) != len(set(counter_ids))
+                or set(supporting_ids).intersection(counter_ids)
+                or set(supporting_ids).union(counter_ids).difference(snapshot_ids)
+                or not isinstance(evidence_hash, str)
+                or not re.fullmatch(r"[0-9a-fA-F]{64}", evidence_hash)):
+            raise IntegratedStoreError("technical_research_event_invalid")
+        if not isinstance(evaluation_rows, list) or len(evaluation_rows) != 1:
+            raise IntegratedStoreError("technical_research_reference_requires_single_evaluation")
+        row = evaluation_rows[0]
+        if not isinstance(row, dict) or row.get("opportunity_id") != opportunity_id:
+            raise IntegratedStoreError("technical_research_opportunity_reference_mismatch")
+        account = row.get("account_risk")
+        if not isinstance(account, dict):
+            raise IntegratedStoreError("technical_research_account_risk_reference_missing")
+        council = row.get("pre_trade_council")
+        if council is not None and (
+            council.get("proposal_id") != opportunity_id
+            or council.get("instrument_id") != hypothesis.get("instrument_id")
+            or council.get("side") != hypothesis.get("direction")
+            or council.get("timeframe") != hypothesis.get("timeframe")
+            or council.get("as_of_utc") != payload.get("recorded_snapshot_as_of_utc")
+            or council.get("dataset_hash") != evidence_hash
+        ):
+            raise IntegratedStoreError("technical_research_council_reference_mismatch")
+        strategy = row.get("strategy_validation")
+        if strategy is not None and (
+            strategy.get("instrument_id") != hypothesis.get("instrument_id")
+            or strategy.get("as_of_utc") != payload.get("recorded_snapshot_as_of_utc")
+        ):
+            raise IntegratedStoreError("technical_research_strategy_reference_mismatch")
+        if row.get("research_disposition") == "READY_FOR_HUMAN_REVIEW":
+            if (account.get("guard") is None
+                    or account["guard"].get("compliance_status") not in {"PASS", "PASS_VERIFIED_RULESET"}
+                    or account["guard"].get("blockers")
+                    or account.get("permission_decision") is None
+                    or account["permission_decision"].get("status") not in {"APPROVED", "APPROVED_WITH_LIMITS"}):
+                raise IntegratedStoreError("technical_research_ready_without_account_survival_pass")
+        return {
+            "event_id": event.event_id,
+            "event_type": event.event_type,
+            "sequence": event.sequence,
+            "event_hash": event.event_hash,
+            "opportunity_id": opportunity_id,
+            "hypothesis_id": hypothesis["hypothesis_id"],
+            "instrument_id": hypothesis["instrument_id"],
+            "snapshot_as_of_utc": payload.get("recorded_snapshot_as_of_utc"),
+            "snapshot_record_ids": snapshot_ids,
+            "gfimac_evidence_hash": evidence_hash,
+        }
+
+    def _resolve_research_ranking_reference(
+        self, ranking_event_id, evaluation_rows, *, finalized_at_utc=None,
+    ):
         """Validate an immutable analysis_run reference and exact opportunity identity."""
         if not isinstance(ranking_event_id, str) or not ranking_event_id.strip():
             raise IntegratedStoreError("research_ranking_event_id_required")
@@ -813,6 +1312,67 @@ class MGXIntegratedStore:
             opportunity = by_id.get(row.get("opportunity_id"))
             if opportunity is None:
                 raise IntegratedStoreError("research_ranking_opportunity_reference_mismatch")
+            if row.get("research_disposition") == "READY_FOR_HUMAN_REVIEW":
+                ranking_report = payload.get("report")
+                scan_report = ranking_report.get("scan") if isinstance(ranking_report, dict) else None
+                best_opportunities = (
+                    scan_report.get("best_opportunities")
+                    if isinstance(scan_report, dict) else None
+                )
+                if not isinstance(best_opportunities, list):
+                    raise IntegratedStoreError("research_ranking_result_manifest_invalid")
+                ranked_candidates = [
+                    candidate for candidate in best_opportunities
+                    if isinstance(candidate, dict)
+                    and candidate.get("opportunity_id") == row.get("opportunity_id")
+                    and candidate.get("disposition") == "CANDIDATE_FOR_HUMAN_REVIEW"
+                ]
+                if len(ranked_candidates) != 1:
+                    raise IntegratedStoreError(
+                        "ready_research_opportunity_not_ranked_for_human_review"
+                    )
+                guard_refs = payload.get("account_guard_references")
+                guard_ref = (
+                    guard_refs.get(row.get("opportunity_id"))
+                    if isinstance(guard_refs, dict) else None
+                )
+                if not isinstance(guard_ref, dict):
+                    raise IntegratedStoreError(
+                        "ready_research_account_guard_reference_required"
+                    )
+                expected_guard_ref = self._resolve_account_guard_reference(
+                    guard_ref.get("event_id"), row.get("opportunity_id"), opportunity,
+                    expected_recorded_at_utc=payload.get("as_of_utc"),
+                    valid_at_utc=finalized_at_utc or payload.get("as_of_utc"),
+                )
+                if guard_ref != expected_guard_ref:
+                    raise IntegratedStoreError(
+                        "ready_research_account_guard_reference_integrity_mismatch"
+                    )
+                guard_event = self.phase3.get_event(guard_ref.get("event_id"))
+                guard_rows = (
+                    [item for item in guard_event.payload.get("evaluations", [])
+                     if isinstance(item, dict)
+                     and item.get("opportunity_id") == row.get("opportunity_id")]
+                    if guard_event is not None else []
+                )
+                guard_account = (
+                    guard_rows[0].get("account_risk")
+                    if len(guard_rows) == 1 else None
+                )
+                final_account = row.get("account_risk")
+                if (not isinstance(guard_account, dict)
+                        or not isinstance(final_account, dict)
+                        or not isinstance(guard_account.get("account_id"), str)
+                        or not guard_account.get("account_id")
+                        or guard_account.get("account_id") != final_account.get("account_id")):
+                    raise IntegratedStoreError(
+                        "research_account_guard_identity_mismatch"
+                    )
+                if expected_guard_ref["sequence"] >= event.sequence:
+                    raise IntegratedStoreError(
+                        "research_account_guard_reference_not_prior_to_ranking"
+                    )
             strategy = row.get("strategy_validation")
             if strategy is not None:
                 if (not isinstance(strategy, dict)
@@ -865,6 +1425,7 @@ class MGXIntegratedStore:
                 expected = self._resolve_research_ranking_reference(
                     ranking_reference.get("event_id"),
                     decision.payload.get("evaluations", []),
+                    finalized_at_utc=decision.recorded_at_utc,
                 )
                 if expected["sequence"] >= decision.sequence:
                     raise IntegratedStoreError("research_ranking_reference_not_prior_to_decision")
