@@ -588,6 +588,58 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("GlobalVariableSet(peakKey,equity)", ensure)
 
 
+    def test_v2_snapshot_persists_separate_lifetime_drawdown_lock(self):
+        start = EA.index("bool WriteRiskSnapshotUnlocked()")
+        end = EA.index("bool LoadOrMigrateRiskSnapshot()", start)
+        writer = EA[start:end]
+        for token in (
+            "MGX_RISK_STATE_V2",
+            "GlobalVariableCheck(drawdownLockKey)",
+            "IsValidDailyLockValue(savedDrawdownLockValue)",
+            "savedDrawdownLock ? \"1\" : \"0\"",
+        ):
+            self.assertIn(token, writer)
+
+    def test_v1_active_lock_migrates_conservatively_to_lifetime_drawdown_lock(self):
+        start = EA.index("bool ReadRiskSnapshotUnlocked(")
+        end = EA.index("bool WriteRiskSnapshotUnlocked()", start)
+        reader = EA[start:end]
+        self.assertIn('version=="MGX_RISK_STATE_V1"', reader)
+        self.assertIn('version=="MGX_RISK_STATE_V2"', reader)
+        self.assertIn("savedDrawdownLock=savedDailyLock", reader)
+        self.assertIn("legacyFormat", reader)
+
+    def test_lifetime_drawdown_lock_is_latched_and_never_cleared_on_daily_rollover(self):
+        refresh_start = EA.index("void RefreshRiskState()")
+        refresh_end = EA.index("bool IsNewBar()", refresh_start)
+        refresh = EA[refresh_start:refresh_end]
+        self.assertIn("GlobalVariableSetOnCondition(drawdownLockKey,1.0,0.0)", refresh)
+        self.assertIn("permanent lock persisted", refresh)
+        rollover_start = EA.index("bool EnsureDailyState(")
+        rollover_end = EA.index("bool SaveRiskState()", rollover_start)
+        rollover = EA[rollover_start:rollover_end]
+        self.assertNotIn("GlobalVariableSet(drawdownLockKey,0.0)", rollover)
+
+    def test_lifetime_drawdown_lock_blocks_every_new_entry_path(self):
+        tick_start = EA.index("void OnTick()")
+        tick_end = EA.index("void OnTradeTransaction(", tick_start)
+        tick = EA[tick_start:tick_end]
+        send_start = EA.index("bool PlaceEntryUnderLock(")
+        send_end = EA.index("bool PlaceEntry(", send_start)
+        send = EA[send_start:send_end]
+        entry_start = EA.index("bool PlaceEntry(")
+        entry_end = EA.index("void ManagePositions()", entry_start)
+        entry = EA[entry_start:entry_end]
+        self.assertIn("equityDrawdownLock", tick)
+        self.assertIn("finalDrawdownClear", send)
+        self.assertIn("GlobalVariableGet(drawdownLockKey)<0.5", entry)
+
+    def test_missing_drawdown_lock_cache_forces_durable_reload(self):
+        start = EA.index("void RefreshRiskState()")
+        end = EA.index("bool IsNewBar()", start)
+        refresh = EA[start:end]
+        self.assertIn("GlobalVariableCheck(drawdownLockKey)", refresh[:refresh.index("if(!durableStateLoaded")])
+
     def test_oninit_rejects_netting_and_exchange_account_modes(self):
         start = EA.index("int OnInit()")
         end = EA.index("void OnDeinit(", start)
@@ -596,6 +648,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", init)
         self.assertIn("return(INIT_FAILED)", init)
         self.assertIn("netting/exchange modes are blocked", init)
+
 
 if __name__ == "__main__":
     unittest.main()
