@@ -57,8 +57,8 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("requires_exactly_one_sha256", result.stderr)
 
     def test_debug_job_is_read_only_and_release_job_is_environment_gated(self):
-        self.assertIn("debug-apk:\\n    permissions:\\n      contents: read", WORKFLOW)
-        self.assertIn("signed-release:\\n    permissions:\\n      contents: write", WORKFLOW)
+        self.assertIn("debug-apk:\n    permissions:\n      contents: read", WORKFLOW)
+        self.assertIn("signed-release:\n    permissions:\n      contents: write", WORKFLOW)
         self.assertIn("name: mgx-production-release", WORKFLOW)
         self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", WORKFLOW)
 
