@@ -103,13 +103,13 @@ bool durableLockCache=false;
 string RiskStateFileName()
   {
    return("MGX_RiskState_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
-          (string)InpMagicNumber+".csv");
+          (string)InpMagicNumber+"_"+RiskScopeHash()+".csv");
   }
 //+------------------------------------------------------------------+
 string RiskStateLockName()
   {
    return("MGX_RiskState_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
-          (string)InpMagicNumber+".lock");
+          (string)InpMagicNumber+"_"+RiskScopeHash()+".lock");
   }
 //+------------------------------------------------------------------+
 ulong RiskStateChecksum(const string payload)
@@ -135,27 +135,27 @@ bool ReadRiskSnapshotUnlocked(int &savedDay,double &savedDayEquity,
       return(false);
      }
    string fields[];
-   ArrayResize(fields,8);
-   for(int i=0;i<8;i++)
+   ArrayResize(fields,9);
+   for(int i=0;i<9;i++)
       fields[i]=FileReadString(handle);
    bool exactRecord=FileIsEnding(handle);
    FileClose(handle);
    if(!exactRecord || fields[0]!="MGX_RISK_STATE_V1" ||
       fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN) ||
-      fields[2]!=(string)InpMagicNumber)
+      fields[2]!=(string)InpMagicNumber || fields[3]!=RiskScopeHash())
       return(false);
    string payload=fields[0]+"|"+fields[1]+"|"+fields[2]+"|"+fields[3]+"|"+
-                  fields[4]+"|"+fields[5]+"|"+fields[6];
-   if(StringToInteger(fields[7])!=(long)RiskStateChecksum(payload))
+                  fields[4]+"|"+fields[5]+"|"+fields[6]+"|"+fields[7];
+   if(StringToInteger(fields[8])!=(long)RiskStateChecksum(payload))
       return(false);
-   savedDay=(int)StringToInteger(fields[3]);
-   savedDayEquity=StringToDouble(fields[4]);
-   savedPeak=StringToDouble(fields[5]);
-   savedDailyLock=(fields[6]=="1");
+   savedDay=(int)StringToInteger(fields[4]);
+   savedDayEquity=StringToDouble(fields[5]);
+   savedPeak=StringToDouble(fields[6]);
+   savedDailyLock=(fields[7]=="1");
    if(savedDay<20000101 || savedDay>29991231 ||
       !MathIsValidNumber(savedDayEquity) || savedDayEquity<=0.0 ||
       !MathIsValidNumber(savedPeak) || savedPeak<=0.0 ||
-      (fields[6]!="0" && fields[6]!="1"))
+      (fields[7]!="0" && fields[7]!="1"))
       return(false);
    return(true);
   }
@@ -177,7 +177,7 @@ bool WriteRiskSnapshotUnlocked()
       return(false);
 
    string payload="MGX_RISK_STATE_V1|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
-                  "|"+(string)InpMagicNumber+"|"+(string)savedDay+
+                  "|"+(string)InpMagicNumber+"|"+RiskScopeHash()+"|"+(string)savedDay+
                   "|"+DoubleToString(savedDayEquity,8)+"|"+
                   DoubleToString(savedPeak,8)+"|"+(savedDailyLock ? "1" : "0");
    string tempName=RiskStateFileName()+".tmp";
@@ -187,7 +187,7 @@ bool WriteRiskSnapshotUnlocked()
       return(false);
    uint written=FileWrite(handle,"MGX_RISK_STATE_V1",
                           (string)AccountInfoInteger(ACCOUNT_LOGIN),
-                          (string)InpMagicNumber,(string)savedDay,
+                          (string)InpMagicNumber,RiskScopeHash(),(string)savedDay,
                           DoubleToString(savedDayEquity,8),
                           DoubleToString(savedPeak,8),
                           savedDailyLock ? "1" : "0",
@@ -225,17 +225,7 @@ bool LoadOrMigrateRiskSnapshot()
    if(exists)
       ok=ReadRiskSnapshotUnlocked(savedDay,savedDayEquity,savedPeak,savedDailyLock);
    else
-     {
-      // One-time migration is permitted only when the complete legacy state exists.
-      // Missing DAY/PEAK after long inactivity is never treated as first bootstrap.
-      bool legacyComplete=GlobalVariableCheck(StateKey("DAY")) &&
-                          GlobalVariableCheck(StateKey("DAY_EQ")) &&
-                          GlobalVariableCheck(StateKey("PEAK_EQ")) &&
-                          GlobalVariableCheck(dailyLockKey);
-      if(legacyComplete)
-         ok=WriteRiskSnapshotUnlocked() &&
-            ReadRiskSnapshotUnlocked(savedDay,savedDayEquity,savedPeak,savedDailyLock);
-     }
+      ok=false; // Never import unscoped legacy globals into a broker-specific account state.
    if(ok)
      {
       // Merge concurrent chart state before restoring the snapshot. Never let a
@@ -349,16 +339,24 @@ bool PersistRiskSnapshot()
   }
 
 //+------------------------------------------------------------------+
+string RiskScopeHash()
+  {
+   string identity=(string)AccountInfoInteger(ACCOUNT_LOGIN)+"|"+
+                   (string)InpMagicNumber+"|"+AccountInfoString(ACCOUNT_SERVER);
+   ulong hash=2166136261;
+   for(int i=0;i<StringLen(identity);i++)
+      hash=(hash*16777619+(ulong)StringGetCharacter(identity,i))%4294967291;
+   return((string)hash);
+  }
+//+------------------------------------------------------------------+
 string SymbolStateKey(string suffix)
   {
-   return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+
-          "_"+_Symbol+"_"+EnumToString(InpSignalTimeframe)+"_"+suffix);
+   return(gvPrefix+RiskScopeHash()+"_"+_Symbol+"_"+EnumToString(InpSignalTimeframe)+"_"+suffix);
   }
 //+------------------------------------------------------------------+
 string PositionRiskKey(ulong identifier)
   {
-   return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+
-          "_R_"+(string)identifier);
+   return(gvPrefix+RiskScopeHash()+"_R_"+(string)identifier);
   }
 //+------------------------------------------------------------------+
 void AuditEvent(string eventName,string details)
@@ -440,7 +438,7 @@ int DayKey(datetime value)
 //+------------------------------------------------------------------+
 string StateKey(string suffix)
   {
-   return(gvPrefix+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+(string)InpMagicNumber+"_"+suffix);
+   return(gvPrefix+RiskScopeHash()+"_"+suffix);
   }
 //+------------------------------------------------------------------+
 bool UpdateSharedMaximum(const string key,const double value)
@@ -565,7 +563,7 @@ void LoadRiskState()
    if(!GlobalVariableCheck(pauseKey) && GlobalVariableSet(pauseKey,1.0)==0)
       stateHealthy=false; // fail-safe: all charts start paused
 
-   if(!LoadOrMigrateRiskSnapshot())
+   if(StringLen(AccountInfoString(ACCOUNT_SERVER))==0 || !LoadOrMigrateRiskSnapshot())
      {
       dailyStateHealthy=false;
       AuditEvent("DURABLE_RISK_STATE_UNAVAILABLE",
