@@ -133,6 +133,19 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("AggregateOpenRiskAllowed(MathMax(0.0,-projectedProfit))", EA)
         self.assertIn("if(stopPrice<=0.0)", EA)
 
+    def test_aggregate_risk_is_account_wide_for_matching_magic_across_symbols(self):
+        start = EA.index("bool AggregateOpenRiskAllowed(double additionalRiskCash)")
+        end = EA.index("bool FreeMarginAllowed(", start)
+        aggregate = EA[start:end]
+        self.assertIn("PositionsTotal()", aggregate)
+        self.assertIn('PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber', aggregate)
+        self.assertIn('string symbol=PositionGetString(POSITION_SYMBOL)', aggregate)
+        self.assertNotIn('PositionGetString(POSITION_SYMBOL)!=_Symbol', aggregate)
+        self.assertIn("if(stopPrice<=0.0)", aggregate)
+        count_start = EA.index("int CountAccountPositions()")
+        count_end = EA.index("int CountTodayEntries()", count_start)
+        self.assertNotIn('PositionGetString(POSITION_SYMBOL)!=_Symbol', EA[count_start:count_end])
+
     def test_initial_risk_is_bound_to_exact_deal_position_identifier(self):
         self.assertIn("DEAL_POSITION_ID", EA)
         self.assertIn("StoreInitialRiskForDeal(trade.ResultDeal())", EA)
