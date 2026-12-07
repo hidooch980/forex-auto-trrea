@@ -130,3 +130,11 @@ The current work closes several source and CI configuration weaknesses but does 
 - Risk snapshot identity now includes account currency in addition to account login, Magic Number and broker server.
 - The EA and one-time initializer use the identical scope-hash algorithm; a regression test checks both implementations remain byte-for-byte identical.
 - This intentionally changes the risk-state filename scope. Any pre-existing snapshot created under the older identity will not be silently adopted; it must be reviewed and reinitialized through the explicit, confirmed initializer using a verified historical peak.
+
+
+## Signed APK identity verification (PR #86)
+
+- Release workflow now requires the protected environment variable `MGX_RELEASE_CERT_SHA256` containing the expected 64-hex SHA-256 certificate fingerprint.
+- After Gradle creates the release APK, `apksigner verify --verbose --print-certs` must succeed; the extracted signer certificate fingerprint must exactly match the protected environment variable before the APK is copied into the release bundle or published.
+- The release checklist now requires this environment variable alongside the environment-only signing secrets.
+- The fingerprint is not yet configured or verified in GitHub Environment settings; signed release remains blocked until that configuration is completed.
