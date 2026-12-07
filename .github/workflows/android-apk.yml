@@ -74,12 +74,13 @@ jobs:
         run: |
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/forex-ai-release.jks"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/forex-ai-release.jks" >> "$GITHUB_ENV"
-          echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Build signed release APK
         env:
           RELEASE_VERSION: ${{ github.ref_name }}
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/forex-ai-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           VERSION="${RELEASE_VERSION#v}"
           VERSION_CODE="$(git rev-list --count HEAD)"
@@ -87,6 +88,9 @@ jobs:
           mkdir -p release
           cp android/app/build/outputs/apk/release/app-release.apk release/forex-ai-release.apk
           sha256sum release/forex-ai-release.apk > release/forex-ai-release.apk.sha256
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/forex-ai-release.jks"
       - name: Publish signed APK
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
