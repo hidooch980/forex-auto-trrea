@@ -199,7 +199,7 @@ void CaptureSymbol(const string symbol,const string capture_mode)
       return;
 
    uint written=FileWrite(g_file,
-      "1","MT5_TERMINAL",symbol,
+      "2","MT5_TERMINAL",symbol,
       (string)calc_mode,(string)tick.time_msc,
       (string)serverUtcOffsetSeconds,UtcTimestamp(utcNow),
       DoubleToString(tick.bid,digits),DoubleToString(tick.ask,digits),
