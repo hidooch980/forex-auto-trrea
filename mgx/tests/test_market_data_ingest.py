@@ -83,6 +83,21 @@ class MarketDataIngestTests(unittest.TestCase):
         self.assertEqual(second.rows_seen, 1)
         self.assertEqual(self.journal.count, 3)
 
+    def test_untrusted_schema_source_and_capture_mode_are_rejected(self):
+        for overrides, expected in (
+            ({"schema_version": "2"}, "unsupported_mt5_csv_schema_version"),
+            ({"source": "USER_SUPPLIED"}, "untrusted_mt5_csv_source_label"),
+            ({"capture_mode": "TIMER"}, "unsupported_mt5_capture_mode"),
+            ({"symbol": "EUR/USD"}, "instrument_symbol_invalid"),
+            ({"calc_mode": "999"}, "calc_mode_out_of_range"),
+            ({"flags": "-1"}, "tick_flags_out_of_range"),
+        ):
+            with self.subTest(overrides=overrides):
+                self.write_rows([row(**overrides)])
+                result = ingest_mt5_csv(self.csv_path, self.journal)
+                self.assertEqual(result.rows_rejected, 1)
+                self.assertIn(expected, result.rejection_reasons)
+
     def test_bad_receive_time_is_not_journaled_as_quote(self):
         self.write_rows([row(received_utc="not-a-time")])
         result = ingest_mt5_csv(self.csv_path, self.journal)
