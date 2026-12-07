@@ -19,6 +19,12 @@ class DrawdownLockResetScriptTests(unittest.TestCase):
         self.assertIn("MGX_RESET_DRAWDOWN_LOCK_", SCRIPT)
         self.assertIn("if(!InpConfirmReset || !InpConfirmAllEAsDetached", SCRIPT)
 
+    def test_reset_requires_flat_hedging_account(self):
+        self.assertIn("ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", SCRIPT)
+        self.assertIn("ACCOUNT_CURRENCY", SCRIPT)
+        self.assertIn("if(PositionsTotal()>0 || OrdersTotal()>0)", SCRIPT)
+        self.assertIn("Close all account positions and pending orders", SCRIPT)
+
     def test_only_accepts_scoped_v2_snapshot_and_valid_checksum(self):
         self.assertIn('fields[0]!="MGX_RISK_STATE_V2"', SCRIPT)
         self.assertIn("fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN)", SCRIPT)
