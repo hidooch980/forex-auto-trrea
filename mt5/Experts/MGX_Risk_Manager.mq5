@@ -304,9 +304,15 @@ double NormalizeVolume(double volume)
       return(0.0);
    volume=MathMin(volume,maxVol);
    volume=MathFloor(volume/step+1e-8)*step;
-   int precision=2;
-   if(step<0.01) precision=3;
-   if(step<0.001) precision=4;
+   // Derive decimal precision from the broker's actual volume step.
+   // Fixed 2-4 digit rounding can create invalid lots for finer steps.
+   int precision=0;
+   double scaledStep=step;
+   while(precision<8 && MathAbs(scaledStep-MathRound(scaledStep))>1e-8)
+     {
+      scaledStep*=10.0;
+      precision++;
+     }
    volume=NormalizeDouble(volume,precision);
    if(volume<minVol)
       return(0.0);
