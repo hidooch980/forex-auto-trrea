@@ -247,4 +247,3 @@ void OnDeinit(const int reason)
      }
    Print("MGX read-only collector stopped. Reason=",reason);
   }
-}
