@@ -10,7 +10,7 @@ from mgx.phase3_runtime import Phase3Journal
 
 FIELDS = [
     "schema_version", "source", "broker_server", "symbol", "calc_mode",
-    "source_time_msc", "received_utc", "bid", "ask", "last", "volume",
+    "source_time_msc", "server_utc_offset_seconds", "received_utc", "bid", "ask", "last", "volume",
     "volume_real", "flags", "digits", "point", "tick_size", "quality",
     "capture_mode",
 ]
@@ -20,7 +20,7 @@ def row(**overrides):
     data = {
         "schema_version": "1", "source": "MT5_TERMINAL",
         "broker_server": "Demo-Server", "symbol": "EURUSD", "calc_mode": "0",
-        "source_time_msc": "1796385600000", "received_utc": "2026-12-04T12:00:00Z",
+        "source_time_msc": "1796385600000", "server_utc_offset_seconds": "0", "received_utc": "2026-12-04T12:00:00Z",
         "bid": "1.10000", "ask": "1.10010", "last": "0", "volume": "0",
         "volume_real": "0", "flags": "6", "digits": "5", "point": "0.00001",
         "tick_size": "0.00001", "quality": "VALID", "capture_mode": "ON_TICK",
@@ -62,6 +62,31 @@ class MarketDataIngestTests(unittest.TestCase):
         event = self.journal.list_events()[0]
         self.assertTrue(math.isfinite(event.payload["mid_derived"]))
         self.assertAlmostEqual(event.payload["mid_derived"] / 1e308, 1.05)
+
+    def test_broker_server_timestamp_is_normalized_to_utc_before_future_check(self):
+        # The broker clock is UTC+3. The server timestamp is 15:00 while the
+        # corresponding UTC timestamp is 12:00, matching received_utc.
+        self.write_rows([row(
+            source_time_msc="1796396400000",
+            server_utc_offset_seconds="10800",
+            received_utc="2026-12-04T12:00:00Z",
+        )])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.quotes_accepted, 1)
+        event = self.journal.list_events()[0]
+        self.assertEqual(event.payload["source_time_utc"], "2026-12-04T12:00:00Z")
+        self.assertEqual(event.payload["source_time_server_utc_offset_seconds"], 10800)
+
+    def test_broker_server_offset_out_of_range_is_rejected(self):
+        self.write_rows([row(server_utc_offset_seconds="90000")])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.rows_rejected, 1)
+        self.assertIn("server_utc_offset_out_of_range", result.rejection_reasons)
+
+    def test_forex_no_leverage_calc_mode_is_accepted(self):
+        self.write_rows([row(calc_mode="1")])
+        result = ingest_mt5_csv(self.csv_path, self.journal)
+        self.assertEqual(result.quotes_accepted, 1)
 
     def test_timer_sampled_quote_is_normalized_and_journaled(self):
         self.write_rows([row(capture_mode="POLL_LATEST")])
@@ -118,7 +143,9 @@ class MarketDataIngestTests(unittest.TestCase):
             ({"source": "USER_SUPPLIED"}, "untrusted_mt5_csv_source_label"),
             ({"capture_mode": "TIMER"}, "unsupported_mt5_capture_mode"),
             ({"symbol": "EUR/USD"}, "instrument_symbol_invalid"),
-            ({"calc_mode": "999"}, "calc_mode_out_of_range"),
+            ({"calc_mode": "2"}, "calc_mode_not_forex"),
+            ({"calc_mode": "6"}, "calc_mode_not_forex"),
+            ({"calc_mode": "999"}, "calc_mode_not_forex"),
             ({"flags": "-1"}, "tick_flags_out_of_range"),
             ({"broker_server": "=HYPERLINK(\"https://example.invalid\")"}, "broker_server_identity_invalid"),
             ({"broker_server": "Demo-Server\\nInjected"}, "broker_server_identity_invalid"),
