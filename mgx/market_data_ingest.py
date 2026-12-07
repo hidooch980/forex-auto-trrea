@@ -83,6 +83,14 @@ def ingest_mt5_csv(
         reader = csv.DictReader(stream)
         if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
             raise ValueError("mt5_csv_header_missing_required_fields")
+        # Reject duplicate or unknown columns before reading any values. This
+        # prevents injected account/identity fields from entering quarantine
+        # records and avoids ambiguous DictReader key overwrites.
+        allowed = required | {"broker_server"}
+        if len(reader.fieldnames) != len(set(reader.fieldnames)):
+            raise ValueError("mt5_csv_header_duplicate_fields")
+        if not set(reader.fieldnames).issubset(allowed):
+            raise ValueError("mt5_csv_header_contains_unsupported_fields")
         for row in reader:
             if data_index < after_line:
                 data_index += 1
@@ -183,7 +191,9 @@ def ingest_mt5_csv(
                     "broker_server": clean.get("broker_server", ""),
                     "symbol": clean.get("symbol", ""),
                     "reason": reason,
-                    "raw_row": clean,
+                    # Never persist raw input values from rejected rows.
+                    # The digest supports deduplication without retaining
+                    # untrusted or potentially sensitive source fields.
                     "raw_row_hash": row_hash,
                 }
                 event_type = "market_data_rejected"
