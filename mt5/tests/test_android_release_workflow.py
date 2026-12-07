@@ -8,6 +8,11 @@ WORKFLOW = (ROOT / ".github" / "workflows" / "android-apk.yml").read_text(encodi
 
 
 class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
+    def test_gradle_dependency_verification_metadata_is_generated_for_review(self):
+        self.assertIn("--write-verification-metadata sha256", WORKFLOW)
+        self.assertIn("android/gradle/verification-metadata.xml", WORKFLOW)
+        self.assertIn("MGX-Gradle-Verification-Metadata-Candidate", WORKFLOW)
+
     def test_debug_job_is_read_only_and_release_job_is_environment_gated(self):
         self.assertIn("debug-apk:\n    permissions:\n      contents: read", WORKFLOW)
         self.assertIn("signed-release:\n    permissions:\n      contents: write", WORKFLOW)
@@ -66,7 +71,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("sha256sum --check --strict -", WORKFLOW)
         self.assertIn("https://services.gradle.org/distributions/gradle-8.9-bin.zip", WORKFLOW)
         self.assertNotIn("gradle/actions/setup-gradle@", WORKFLOW)
-        self.assertEqual(WORKFLOW.count('"$MGX_GRADLE_BIN" --no-daemon -p android'), 2)
+        self.assertEqual(WORKFLOW.count('"$MGX_GRADLE_BIN" --no-daemon -p android'), 3)
         self.assertEqual(WORKFLOW.count("Install checksum-verified Gradle 8.9"), 2)
 
 if __name__ == "__main__":

@@ -18,6 +18,10 @@ This checklist is a precondition for any signed Android release.
 
 ## Workflow-enforced controls
 
+- [x] Gradle 8.9 binary distribution is SHA-256 verified against the official published checksum before execution.
+- [x] CI generates a candidate Gradle dependency verification metadata artifact for review.
+- [ ] Commit the reviewed metadata and enforce `--dependency-verification=strict` for debug and signed-release builds.
+
 - [x] Debug build job has `contents: read` only.
 - [x] Signed release job has write permission only within the tag-push job.
 - [x] Signed release requires annotated SemVer-like tag.
