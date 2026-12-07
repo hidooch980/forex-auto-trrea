@@ -43,7 +43,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("bool PersistRiskSnapshot()", start)
         loader = EA[start:end]
         self.assertIn("double livePeak=GlobalVariableGet(peakKey)", loader)
-        self.assertIn("if(livePeak>savedPeak)", loader)
+        self.assertIn("if(MathIsValidNumber(livePeak) && livePeak>savedPeak)", loader)
         self.assertIn("savedDailyLock=true", loader)
         self.assertIn("if(liveDay==savedDay)", loader)
         self.assertIn("GlobalVariableGet(dailyLockKey)>0.5", loader)
