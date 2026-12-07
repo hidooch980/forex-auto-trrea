@@ -4,7 +4,7 @@
 
 Current target: GitHub-only source package + local MetaTrader 5 terminal.
 
-Latest source/test head: `c65a5c6f061b8b9ef067f3256a31ec4a590f2262`. The immediately preceding head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` passed all five listed workflows; exact-head CI for the latest revision is pending.
+Latest source/test head: `b4ff0a569482f867888f63fdbd318def6324df15`. The immediately preceding head `1b017d16beedb1d895f30e3f0854a4c2855d9f34` passed all five listed workflows; exact-head CI for the latest revision is pending.
 Pull-request checks on preceding exact head `1b017d16beedb1d895f30e3f0854a4c2855d9f34`:
 - Python project checks #47777302721: passed.
 - MT5 source validation #47777302771: passed.
