@@ -122,8 +122,7 @@ def ingest_mt5_csv(
                 server = clean.get("broker_server", "").strip()
                 if not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,31}", symbol):
                     raise ValueError("instrument_symbol_invalid")
-                if (len(server) > 128
-                        or any(ord(char) < 32 or ord(char) == 127 for char in server)):
+                if (server and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .:_-]{0,127}", server)):
                     raise ValueError("broker_server_identity_invalid")
                 calc_mode = int(clean.get("calc_mode", ""))
                 if not 0 <= calc_mode <= 20:
