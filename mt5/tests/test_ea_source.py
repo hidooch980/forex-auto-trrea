@@ -59,6 +59,26 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("if(current>=value)", update)
         self.assertIn('UpdateSharedMaximum(StateKey("PEAK_EQ"),equityPeak)', EA)
 
+    def test_historical_peak_is_initialized_only_during_first_bootstrap(self):
+        start = EA.index("bool EnsureDailyState(")
+        end = EA.index("bool SaveRiskState()", start)
+        rollover = EA[start:end]
+        self.assertIn("GlobalVariableCheck(peakKey)", rollover)
+        self.assertIn("bool hasDayKey=GlobalVariableCheck(dayKey)", rollover)
+        self.assertIn("if(hasDayKey && !hasPeakKey)", rollover)
+        self.assertIn("A lost historical peak must never be silently reset", rollover)
+        self.assertIn("if(!alreadyToday && !hasDayKey)", rollover)
+        self.assertIn("GlobalVariableSet(peakKey,equity)", rollover)
+        self.assertIn("Preserve the existing all-time peak across day rollover", rollover)
+
+    def test_missing_historical_peak_blocks_entries_instead_of_resetting_drawdown(self):
+        start = EA.index("void LoadRiskState()")
+        end = EA.index("void RefreshRiskState()", start)
+        load = EA[start:end]
+        self.assertIn("PEAK_EQUITY_STATE_MISSING", load)
+        self.assertIn("stateHealthy=false", load)
+        self.assertNotIn(": equity;", load)
+
     def test_daily_state_failure_blocks_new_entries(self):
         self.assertIn('DAILY_STATE_INIT_FAILED', EA)
         self.assertIn('DAILY_STATE_REFRESH_FAILED', EA)
