@@ -301,5 +301,50 @@ class GFIMACTests(unittest.TestCase):
         self.assertEqual(result.warning_record_ids, ("r1",))
 
 
+    def test_health_state_matrix_fails_closed_for_all_non_success_states(self):
+        registry = SourceRegistry([source()])
+        blocked_states = (
+            None, "NO_OBSERVATION", "SOURCE_UNREVIEWED", "OBSERVATION_STALE",
+            "FAILURE_REPORTED", "INVALID_FUTURE_OBSERVATION", "DISABLED",
+            "UNKNOWN", "LIVE_CONNECTED",
+        )
+        for state in blocked_states:
+            with self.subTest(state=state):
+                health = {} if state is None else {"src-a": state}
+                result = fuse_evidence(
+                    [record()], policies={"spot_quote": self.policy},
+                    as_of_utc=self.now, source_registry=registry,
+                    source_health_by_id=health,
+                )
+                self.assertEqual(result.status, "INSUFFICIENT_DATA")
+                self.assertEqual(result.accepted_record_ids, ())
+                self.assertEqual(result.rejected_record_ids, ("r1",))
+
+    def test_health_state_matrix_allows_only_recent_success_reported(self):
+        registry = SourceRegistry([source()])
+        result = fuse_evidence(
+            [record()], policies={"spot_quote": self.policy},
+            as_of_utc=self.now, source_registry=registry,
+            source_health_by_id={"src-a": "RECENT_SUCCESS_REPORTED"},
+        )
+        self.assertEqual(result.status, "VALID")
+        self.assertEqual(result.accepted_record_ids, ("r1",))
+
+    def test_health_mapping_rejects_non_string_values_and_invalid_keys(self):
+        registry = SourceRegistry([source()])
+        invalid_mappings = (
+            {"src-a": None}, {"src-a": 1}, {"": "RECENT_SUCCESS_REPORTED"},
+            {None: "RECENT_SUCCESS_REPORTED"},
+        )
+        for mapping in invalid_mappings:
+            with self.subTest(mapping=mapping):
+                with self.assertRaisesRegex(GFIMACError, "source_health_by_id"):
+                    fuse_evidence(
+                        [record()], policies={"spot_quote": self.policy},
+                        as_of_utc=self.now, source_registry=registry,
+                        source_health_by_id=mapping,
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
