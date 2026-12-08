@@ -36,7 +36,7 @@ from mgx.financial_intelligence_architecture import (
     assert_no_execution_authority,
     evaluate_research_gate,
 )
-from mgx.gfimac import FusionResult
+from mgx.gfimac import FusionResult\nfrom mgx.economic_event_gate import EconomicEventGateReport, is_economic_event_gate_clear
 from mgx.mieds import Opportunity, OpportunityScanReport
 from mgx.pre_trade_council import (
     CouncilStatus, PreTradeCouncilEnvelope, verify_pre_trade_council_envelope,
@@ -433,6 +433,13 @@ def evaluate_research_pipeline(
     if require_pre_trade_council and pre_trade_council_envelopes is None:
         raise ValueError("pre_trade_council_envelopes_required")
 
+    if economic_event_gates_by_opportunity_id is not None and not isinstance(economic_event_gates_by_opportunity_id, Mapping):
+        raise ValueError("economic_event_gates_must_be_mapping")
+    if not isinstance(require_economic_event_gate, bool):
+        raise ValueError("require_economic_event_gate_must_be_boolean")
+    if require_economic_event_gate and economic_event_gates_by_opportunity_id is None:
+        raise ValueError("economic_event_gates_required")
+
     by_id: dict[str, Opportunity] = {}
     for opportunity in opportunities:
         if not isinstance(opportunity, Opportunity):
@@ -452,6 +459,24 @@ def evaluate_research_pipeline(
             result = _blocked(ResearchDisposition.INSUFFICIENT_DATA, "scanned_opportunity_not_supplied")
             evaluations.append(ResearchPipelineItem(scanned.opportunity_id, scanned.disposition, result))
             continue
+
+        economic_event_gate = (
+            economic_event_gates_by_opportunity_id.get(scanned.opportunity_id)
+            if economic_event_gates_by_opportunity_id is not None else None
+        )
+        economic_event_veto = None
+        if require_economic_event_gate:
+            if not isinstance(economic_event_gate, EconomicEventGateReport):
+                economic_event_veto = _blocked(
+                    ResearchDisposition.INSUFFICIENT_DATA, "economic_event_gate_missing_or_invalid",
+                )
+            elif (
+                economic_event_gate.instrument_id != opportunity.instrument_id
+                or not is_economic_event_gate_clear(economic_event_gate)
+            ):
+                economic_event_veto = _blocked(
+                    ResearchDisposition.WAIT, "economic_event_gate_not_clear:" + economic_event_gate.disposition,
+                )
 
         account_evaluation = None
         account_veto = None
@@ -531,7 +556,9 @@ def evaluate_research_pipeline(
                 )
                 council_veto = _blocked(mapped, "pre_trade_council_not_ready_for_human_review")
 
-        if account_veto is not None:
+        if economic_event_veto is not None:
+            result = economic_event_veto
+        elif account_veto is not None:
             result = account_veto
         elif strategy_veto is not None:
             result = strategy_veto
@@ -619,7 +646,7 @@ def evaluate_research_pipeline(
         assert_no_execution_authority(result)
         evaluations.append(ResearchPipelineItem(
             scanned.opportunity_id, scanned.disposition, result,
-            account_evaluation, strategy_validation, pre_trade_council,
+            account_evaluation, strategy_validation, pre_trade_council, economic_event_gate,
         ))
 
     report = ResearchPipelineReport(scan_report, tuple(evaluations))
