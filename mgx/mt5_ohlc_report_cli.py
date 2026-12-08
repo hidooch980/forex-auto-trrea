@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 
 from mgx.mt5_ohlc_ingest import build_reports_from_closed_ohlc_csv
+from mgx.mtf_candle_context import build_multi_timeframe_candle_context
 
 
 def main() -> int:
