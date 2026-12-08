@@ -3,7 +3,11 @@ from dataclasses import replace
 
 from mgx.economic_calendar import import_economic_calendar_csv
 from mgx.economic_forecast import ForecastSnapshot
-from mgx.economic_event_gate import (\n    evaluate_economic_event_gate, evaluate_registered_economic_event_gate,\n    is_economic_event_gate_clear,\n)\nfrom mgx.gfimac import GFIMACError\nfrom mgx.instrument_registry import InstrumentContract, InstrumentRegistry, InstrumentStatus
+from mgx.economic_event_gate import (
+    evaluate_economic_event_gate, evaluate_registered_economic_event_gate,
+    is_economic_event_gate_clear,
+)
+from mgx.instrument_registry import InstrumentContract, InstrumentRegistry, InstrumentStatus
 
 NOW = "2026-12-08T12:00:00Z"
 
