@@ -234,6 +234,7 @@ def evaluate_event_risk(
     high_impact_minutes_after: int = 30,
     medium_impact_minutes_before: int = 15,
     medium_impact_minutes_after: int = 10,
+    max_calendar_age_hours: int = 72,
 ) -> CalendarRiskReport:
     """Evaluate explicit event windows; this is a conservative research veto only."""
     if not isinstance(calendar, EconomicCalendar):
@@ -249,6 +250,18 @@ def evaluate_event_risk(
     if any(isinstance(x, bool) or not isinstance(x, int) or x < 0 or x > 10080 for x in windows):
         raise EconomicCalendarError("risk_windows_must_be_integer_minutes_0_to_10080")
     instant = _utc(as_of_utc, "as_of_utc")
+    if (isinstance(max_calendar_age_hours, bool) or not isinstance(max_calendar_age_hours, int)
+            or max_calendar_age_hours <= 0 or max_calendar_age_hours > 24 * 365):
+        raise EconomicCalendarError("max_calendar_age_hours_invalid")
+    imported = _utc(calendar.imported_at_utc, "imported_at_utc")
+    if imported > instant:
+        raise EconomicCalendarError("calendar_import_time_is_in_future")
+    if instant - imported > timedelta(hours=max_calendar_age_hours):
+        return CalendarRiskReport(
+            as_of_utc=instant.isoformat().replace("+00:00", "Z"),
+            event_risks=(), high_impact_active=True,
+            disposition="WAIT_CALENDAR_STALE",
+        )
     requested = {str(item).strip().upper() for item in currencies}
     if any(re.fullmatch(r"[A-Z0-9]{3,8}", item) is None for item in requested):
         raise EconomicCalendarError("requested_currency_invalid")
@@ -261,6 +274,17 @@ def evaluate_event_risk(
         if requested and not requested.intersection(event.currencies):
             continue
         release = _utc(event.release_at_utc, "release_at_utc")
+        if event.status in {"SCHEDULED", "RESCHEDULED"} and release < instant - timedelta(minutes=5):
+            risks.append(EventRisk(
+                event_id=event.event_id, event_name=event.event_name,
+                impact=event.impact, release_at_utc=event.release_at_utc,
+                minutes_to_release=(release - instant).total_seconds() / 60.0,
+                affected_currencies=event.currencies,
+                disposition="WAIT_EVENT_STATUS_STALE",
+                reasons=("scheduled_event_timestamp_is_in_past",),
+            ))
+            high_active = True
+            continue
         delta = (release - instant).total_seconds() / 60.0
         if event.impact in {"HIGH", "CRITICAL"}:
             before, after = high_impact_minutes_before, high_impact_minutes_after
@@ -285,7 +309,9 @@ def evaluate_event_risk(
             disposition=disposition, reasons=reasons,
         ))
     risks.sort(key=lambda item: (item.minutes_to_release, item.event_id))
+    stale_event = any(item.disposition == "WAIT_EVENT_STATUS_STALE" for item in risks)
     disposition = (
+        "WAIT_EVENT_STATUS_STALE" if stale_event else
         "WAIT_HIGH_IMPACT_EVENT" if high_active else
         "CAUTION_MEDIUM_IMPACT_EVENT" if medium_active else
         "NO_ACTIVE_EVENT_WINDOW"
