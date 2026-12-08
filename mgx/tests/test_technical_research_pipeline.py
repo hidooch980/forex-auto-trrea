@@ -729,17 +729,22 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
             )
 
             def evaluate_and_persist():
-                return evaluate_and_persist_technical_account_research(
-                    store, assembly, account_context, packet, strategy, council,
-                    now_utc=AS_OF, research_gate_event_id="e2e-final-gate",
-                    idempotency_key="e2e-final-gate-idempotency",
-                    ranking_context=ranking_context,
-                    account_guard_event_id="e2e-account-guard",
-                    account_guard_idempotency_key="e2e-account-guard-idempotency",
-                    ranking_event_id="e2e-ranking-run",
-                    ranking_idempotency_key="e2e-ranking-idempotency",
-                    ranking_max_age_seconds=3600,
-                )
+                with (
+                    patch.object(store, "_scan_account_gate_opportunities", return_value=fixture_scan),
+                    patch("mgx.research_opportunity_ranker.rank_research_opportunities",
+                          side_effect=rank_with_prevalidated_test_surveillance),
+                ):
+                    return evaluate_and_persist_technical_account_research(
+                        store, assembly, account_context, packet, strategy, council,
+                        now_utc=AS_OF, research_gate_event_id="e2e-final-gate",
+                        idempotency_key="e2e-final-gate-idempotency",
+                        ranking_context=ranking_context,
+                        account_guard_event_id="e2e-account-guard",
+                        account_guard_idempotency_key="e2e-account-guard-idempotency",
+                        ranking_event_id="e2e-ranking-run",
+                        ranking_idempotency_key="e2e-ranking-idempotency",
+                        ranking_max_age_seconds=3600,
+                    )
 
             # This end-to-end account/ranking test injects an explicit, deterministic
             # prevalidated surveillance result. The ordinary store path is tested
@@ -762,12 +767,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                 }
                 return real_rank(rows, *args[1:], **kwargs)
 
-            with (
-                patch.object(store, "_scan_account_gate_opportunities", return_value=fixture_scan),
-                patch("mgx.research_opportunity_ranker.rank_research_opportunities",
-                      side_effect=rank_with_prevalidated_test_surveillance),
-            ):
-                linked = evaluate_and_persist()
+            linked = evaluate_and_persist()
             self.assertEqual(
                 linked.research_report.evaluations[0].gate_result.disposition,
                 ResearchDisposition.READY_FOR_HUMAN_REVIEW,
