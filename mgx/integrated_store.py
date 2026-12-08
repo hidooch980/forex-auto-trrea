@@ -902,9 +902,9 @@ class MGXIntegratedStore:
             ResearchRankingContext, rank_research_opportunities,
         )
 
-        forbidden = {"source_health_state_by_id", "require_source_health"}
+        forbidden = {"source_health_state_by_id", "require_source_health", "surveillance_state_by_opportunity"}
         if forbidden.intersection(rank_options):
-            raise IntegratedStoreError("research_ranking_source_health_is_store_managed")
+            raise IntegratedStoreError("research_ranking_source_health_and_surveillance_are_store_managed")
         rows = tuple(opportunities)
         if any(not isinstance(item, Opportunity) for item in rows):
             raise IntegratedStoreError("research_ranking_opportunities_must_be_typed")
@@ -971,6 +971,7 @@ class MGXIntegratedStore:
             now_utc=now_utc,
             trigger_confirmations=trigger_confirmations,
             source_health_state_by_id=source_health,
+            surveillance_state_by_opportunity={},
             **rank_options,
         )
         if report.human_review_required is not True or report.execution_allowed is not False:
