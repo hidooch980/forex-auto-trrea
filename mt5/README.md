@@ -74,3 +74,14 @@ No EA guarantees returns. Static Python tests do not prove compiler correctness,
 - The four-file MetaEditor build, Strategy Tester, demo forward, restart/recovery and independent risk/security acceptance remain unverified and mandatory.
 - Keep `InpStartEnabled=false` and `InpAllowNewEntries=false`; no live order permission is granted by this CI result.
 - The historical artifact hash above belongs to an older source revision. Download only an artifact associated with the exact current reviewed commit.
+
+
+## Local closed OHLC research exporter
+
+- `MGX_OHLC_ClosedBar_Exporter.mq5` is a separate read-only Expert Advisor that exports closed bars only (CopyRates shift 1), by selected Market Watch symbol and M5/M15/M30/H1/H4/D1/W1 timeframe.
+- Output: `MQL5/Files/MGX/market_data/closed_ohlc.csv`. It reads no account, position or order fields and never sends orders.
+- Set `InpServerUtcOffsetSeconds` from the broker's documented server UTC offset for the historical period. Default zero is not a guess or automatic detection. DST transitions require separately verified offsets; do not assume one offset fits all history.
+- Tick volume is explicitly labelled `BROKER_TICK`, not exchange volume. The exporter is a polling tool, not a complete tick tape.
+- Strict local parser and report command: `python -m mgx.mt5_ohlc_report_cli --csv "C:\\PATH\\TO\\MQL5\\Files\\MGX\\market_data\\closed_ohlc.csv" --output "$HOME\\.mgx\\closed-ohlc-reports.json" --max-age-seconds 7200`.
+- See `docs/MGX_MT5_CLOSED_OHLC_EXPORT_STAGE3.md` for schema, rejection rules and commissioning gates.
+- Python CI does not compile this MQL5 source. MetaEditor compile and comparison against MT5 chart Data Window remain mandatory.

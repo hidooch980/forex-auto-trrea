@@ -179,3 +179,15 @@ Never use the Risk State Initializer or Reset Drawdown Lock script as a shortcut
 The local zero-cost model can support a workstation-operated research workflow, but it is not 24/7 when the workstation, MT5 or Control Center is closed. It does not provide online multi-device access, centralized cloud monitoring, live news/COT/options feeds, autonomous provider polling, a remote database or unattended trading. The MT5 collector's local quotes are not a complete market history.
 
 **Release rule:** do not call MGX production-ready, fully online or 100% operational until the workstation compile, Strategy Tester, demo, restart/recovery and independent risk/security gates have actual retained evidence. Live order execution remains disabled.
+
+
+### Closed OHLC technical report workflow (Stage 3)
+
+1. Copy `mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5` to the local terminal's `MQL5/Experts/` folder and compile it in MetaEditor. This is separate from the quote collector.
+2. Confirm the broker-server UTC offset for the exact historical period and set `InpServerUtcOffsetSeconds`. The exporter does not infer DST. If the broker's offset changed during the requested history, export separate verified periods or reject that history for UTC-based analysis.
+3. Keep only the intended symbols in Market Watch. Attach the exporter to a demo terminal. It reads only closed bars (CopyRates shift 1) and writes `MQL5/Files/MGX/market_data/closed_ohlc.csv`.
+4. Verify `bar_closed=true`, symbol/timeframe values, offset, and a sample of OHLC values against MT5's chart Data Window. Tick volume remains broker tick volume, not centralized traded volume.
+5. Run `python -m mgx.mt5_ohlc_report_cli --csv "C:\\PATH\\TO\\MQL5\\Files\\MGX\\market_data\\closed_ohlc.csv" --output "$HOME\\.mgx\\closed-ohlc-reports.json" --max-age-seconds 7200`.
+6. Review report freshness, pattern evidence and geometry candidates. All reports remain `NO_TRADE` with execution disabled. This pipeline does not place orders or enable EA entries.
+7. MQL5 compilation, broker offset verification, MT5 chart comparison and demo runtime acceptance have not been performed by GitHub CI and must not be reported as passed until locally evidenced.
+
