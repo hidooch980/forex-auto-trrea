@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import unittest
 
+from mgx.authoritative_source_catalog import official_market_sources
+from mgx.gfimac import SourceStatus
 from mgx.market_surveillance import (
     InstitutionalPositionSnapshot,
     BankParticipationSnapshot,
@@ -37,6 +39,16 @@ class MarketSurveillanceTests(unittest.TestCase):
             reference_mid=ref_mid,
             reference_source_id="INDEPENDENT-LP" if ref_mid is not None else None,
         )
+
+
+    def test_official_source_catalog_is_primary_and_never_claims_connected(self):
+        sources = official_market_sources()
+        ids = {source.source_id for source in sources}
+        self.assertIn("CFTC_TFF_WEEKLY", ids)
+        self.assertIn("CFTC_BANK_PARTICIPATION_MONTHLY", ids)
+        self.assertIn("BIS_FX_GLOBAL_CODE", ids)
+        self.assertTrue(all(source.status is SourceStatus.REGISTERED_UNVERIFIED for source in sources))
+        self.assertTrue(all(source.official_url.startswith("https://") for source in sources))
 
     def test_empty_data_is_explicitly_insufficient_and_no_trade(self):
         report = scan_market_events([])
