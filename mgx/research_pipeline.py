@@ -144,6 +144,8 @@ class AccountRiskContext:
     rules_source_validation_reasons: tuple[str, ...] = ()
     account_currency_valuation: AccountCurrencyValuationReport | None = None
     account_currency_risk_policy: AccountCurrencyRiskPolicy | None = None
+    account_currency_source_ids: tuple[str, ...] = ()
+    account_currency_evidence_ids: tuple[str, ...] = ()
 
     def validate(self) -> None:
         if not isinstance(self.profile, AccountProfile) or not isinstance(self.snapshot, AccountSnapshot):
@@ -156,6 +158,19 @@ class AccountRiskContext:
         if (self.account_currency_risk_policy is not None
                 and not isinstance(self.account_currency_risk_policy, AccountCurrencyRiskPolicy)):
             raise AccountGuardError("account_currency_risk_policy_type_invalid")
+        for name, values in (
+            ("account_currency_source_ids", self.account_currency_source_ids),
+            ("account_currency_evidence_ids", self.account_currency_evidence_ids),
+        ):
+            if (not isinstance(values, tuple)
+                    or any(not isinstance(value, str) or not value.strip() for value in values)
+                    or len(values) != len(set(values))):
+                raise AccountGuardError(name + "_invalid")
+        if self.account_currency_valuation is not None:
+            if tuple(sorted(self.account_currency_source_ids)) != self.account_currency_valuation.source_ids:
+                raise AccountGuardError("account_currency_source_provenance_mismatch")
+            if tuple(sorted(self.account_currency_evidence_ids)) != self.account_currency_valuation.quote_ids:
+                raise AccountGuardError("account_currency_quote_provenance_mismatch")
         if not isinstance(self.positions, tuple) or any(not isinstance(row, PositionRisk) for row in self.positions):
             raise AccountGuardError("account_positions_must_be_typed_tuple")
         for name, values in (("source_ids", self.source_ids), ("evidence_ids", self.evidence_ids)):
