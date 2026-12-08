@@ -33,6 +33,8 @@ class MarketEvent:
     seller_owner_ref: str | None = None
     reference_mid: float | None = None
     reference_source_id: str | None = None
+    sequence_scope_id: str | None = None
+    sequence_number: int | None = None
 
     def validate(self) -> None:
         for name in ("event_id", "symbol", "venue", "event_type", "actor_ref", "order_id"):
@@ -58,6 +60,18 @@ class MarketEvent:
             or self.reference_source_id == self.venue
         ):
             raise SurveillanceError("independent_reference_source_required")
+        if (self.sequence_scope_id is None) != (self.sequence_number is None):
+            raise SurveillanceError("sequence_scope_and_number_must_be_paired")
+        if self.sequence_scope_id is not None and (
+            not isinstance(self.sequence_scope_id, str)
+            or not self.sequence_scope_id.strip() or len(self.sequence_scope_id) > 128
+        ):
+            raise SurveillanceError("sequence_scope_id_invalid")
+        if self.sequence_number is not None and (
+            isinstance(self.sequence_number, bool)
+            or not isinstance(self.sequence_number, int) or self.sequence_number < 0
+        ):
+            raise SurveillanceError("sequence_number_invalid")
         if self.event_type == "EXECUTION" and (
             not self.buyer_owner_ref or not self.seller_owner_ref
         ):
@@ -149,12 +163,34 @@ def scan_market_events(
     parsed.sort(key=lambda item: item[1])
     alerts: list[dict] = []
 
-    # High cancel ratio by pseudonymous actor/instrument. Requires a complete
-    # order-event capture; sampled quote ticks are not sufficient.
-    grouped: dict[tuple[str, str], list[MarketEvent]] = {}
+    # A complete-book assertion is not accepted without channel sequence evidence.
+    # Sequence gaps or duplicate sequence numbers make the capture unobservable.
+    if order_book_complete:
+        sequence_groups: dict[tuple[str, str], list[int]] = {}
+        for row, _ in parsed:
+            if row.sequence_scope_id is None or row.sequence_number is None:
+                return {
+                    "status": "DATA_INSUFFICIENT", "alerts": [],
+                    "events_scanned": len(parsed), "order_book_complete": False,
+                    "trade_signal": "NO_TRADE", "execution_allowed": False,
+                    "limitations": ["Complete order-book review requires venue sequence scope and sequence number on every event."],
+                }
+            sequence_groups.setdefault((row.venue, row.sequence_scope_id), []).append(row.sequence_number)
+        for scope, numbers in sequence_groups.items():
+            ordered = sorted(numbers)
+            if len(set(ordered)) != len(ordered) or ordered != list(range(ordered[0], ordered[-1] + 1)):
+                return {
+                    "status": "DATA_INSUFFICIENT", "alerts": [],
+                    "events_scanned": len(parsed), "order_book_complete": False,
+                    "trade_signal": "NO_TRADE", "execution_allowed": False,
+                    "limitations": [f"Venue sequence gap or duplicate detected for {scope[0]} / {scope[1]}."],
+                }
+
+    # Keep participant/order statistics isolated by venue as well as symbol.
+    grouped: dict[tuple[str, str, str], list[MarketEvent]] = {}
     for row, _ in parsed:
-        grouped.setdefault((row.symbol, row.actor_ref), []).append(row)
-    for (symbol, actor), group in grouped.items():
+        grouped.setdefault((row.venue, row.symbol, row.actor_ref), []).append(row)
+    for (venue, symbol, actor), group in grouped.items():
         new_order_ids = {x.order_id for x in group if x.event_type == "NEW"}
         matched_cancel_ids = {
             x.order_id for x in group
@@ -168,14 +204,14 @@ def scan_market_events(
             alerts.append(_alert(
                 "HIGH_CANCEL_TO_NEW_RATIO", "MEDIUM",
                 [x.event_id for x in group if x.event_type in {"NEW", "CANCEL"}],
-                f"{symbol}: actor {actor} cancelled {cancel_count} of {new_count} distinct observed orders (ratio {ratio:.3f}).",
+                f"{venue} / {symbol}: actor {actor} cancelled {cancel_count} of {new_count} distinct observed orders (ratio {ratio:.3f}).",
                 "Complete venue order lifecycle including amendments, cancels and executions.",
             ))
 
     # Rapid multi-level cancellations without execution in the same orders.
-    by_order: dict[tuple[str, str], list[tuple[MarketEvent, datetime]]] = {}
+    by_order: dict[tuple[str, str, str, str], list[tuple[MarketEvent, datetime]]] = {}
     for row, stamp in parsed:
-        by_order.setdefault((row.symbol, row.order_id), []).append((row, stamp))
+        by_order.setdefault((row.venue, row.symbol, row.actor_ref, row.order_id), []).append((row, stamp))
     cancelled: list[tuple[MarketEvent, datetime]] = []
     for sequence in by_order.values():
         new = next(((event, stamp) for event, stamp in sequence if event.event_type == "NEW"), None)
@@ -185,15 +221,15 @@ def scan_market_events(
                 and new[0].side == cancel[0].side
                 and timedelta(0) <= cancel[1] - new[1] <= timedelta(seconds=policy.rapid_cancel_window_seconds)):
             cancelled.append((new[0], new[1]))
-    for (symbol, actor), group in grouped.items():
+    for (venue, symbol, actor), group in grouped.items():
         matching = [(event, stamp) for event, stamp in cancelled
-                    if event.symbol == symbol and event.actor_ref == actor]
+                    if event.venue == venue and event.symbol == symbol and event.actor_ref == actor]
         # Distinct price levels reduce repeated cancel/recreate false positives.
         if order_book_complete and len({event.price for event, _ in matching}) >= policy.rapid_cancel_min_orders:
             alerts.append(_alert(
                 "RAPID_MULTI_LEVEL_CANCELS", "HIGH",
                 [event.event_id for event, _ in matching],
-                f"{symbol}: actor {actor} rapidly cancelled multiple unfilled price levels; this can be consistent with layering but is not proof of spoofing.",
+                f"{venue} / {symbol}: actor {actor} rapidly cancelled multiple unfilled price levels; this can be consistent with layering but is not proof of spoofing.",
                 "Complete order IDs, lifecycle events, venue sequence numbers and execution linkage.",
             ))
 
@@ -219,21 +255,24 @@ def scan_market_events(
                     "Synchronized independent reference prices, venue timestamps, spread and market conditions.",
                 ))
 
-    # Event burst: potential quote stuffing / feed anomaly, not an attribution
-    # unless complete, correctly sequenced venue events are supplied.
-    left = 0
-    for right, (_, stamp) in enumerate(parsed):
-        while left <= right and stamp - parsed[left][1] > timedelta(seconds=policy.burst_window_seconds):
-            left += 1
-        if right - left + 1 >= policy.burst_event_threshold:
-            window = parsed[left:right + 1]
-            alerts.append(_alert(
-                "ABNORMAL_ORDER_EVENT_BURST", "LOW",
-                [event.event_id for event, _ in window],
-                "Unusually dense order-event activity; may reflect algorithmic activity, venue conditions or a feed duplication issue.",
-                "Venue sequence numbers, complete event capture and feed-duplication controls.",
-            ))
-            break
+    # Event bursts are measured per venue; unrelated venues must not be pooled.
+    by_venue: dict[str, list[tuple[MarketEvent, datetime]]] = {}
+    for item in parsed:
+        by_venue.setdefault(item[0].venue, []).append(item)
+    for venue, venue_rows in by_venue.items():
+        left = 0
+        for right, (_, stamp) in enumerate(venue_rows):
+            while left <= right and stamp - venue_rows[left][1] > timedelta(seconds=policy.burst_window_seconds):
+                left += 1
+            if right - left + 1 >= policy.burst_event_threshold:
+                window = venue_rows[left:right + 1]
+                alerts.append(_alert(
+                    "ABNORMAL_ORDER_EVENT_BURST", "LOW",
+                    [event.event_id for event, _ in window],
+                    f"{venue}: unusually dense order-event activity; may reflect algorithmic activity, venue conditions or a feed duplication issue.",
+                    "Venue sequence numbers, complete event capture and feed-duplication controls.",
+                ))
+                break
     return {
         "status": "REVIEW_ALERTS" if alerts else ("NO_PATTERN_FLAGGED" if order_book_complete else "PARTIAL_DATA_NO_PATTERN_FLAGGED"),
         "alerts": alerts,
