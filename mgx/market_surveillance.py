@@ -232,9 +232,6 @@ def scan_market_events(
             ))
             burst_found = True
             break
-    if not burst_found:
-        pass
-
     return {
         "status": "REVIEW_ALERTS" if alerts else ("NO_PATTERN_FLAGGED" if order_book_complete else "PARTIAL_DATA_NO_PATTERN_FLAGGED"),
         "alerts": alerts,
