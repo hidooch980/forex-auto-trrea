@@ -58,6 +58,9 @@ def run(items, contexts, **kwargs):
         now_utc=NOW,
         trigger_confirmations={item.opportunity_id: True for item in items},
         source_health_state_by_id={"feed-a": "RECENT_SUCCESS_REPORTED"},
+        surveillance_state_by_opportunity={
+            item.opportunity_id: "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED" for item in items
+        },
         **kwargs,
     )
 
