@@ -315,6 +315,36 @@ class MIEDSEntryTests(unittest.TestCase):
         self.assertEqual(report.waiting_for_confirmation[0].reason,"entry_trigger_not_confirmed")
         self.assertEqual(report.rejected_opportunities[0].reason,"risk_or_prop_veto")
 
+
+    def test_scanner_surveillance_gate_blocks_alerts_and_missing_coverage(self):
+        candidate = self.make_opportunity("surveillance")
+        blocked = scan_with_healthy_fixture_sources(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"surveillance": True},
+            surveillance_state_by_opportunity={"surveillance": "WAIT_REVIEW_REQUIRED"},
+        )
+        self.assertEqual(blocked.best_opportunities, ())
+        self.assertEqual(blocked.waiting_for_confirmation[0].reason,
+                         "surveillance_gate:WAIT_REVIEW_REQUIRED")
+
+        missing = scan_with_healthy_fixture_sources(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"surveillance": True},
+            surveillance_state_by_opportunity={},
+        )
+        self.assertEqual(missing.waiting_for_confirmation[0].reason,
+                         "surveillance_status_missing")
+
+        passed = scan_with_healthy_fixture_sources(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"surveillance": True},
+            surveillance_state_by_opportunity={
+                "surveillance": "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED"
+            },
+        )
+        self.assertEqual(passed.best_opportunities[0].disposition,
+                         "CANDIDATE_FOR_HUMAN_REVIEW")
+
     def test_scanner_session_gate_blocks_closed_or_missing_session_context(self):
         open_candidate = self.make_opportunity("open")
         closed_candidate = self.make_opportunity("closed")

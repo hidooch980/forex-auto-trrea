@@ -645,6 +645,7 @@ def scan_opportunities(
     source_health_state_by_id: Mapping[str, str] | None = None,
     require_source_health: bool = True,
     defer_account_risk_gate: bool = False,
+    surveillance_state_by_opportunity: Mapping[str, str] | None = None,
 ) -> OpportunityScanReport:
     """Rank evidence-backed candidates without producing execution instructions."""
     now = _utc(now_utc, "now_utc")
@@ -671,6 +672,14 @@ def scan_opportunities(
         raise MIEDSError("require_source_health_must_be_boolean")
     if not isinstance(defer_account_risk_gate, bool):
         raise MIEDSError("defer_account_risk_gate_must_be_boolean")
+    if surveillance_state_by_opportunity is not None:
+        if not isinstance(surveillance_state_by_opportunity, Mapping):
+            raise MIEDSError("surveillance_state_must_be_mapping")
+        for opportunity_id, state in surveillance_state_by_opportunity.items():
+            if not isinstance(opportunity_id, str) or not opportunity_id.strip():
+                raise MIEDSError("surveillance_opportunity_id_required")
+            if not isinstance(state, str) or not state.strip():
+                raise MIEDSError("surveillance_state_must_be_nonempty_string")
     if source_health_state_by_id is not None:
         if not isinstance(source_health_state_by_id, Mapping):
             raise MIEDSError("source_health_state_must_be_mapping")
@@ -753,6 +762,12 @@ def scan_opportunities(
             for source_id in evidence_source_ids
         ):
             item = OpportunityScanItem(oid, "WAIT", "source_health_not_eligible", score)
+            waiting.append(item)
+        elif surveillance_state_by_opportunity is not None and oid not in surveillance_state_by_opportunity:
+            item = OpportunityScanItem(oid, "WAIT", "surveillance_status_missing", score)
+            waiting.append(item)
+        elif surveillance_state_by_opportunity is not None and surveillance_state_by_opportunity[oid] != "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED":
+            item = OpportunityScanItem(oid, "WAIT", f"surveillance_gate:{surveillance_state_by_opportunity[oid]}", score)
             waiting.append(item)
         elif session_open_by_opportunity is not None and oid not in session_open_by_opportunity:
             item = OpportunityScanItem(oid, "WAIT", "session_status_missing", score)
