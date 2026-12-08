@@ -30,6 +30,16 @@ Use the original publisher/regulator first. Record source ID, exact dataset/docu
 - Never put credentials, licensed raw data, private client information or bank-confidential data in GitHub or CI artifacts.
 - A source is not CONNECTED because a URL exists or CI passes.
 
+### Offline CFTC TFF evidence persistence (2026-12-08)
+
+- `mgx/cftc_tff_import.py` parses the official TFF Futures-Only CSV export (Socrata dataset `gpe5-46if`).
+- `mgx/cftc_tff_store.py` stores the imported report in the existing local Phase 3 append-only SQLite journal. The raw SHA-256 determines the event ID and idempotency key; re-importing the same bytes does not create another journal event.
+- The source contract is registered as `REGISTERED_UNVERIFIED`, with no success health observation. GFIMAC therefore sees `SOURCE_UNREVIEWED`; this artifact cannot qualify as accepted evidence or clear MIEDS.
+- The journal event stores all aggregate snapshots, dataset identity, report dates, import timestamp, byte hash and explicit limitations. The journal's local hash chain is tamper-evident but not externally anchored; it is not production-grade immutable storage.
+- The import timestamp is not the CFTC publication timestamp. No publication-time attestation, signed download proof or automated fetch is implemented.
+- CFTC TFF is weekly futures positioning, not live OTC spot FX or named-bank positions. No named-bank attribution, forward-fill, trading signal or execution permission is produced.
+- The persistence adapter caps one journal event at 5,000 snapshots to avoid oversized local events. Larger imports must be split and independently manifested before support is expanded.
+
 ## 2. What can and cannot be known about banks and major traders
 
 Public data does not reveal the complete proprietary order books, customer flow, internal risk, stop levels or live positions of global banks. OTC FX is fragmented and bilateral. No public dataset allows MGX to truthfully say "Bank X is buying EURUSD now" or "Trader Y has opened this position".
