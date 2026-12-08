@@ -23,6 +23,8 @@ class LiveTechnicalReportTests(unittest.TestCase):
         self.assertEqual(r["trade_signal"],"NO_TRADE")
         self.assertFalse(r["execution_allowed"])
         self.assertFalse(r["is_trade_signal"])
+        self.assertIsInstance(r["candlestick_patterns"], list)
+        self.assertEqual(r["candlestick_pattern_count"], len(r["candlestick_patterns"]))
     def test_stale_data_waits(self):
         r=self.build(max_candle_age_seconds=60)
         self.assertEqual(r["analysis_state"],"WAIT_STALE_OHLC")
@@ -43,6 +45,9 @@ class LiveTechnicalReportTests(unittest.TestCase):
                 self.build(candles=rows)
     def test_invalid_ohlc_rejected(self):
         rows=sample_candles(); rows[0]["high"]=rows[0]["low"]-0.01
+        with self.assertRaises(ValueError): self.build(candles=rows)
+    def test_duplicate_timestamp_rejected(self):
+        rows=sample_candles(); rows[-1]["timestamp_utc"]=rows[-2]["timestamp_utc"]
         with self.assertRaises(ValueError): self.build(candles=rows)
     def test_naive_timestamp_rejected(self):
         rows=sample_candles(); rows[-1]["timestamp_utc"]="2026-01-02T05:00:00"
