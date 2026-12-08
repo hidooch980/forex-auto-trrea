@@ -28,15 +28,18 @@ def _utc(value: str, field: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
-def _decimal(value: str, field: str, *, allow_zero: bool = False) -> Decimal:
+def _decimal(
+    value: str, field: str, *, allow_zero: bool = False, allow_negative: bool = False
+) -> Decimal:
     if not isinstance(value, str) or not value.strip():
         raise AccountCurrencyValuationError(field + "_must_be_decimal_string")
     try:
         parsed = Decimal(value)
     except InvalidOperation as exc:
         raise AccountCurrencyValuationError(field + "_invalid_decimal") from exc
-    if not parsed.is_finite() or (parsed < 0 if allow_zero else parsed <= 0):
-        raise AccountCurrencyValuationError(field + "_must_be_finite_positive")
+    invalid_sign = (parsed < 0 if allow_zero else parsed <= 0) if not allow_negative else False
+    if not parsed.is_finite() or invalid_sign:
+        raise AccountCurrencyValuationError(field + "_must_be_finite_in_allowed_range")
     return parsed
 
 
@@ -230,7 +233,7 @@ def value_portfolio_in_account_currency(
         currency = _currency(row.currency, "exposure_currency")
         long_units = _decimal(row.long_units, "exposure_long_units", allow_zero=True)
         short_units = _decimal(row.short_units, "exposure_short_units", allow_zero=True)
-        net_units = _decimal(row.net_units, "exposure_net_units", allow_zero=True)
+        net_units = _decimal(row.net_units, "exposure_net_units", allow_negative=True)
         gross_units = _decimal(row.gross_units, "exposure_gross_units", allow_zero=True)
         if long_units - short_units != net_units or long_units + short_units != gross_units:
             raise AccountCurrencyValuationError("exposure_arithmetic_inconsistent:" + currency)
