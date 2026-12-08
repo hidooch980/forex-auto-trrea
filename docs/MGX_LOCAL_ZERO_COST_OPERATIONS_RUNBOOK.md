@@ -120,10 +120,11 @@ The following starts a local report-refresh process. It does not publish to the 
    ```powershell
    python -m mgx.live_report_watch --csv "C:\Users\<user>\AppData\Roaming\MetaQuotes\Terminal\<terminal-id>\MQL5\Files\MGX\market_data\quotes.csv" --journal "$HOME\.mgx\phase3.sqlite3" --report "$HOME\.mgx\live-report.json" --checkpoint "$HOME\.mgx\live-report-checkpoint.json" --poll-seconds 2 --max-age-seconds 30
    ```
-3. The watcher imports rows only after the CSV size remains unchanged across polling intervals, writes a local JSON report atomically, and maintains a checkpoint. Stop with Ctrl+C.
-4. Start the Control Center locally and use the authenticated endpoint `GET /api/mgx/live-report?max_age_seconds=30` to read the current quote snapshot.
-5. If the CSV is truncated, rotated, replaced or becomes smaller than the checkpoint's recorded size, the watcher stops with an error. Do not delete the checkpoint to bypass this; preserve files and review the collector rotation/recovery first.
-6. If the report says `NO_FRESH_QUOTES`, treat it as unavailable/stale. Do not substitute cached prices or label the feed live.
+3. The watcher imports from an immutable, newline-terminated CSV snapshot only after the file remains unchanged across polling intervals. It writes the local JSON report atomically and stores the collector file identity (device/inode) in its checkpoint. Partial final rows are not consumed; if the collector file identity changes or its size shrinks after checkpointing, the watcher stops for operator review. Stop with Ctrl+C.
+4. Keep the CSV, SQLite journal, report and checkpoint at four distinct paths. The watcher rejects path collisions before opening the journal to prevent accidental source-data overwrite.
+5. Start the Control Center locally and use the authenticated endpoint `GET /api/mgx/live-report?max_age_seconds=30` to read the current quote snapshot.
+6. If the CSV is truncated, rotated, or replaced with a different device/inode identity, or becomes smaller than the checkpoint's recorded size, the watcher stops with an error. A legacy checkpoint without file identity is upgraded on its next successful report cycle. Do not delete the checkpoint to bypass this; preserve files and review the collector rotation/recovery first.
+7. If the report says `NO_FRESH_QUOTES`, treat it as unavailable/stale. Do not substitute cached prices or label the feed live.
 
 This report currently covers latest validated quotes only. It does not create OHLC candles, full tick history, technical trend/line analysis, news analysis, account exposure or trade permission. Those reports remain WAIT/unavailable until their own validated inputs and evidence are integrated. The watcher is not a Windows service; it runs only while the PC, MT5 and process remain active.
 
