@@ -23,11 +23,11 @@ class CandlePatternTests(unittest.TestCase):
         self.assertIn("DRAGONFLY_DOJI",self.names(rows))
 
     def test_bullish_engulfing(self):
-        rows=bars([(10,10.4,9.6,10.2),(10,10.3,9.4,9.6),(9.5,10.5,9.4,10.4),(10,10.4,9.6,10.1),(10,10.4,9.6,10.1)])
+        rows=bars([(10,10.4,9.6,10.2),(10,10.2,9.4,9.6),(9.5,10.5,9.4,10.4),(10,10.4,9.6,10.1),(10,10.4,9.6,10.1)])
         self.assertIn("BULLISH_ENGULFING",self.names(rows))
 
     def test_bearish_engulfing(self):
-        rows=bars([(10,10.4,9.6,10.2),(10,10.6,9.7,10.4),(10.5,10.6,9.5,9.6),(10,10.4,9.6,10.1),(10,10.4,9.6,10.1)])
+        rows=bars([(10,10.4,9.6,10.2),(10,10.5,9.7,10.4),(10.5,10.6,9.5,9.6),(10,10.4,9.6,10.1),(10,10.4,9.6,10.1)])
         self.assertIn("BEARISH_ENGULFING",self.names(rows))
 
     def test_harami(self):
@@ -35,7 +35,7 @@ class CandlePatternTests(unittest.TestCase):
         self.assertIn("HARAMI",self.names(rows))
 
     def test_morning_star(self):
-        rows=bars([(10,10.4,9.4,9.5),(9.5,9.7,9.3,9.55),(9.6,10.5,9.5,10.4),(10,10.4,9.6,10.1),(10,10.4,9.6,10.1)])
+        rows=bars([(10,10.1,9.4,9.5),(9.5,9.7,9.3,9.55),(9.6,10.5,9.5,10.4),(10,10.4,9.6,10.1),(10,10.4,9.6,10.1)])
         self.assertIn("MORNING_STAR",self.names(rows))
 
     def test_evening_star(self):
