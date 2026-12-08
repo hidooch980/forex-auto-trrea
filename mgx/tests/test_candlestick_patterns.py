@@ -43,9 +43,9 @@ class CandlePatternTests(unittest.TestCase):
         self.assertIn("EVENING_STAR",self.names(rows))
 
     def test_future_bars_are_not_used(self):
-        rows=bars([(10,10.4,9.6,10.1)]*5)
-        result=detect_candlestick_patterns(rows,as_of_index=3)
-        self.assertTrue(all(x["end_index"]<=3 for x in result))
+        rows=bars([(10,10.4,9.6,10.1)]*7)
+        result=detect_candlestick_patterns(rows,as_of_index=4)
+        self.assertTrue(all(x["end_index"]<=4 for x in result))
 
     def test_bad_cutoff_and_parameters_rejected(self):
         rows=bars([(10,10.4,9.6,10.1)]*5)
