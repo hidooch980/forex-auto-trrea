@@ -363,3 +363,69 @@ def compare_institutional_positions(
             "Use report publication/position dates correctly and do not forward-fill as live positioning.",
         ],
     }
+
+
+def surveillance_research_gate(report: dict) -> dict:
+    """Fail-closed MIEDS handoff; this is never an execution authorization."""
+    if not isinstance(report, dict):
+        raise SurveillanceError("surveillance_report_must_be_object")
+    status = report.get("status")
+    alerts = report.get("alerts")
+    if not isinstance(alerts, list):
+        raise SurveillanceError("surveillance_alerts_must_be_list")
+    if status == "DATA_INSUFFICIENT":
+        disposition = "WAIT_DATA_INSUFFICIENT"
+    elif alerts:
+        disposition = "WAIT_REVIEW_REQUIRED"
+    elif report.get("order_book_complete") is not True:
+        disposition = "NOT_OBSERVABLE"
+    elif status == "NO_PATTERN_FLAGGED":
+        disposition = "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED"
+    else:
+        disposition = "WAIT_UNRECOGNIZED_SURVEILLANCE_STATE"
+    return {
+        "disposition": disposition,
+        "review_required": disposition not in {"RESEARCH_CONTINUE_NO_PATTERN_FLAGGED"},
+        "execution_allowed": False,
+        "trade_signal": "NO_TRADE",
+        "source_report_status": status,
+        "alert_count": len(alerts),
+        "note": "No-pattern-flagged is not proof of clean conduct and never grants execution permission.",
+    }
+
+
+@dataclass(frozen=True)
+class StrategyStyleProfile:
+    profile_id: str
+    style: str
+    hypothesis: str
+    instruments: tuple[str, ...]
+    horizons: tuple[str, ...]
+    required_data: tuple[str, ...]
+    failure_regimes: tuple[str, ...]
+    source_references: tuple[str, ...]
+    evidence_class: str
+    validation_status: str
+
+    def validate(self) -> None:
+        allowed_styles = {
+            "MACRO_DISCRETIONARY", "TREND_MOMENTUM_CTA", "CARRY_VALUE",
+            "MEAN_REVERSION", "EVENT_DRIVEN", "SYSTEMATIC_MULTI_FACTOR",
+            "LIQUIDITY_MICROSTRUCTURE", "PORTFOLIO_RELATIVE_VALUE",
+        }
+        if self.style not in allowed_styles:
+            raise SurveillanceError("strategy_style_unknown")
+        for name in ("profile_id", "hypothesis"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise SurveillanceError(f"{name}_required")
+        for name in ("instruments", "horizons", "required_data", "failure_regimes", "source_references"):
+            value = getattr(self, name)
+            if not isinstance(value, tuple) or not value or any(not isinstance(item, str) or not item.strip() for item in value):
+                raise SurveillanceError(f"{name}_must_be_nonempty_tuple")
+        if self.evidence_class not in {"PRIMARY_PUBLIC", "REGULATORY", "PEER_REVIEWED", "SECONDARY_ATTRIBUTED"}:
+            raise SurveillanceError("strategy_evidence_class_invalid")
+        if self.validation_status not in {"HYPOTHESIS", "RESEARCHED", "OOS_VALIDATED", "REJECTED"}:
+            raise SurveillanceError("strategy_validation_status_invalid")
+        if self.validation_status == "OOS_VALIDATED" and self.evidence_class == "SECONDARY_ATTRIBUTED":
+            raise SurveillanceError("secondary_attribution_cannot_validate_strategy")
