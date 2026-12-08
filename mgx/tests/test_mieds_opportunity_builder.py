@@ -71,8 +71,12 @@ class Store:
         self.phase3 = RecordingJournal()
 
     def scan_opportunities(self, opportunities, **kwargs):
+        rows = tuple(opportunities)
+        kwargs.setdefault("surveillance_state_by_opportunity", {
+            row.opportunity_id: "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED" for row in rows
+        })
         return scan_opportunities(
-            opportunities,
+            rows,
             source_health_state_by_id={"src1": "RECENT_SUCCESS_REPORTED"},
             require_source_health=True,
             **kwargs,
