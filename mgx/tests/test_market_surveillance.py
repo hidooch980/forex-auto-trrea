@@ -56,6 +56,15 @@ class MarketSurveillanceTests(unittest.TestCase):
         self.assertTrue(all(item["legal_conclusion"] is False for item in report["alerts"]))
         self.assertFalse(report["execution_allowed"])
 
+
+    def test_layering_indicator_requires_complete_order_lifecycle(self):
+        events = []
+        for index, price in enumerate((1.1000, 1.1002, 1.1004)):
+            events.append(self.event(f"partial-new-{index}", index, "NEW", order_id=f"po-{index}", price=price))
+            events.append(self.event(f"partial-cancel-{index}", index + 1, "CANCEL", order_id=f"po-{index}", price=price))
+        report = scan_market_events(events, order_book_complete=False)
+        self.assertNotIn("RAPID_MULTI_LEVEL_CANCELS", {x["alert_code"] for x in report["alerts"]})
+
     def test_self_match_needs_beneficial_owner_linkage(self):
         event = self.event("trade-1", 1, "EXECUTION", owner_buy="OWNER-X", owner_sell="OWNER-X")
         report = scan_market_events([event])
