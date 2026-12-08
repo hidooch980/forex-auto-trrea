@@ -334,6 +334,13 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
         item = evaluate(
             {"opp-account-1": context}, require_account_currency_risk=True,
         )
+        self.assertIsNotNone(
+            item.account_risk.account_currency_risk,
+            "account currency gate was not evaluated: gate="
+            + repr(item.gate_result.reasons)
+            + "; source_validation="
+            + repr(item.account_risk.source_validation_reasons),
+        )
         self.assertEqual(item.account_risk.account_currency_risk.status, "PASS")
         self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
         self.assertFalse(item.account_risk.account_currency_risk.execution_allowed)
