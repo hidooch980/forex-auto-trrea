@@ -100,12 +100,14 @@ def detect_candlestick_patterns(
             _add(out, "SPINNING_TOP", "NEUTRAL", i, i, rows, 85,
                  "Small body with shadows on both sides; indecision candidate.")
         if b / r <= 0.35 and l >= shadow_dominance * max(b, r * 0.02) and u / r <= 0.20:
-            name = "HAMMER" if _context(rows, i) == "DOWNTREND" else "HANGING_MAN_CANDIDATE"
+            ctx = _context(rows, i)
+            name = ("HAMMER" if ctx == "DOWNTREND" else "HANGING_MAN_CANDIDATE" if ctx == "UPTREND" else "LOWER_SHADOW_REVERSAL_CANDIDATE")
             _add(out, name, "POTENTIALLY_BULLISH" if name == "HAMMER" else "CONTEXT_REQUIRED",
                  i, i, rows, min(100, 60 + 20 * l / max(b, r * 0.02)),
                  "Long lower shadow; reversal interpretation requires prior downtrend and confirmation.")
         if b / r <= 0.35 and u >= shadow_dominance * max(b, r * 0.02) and l / r <= 0.20:
-            name = "SHOOTING_STAR" if _context(rows, i) == "UPTREND" else "INVERTED_HAMMER_CANDIDATE"
+            ctx = _context(rows, i)
+            name = ("SHOOTING_STAR" if ctx == "UPTREND" else "INVERTED_HAMMER_CANDIDATE" if ctx == "DOWNTREND" else "UPPER_SHADOW_REVERSAL_CANDIDATE")
             _add(out, name, "POTENTIALLY_BEARISH" if name == "SHOOTING_STAR" else "CONTEXT_REQUIRED",
                  i, i, rows, min(100, 60 + 20 * u / max(b, r * 0.02)),
                  "Long upper shadow; context and subsequent confirmation required.")
