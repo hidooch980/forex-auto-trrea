@@ -129,6 +129,22 @@ The following starts a local report-refresh process. It does not publish to the 
 This report currently covers latest validated quotes only. It does not create OHLC candles, full tick history, technical trend/line analysis, news analysis, account exposure or trade permission. Those reports remain WAIT/unavailable until their own validated inputs and evidence are integrated. The watcher is not a Windows service; it runs only while the PC, MT5 and process remain active.
 
 
+### Live local closed-OHLC analysis loop (requires Windows MT5 terminal)
+
+This second local process refreshes closed-candle technical reports, including confirmed pivots, trendline candidates, horizontal support/resistance candidates, candlestick patterns and the current limited MTF candle-pattern context. It reads only the separate `closed_ohlc.csv` exporter; it does not turn quote ticks into candles.
+
+1. Compile and attach `MGX_OHLC_ClosedBar_Exporter.mq5` to the demo MT5 terminal. Confirm its broker server UTC offset is verified for the exported historical period; do not assume the default offset is correct.
+2. Keep the Market Watch symbol/timeframe set intentionally limited. The exporter only captures its configured symbols/timeframes while MT5 and the exporter are running.
+3. In a separate PowerShell window, from the repository root, run:
+   ```powershell
+   python -m mgx.mt5_ohlc_live_watch --csv "C:\Users\<user>\AppData\Roaming\MetaQuotes\Terminal\<terminal-id>\MQL5\Files\MGX\market_data\closed_ohlc.csv" --output "$HOME\.mgx\live-ohlc-analysis.json" --poll-seconds 5 --max-age-seconds 7200
+   ```
+4. The watcher waits for a stable, complete newline-terminated CSV snapshot, then rebuilds the technical report bundle atomically. It detects file replacement, truncation and edits to already accepted historical bytes and stops for operator review. Keep input and output paths separate.
+5. Review the JSON report's per-symbol/timeframe `data_quality`, trendline candidates, support/resistance candidates, pattern evidence and MTF conflicts. A `LIVE_OHLC_ANALYSIS_AVAILABLE` status means only that supplied closed bars pass validation and freshness checks; it is not proof of feed licensing, trading edge or execution readiness.
+6. Stop with Ctrl+C. This is a foreground process, not a Windows service; it is not 24/7 and stops when the PC or process stops.
+
+The report remains `NO_TRADE` with `execution_allowed=false`. MTF currently aggregates candle-pattern direction only; it is not a full trend-confluence model. News, COT, options, order flow, account-wide risk and EA execution are not connected by this watcher. Invalid CSV stops the process safely; preserve the CSV and logs for review rather than resetting or editing history.
+
 ## 6. Daily operating checklist
 
 - [ ] Windows device is trusted, updated and protected by a strong sign-in.
