@@ -74,6 +74,15 @@ class MarketSurveillanceTests(unittest.TestCase):
         self.assertFalse(report["execution_allowed"])
 
 
+    def test_multi_level_cancellations_spread_outside_rapid_window_do_not_alert(self):
+        events = []
+        for index, price in enumerate((1.1000, 1.1002, 1.1004)):
+            base = index * 10
+            events.append(self.event(f"slow-new-{index}", base, "NEW", order_id=f"slow-{index}", price=price))
+            events.append(self.event(f"slow-cancel-{index}", base + 1, "CANCEL", order_id=f"slow-{index}", price=price))
+        report = scan_market_events(events, order_book_complete=True)
+        self.assertNotIn("RAPID_MULTI_LEVEL_CANCELS", {x["alert_code"] for x in report["alerts"]})
+
     def test_layering_indicator_requires_complete_order_lifecycle(self):
         events = []
         for index, price in enumerate((1.1000, 1.1002, 1.1004)):
