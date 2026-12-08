@@ -118,6 +118,17 @@ class LocalLiveReportWatchTests(unittest.TestCase):
                 self.csv_path, self.journal_path, self.report_path, self.journal_path
             )
 
+
+    def test_checkpoint_rejects_invalid_file_identity(self):
+        live_report_watch._atomic_json(self.checkpoint_path, {
+            "csv_path": str(self.csv_path),
+            "next_line": 0,
+            "last_size_bytes": 0,
+            "file_identity": {"device": -1, "inode": 2},
+        })
+        with self.assertRaisesRegex(ValueError, "checkpoint_file_identity_invalid"):
+            live_report_watch._read_checkpoint(self.checkpoint_path, self.csv_path)
+
     def test_checkpoint_must_be_json_object(self):
         self.checkpoint_path.write_text("[]", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "checkpoint_object_required"):
@@ -155,6 +166,8 @@ class LocalLiveReportWatchTests(unittest.TestCase):
         self.assertFalse(report["execution_allowed"])
         checkpoint = json.loads(self.checkpoint_path.read_text(encoding="utf-8"))
         self.assertGreaterEqual(checkpoint["next_line"], 1)
+        self.assertIn("device", checkpoint["file_identity"])
+        self.assertIn("inode", checkpoint["file_identity"])
         journal = Phase3Journal(self.journal_path)
         self.assertTrue(journal.verify())
         self.assertEqual(journal.count, 1)
