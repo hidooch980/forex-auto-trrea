@@ -95,6 +95,16 @@ class MarketSurveillanceTests(unittest.TestCase):
         self.assertNotIn("HIGH_CANCEL_TO_NEW_RATIO", {x["alert_code"] for x in partial["alerts"]})
         self.assertIn("HIGH_CANCEL_TO_NEW_RATIO", {x["alert_code"] for x in complete["alerts"]})
 
+
+    def test_unmatched_cancels_do_not_inflate_cancel_ratio(self):
+        events = []
+        for index in range(20):
+            events.append(self.event(f"ratio-new-{index}", index, "NEW", order_id=f"known-{index}"))
+        for index in range(20):
+            events.append(self.event(f"ratio-cancel-{index}", index + 30, "CANCEL", order_id=f"unknown-{index}"))
+        report = scan_market_events(events, order_book_complete=True)
+        self.assertNotIn("HIGH_CANCEL_TO_NEW_RATIO", {x["alert_code"] for x in report["alerts"]})
+
     def test_price_volume_outlier_is_not_attributed_to_a_trader(self):
         observations = [(0.001, 100.0)] * 19 + [(0.2, 10000.0)]
         result = robust_price_volume_anomaly(observations)
