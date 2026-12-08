@@ -106,9 +106,9 @@ class MGXIntegratedStore:
 
     def scan_opportunities(self, opportunities, *, now_utc: str, **options):
         """Run MIEDS with the source-health map from one verified point-in-time snapshot."""
-        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate"}
+        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate", "surveillance_state_by_opportunity"}
         if forbidden.intersection(options):
-            raise IntegratedStoreError("mieds_source_health_and_account_gate_inputs_are_store_managed")
+            raise IntegratedStoreError("mieds_source_health_surveillance_and_account_gate_inputs_are_store_managed")
         from mgx.mieds import scan_opportunities
 
         _, health = self.gfimac_snapshot(as_of_utc=now_utc)
