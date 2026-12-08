@@ -156,7 +156,7 @@ def import_bpr_table_text(
     group: dict[str, BankPosition] = {}
     for cells in parsed_rows:
         commodity_cell, bank_label, count_raw, long_raw, long_pct_raw, short_raw, short_pct_raw, oi_raw = cells
-        label = re.sub(r"\\s+", "", bank_label.upper().replace(".", ""))
+        label = re.sub(r"\s+", "", bank_label.upper().replace(".", ""))
         if commodity_cell:
             if current_commodity and group:
                 raise BPRImportError("incomplete_market_group")
