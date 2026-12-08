@@ -155,16 +155,20 @@ def scan_market_events(
     for row, _ in parsed:
         grouped.setdefault((row.symbol, row.actor_ref), []).append(row)
     for (symbol, actor), group in grouped.items():
-        new_count = sum(x.event_type == "NEW" for x in group)
-        cancel_count = sum(x.event_type == "CANCEL" for x in group)
-        denominator = new_count
-        ratio = cancel_count / denominator if denominator else 0.0
+        new_order_ids = {x.order_id for x in group if x.event_type == "NEW"}
+        matched_cancel_ids = {
+            x.order_id for x in group
+            if x.event_type == "CANCEL" and x.order_id in new_order_ids
+        }
+        new_count = len(new_order_ids)
+        cancel_count = len(matched_cancel_ids)
+        ratio = cancel_count / new_count if new_count else 0.0
         if (order_book_complete and new_count >= policy.min_orders_for_cancel_ratio
                 and ratio >= policy.cancel_ratio_threshold):
             alerts.append(_alert(
                 "HIGH_CANCEL_TO_NEW_RATIO", "MEDIUM",
                 [x.event_id for x in group if x.event_type in {"NEW", "CANCEL"}],
-                f"{symbol}: actor {actor} has {cancel_count} cancels against {denominator} new/executed orders (ratio {ratio:.3f}).",
+                f"{symbol}: actor {actor} cancelled {cancel_count} of {new_count} distinct observed orders (ratio {ratio:.3f}).",
                 "Complete venue order lifecycle including amendments, cancels and executions.",
             ))
 
