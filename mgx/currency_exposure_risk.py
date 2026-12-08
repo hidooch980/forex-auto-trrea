@@ -29,15 +29,15 @@ def _time(value: str, field: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
-def _amount(value: str, field: str) -> Decimal:
+def _amount(value: str, field: str, *, allow_negative: bool = False) -> Decimal:
     if not isinstance(value, str) or not value.strip():
         raise CurrencyRiskPolicyError(field + "_must_be_decimal_string")
     try:
         result = Decimal(value)
     except InvalidOperation as exc:
         raise CurrencyRiskPolicyError(field + "_invalid") from exc
-    if not result.is_finite() or result < 0:
-        raise CurrencyRiskPolicyError(field + "_must_be_finite_nonnegative")
+    if not result.is_finite() or (not allow_negative and result < 0):
+        raise CurrencyRiskPolicyError(field + ("_must_be_finite" if allow_negative else "_must_be_finite_nonnegative"))
     return result
 
 
@@ -149,7 +149,7 @@ def evaluate_currency_exposure_policy(
             blockers.append("currency_limit_missing:" + exposure.currency)
             continue
         limit = limits[exposure.currency]
-        net = _amount(exposure.net_units, "exposure_net_units")
+        net = _amount(exposure.net_units, "exposure_net_units", allow_negative=True)
         gross = _amount(exposure.gross_units, "exposure_gross_units")
         net_cap = _amount(limit.maximum_absolute_net_units, "maximum_absolute_net_units")
         gross_cap = _amount(limit.maximum_gross_units, "maximum_gross_units")
