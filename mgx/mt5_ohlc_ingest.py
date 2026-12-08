@@ -113,6 +113,8 @@ def build_reports_from_closed_ohlc_csv(
 ) -> list[dict[str, Any]]:
     """Build research-only reports from verified closed-bar CSV groups."""
     groups = load_closed_ohlc_csv(path)
+    if not groups:
+        raise ValueError("ohlc_csv_contains_no_candles")
     reports = []
     for (symbol, timeframe), candles in groups.items():
         reports.append(build_live_technical_report(
