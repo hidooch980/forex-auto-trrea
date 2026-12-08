@@ -84,7 +84,8 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         self.assertEqual(reports[0]["trade_signal"], "NO_TRADE")
         self.assertFalse(reports[0]["execution_allowed"])
 
-\n    def test_volume_semantics_not_inferred(self):
+
+    def test_volume_semantics_not_inferred(self):
         path = self.write([row(volume_kind="REAL_EXCHANGE_VOLUME")])
         with self.assertRaisesRegex(ValueError, "volume_semantics_invalid"):
             load_closed_ohlc_csv(path)
