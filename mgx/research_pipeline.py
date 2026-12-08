@@ -36,7 +36,8 @@ from mgx.financial_intelligence_architecture import (
     assert_no_execution_authority,
     evaluate_research_gate,
 )
-from mgx.gfimac import FusionResult\nfrom mgx.economic_event_gate import EconomicEventGateReport, is_economic_event_gate_clear
+from mgx.gfimac import FusionResult
+from mgx.economic_event_gate import EconomicEventGateReport, is_economic_event_gate_clear
 from mgx.mieds import Opportunity, OpportunityScanReport
 from mgx.pre_trade_council import (
     CouncilStatus, PreTradeCouncilEnvelope, verify_pre_trade_council_envelope,
