@@ -97,13 +97,13 @@ class LocalLiveReportWatchTests(unittest.TestCase):
 
 
     def test_partial_csv_row_is_not_accepted_as_stable_snapshot(self):
-        self.csv_path.write_bytes(b"schema_version,source\\n2,MT5_TERMINAL")
+        self.csv_path.write_bytes(b"schema_version,source\n2,MT5_TERMINAL")
         self.assertIsNone(live_report_watch._read_stable_csv_snapshot(self.csv_path))
         with self.csv_path.open("ab") as stream:
-            stream.write(b"\\n")
+            stream.write(b"\n")
         self.assertEqual(
             live_report_watch._read_stable_csv_snapshot(self.csv_path),
-            b"schema_version,source\\n2,MT5_TERMINAL\\n",
+            b"schema_version,source\n2,MT5_TERMINAL\n",
         )
 
     def test_output_paths_must_be_distinct(self):
