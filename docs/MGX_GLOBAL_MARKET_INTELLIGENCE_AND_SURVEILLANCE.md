@@ -107,6 +107,15 @@ Every alert has REVIEW_REQUIRED, evidence event IDs, explanation and data requir
 7. Escalate only through the user's lawful broker/compliance channel. MGX is not a regulator or a substitute for a firm's surveillance/AML obligations.
 8. Keep alerts separate from strategy signals. A suspicious-activity alert must never trigger a trade.
 
+### CFTC TFF import implementation (2026-12-08)
+
+- `mgx/cftc_tff_import.py` parses the official CFTC TFF futures-only CSV export (dataset `gpe5-46if`) without network access or credentials.
+- It maps all five published aggregate groups: Dealer/Intermediary, Asset Manager, Leveraged Funds, Other Reportables and Nonreportables.
+- It validates required headers, dates, integer counts, open-interest bounds, duplicate/conflicting rows and file size/row limits; it preserves the SHA-256 of the exact imported bytes.
+- Imports are explicitly `UNVERIFIED_IMPORT`; the hash proves byte identity only, not that the file really came from CFTC. An operator must verify the download source and publication context before any separate source-review workflow.
+- Weekly position date is not a live timestamp. No forward-fill, named-bank inference, live polling, or trade signal is created. Output remains `NO_TRADE` / `execution_allowed=false`.
+- This importer is a validated offline intake primitive; it is not yet persisted in the GFIMAC evidence store or connected to MIEDS. Until that separate integration is implemented and independently reviewed, the surveillance gate remains WAIT.
+
 ## 6. Integration gates
 
 - P0: approved official-source registry entries, data-rights review, event schema, source/time lineage, stale/conflict handling.
