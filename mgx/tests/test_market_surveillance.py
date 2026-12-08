@@ -31,6 +31,7 @@ class MarketSurveillanceTests(unittest.TestCase):
             buyer_owner_ref=owner_buy,
             seller_owner_ref=owner_sell,
             reference_mid=ref_mid,
+            reference_source_id="INDEPENDENT-LP" if ref_mid is not None else None,
         )
 
     def test_empty_data_is_explicitly_insufficient_and_no_trade(self):
@@ -102,6 +103,22 @@ class MarketSurveillanceTests(unittest.TestCase):
         self.assertEqual(result["net_change_contracts"], 300)
         self.assertEqual(result["trade_signal"], "NO_TRADE")
         self.assertIn("AGGREGATED", result["interpretation"])
+
+
+    def test_reference_mid_must_be_from_independent_source(self):
+        event = MarketEvent(
+            event_id="trade-ref", event_time_utc="2026-12-08T00:00:00Z",
+            symbol="EURUSD", venue="VENUE-A", event_type="EXECUTION",
+            actor_ref="P", order_id="O", side="BUY", price=1.1, quantity=1,
+            buyer_owner_ref="A", seller_owner_ref="B", reference_mid=1.0,
+            reference_source_id="VENUE-A",
+        )
+        with self.assertRaisesRegex(SurveillanceError, "independent_reference_source_required"):
+            scan_market_events([event])
+
+    def test_invalid_boolean_completeness_is_rejected(self):
+        with self.assertRaisesRegex(SurveillanceError, "order_book_complete_must_be_boolean"):
+            scan_market_events([], order_book_complete="yes")
 
     def test_cot_scope_mismatch_rejected(self):
         a = InstitutionalPositionSnapshot("EUR", "2026-12-01", "LEVERAGED_FUNDS", 10, 5, 0, 100, "CFTC")
