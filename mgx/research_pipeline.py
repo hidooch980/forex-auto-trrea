@@ -354,6 +354,7 @@ def _evaluate_account_context(
                 rules_source_revisions=context.rules_source_revisions,
                 rules_source_health_states=context.rules_source_health_states,
                 rules_source_validation_reasons=context.rules_source_validation_reasons,
+                account_currency_risk=account_currency_risk,
             )
             return evaluation, _blocked(
                 ResearchDisposition.INSUFFICIENT_DATA,
