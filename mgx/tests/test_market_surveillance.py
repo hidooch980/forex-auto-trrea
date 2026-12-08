@@ -5,9 +5,11 @@ import unittest
 
 from mgx.market_surveillance import (
     InstitutionalPositionSnapshot,
+    BankParticipationSnapshot,
     MarketEvent,
     SurveillanceError,
     compare_institutional_positions,
+    compare_bank_participation,
     robust_price_volume_anomaly,
     scan_market_events,
     surveillance_research_gate,
@@ -132,6 +134,22 @@ class MarketSurveillanceTests(unittest.TestCase):
         self.assertEqual(surveillance_research_gate(partial_report)["disposition"], "NOT_OBSERVABLE")
         empty_report = scan_market_events([])
         self.assertEqual(surveillance_research_gate(empty_report)["disposition"], "WAIT_DATA_INSUFFICIENT")
+
+
+    def test_cftc_bank_participation_is_monthly_aggregate_not_named_bank(self):
+        previous = BankParticipationSnapshot(
+            "EUR FX FUTURES", "2026-11-01", "NON_US_BANKS",
+            800, 900, 50, 10000, "CFTC_BPR",
+        )
+        current = BankParticipationSnapshot(
+            "EUR FX FUTURES", "2026-12-01", "NON_US_BANKS",
+            1000, 850, 75, 11000, "CFTC_BPR",
+        )
+        result = compare_bank_participation(current, previous)
+        self.assertEqual(result["net_position_contracts"], 150)
+        self.assertEqual(result["net_change_contracts"], 250)
+        self.assertIn("AGGREGATED_BANK", result["interpretation"])
+        self.assertFalse(result["execution_allowed"])
 
     def test_strategy_profile_requires_traceable_evidence_and_oos_status(self):
         profile = StrategyStyleProfile(
