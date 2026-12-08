@@ -218,7 +218,6 @@ def scan_market_events(
     # Event burst: potential quote stuffing / feed anomaly, not an attribution
     # unless complete, correctly sequenced venue events are supplied.
     left = 0
-    burst_found = False
     for right, (_, stamp) in enumerate(parsed):
         while left <= right and stamp - parsed[left][1] > timedelta(seconds=policy.burst_window_seconds):
             left += 1
@@ -230,7 +229,7 @@ def scan_market_events(
                 "Unusually dense order-event activity; may reflect algorithmic activity, venue conditions or a feed duplication issue.",
                 "Venue sequence numbers, complete event capture and feed-duplication controls.",
             ))
-            burst_found = True
+            break
             break
     return {
         "status": "REVIEW_ALERTS" if alerts else ("NO_PATTERN_FLAGGED" if order_book_complete else "PARTIAL_DATA_NO_PATTERN_FLAGGED"),
