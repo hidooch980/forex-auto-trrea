@@ -22,11 +22,14 @@ def main() -> int:
     reports = build_reports_from_closed_ohlc_csv(
         args.csv, as_of_utc=now, max_candle_age_seconds=args.max_age_seconds
     )
+    if not reports:
+        raise ValueError("ohlc_csv_contains_no_candle_groups")
     payload = {
         "report_type": "MGX_CLOSED_OHLC_REPORT_BUNDLE",
         "generated_at_utc": now,
         "report_count": len(reports),
         "reports": reports,
+        "multi_timeframe_candle_context": build_multi_timeframe_candle_context(reports),
         "trade_signal": "NO_TRADE",
         "execution_allowed": False,
     }
