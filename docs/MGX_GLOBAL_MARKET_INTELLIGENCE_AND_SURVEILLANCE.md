@@ -62,6 +62,13 @@ Maintain strategy profiles as research hypotheses with source citations and expl
 
 Each profile must contain: hypothesis, instruments, time horizon, required data, entry/exit logic description, risk model, known failure regimes, costs, evidence citations, sample window, in-sample/out-of-sample results, turnover, drawdown, tail loss, and status (HYPOTHESIS, RESEARCHED, OOS_VALIDATED, REJECTED). Do not attribute a style to a named person unless a primary public source supports it.
 
+### Publicly documented case-study profiles (research context only)
+
+- Ed Seykota: his own published FAQ describes trend as timeframe-dependent and emphasizes system context, riding winners, cutting losers and managing risk. MGX may classify this as a systematic trend-following case study; it must not claim to know his current portfolio, exact live parameters or present trades. Source: https://www.seykota.com/tt/Aggregation/Seykota_FAQ-1.html
+- Stanley Druckenmiller: a direct Morgan Stanley interview discusses preference for trending markets, use of volatility for entry timing, and the role of conviction and thesis. MGX may classify this as discretionary macro / trend-aware case study, not a reproducible signal or a statement of his current holdings. Source: https://www.morganstanley.com/insights/videos/hard-lessons/duquesne-stan-druckenmiller-iliana-bouzali
+
+These examples are source-attributed research notes, not a leaderboard, performance verification or copy-trading instruction. Any model derived from them must be independently specified and tested on point-in-time data.
+
 ## 4. Suspicious activity surveillance
 
 mgx/authoritative_source_catalog.py registers primary regulator/standards metadata as REGISTERED_UNVERIFIED; it does not fetch or connect a feed. mgx/market_surveillance.py provides deterministic, explainable primitives:
