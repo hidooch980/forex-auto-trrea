@@ -114,6 +114,18 @@ class LocalLiveClosedOhlcWatcherTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 mt5_ohlc_live_watch.main()
 
+
+    def test_existing_csv_prefix_change_is_detected(self):
+        self.csv_path.write_bytes(b"first,stable\\n")
+        digest = __import__("hashlib").sha256(self.csv_path.read_bytes()).hexdigest()
+        self.assertTrue(mt5_ohlc_live_watch._prefix_matches(
+            self.csv_path, self.csv_path.stat().st_size, digest
+        ))
+        self.csv_path.write_bytes(b"other,bytes!\\n")
+        self.assertFalse(mt5_ohlc_live_watch._prefix_matches(
+            self.csv_path, len(b"first,stable\\n"), digest
+        ))
+
     def test_atomic_output_is_valid_json(self):
         target = self.root / "nested" / "report.json"
         mt5_ohlc_live_watch._atomic_json(target, {"execution_allowed": False})
