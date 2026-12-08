@@ -10,6 +10,7 @@ Use the original publisher/regulator first. Record source ID, exact dataset/docu
 |---|---|---|---|
 | A1 | BIS / Global Foreign Exchange Committee — FX Global Code | Market conduct, execution, information sharing, risk and compliance benchmark | Principles, not a feed of bank orders or a substitute for local law |
 | A1 | CFTC — Commitments of Traders (COT), Traders in Financial Futures (TFF) | Weekly aggregated futures/options positioning, including Dealer/Intermediary, Asset Manager/Institutional, Leveraged Funds, Other Reportables and Nonreportables | Not real-time; not spot FX; not named banks; not individual trader positions |
+| A1 | CFTC — Bank Participation Report (BPR) | Monthly aggregated long/short futures positions of US and non-US bank groups | Aggregate bank groups, not named banks, client flow or live OTC spot positions |
 | A1 | CFTC Market Surveillance Program / enforcement orders | Surveillance typologies, official cases, large-trader and market-integrity context | Enforcement cases are examples, not real-time signals |
 | A1 | ESMA / EU Market Abuse Regulation (MAR) and national competent authorities | Market-abuse framework and official guidance/enforcement | Applicability depends on instrument, venue and jurisdiction; legal review required |
 | A1 | FCA enforcement and market-monitoring publications | Control failures, suspicious trading and surveillance governance | Case facts should not be generalized into claims about other firms |
@@ -35,6 +36,7 @@ Public data does not reveal the complete proprietary order books, customer flow,
 
 Permitted evidence:
 - Aggregate CFTC TFF dealer/intermediary positioning as a delayed futures-market context series.
+- CFTC Bank Participation Report: monthly aggregate positions for US and non-US bank groups in reportable futures markets. This is the closest public bank-positioning context in the source list, but it does not identify individual banks or reveal OTC spot dealing books.
 - Public exchange futures/options volume, open interest, and order-book events where access and redistribution rights permit.
 - Public regulatory filings, official enforcement releases, central-bank disclosures and documented fund letters.
 - Public interviews and research, labelled as attributed statements rather than independently verified trading records.
@@ -70,6 +72,7 @@ mgx/market_surveillance.py provides deterministic, explainable primitives:
 - Abnormal event burst, requiring venue sequencing and duplicate-feed controls.
 - Robust price/volume outlier detection, which does not attribute an actor.
 - Aggregated COT/TFF positioning comparison.
+- Monthly CFTC Bank Participation Report comparison for US-bank and non-US-bank aggregates.
 
 Every alert has REVIEW_REQUIRED, evidence event IDs, explanation and data requirements. It never labels a person or firm guilty, never creates a trade signal, and always returns NO_TRADE / execution_allowed=false.
 
@@ -99,7 +102,7 @@ Every alert has REVIEW_REQUIRED, evidence event IDs, explanation and data requir
 - P0: approved official-source registry entries, data-rights review, event schema, source/time lineage, stale/conflict handling.
 - P0: order/trade-level data availability assessment per venue; if unavailable, display NOT_OBSERVABLE, not CLEAR.
 - P0: integrate alert evidence into MIEDS with a hard WAIT on missing/contradictory critical evidence; independent Risk/Compliance veto remains final.
-- P1: CFTC TFF ingestion only after official dataset schema, publication schedule, revisions and source rights are verified; preserve weekly as-of semantics.
+- P1: CFTC TFF and Bank Participation Report ingestion only after official dataset schemas, publication schedules, revisions and source rights are verified; preserve weekly/monthly as-of semantics.
 - P1: strategy-style profiles with source provenance and walk-forward/OOS validation.
 - P1: event reconstruction, case management, reviewer attribution and immutable audit trail.
 - P2: multi-venue cross-market surveillance and licensed depth/order data only if separately approved.
@@ -114,3 +117,17 @@ Every alert has REVIEW_REQUIRED, evidence event IDs, explanation and data requir
 - False-positive tests cover news spikes, roll/expiry, venue outages, duplicate feeds, crossed/stale quotes and legitimate liquidity provision.
 - Backtests use point-in-time source versions and avoid lookahead.
 - No alert, COT change or public trader-style profile grants execution permission.
+
+
+## 8. Official source URLs
+
+- BIS FX Global Code: https://www.bis.org/committees/mc/fx-global-code
+- New York Fed FX Global Code resources: https://www.newyorkfed.org/fxc/fx-global-code
+- CFTC COT landing page, methodology and release information: https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm
+- CFTC TFF futures-only dataset: https://publicreporting.cftc.gov/Commitments-of-Traders/TFF-Futures-Only/gpe5-46if
+- CFTC public reporting environment / COT dataset directory: https://publicreporting.cftc.gov/stories/s/r4w3-av2u
+- CFTC Market Data & Analysis (includes Bank Participation report schedule): https://www.cftc.gov/MarketReports/index.htm
+- CFTC Market Surveillance Program: https://www.cftc.gov/IndustryOversight/MarketSurveillance/CFTCMarketSurveillanceProgram/index.htm
+- ESMA Market Integrity / MAR: https://www.esma.europa.eu/esmas-activities/markets-and-infrastructure/market-integrity
+- IOSCO Principles for the Regulation and Supervision of Commodity Derivatives Markets: https://www.iosco.org/library/pubdocs/pdf/IOSCOPD689.pdf
+- SEC EDGAR: https://www.sec.gov/edgar/search/
