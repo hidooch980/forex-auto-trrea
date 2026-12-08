@@ -73,7 +73,7 @@ class EconomicEventGateTests(unittest.TestCase):
         self.assertTrue(is_economic_event_gate_clear(report))
 
     def test_medium_impact_is_not_silently_passed(self):
-        report = self.evaluate(cal=calendar(impact="MEDIUM"))
+        report = self.evaluate(cal=calendar(release="2026-12-08T12:10:00Z", impact="MEDIUM"))
         self.assertEqual(report.disposition, "WAIT_MEDIUM_IMPACT_EVENT")
 
     def test_no_trade_invariant_is_immutable(self):
