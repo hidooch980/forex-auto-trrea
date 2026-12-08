@@ -302,6 +302,8 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             account_context(),
             account_currency_valuation=account_currency_valuation(),
             account_currency_risk_policy=account_currency_policy(),
+            account_currency_source_ids=("fx-quote-feed",),
+            account_currency_evidence_ids=("q-eurusd",),
         )
         item = evaluate(
             {"opp-account-1": context}, require_account_currency_risk=True,
@@ -317,6 +319,8 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             account_currency_risk_policy=account_currency_policy(
                 maximum_absolute_net_value="800", maximum_gross_value="1200",
             ),
+            account_currency_source_ids=("fx-quote-feed",),
+            account_currency_evidence_ids=("q-eurusd",),
         )
         item = evaluate(
             {"opp-account-1": context}, require_account_currency_risk=True,
@@ -336,6 +340,8 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             account_context(),
             account_currency_valuation=account_currency_valuation(account_currency="EUR"),
             account_currency_risk_policy=account_currency_policy(account_currency="EUR"),
+            account_currency_source_ids=("fx-quote-feed",),
+            account_currency_evidence_ids=("q-eurusd",),
         )
         item = evaluate(
             {"opp-account-1": context}, require_account_currency_risk=True,
@@ -350,6 +356,8 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                 as_of_utc="2026-12-04T23:00:00Z",
             ),
             account_currency_risk_policy=account_currency_policy(),
+            account_currency_source_ids=("fx-quote-feed",),
+            account_currency_evidence_ids=("q-eurusd",),
         )
         item = evaluate(
             {"opp-account-1": context}, require_account_currency_risk=True,
