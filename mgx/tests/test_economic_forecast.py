@@ -91,7 +91,7 @@ class EconomicForecastTests(unittest.TestCase):
     def test_standardized_surprise_requires_sufficient_nonconstant_history(self):
         self.assertIsNone(standardized_surprise("2", ["1", "2", "3"], minimum_history=5))
         self.assertIsNone(standardized_surprise("2", ["1"] * 20))
-        z = standardized_surprise("3", [str(x) for x in range(20)])
+        z = standardized_surprise("20", [str(x) for x in range(20)])
         self.assertIsNotNone(z)
         self.assertGreater(z, 0)
 
