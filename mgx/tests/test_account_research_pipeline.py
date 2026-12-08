@@ -367,13 +367,11 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                 strategy_validation_reports={candidate.opportunity_id: strategy_validation_report()},
                 pre_trade_council_envelopes={candidate.opportunity_id: council_envelope()},
             )
-            self.assertEqual(len(report.evaluations), 1)
-            item = report.evaluations[0]
-            self.assertEqual(item.scan_disposition, "CANDIDATE_FOR_HUMAN_REVIEW")
-            self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
-            self.assertEqual(item.account_risk.guard.compliance_status, "PASS_VERIFIED_RULESET")
-            self.assertTrue(item.gate_result.human_approval_required)
-            self.assertFalse(item.gate_result.execution_allowed)
+            self.assertEqual(report.evaluations, ())
+            self.assertEqual(
+                report.scan_report.waiting_for_confirmation[0].reason,
+                "surveillance_status_missing",
+            )
             self.assertFalse(report.execution_allowed)
 
     def test_healthy_verified_account_reaches_human_review_only(self):
