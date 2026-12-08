@@ -3,7 +3,11 @@ from dataclasses import replace
 
 from mgx.economic_calendar import import_economic_calendar_csv
 from mgx.economic_forecast import ForecastSnapshot
-from mgx.economic_event_gate import evaluate_economic_event_gate, is_economic_event_gate_clear
+from mgx.economic_event_gate import (
+    evaluate_economic_event_gate, evaluate_registered_economic_event_gate,
+    is_economic_event_gate_clear,
+)
+from mgx.instrument_registry import InstrumentContract, InstrumentRegistry, InstrumentStatus
 
 NOW = "2026-12-08T12:00:00Z"
 
@@ -81,6 +85,59 @@ class EconomicEventGateTests(unittest.TestCase):
         self.assertEqual(report.trade_signal, "NO_TRADE")
         self.assertFalse(report.execution_allowed)
         self.assertFalse(is_economic_event_gate_clear(replace(report, execution_allowed=True)))
+
+
+class RegisteredEconomicEventGateTests(unittest.TestCase):
+    def registry(self, *, status=InstrumentStatus.ACTIVE):
+        contract = InstrumentContract(
+            instrument_id="FX.EURUSD.SPOT", asset_class="FX",
+            instrument_type="SPOT", venue_id="BROKER_A",
+            market_scope="BROKER_A_SPOT", broker_symbol="EURUSD.a",
+            base_currency="EUR", quote_currency="USD",
+            price_increment="0.00001", pip_size="0.0001",
+            contract_size="100000", lot_minimum="0.01",
+            lot_maximum="100", lot_step="0.01", quote_unit="USD per EUR",
+            venue_timezone="Europe/London", session_calendar_id="FX_WEEKDAY_V1",
+            contract_version="3", status=status,
+        )
+        return InstrumentRegistry([contract])
+
+    def evaluate_registered(self, registry):
+        return evaluate_registered_economic_event_gate(
+            calendar(), (), registry=registry, venue_id="BROKER_A",
+            market_scope="BROKER_A_SPOT", broker_symbol="EURUSD.a",
+            as_of_utc=NOW,
+        )
+
+    def test_exact_broker_mapping_supplies_currency_pair(self):
+        report = self.evaluate_registered(self.registry())
+        self.assertEqual(report.instrument_id, "FX.EURUSD.SPOT")
+        self.assertEqual((report.base_currency, report.quote_currency), ("EUR", "USD"))
+        self.assertEqual(report.disposition, "WAIT")
+        self.assertTrue(any("contract_version=3" in reason for reason in report.reasons))
+        self.assertFalse(report.execution_allowed)
+
+    def test_unknown_suffix_variant_is_not_guessed(self):
+        report = evaluate_registered_economic_event_gate(
+            calendar(), (), registry=self.registry(), venue_id="BROKER_A",
+            market_scope="BROKER_A_SPOT", broker_symbol="EURUSD.pro",
+            as_of_utc=NOW,
+        )
+        self.assertEqual(report.disposition, "WAIT")
+        self.assertIn("instrument_registry_mapping_missing_or_invalid", report.reasons)
+
+    def test_suspended_instrument_fails_closed(self):
+        report = self.evaluate_registered(self.registry(status=InstrumentStatus.SUSPENDED))
+        self.assertEqual(report.disposition, "WAIT")
+        self.assertIn("instrument_contract_not_active_fx", report.reasons)
+
+    def test_wrong_registry_type_rejected(self):
+        with self.assertRaisesRegex(ValueError, "instrument_registry_required"):
+            evaluate_registered_economic_event_gate(
+                calendar(), (), registry=object(), venue_id="BROKER_A",
+                market_scope="BROKER_A_SPOT", broker_symbol="EURUSD.a",
+                as_of_utc=NOW,
+            )
 
 
 if __name__ == "__main__":

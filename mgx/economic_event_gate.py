@@ -180,3 +180,79 @@ def is_economic_event_gate_clear(report: EconomicEventGateReport) -> bool:
         and report.trade_signal == "NO_TRADE"
         and report.execution_allowed is False
     )
+
+
+
+def evaluate_registered_economic_event_gate(
+    calendar: EconomicCalendar,
+    forecasts: Iterable[ForecastSnapshot],
+    *,
+    registry: object,
+    venue_id: str,
+    market_scope: str,
+    broker_symbol: str,
+    as_of_utc: str,
+    **gate_options: object,
+) -> EconomicEventGateReport:
+    """Resolve currencies only through an exact, active InstrumentRegistry mapping.
+
+    No suffix stripping, symbol guessing, or inferred base/quote currency is
+    permitted. Missing, invalid, suspended, or non-FX contracts fail closed.
+    """
+    from mgx.instrument_registry import InstrumentRegistry, InstrumentStatus
+
+    if not isinstance(registry, InstrumentRegistry):
+        raise ValueError("instrument_registry_required")
+    for field, value in (
+        ("venue_id", venue_id), ("market_scope", market_scope),
+        ("broker_symbol", broker_symbol),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(field + "_required")
+
+    try:
+        contract = registry.resolve(
+            venue_id=venue_id, market_scope=market_scope,
+            broker_symbol=broker_symbol,
+        )
+        contract.validate()
+    except (ValueError, TypeError):
+        return EconomicEventGateReport(
+            "UNRESOLVED:" + broker_symbol, "UNK", "UNK", as_of_utc,
+            "WAIT", (), (), ("instrument_registry_mapping_missing_or_invalid",), None,
+        )
+
+    if contract.status is not InstrumentStatus.ACTIVE or contract.asset_class.upper() != "FX":
+        return EconomicEventGateReport(
+            contract.instrument_id, contract.base_currency, contract.quote_currency,
+            as_of_utc, "WAIT", (), (),
+            ("instrument_contract_not_active_fx",), None,
+        )
+
+    try:
+        report = evaluate_economic_event_gate(
+            calendar, forecasts,
+            instrument_id=contract.instrument_id,
+            base_currency=contract.base_currency,
+            quote_currency=contract.quote_currency,
+            as_of_utc=as_of_utc,
+            **gate_options,
+        )
+    except (ValueError, TypeError):
+        return EconomicEventGateReport(
+            contract.instrument_id, contract.base_currency, contract.quote_currency,
+            as_of_utc, "WAIT", (), (),
+            ("instrument_currency_contract_invalid",), None,
+        )
+
+    return EconomicEventGateReport(
+        report.instrument_id, report.base_currency, report.quote_currency,
+        report.as_of_utc, report.disposition, report.relevant_event_ids,
+        report.forecast_snapshot_ids,
+        report.reasons + (
+            "instrument_registry_exact_mapping:"
+            + venue_id + ":" + market_scope + ":" + broker_symbol
+            + ":contract_version=" + contract.contract_version,
+        ),
+        report.calendar_risk, report.trade_signal, report.execution_allowed,
+    )
