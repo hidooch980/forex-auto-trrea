@@ -341,8 +341,18 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             + "; source_validation="
             + repr(item.account_risk.source_validation_reasons),
         )
+        self.assertIsNotNone(
+            item.account_risk.account_currency_risk,
+            "account currency gate was not evaluated: gate="
+            + repr(item.gate_result.reasons)
+            + "; source_validation="
+            + repr(item.account_risk.source_validation_reasons),
+        )
         self.assertEqual(item.account_risk.account_currency_risk.status, "PASS")
-        self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(
+            item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW,
+            repr(item.gate_result.reasons),
+        )
         self.assertFalse(item.account_risk.account_currency_risk.execution_allowed)
 
     def test_account_currency_risk_gate_blocks_net_or_gross_limit_breach(self):
