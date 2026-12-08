@@ -319,10 +319,16 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
                     strategy_validation_reports={}, pre_trade_council_envelopes={},
                     defer_account_risk_gate=False,
                 )
-            with self.assertRaisesRegex(ValueError, "account_gate_inputs_are_store_managed|mieds_source_health_and_account_gate_inputs_are_store_managed"):
+            with self.assertRaisesRegex(ValueError, "account_gate_inputs_are_store_managed|mieds_source_health_surveillance_and_account_gate_inputs_are_store_managed"):
                 store.scan_opportunities(
                     (opportunity(),), now_utc="2026-12-05T00:00:00Z",
                     trigger_confirmations={}, defer_account_risk_gate=True,
+                )
+            with self.assertRaisesRegex(ValueError, "mieds_source_health_surveillance_and_account_gate_inputs_are_store_managed"):
+                store.scan_opportunities(
+                    (opportunity(),), now_utc="2026-12-05T00:00:00Z",
+                    trigger_confirmations={},
+                    surveillance_state_by_opportunity={"opp-account-1": "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED"},
                 )
 
 
