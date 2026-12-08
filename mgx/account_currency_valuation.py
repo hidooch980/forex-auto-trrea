@@ -283,3 +283,111 @@ def value_portfolio_in_account_currency(
         tuple(sorted(used_quote_ids)), tuple(sorted(used_source_ids)),
         tuple(sorted(used_instrument_ids)),
     )
+
+
+@dataclass(frozen=True)
+class AccountCurrencyRiskPolicy:
+    policy_id: str
+    version: str
+    account_currency: str
+    maximum_absolute_net_value: str
+    maximum_gross_value: str
+    source_ref: str
+    approved_by: str
+    created_at_utc: str
+
+    def validate(self) -> None:
+        for field in ("policy_id", "version", "source_ref", "approved_by"):
+            value = getattr(self, field)
+            if not isinstance(value, str) or not value.strip():
+                raise AccountCurrencyValuationError(field + "_required")
+        _currency(self.account_currency, "policy_account_currency")
+        _decimal(self.maximum_absolute_net_value, "maximum_absolute_net_value", allow_zero=True)
+        _decimal(self.maximum_gross_value, "maximum_gross_value", allow_zero=True)
+        _utc(self.created_at_utc, "policy_created_at_utc")
+
+
+@dataclass(frozen=True)
+class AccountCurrencyRiskDecision:
+    policy_id: str
+    policy_version: str
+    account_currency: str
+    evaluated_at_utc: str
+    status: str
+    net_value_account: str
+    gross_value_account: str
+    net_limit_account: str
+    gross_limit_account: str
+    blockers: tuple[str, ...]
+    trade_signal: str = "NO_TRADE"
+    execution_allowed: bool = False
+
+
+def evaluate_account_currency_risk(
+    report: AccountCurrencyValuationReport,
+    policy: AccountCurrencyRiskPolicy,
+    *,
+    evaluated_at_utc: str,
+    max_report_age_seconds: int = 60,
+    max_policy_age_days: int = 90,
+) -> AccountCurrencyRiskDecision:
+    """Apply approved account-currency net/gross caps to a fresh valuation."""
+    if not isinstance(report, AccountCurrencyValuationReport):
+        raise AccountCurrencyValuationError("account_currency_valuation_report_required")
+    if not isinstance(policy, AccountCurrencyRiskPolicy):
+        raise AccountCurrencyValuationError("account_currency_risk_policy_required")
+    policy.validate()
+    now = _utc(evaluated_at_utc, "risk_evaluated_at_utc")
+    report_time = _utc(report.as_of_utc, "valuation_report_as_of_utc")
+    policy_time = _utc(policy.created_at_utc, "risk_policy_created_at_utc")
+    if (report.execution_allowed or report.trade_signal != "NO_TRADE"
+            or report.disposition != "RESEARCH_ONLY"):
+        raise AccountCurrencyValuationError("account_currency_report_safety_contract_invalid")
+    if report.account_currency != policy.account_currency:
+        raise AccountCurrencyValuationError("account_currency_policy_mismatch")
+    for name, value in (("max_report_age_seconds", max_report_age_seconds),
+                        ("max_policy_age_days", max_policy_age_days)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise AccountCurrencyValuationError(name + "_invalid")
+    if report_time > now:
+        return AccountCurrencyRiskDecision(
+            policy.policy_id, policy.version, policy.account_currency,
+            now.isoformat().replace("+00:00", "Z"), "INSUFFICIENT_DATA",
+            report.net_value_account, report.gross_value_account,
+            policy.maximum_absolute_net_value, policy.maximum_gross_value,
+            ("valuation_report_from_future",),
+        )
+    if (now - report_time).total_seconds() > max_report_age_seconds:
+        return AccountCurrencyRiskDecision(
+            policy.policy_id, policy.version, policy.account_currency,
+            now.isoformat().replace("+00:00", "Z"), "STALE",
+            report.net_value_account, report.gross_value_account,
+            policy.maximum_absolute_net_value, policy.maximum_gross_value,
+            ("account_currency_valuation_stale",),
+        )
+    if policy_time > now or (now - policy_time).total_seconds() > max_policy_age_days * 86400:
+        return AccountCurrencyRiskDecision(
+            policy.policy_id, policy.version, policy.account_currency,
+            now.isoformat().replace("+00:00", "Z"), "INSUFFICIENT_DATA",
+            report.net_value_account, report.gross_value_account,
+            policy.maximum_absolute_net_value, policy.maximum_gross_value,
+            ("account_currency_policy_stale_or_future",),
+        )
+    net = _decimal(report.net_value_account, "net_value_account", allow_negative=True)
+    gross = _decimal(report.gross_value_account, "gross_value_account", allow_zero=True)
+    net_cap = _decimal(policy.maximum_absolute_net_value, "maximum_absolute_net_value", allow_zero=True)
+    gross_cap = _decimal(policy.maximum_gross_value, "maximum_gross_value", allow_zero=True)
+    if gross < abs(net):
+        raise AccountCurrencyValuationError("account_currency_gross_below_absolute_net")
+    blockers = []
+    if abs(net) > net_cap:
+        blockers.append("account_currency_net_limit_exceeded")
+    if gross > gross_cap:
+        blockers.append("account_currency_gross_limit_exceeded")
+    return AccountCurrencyRiskDecision(
+        policy.policy_id, policy.version, policy.account_currency,
+        now.isoformat().replace("+00:00", "Z"),
+        "BLOCKED" if blockers else "PASS",
+        format(net, "f"), format(gross, "f"), format(net_cap, "f"),
+        format(gross_cap, "f"), tuple(blockers),
+    )
