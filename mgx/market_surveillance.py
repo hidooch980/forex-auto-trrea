@@ -231,18 +231,29 @@ def scan_market_events(
         if (new and cancel and not executed and new[0].actor_ref == cancel[0].actor_ref
                 and new[0].side == cancel[0].side
                 and timedelta(0) <= cancel[1] - new[1] <= timedelta(seconds=policy.rapid_cancel_window_seconds)):
-            cancelled.append((new[0], new[1]))
-    for (venue, symbol, actor), group in grouped.items():
-        matching = [(event, stamp) for event, stamp in cancelled
-                    if event.venue == venue and event.symbol == symbol and event.actor_ref == actor]
-        # Distinct price levels reduce repeated cancel/recreate false positives.
-        if order_book_complete and len({event.price for event, _ in matching}) >= policy.rapid_cancel_min_orders:
-            alerts.append(_alert(
-                "RAPID_MULTI_LEVEL_CANCELS", "HIGH",
-                [event.event_id for event, _ in matching],
-                f"{venue} / {symbol}: actor {actor} rapidly cancelled multiple unfilled price levels; this can be consistent with layering but is not proof of spoofing.",
-                "Complete order IDs, lifecycle events, venue sequence numbers and execution linkage.",
-            ))
+            cancelled.append((new[0], cancel[1]))
+    for venue, symbol, actor in grouped:
+        matching = sorted(
+            ((event, stamp) for event, stamp in cancelled
+             if event.venue == venue and event.symbol == symbol and event.actor_ref == actor),
+            key=lambda item: item[1],
+        )
+        # Require distinct price levels to be cancelled within one short window;
+        # separate harmless events spread across a session are not a rapid pattern.
+        left = 0
+        for right, (_, stamp) in enumerate(matching):
+            while left <= right and stamp - matching[left][1] > timedelta(seconds=policy.rapid_cancel_window_seconds):
+                left += 1
+            window = matching[left:right + 1]
+            if (order_book_complete
+                    and len({event.price for event, _ in window}) >= policy.rapid_cancel_min_orders):
+                alerts.append(_alert(
+                    "RAPID_MULTI_LEVEL_CANCELS", "HIGH",
+                    [event.event_id for event, _ in window],
+                    f"{venue} / {symbol}: actor {actor} rapidly cancelled multiple unfilled price levels; this can be consistent with layering but is not proof of spoofing.",
+                    "Complete order IDs, lifecycle events, venue sequence numbers and execution linkage.",
+                ))
+                break
 
     # Self-match/wash-trade indicator requires beneficial-owner linkage from a
     # trustworthy venue or compliance source; matching account labels alone
