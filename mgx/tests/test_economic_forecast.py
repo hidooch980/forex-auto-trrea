@@ -76,7 +76,7 @@ class EconomicForecastTests(unittest.TestCase):
         self.assertEqual(rows[0].surprise_direction, "ABOVE_FORECAST")
         score = score_forecasts(rows)[0]
         self.assertEqual(score.sample_count, 2)
-        self.assertEqual(score.mean_absolute_error, 0.15)
+        self.assertAlmostEqual(score.mean_absolute_error, 0.15)
         self.assertEqual(score.status, "INSUFFICIENT_SAMPLE")
 
     def test_scores_never_mix_units_or_series(self):
