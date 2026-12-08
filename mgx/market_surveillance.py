@@ -195,10 +195,17 @@ def scan_market_events(
     for row, _ in parsed:
         grouped.setdefault((row.venue, row.symbol, row.actor_ref), []).append(row)
     for (venue, symbol, actor), group in grouped.items():
-        new_order_ids = {x.order_id for x in group if x.event_type == "NEW"}
+        new_sequence_by_order: dict[str, int] = {}
+        for event in group:
+            if event.event_type == "NEW" and event.sequence_number is not None:
+                new_sequence_by_order.setdefault(event.order_id, event.sequence_number)
+        new_order_ids = set(new_sequence_by_order)
         matched_cancel_ids = {
-            x.order_id for x in group
-            if x.event_type == "CANCEL" and x.order_id in new_order_ids
+            event.order_id for event in group
+            if event.event_type == "CANCEL"
+            and event.order_id in new_sequence_by_order
+            and event.sequence_number is not None
+            and event.sequence_number > new_sequence_by_order[event.order_id]
         }
         new_count = len(new_order_ids)
         cancel_count = len(matched_cancel_ids)
