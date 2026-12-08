@@ -274,17 +274,6 @@ def evaluate_event_risk(
         if requested and not requested.intersection(event.currencies):
             continue
         release = _utc(event.release_at_utc, "release_at_utc")
-        if event.status in {"SCHEDULED", "RESCHEDULED"} and release < instant - timedelta(minutes=5):
-            risks.append(EventRisk(
-                event_id=event.event_id, event_name=event.event_name,
-                impact=event.impact, release_at_utc=event.release_at_utc,
-                minutes_to_release=(release - instant).total_seconds() / 60.0,
-                affected_currencies=event.currencies,
-                disposition="WAIT_EVENT_STATUS_STALE",
-                reasons=("scheduled_event_timestamp_is_in_past",),
-            ))
-            high_active = True
-            continue
         delta = (release - instant).total_seconds() / 60.0
         if event.impact in {"HIGH", "CRITICAL"}:
             before, after = high_impact_minutes_before, high_impact_minutes_after
@@ -292,6 +281,17 @@ def evaluate_event_risk(
             before, after = medium_impact_minutes_before, medium_impact_minutes_after
         else:
             before, after = 0, 0
+        if event.status in {"SCHEDULED", "RESCHEDULED"} and delta < -after:
+            risks.append(EventRisk(
+                event_id=event.event_id, event_name=event.event_name,
+                impact=event.impact, release_at_utc=event.release_at_utc,
+                minutes_to_release=delta,
+                affected_currencies=event.currencies,
+                disposition="WAIT_EVENT_STATUS_STALE",
+                reasons=("scheduled_event_timestamp_is_past_post_release_window",),
+            ))
+            high_active = True
+            continue
         if -after <= delta <= before and event.impact in {"HIGH", "CRITICAL"}:
             disposition = "HIGH_IMPACT_EVENT_WINDOW"
             reasons = ("high_impact_event_inside_configured_window",)
