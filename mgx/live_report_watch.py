@@ -37,22 +37,30 @@ def _read_checkpoint(path: Path, csv_path: Path) -> tuple[int, int]:
     if (isinstance(next_line, bool) or not isinstance(next_line, int) or next_line < 0
             or isinstance(last_size, bool) or not isinstance(last_size, int) or last_size < 0):
         raise ValueError("checkpoint_fields_invalid")
-    return next_line, last_size
+    identity = data.get("file_identity")
+    if identity is not None:
+        if (not isinstance(identity, dict)
+                or any(isinstance(identity.get(key), bool)
+                       or not isinstance(identity.get(key), int)
+                       or identity.get(key) < 0 for key in ("device", "inode"))):
+            raise ValueError("checkpoint_file_identity_invalid")
+    return next_line, last_size, identity
 
 
-def _read_stable_csv_snapshot(path: Path) -> bytes | None:
+def _read_stable_csv_snapshot(path: Path) -> tuple[bytes, dict[str, int]] | None:
     """Return one complete, unchanged CSV snapshot or None while a writer is active."""
     before = path.stat()
     content = path.read_bytes()
     after = path.stat()
     if (before.st_size != after.st_size or len(content) != after.st_size
-            or before.st_mtime_ns != after.st_mtime_ns):
+            or before.st_mtime_ns != after.st_mtime_ns
+            or before.st_dev != after.st_dev or before.st_ino != after.st_ino):
         return None
     # The collector writes complete newline-terminated CSV records. Do not
     # advance the checkpoint while the last record may still be in flight.
     if not content.endswith(b"\n"):
         return None
-    return content
+    return content, {"device": after.st_dev, "inode": after.st_ino}
 
 
 def _validate_distinct_paths(csv_path: Path, journal_path: Path,
@@ -91,24 +99,29 @@ def main() -> int:
     checkpoint_path = Path(args.checkpoint).expanduser().resolve()
     _validate_distinct_paths(csv_path, journal_path, report_path, checkpoint_path)
     journal = Phase3Journal(journal_path)
-    next_line, previous_size = _read_checkpoint(checkpoint_path, csv_path)
+    next_line, previous_size, previous_identity = _read_checkpoint(checkpoint_path, csv_path)
     stable_size = None
 
     print("MGX local report watcher started; Ctrl+C stops it. No network or execution.", flush=True)
     try:
         while True:
-            size = csv_path.stat().st_size
+            current_stat = csv_path.stat()
+            size = current_stat.st_size
+            current_identity = {"device": current_stat.st_dev, "inode": current_stat.st_ino}
+            if previous_identity is not None and current_identity != previous_identity:
+                raise RuntimeError("collector_csv_file_identity_changed_requires_operator_review")
             if size < previous_size:
                 raise RuntimeError("collector_csv_shrank_or_was_rotated_checkpoint_reset_requires_operator_review")
             # Require stable size over two polls, then ingest an immutable
             # newline-terminated snapshot so a concurrent MT5 append cannot
             # turn a partial row into a permanently checkpointed rejection.
             if stable_size == size:
-                snapshot = _read_stable_csv_snapshot(csv_path)
-                if snapshot is None:
+                snapshot_result = _read_stable_csv_snapshot(csv_path)
+                if snapshot_result is None:
                     stable_size = None
                     time.sleep(args.poll_seconds)
                     continue
+                snapshot, snapshot_identity = snapshot_result
                 with tempfile.NamedTemporaryFile(
                     mode="wb", suffix=".csv", prefix="mgx-stable-", delete=False
                 ) as snapshot_file:
@@ -122,10 +135,12 @@ def main() -> int:
                     snapshot_path.unlink(missing_ok=True)
                 next_line = result.next_line
                 previous_size = len(snapshot)
+                previous_identity = snapshot_identity
                 _atomic_json(checkpoint_path, {
                     "csv_path": str(csv_path),
                     "next_line": next_line,
                     "last_size_bytes": previous_size,
+                    "file_identity": previous_identity,
                     "updated_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                     "rows_seen_last_poll": result.rows_seen,
                     "quotes_accepted_last_poll": result.quotes_accepted,
