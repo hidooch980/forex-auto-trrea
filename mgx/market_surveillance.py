@@ -166,8 +166,8 @@ def scan_market_events(
     # A complete-book assertion is not accepted without channel sequence evidence.
     # Sequence gaps or duplicate sequence numbers make the capture unobservable.
     if order_book_complete:
-        sequence_groups: dict[tuple[str, str], list[int]] = {}
-        for row, _ in parsed:
+        sequence_groups: dict[tuple[str, str], list[tuple[int, datetime]]] = {}
+        for row, stamp in parsed:
             if row.sequence_scope_id is None or row.sequence_number is None:
                 return {
                     "status": "DATA_INSUFFICIENT", "alerts": [],
@@ -175,15 +175,19 @@ def scan_market_events(
                     "trade_signal": "NO_TRADE", "execution_allowed": False,
                     "limitations": ["Complete order-book review requires venue sequence scope and sequence number on every event."],
                 }
-            sequence_groups.setdefault((row.venue, row.sequence_scope_id), []).append(row.sequence_number)
-        for scope, numbers in sequence_groups.items():
-            ordered = sorted(numbers)
-            if len(set(ordered)) != len(ordered) or ordered != list(range(ordered[0], ordered[-1] + 1)):
+            sequence_groups.setdefault((row.venue, row.sequence_scope_id), []).append((row.sequence_number, stamp))
+        for scope, sequence_rows in sequence_groups.items():
+            ordered = sorted(sequence_rows, key=lambda item: item[0])
+            numbers = [item[0] for item in ordered]
+            timestamps = [item[1] for item in ordered]
+            if (len(set(numbers)) != len(numbers)
+                    or numbers != list(range(numbers[0], numbers[-1] + 1))
+                    or any(later < earlier for earlier, later in zip(timestamps, timestamps[1:]))):
                 return {
                     "status": "DATA_INSUFFICIENT", "alerts": [],
                     "events_scanned": len(parsed), "order_book_complete": False,
                     "trade_signal": "NO_TRADE", "execution_allowed": False,
-                    "limitations": [f"Venue sequence gap or duplicate detected for {scope[0]} / {scope[1]}."],
+                    "limitations": [f"Venue sequence gap, duplicate or timestamp-order conflict detected for {scope[0]} / {scope[1]}."],
                 }
 
     # Keep participant/order statistics isolated by venue as well as symbol.
