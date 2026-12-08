@@ -74,6 +74,8 @@ These examples are source-attributed research notes, not a leaderboard, performa
 mgx/authoritative_source_catalog.py registers primary regulator/standards metadata as REGISTERED_UNVERIFIED; it does not fetch or connect a feed. mgx/market_surveillance.py provides deterministic, explainable primitives:
 - High cancel-to-new/execution ratio, only when complete order lifecycle is declared.
 - Rapid multi-level cancellations without execution, a possible layering review indicator.
+- Complete-book scans require per-venue sequence scope and sequence numbers on every event; missing, duplicate or gapped sequences downgrade the result to DATA_INSUFFICIENT.
+- Cancel ratios, order lifecycles and event-burst windows are isolated by venue so IDs or activity from unrelated venues are never pooled.
 - Same-beneficial-owner execution, only when trusted ownership linkage is supplied.
 - Off-market execution price against an independent reference midpoint.
 - Abnormal event burst, requiring venue sequencing and duplicate-feed controls.
