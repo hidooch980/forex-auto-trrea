@@ -108,7 +108,7 @@ Every alert has REVIEW_REQUIRED, evidence event IDs, explanation and data requir
 
 - P0: approved official-source registry entries, data-rights review, event schema, source/time lineage, stale/conflict handling.
 - P0: order/trade-level data availability assessment per venue; if unavailable, display NOT_OBSERVABLE, not CLEAR.
-- P0: MIEDS now accepts an explicit surveillance_state_by_opportunity mapping. Missing status, alerts, insufficient data, or NOT_OBSERVABLE states are WAIT; only RESEARCH_CONTINUE_NO_PATTERN_FLAGGED proceeds to the remaining human-review gates. Production callers must supply this mapping; omission preserves backward compatibility for existing research-only callers. Independent Risk/Compliance veto remains final.
+- P0: MIEDS requires an explicit surveillance_state_by_opportunity mapping. Missing mapping, missing opportunity status, alerts, insufficient data, or NOT_OBSERVABLE states are WAIT; only RESEARCH_CONTINUE_NO_PATTERN_FLAGGED proceeds to the remaining human-review gates. Store-backed discovery currently injects an empty mapping and rejects caller-supplied clearance because validated venue-event ingestion is not yet integrated. This intentionally blocks store-backed candidates until a trusted surveillance evidence path is implemented. Independent Risk/Compliance veto remains final.
 - P1: CFTC TFF and Bank Participation Report ingestion only after official dataset schemas, publication schedules, revisions and source rights are verified; preserve weekly/monthly as-of semantics.
 - P1: strategy-style profiles with source provenance and walk-forward/OOS validation.
 - P1: event reconstruction, case management, reviewer attribution and immutable audit trail.
@@ -139,3 +139,14 @@ Every alert has REVIEW_REQUIRED, evidence event IDs, explanation and data requir
 - ESMA Market Integrity / MAR: https://www.esma.europa.eu/esmas-activities/markets-and-infrastructure/market-integrity
 - IOSCO Principles for the Regulation and Supervision of Commodity Derivatives Markets: https://www.iosco.org/library/pubdocs/pdf/IOSCOPD689.pdf
 - SEC EDGAR: https://www.sec.gov/edgar/search/
+
+
+## 7. Fail-closed integration audit (2026-12-08)
+
+The initial surveillance feature exposed a mapping but allowed callers to omit it, which could bypass the surveillance branch. The follow-up hardening changes that behavior:
+
+- Direct MIEDS scans return WAIT when the surveillance mapping is absent or the opportunity has no status.
+- Store-managed discovery injects an empty surveillance mapping and does not accept caller-supplied clearance strings.
+- Unit tests may supply an explicit no-pattern state only as deterministic fixture data.
+- Until a trusted, provenance-checked order/trade event intake and report verifier are connected to the store, store-backed discovery remains WAIT. This is intentional fail-closed behavior, not a live surveillance claim.
+- No trade execution authority is added; NO_TRADE and execution_allowed=false remain mandatory.
