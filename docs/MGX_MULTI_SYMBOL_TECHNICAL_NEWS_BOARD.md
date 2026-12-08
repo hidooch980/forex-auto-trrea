@@ -13,7 +13,7 @@ This is not a claim that MGX currently knows every tradable instrument. Universe
 ## Inputs and evidence gates
 
 - One clean `PersistedEvidenceSnapshot` per symbol for `ohlc_candles`.
-- Optional matching news snapshot at the exact same UTC cutoff for `news_event` and `economic_event`.
+- Optional matching news snapshot at the exact same UTC cutoff for `news_event` and `economic_event`. The offline `mgx/economic_calendar.py` evaluator can provide explicit currency-matched event-risk windows; callers must preserve its provenance and WAIT dispositions.
 - Snapshots must already have passed the canonical store-owned source registry, point-in-time source-health and GFIMAC fusion gates.
 - All records must be accepted, without warnings, rejected records or unresolved conflicts.
 - All symbols in one board must share the same as-of cutoff.
@@ -47,7 +47,7 @@ This is not a claim that MGX currently knows every tradable instrument. Universe
 
 ## Explicit non-capabilities
 
-No provider network clients, credentials, continuous scheduler, real-time news feed, economic calendar feed, broker/terminal integration, chart UI, notifications, sentiment model, automatic universe discovery, backtest claim or execution route is added.
+The board itself has no provider network clients, credentials, continuous scheduler, real-time news feed, automatic economic-calendar feed, broker/terminal integration, chart UI, notifications, sentiment model, automatic universe discovery, backtest claim or execution route. The separate economic-calendar module supports operator-supplied offline CSV only; live feed integration is not claimed.
 
 ## Acceptance checks
 
