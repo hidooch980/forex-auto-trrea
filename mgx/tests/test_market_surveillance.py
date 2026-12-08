@@ -163,6 +163,16 @@ class MarketSurveillanceTests(unittest.TestCase):
         self.assertEqual(report["status"], "DATA_INSUFFICIENT")
         self.assertFalse(report["order_book_complete"])
 
+    def test_sequence_timestamp_conflict_makes_capture_unobservable(self):
+        later_sequence_earlier_time = self.event("sequence-time-1", 10, "NEW")
+        earlier_sequence_later_time = self.event("sequence-time-2", 5, "NEW")
+        report = scan_market_events(
+            [later_sequence_earlier_time, earlier_sequence_later_time],
+            order_book_complete=True,
+        )
+        self.assertEqual(report["status"], "DATA_INSUFFICIENT")
+        self.assertFalse(report["order_book_complete"])
+
     def test_cancel_ratio_does_not_join_orders_across_venues(self):
         events = []
         for index in range(20):
