@@ -54,6 +54,15 @@ class MultiTimeframeCandleContextTests(unittest.TestCase):
         ])[0]
         self.assertEqual([x["timeframe"] for x in result["timeframes"]], ["M5", "H1", "D1"])
 
+    def test_stale_timeframe_suppresses_directional_alignment(self):
+        stale = report("H4", ["BULLISH"])
+        stale["data_quality"] = "STALE"
+        result = build_multi_timeframe_candle_context([
+            report("H1", ["BULLISH"]), stale
+        ])[0]
+        self.assertEqual(result["context_state"], "INCOMPLETE_STALE_DATA_WAIT")
+        self.assertEqual(result["stale_or_invalid_timeframe_count"], 1)
+
     def test_duplicate_symbol_timeframe_rejected(self):
         with self.assertRaisesRegex(ValueError, "duplicate_symbol_timeframe"):
             build_multi_timeframe_candle_context([report("H1", []), report("H1", ["BULLISH"])])
