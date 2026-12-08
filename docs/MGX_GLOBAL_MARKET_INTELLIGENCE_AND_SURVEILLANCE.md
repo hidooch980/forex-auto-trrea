@@ -47,6 +47,7 @@ Use the original publisher/regulator first. Record source ID, exact dataset/docu
 - It validates the 8-column row contract, row limits, UTF-8, report/import dates, bank group labels, numeric counts, percentages, open-interest bounds, duplicate group rows, market grouping, and the published combined long/short totals.
 - A blank bank count is preserved as unknown, not zero. No individual bank names, identities, or proprietary dealing positions are represented.
 - The report remains `UNVERIFIED_IMPORT`, `NO_TRADE`, and `execution_allowed=false`. The raw hash proves byte identity only, not CFTC authenticity or publication time. No source-health success, MIEDS clearance, symbol mapping, or signal is created.
+- `mgx/cftc_bpr_store.py` persists the parsed monthly report into the local Phase 3 SQLite journal using a SHA-256-addressed event and idempotency key. Its source contract remains `REGISTERED_UNVERIFIED`; no health-success observation is created and the event cannot clear MIEDS. Percentages are stored as decimal strings to preserve exact decimal representation.
 - CFTC BPR is monthly aggregate positions in reportable futures markets, not live OTC spot FX or a bank's complete portfolio. It must remain distinct from weekly TFF and from the CFTC options report. See the [official BPR index](https://www.cftc.gov/MarketReports/BankParticipationReports/index.htm) and [explanatory notes](https://www.cftc.gov/MarketReports/BankParticipationReports/ExplanatoryNotes/index.htm).
 
 ## 2. What can and cannot be known about banks and major traders
