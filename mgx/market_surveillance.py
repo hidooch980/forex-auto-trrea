@@ -230,7 +230,6 @@ def scan_market_events(
                 "Venue sequence numbers, complete event capture and feed-duplication controls.",
             ))
             break
-            break
     return {
         "status": "REVIEW_ALERTS" if alerts else ("NO_PATTERN_FLAGGED" if order_book_complete else "PARTIAL_DATA_NO_PATTERN_FLAGGED"),
         "alerts": alerts,
