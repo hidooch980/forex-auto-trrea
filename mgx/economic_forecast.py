@@ -68,7 +68,7 @@ class ForecastSnapshot:
     def surprise(self) -> Decimal | None:
         if self.actual_value is None:
             return None
-        return self.actual_value - self.forecast_value
+        return _number(self.actual_value, "actual_value") - _number(self.forecast_value, "forecast_value")
 
     @property
     def surprise_direction(self) -> str:
@@ -78,7 +78,8 @@ class ForecastSnapshot:
         return "ABOVE_FORECAST" if value > 0 else "BELOW_FORECAST" if value < 0 else "IN_LINE"
 
     @property
-    def source_verified(self) -> bool:
+    def source_metadata_present(self) -> bool:
+        # A declared HTTPS URL is provenance metadata, not proof of authenticity.
         return bool(self.source_url.startswith("https://") and self.provider_id.strip())
 
 
@@ -162,7 +163,7 @@ def summarize_consensus(items: Iterable[ForecastSnapshot]) -> ConsensusSummary:
         raise EconomicForecastError("consensus_must_match_event_series_unit_period")
     if len({x.provider_id for x in rows}) != len(rows):
         raise EconomicForecastError("duplicate_provider_forecast")
-    values = sorted(x.forecast_value for x in rows)
+    values = sorted(_number(x.forecast_value, "forecast_value") for x in rows)
     middle = len(values) // 2
     median = values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
     spread = values[-1] - values[0]
@@ -183,7 +184,9 @@ def score_forecasts(items: Iterable[ForecastSnapshot]) -> tuple[ForecastScore, .
         if item.actual_value is None:
             continue
         key = (item.provider_id, item.series_id, item.unit)
-        groups.setdefault(key, []).append(item.actual_value - item.forecast_value)
+        groups.setdefault(key, []).append(
+            _number(item.actual_value, "actual_value") - _number(item.forecast_value, "forecast_value")
+        )
     results = []
     for (provider, series, unit), errors in sorted(groups.items()):
         n = len(errors)
