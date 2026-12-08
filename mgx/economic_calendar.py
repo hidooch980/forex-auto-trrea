@@ -52,6 +52,21 @@ class EconomicEvent:
     unit: str
     revision: str
 
+    @property
+    def surprise(self) -> str | None:
+        """Actual minus forecast in the publisher-supplied unit; no normalization."""
+        if self.actual is None or self.forecast is None:
+            return None
+        return format(Decimal(self.actual) - Decimal(self.forecast), "f")
+
+    @property
+    def surprise_direction(self) -> str:
+        value = self.surprise
+        if value is None:
+            return "UNAVAILABLE"
+        amount = Decimal(value)
+        return "ABOVE_FORECAST" if amount > 0 else "BELOW_FORECAST" if amount < 0 else "IN_LINE"
+
 
 @dataclass(frozen=True)
 class EconomicCalendar:
