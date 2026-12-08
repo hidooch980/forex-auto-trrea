@@ -102,6 +102,8 @@ def load_closed_ohlc_csv(path: str | Path) -> dict[tuple[str, str], list[dict[st
                 raise ValueError(f"line_{line}_conflicting_duplicate_bar")
             grouped[key][identity] = candle
 
+    if not grouped:
+        raise ValueError("ohlc_csv_contains_no_candles")
     return {
         key: [bars[t] for t in sorted(bars)]
         for key, bars in sorted(grouped.items())
