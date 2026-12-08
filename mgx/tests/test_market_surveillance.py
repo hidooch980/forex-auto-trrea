@@ -113,6 +113,15 @@ class MarketSurveillanceTests(unittest.TestCase):
         self.assertIn("HIGH_CANCEL_TO_NEW_RATIO", {x["alert_code"] for x in complete["alerts"]})
 
 
+    def test_cancels_before_order_submission_do_not_count_toward_cancel_ratio(self):
+        events = []
+        for index in range(20):
+            events.append(self.event(f"early-cancel-{index}", index, "CANCEL", order_id=f"o-{index}"))
+        for index in range(20):
+            events.append(self.event(f"late-new-{index}", index + 30, "NEW", order_id=f"o-{index}"))
+        report = scan_market_events(events, order_book_complete=True)
+        self.assertNotIn("HIGH_CANCEL_TO_NEW_RATIO", {x["alert_code"] for x in report["alerts"]})
+
     def test_unmatched_cancels_do_not_inflate_cancel_ratio(self):
         events = []
         for index in range(20):
