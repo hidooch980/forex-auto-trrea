@@ -238,6 +238,7 @@ class ResearchPipelineItem:
     account_risk: AccountRiskEvaluation | None = None
     strategy_validation: StrategyValidationReport | None = None
     pre_trade_council: PreTradeCouncilEnvelope | None = None
+    economic_event_gate: EconomicEventGateReport | None = None
 
 
 @dataclass(frozen=True)
@@ -394,6 +395,8 @@ def evaluate_research_pipeline(
     require_strategy_validation: bool = False,
     pre_trade_council_envelopes: Mapping[str, PreTradeCouncilEnvelope] | None = None,
     require_pre_trade_council: bool = False,
+    economic_event_gates_by_opportunity_id: Mapping[str, EconomicEventGateReport] | None = None,
+    require_economic_event_gate: bool = False,
 ) -> ResearchPipelineReport:
     """Apply GFIMAC, Account Survival (when requested), then the financial gate.
 
