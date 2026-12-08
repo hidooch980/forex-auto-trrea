@@ -45,11 +45,11 @@ class EngineContract:
 
 ENGINE_CONTRACTS = (
     EngineContract("FIC", "MGX Financial Intelligence Core", "OMNIBRAIN",
-        ImplementationState.PARTIAL, ("mgx/omnibrain.py", "mgx/omnibrain_runtime.py", "mgx/phase3_runtime.py"),
-        ("canonical_instrument", "as_of_utc", "source_ids", "dataset_hash", "quality_status"),
-        ("research_dossier", "decision_trace", "management_summary"),
-        ("journal_invalid", "provenance_missing", "quality_not_pass"),
-        "Composition facade only; reuse existing registries and journals."),
+        ImplementationState.PARTIAL, ("mgx/omnibrain.py", "mgx/omnibrain_runtime.py", "mgx/phase3_runtime.py", "mgx/economic_calendar.py", "modules/news_ai"),
+        ("canonical_instrument", "as_of_utc", "source_ids", "dataset_hash", "quality_status", "economic_event_calendar", "release_timestamp_utc", "actual_forecast_previous"),
+        ("research_dossier", "decision_trace", "management_summary", "event_risk_windows", "currency_event_exposure"),
+        ("journal_invalid", "provenance_missing", "quality_not_pass", "calendar_stale", "event_timestamp_conflict", "unverified_event_source"),
+        "Calendar and news are shared financial-intelligence inputs; reuse canonical source registry and journals. Offline calendar imports remain unverified and cannot clear risk or execution gates."),
     EngineContract("RISK", "Advanced Risk Management Engine", "PORTFOLIO_RISK",
         ImplementationState.PARTIAL, ("mgx/phase2_services.py", "modules/portfolio_risk_guard", "modules/risk_behavior_guard", "modules/risk_state_store"),
         ("positions", "exposure_snapshot", "risk_policy_version", "cost_model"),
