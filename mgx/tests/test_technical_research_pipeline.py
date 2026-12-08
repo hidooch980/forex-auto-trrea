@@ -1,11 +1,12 @@
 import unittest
 import dataclasses
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from mgx.gfimac import DataRecord, DataStatus, FreshnessPolicy, FusionResult, SourceStatus
 from mgx.mieds import (
     DataVerdict, EntryMap, MarketKind, Opportunity, OpportunityScore,
-    build_entry_map,
+    OpportunityScanItem, OpportunityScanReport, build_entry_map,
 )
 from mgx.session_calendar import SessionDefinition
 from mgx.technical_hypothesis_generator import StructureHypothesis
@@ -740,7 +741,20 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                     ranking_max_age_seconds=3600,
                 )
 
-            linked = evaluate_and_persist()
+            # This end-to-end account/ranking test injects an explicit, deterministic
+            # prevalidated surveillance result. The ordinary store path is tested
+            # separately to remain WAIT when no trusted surveillance evidence exists.
+            fixture_scan = OpportunityScanReport(
+                best_opportunities=(OpportunityScanItem(
+                    opportunity.opportunity_id, "CANDIDATE_FOR_HUMAN_REVIEW",
+                    "test_prevalidated_surveillance", 90.0,
+                ),),
+                developing_opportunities=(), waiting_for_confirmation=(),
+                rejected_opportunities=(), no_trade_candidates=(),
+                warnings=(),
+            )
+            with patch.object(store, "_scan_account_gate_opportunities", return_value=fixture_scan):
+                linked = evaluate_and_persist()
             self.assertEqual(
                 linked.research_report.evaluations[0].gate_result.disposition,
                 ResearchDisposition.READY_FOR_HUMAN_REVIEW,
