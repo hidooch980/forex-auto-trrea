@@ -45,11 +45,11 @@ class EngineContract:
 
 ENGINE_CONTRACTS = (
     EngineContract("FIC", "MGX Financial Intelligence Core", "OMNIBRAIN",
-        ImplementationState.PARTIAL, ("mgx/omnibrain.py", "mgx/omnibrain_runtime.py", "mgx/phase3_runtime.py", "mgx/economic_calendar.py", "modules/news_ai"),
-        ("canonical_instrument", "as_of_utc", "source_ids", "dataset_hash", "quality_status", "economic_event_calendar", "release_timestamp_utc", "actual_forecast_previous"),
-        ("research_dossier", "decision_trace", "management_summary", "event_risk_windows", "currency_event_exposure"),
-        ("journal_invalid", "provenance_missing", "quality_not_pass", "calendar_stale", "event_timestamp_conflict", "unverified_event_source"),
-        "Calendar and news are shared financial-intelligence inputs; reuse canonical source registry and journals. Offline calendar imports remain unverified and cannot clear risk or execution gates."),
+        ImplementationState.PARTIAL, ("mgx/omnibrain.py", "mgx/omnibrain_runtime.py", "mgx/phase3_runtime.py", "mgx/economic_calendar.py", "mgx/economic_forecast.py", "modules/news_ai"),
+        ("canonical_instrument", "as_of_utc", "source_ids", "dataset_hash", "quality_status", "economic_event_calendar", "release_timestamp_utc", "actual_forecast_previous", "forecast_provider", "forecast_kind", "forecast_vintage", "forecast_sample_size", "forecast_dispersion", "historical_forecast_errors"),
+        ("research_dossier", "decision_trace", "management_summary", "event_risk_windows", "currency_event_exposure", "consensus_summary", "forecast_surprise", "standardized_surprise", "forecast_accuracy_metrics"),
+        ("journal_invalid", "provenance_missing", "quality_not_pass", "calendar_stale", "event_timestamp_conflict", "unverified_event_source", "forecast_vintage_missing", "forecast_after_release", "unit_or_period_mismatch", "forecast_history_insufficient"),
+        "Calendar, news and point-in-time forecast intelligence share FIC ownership. Preserve official actuals separately from consensus, provider-model, central-bank and MGX-internal forecasts; never merge units, periods, providers or vintages. Forecast scores are descriptive until out-of-sample validation; unverified offline imports cannot clear risk or execution gates."),
     EngineContract("RISK", "Advanced Risk Management Engine", "PORTFOLIO_RISK",
         ImplementationState.PARTIAL, ("mgx/phase2_services.py", "modules/portfolio_risk_guard", "modules/risk_behavior_guard", "modules/risk_state_store"),
         ("positions", "exposure_snapshot", "risk_policy_version", "cost_model"),
