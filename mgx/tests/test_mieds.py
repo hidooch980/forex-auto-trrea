@@ -27,6 +27,12 @@ def quote(source, bid, ask, *, market=MarketKind.SPOT_FX, contract="EURUSD.SPOT"
 
 def scan_with_healthy_fixture_sources(*args, **kwargs):
     kwargs.setdefault("source_health_state_by_id", {"feed-a": "RECENT_SUCCESS_REPORTED"})
+    if args and "surveillance_state_by_opportunity" not in kwargs:
+        rows = tuple(args[0])
+        args = (rows, *args[1:])
+        kwargs["surveillance_state_by_opportunity"] = {
+            row.opportunity_id: "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED" for row in rows
+        }
     return scan_opportunities(*args, **kwargs)
 
 
@@ -389,6 +395,9 @@ class MIEDSEntryTests(unittest.TestCase):
             (candidate,), now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"legacy-opt-out": True},
             require_source_health=False,
+            surveillance_state_by_opportunity={
+                "legacy-opt-out": "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED"
+            },
         )
         self.assertEqual(
             report.best_opportunities[0].disposition,
