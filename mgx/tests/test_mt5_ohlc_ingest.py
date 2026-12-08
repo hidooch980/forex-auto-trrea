@@ -68,7 +68,23 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ohlc_high_invalid"):
             load_closed_ohlc_csv(path)
 
-    def test_report_adapter_is_research_only(self):\n        rows=[]\n        for i in range(5):\n            rows.append(row(bar_open_utc=f"2026-01-01T0{i}:00:00Z", captured_at_utc=f"2026-01-01T0{i+1}:00:00Z"))\n        path=self.write(rows)\n        reports=build_reports_from_closed_ohlc_csv(path,as_of_utc="2026-01-01T06:00:00Z",max_candle_age_seconds=7200)\n        self.assertEqual(len(reports),1)\n        self.assertEqual(reports[0]["trade_signal"],"NO_TRADE")\n        self.assertFalse(reports[0]["execution_allowed"])\n\n    def test_volume_semantics_not_inferred(self):
+    def test_report_adapter_is_research_only(self):
+        rows = []
+        for i in range(5):
+            rows.append(row(
+                bar_open_utc=f"2026-01-01T0{i}:00:00Z",
+                captured_at_utc=f"2026-01-01T0{i+1}:00:00Z",
+            ))
+        path = self.write(rows)
+        reports = build_reports_from_closed_ohlc_csv(
+            path, as_of_utc="2026-01-01T06:00:00Z",
+            max_candle_age_seconds=7200,
+        )
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]["trade_signal"], "NO_TRADE")
+        self.assertFalse(reports[0]["execution_allowed"])
+
+\n    def test_volume_semantics_not_inferred(self):
         path = self.write([row(volume_kind="REAL_EXCHANGE_VOLUME")])
         with self.assertRaisesRegex(ValueError, "volume_semantics_invalid"):
             load_closed_ohlc_csv(path)
