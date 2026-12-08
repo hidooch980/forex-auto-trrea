@@ -196,9 +196,10 @@ class IntegratedStoreTests(unittest.TestCase):
             (candidate,), now_utc="2026-12-05T00:00:30Z",
             trigger_confirmations={"integrated-candidate": True},
         )
+        self.assertEqual(report.best_opportunities, ())
         self.assertEqual(
-            report.best_opportunities[0].disposition,
-            "CANDIDATE_FOR_HUMAN_REVIEW",
+            report.waiting_for_confirmation[0].reason,
+            "surveillance_status_missing",
         )
 
     def test_integrated_store_blocks_candidate_without_typed_strategy_and_council_reviews(self):
