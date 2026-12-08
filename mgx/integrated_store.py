@@ -114,7 +114,7 @@ class MGXIntegratedStore:
         _, health = self.gfimac_snapshot(as_of_utc=now_utc)
         return scan_opportunities(
             opportunities, now_utc=now_utc, source_health_state_by_id=health,
-            require_source_health=True, **options,
+            require_source_health=True, surveillance_state_by_opportunity={}, **options,
         )
 
     def _scan_account_gate_opportunities(self, opportunities, *, now_utc: str, **options):
