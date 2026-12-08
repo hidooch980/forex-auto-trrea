@@ -33,6 +33,7 @@ def build_multi_timeframe_candle_context(reports: Iterable[dict[str, Any]]) -> l
         if timeframe in by_symbol[symbol]:
             raise ValueError(f"duplicate_symbol_timeframe:{symbol}:{timeframe}")
 
+        quality = report.get("data_quality")
         directions = set()
         pattern_names = []
         for p_index, pattern in enumerate(patterns):
@@ -47,13 +48,16 @@ def build_multi_timeframe_candle_context(reports: Iterable[dict[str, Any]]) -> l
                 "POTENTIALLY_BEARISH", "NEUTRAL", "CONTEXT_REQUIRED",
             }:
                 raise ValueError(f"report_{index}_pattern_{p_index}_direction_invalid")
-            if direction in {"BULLISH", "POTENTIALLY_BULLISH"}:
-                directions.add("BULLISH")
-            elif direction in {"BEARISH", "POTENTIALLY_BEARISH"}:
-                directions.add("BEARISH")
+            if quality == "VALID":
+                if direction in {"BULLISH", "POTENTIALLY_BULLISH"}:
+                    directions.add("BULLISH")
+                elif direction in {"BEARISH", "POTENTIALLY_BEARISH"}:
+                    directions.add("BEARISH")
             pattern_names.append(name)
 
-        if directions == {"BULLISH", "BEARISH"}:
+        if quality != "VALID":
+            state = "STALE_OR_INVALID_DATA_WAIT"
+        elif directions == {"BULLISH", "BEARISH"}:
             state = "INTRA_TIMEFRAME_CONFLICT"
         elif directions == {"BULLISH"}:
             state = "BULLISH_PATTERN_EVIDENCE"
@@ -67,7 +71,7 @@ def build_multi_timeframe_candle_context(reports: Iterable[dict[str, Any]]) -> l
             "directional_evidence": sorted(directions),
             "pattern_count": len(pattern_names),
             "pattern_names": sorted(set(pattern_names)),
-            "data_quality": report.get("data_quality", "UNKNOWN"),
+            "data_quality": quality if isinstance(quality, str) else "UNKNOWN",
         }
 
     output = []
@@ -76,7 +80,10 @@ def build_multi_timeframe_candle_context(reports: Iterable[dict[str, Any]]) -> l
         bullish = sum(x["state"] == "BULLISH_PATTERN_EVIDENCE" for x in frames)
         bearish = sum(x["state"] == "BEARISH_PATTERN_EVIDENCE" for x in frames)
         conflicted = sum(x["state"] == "INTRA_TIMEFRAME_CONFLICT" for x in frames)
-        if bullish and bearish or conflicted:
+        stale = sum(x["state"] == "STALE_OR_INVALID_DATA_WAIT" for x in frames)
+        if stale:
+            state = "INCOMPLETE_STALE_DATA_WAIT"
+        elif bullish and bearish or conflicted:
             state = "MIXED_TIMEFRAME_CONFLICT"
         elif bullish:
             state = "BULLISH_ALIGNMENT_CANDIDATE"
@@ -91,6 +98,7 @@ def build_multi_timeframe_candle_context(reports: Iterable[dict[str, Any]]) -> l
             "bullish_timeframe_count": bullish,
             "bearish_timeframe_count": bearish,
             "conflicted_timeframe_count": conflicted,
+            "stale_or_invalid_timeframe_count": stale,
             "context_state": state,
             "analysis_scope": "CANDLE_PATTERN_DIRECTION_ONLY_NOT_TREND_CONFLUENCE",
             "probability": None,
