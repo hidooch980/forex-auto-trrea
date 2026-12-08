@@ -58,7 +58,7 @@ class EconomicCalendarTests(unittest.TestCase):
 
     def test_currency_filter_and_cancelled_event(self):
         report = evaluate_event_risk(
-            self.calendar, as_of_utc="2026-12-08T10:05:00Z", currencies=("GBP",),
+            self.calendar, as_of_utc="2026-12-08T10:04:00Z", currencies=("GBP",),
         )
         self.assertEqual(report.disposition, "NO_ACTIVE_EVENT_WINDOW")
         self.assertEqual(report.event_risks, ())
