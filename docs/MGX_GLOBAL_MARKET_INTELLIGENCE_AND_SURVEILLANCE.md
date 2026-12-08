@@ -101,7 +101,7 @@ Every alert has REVIEW_REQUIRED, evidence event IDs, explanation and data requir
 
 - P0: approved official-source registry entries, data-rights review, event schema, source/time lineage, stale/conflict handling.
 - P0: order/trade-level data availability assessment per venue; if unavailable, display NOT_OBSERVABLE, not CLEAR.
-- P0: integrate alert evidence into MIEDS with a hard WAIT on missing/contradictory critical evidence; independent Risk/Compliance veto remains final.
+- P0: MIEDS now accepts an explicit surveillance_state_by_opportunity mapping. Missing status, alerts, insufficient data, or NOT_OBSERVABLE states are WAIT; only RESEARCH_CONTINUE_NO_PATTERN_FLAGGED proceeds to the remaining human-review gates. Production callers must supply this mapping; omission preserves backward compatibility for existing research-only callers. Independent Risk/Compliance veto remains final.
 - P1: CFTC TFF and Bank Participation Report ingestion only after official dataset schemas, publication schedules, revisions and source rights are verified; preserve weekly/monthly as-of semantics.
 - P1: strategy-style profiles with source provenance and walk-forward/OOS validation.
 - P1: event reconstruction, case management, reviewer attribution and immutable audit trail.
@@ -113,6 +113,7 @@ Every alert has REVIEW_REQUIRED, evidence event IDs, explanation and data requir
 - No claim of named-bank/individual live positioning without a direct, lawful, attributable source.
 - Every displayed positioning number identifies futures/options market, category, report date, observation date, unit and publication lag.
 - Every suspicious alert has raw evidence IDs, rule version, data completeness, independent reference and review status.
+- MIEDS production caller supplies a point-in-time surveillance state for each opportunity; missing state is WAIT.
 - Incomplete order-book coverage must yield NOT_OBSERVABLE or DATA_INSUFFICIENT.
 - False-positive tests cover news spikes, roll/expiry, venue outages, duplicate feeds, crossed/stale quotes and legitimate liquidity provision.
 - Backtests use point-in-time source versions and avoid lookahead.
