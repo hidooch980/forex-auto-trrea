@@ -749,9 +749,9 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                     opportunity.opportunity_id, "CANDIDATE_FOR_HUMAN_REVIEW",
                     "test_prevalidated_surveillance", 90.0,
                 ),),
-                developing_opportunities=(), waiting_for_confirmation=(),
-                rejected_opportunities=(), no_trade_candidates=(),
-                warnings=(),
+                high_quality_setups=(), developing_setups=(),
+                waiting_for_confirmation=(), rejected_opportunities=(),
+                no_trade_candidates=(),
             )
             with patch.object(store, "_scan_account_gate_opportunities", return_value=fixture_scan):
                 linked = evaluate_and_persist()
