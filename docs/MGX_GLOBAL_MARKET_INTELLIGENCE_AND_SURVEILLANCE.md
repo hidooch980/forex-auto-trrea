@@ -40,6 +40,15 @@ Use the original publisher/regulator first. Record source ID, exact dataset/docu
 - CFTC TFF is weekly futures positioning, not live OTC spot FX or named-bank positions. No named-bank attribution, forward-fill, trading signal or execution permission is produced.
 - The persistence adapter caps one journal event at 5,000 snapshots to avoid oversized local events. Larger imports must be split and independently manifested before support is expanded.
 
+### Offline CFTC Bank Participation Report (BPR) intake (2026-12-08)
+
+- `mgx/cftc_bpr_import.py` parses an operator-supplied pipe-delimited text rendition of the official monthly CFTC BPR table. The official publication is an HTML report; this first version does not fetch the page, scrape HTML, or schedule downloads.
+- The parser keeps the monthly as-of date separate from the local import timestamp and preserves the exact input bytes' SHA-256. It emits only the U.S. Banks and Non-U.S. Banks aggregate rows; the combined total row is used for arithmetic consistency checks and is not emitted as a third cohort.
+- It validates the 8-column row contract, row limits, UTF-8, report/import dates, bank group labels, numeric counts, percentages, open-interest bounds, duplicate group rows, market grouping, and the published combined long/short totals.
+- A blank bank count is preserved as unknown, not zero. No individual bank names, identities, or proprietary dealing positions are represented.
+- The report remains `UNVERIFIED_IMPORT`, `NO_TRADE`, and `execution_allowed=false`. The raw hash proves byte identity only, not CFTC authenticity or publication time. No source-health success, MIEDS clearance, symbol mapping, or signal is created.
+- CFTC BPR is monthly aggregate positions in reportable futures markets, not live OTC spot FX or a bank's complete portfolio. It must remain distinct from weekly TFF and from the CFTC options report. See the [official BPR index](https://www.cftc.gov/MarketReports/BankParticipationReports/index.htm) and [explanatory notes](https://www.cftc.gov/MarketReports/BankParticipationReports/ExplanatoryNotes/index.htm).
+
 ## 2. What can and cannot be known about banks and major traders
 
 Public data does not reveal the complete proprietary order books, customer flow, internal risk, stop levels or live positions of global banks. OTC FX is fragmented and bilateral. No public dataset allows MGX to truthfully say "Bank X is buying EURUSD now" or "Trader Y has opened this position".
