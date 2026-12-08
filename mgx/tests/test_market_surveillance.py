@@ -203,6 +203,14 @@ class MarketSurveillanceTests(unittest.TestCase):
         with self.assertRaisesRegex(SurveillanceError, "secondary_attribution_cannot_validate_strategy"):
             invalid.validate()
 
+
+    def test_institutional_snapshot_rejects_non_string_report_date(self):
+        snapshot = InstitutionalPositionSnapshot(
+            "EUR", 20261208, "LEVERAGED_FUNDS", 10, 5, 0, 100, "CFTC"
+        )
+        with self.assertRaisesRegex(SurveillanceError, "report_date_must_be_iso_date"):
+            snapshot.validate()
+
     def test_cot_scope_mismatch_rejected(self):
         a = InstitutionalPositionSnapshot("EUR", "2026-12-01", "LEVERAGED_FUNDS", 10, 5, 0, 100, "CFTC")
         b = InstitutionalPositionSnapshot("JPY", "2026-12-08", "LEVERAGED_FUNDS", 20, 5, 0, 100, "CFTC")
