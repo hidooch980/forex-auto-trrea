@@ -38,6 +38,11 @@ from mgx.financial_intelligence_architecture import (
 )
 from mgx.gfimac import FusionResult
 from mgx.economic_event_gate import EconomicEventGateReport, is_economic_event_gate_clear
+from mgx.portfolio_currency_exposure import PortfolioCurrencyExposureReport
+from mgx.currency_exposure_risk import (
+    CurrencyExposurePolicy, CurrencyExposureRiskDecision,
+    CurrencyRiskPolicyError, evaluate_currency_exposure_policy,
+)
 from mgx.mieds import Opportunity, OpportunityScanReport
 from mgx.pre_trade_council import (
     CouncilStatus, PreTradeCouncilEnvelope, verify_pre_trade_council_envelope,
@@ -239,6 +244,7 @@ class ResearchPipelineItem:
     strategy_validation: StrategyValidationReport | None = None
     pre_trade_council: PreTradeCouncilEnvelope | None = None
     economic_event_gate: EconomicEventGateReport | None = None
+    currency_exposure_risk: CurrencyExposureRiskDecision | None = None
 
 
 @dataclass(frozen=True)
@@ -397,6 +403,10 @@ def evaluate_research_pipeline(
     require_pre_trade_council: bool = False,
     economic_event_gates_by_opportunity_id: Mapping[str, EconomicEventGateReport] | None = None,
     require_economic_event_gate: bool = False,
+    currency_exposure_reports_by_opportunity_id: Mapping[str, PortfolioCurrencyExposureReport] | None = None,
+    currency_exposure_policies_by_opportunity_id: Mapping[str, CurrencyExposurePolicy] | None = None,
+    currency_exposure_evaluated_at_utc: str | None = None,
+    require_currency_exposure_gate: bool = False,
 ) -> ResearchPipelineReport:
     """Apply GFIMAC, Account Survival (when requested), then the financial gate.
 
@@ -443,6 +453,19 @@ def evaluate_research_pipeline(
         raise ValueError("require_economic_event_gate_must_be_boolean")
     if require_economic_event_gate and economic_event_gates_by_opportunity_id is None:
         raise ValueError("economic_event_gates_required")
+    if currency_exposure_reports_by_opportunity_id is not None and not isinstance(currency_exposure_reports_by_opportunity_id, Mapping):
+        raise ValueError("currency_exposure_reports_must_be_mapping")
+    if currency_exposure_policies_by_opportunity_id is not None and not isinstance(currency_exposure_policies_by_opportunity_id, Mapping):
+        raise ValueError("currency_exposure_policies_must_be_mapping")
+    if not isinstance(require_currency_exposure_gate, bool):
+        raise ValueError("require_currency_exposure_gate_must_be_boolean")
+    if require_currency_exposure_gate and (
+        currency_exposure_reports_by_opportunity_id is None
+        or currency_exposure_policies_by_opportunity_id is None
+        or not isinstance(currency_exposure_evaluated_at_utc, str)
+        or not currency_exposure_evaluated_at_utc.strip()
+    ):
+        raise ValueError("currency_exposure_gate_inputs_required")
 
     by_id: dict[str, Opportunity] = {}
     for opportunity in opportunities:
@@ -481,6 +504,43 @@ def evaluate_research_pipeline(
                 economic_event_veto = _blocked(
                     ResearchDisposition.WAIT, "economic_event_gate_not_clear:" + economic_event_gate.disposition,
                 )
+
+        currency_exposure_risk = None
+        currency_exposure_veto = None
+        if require_currency_exposure_gate:
+            exposure_report = currency_exposure_reports_by_opportunity_id.get(scanned.opportunity_id)
+            exposure_policy = currency_exposure_policies_by_opportunity_id.get(scanned.opportunity_id)
+            if not isinstance(exposure_report, PortfolioCurrencyExposureReport) or not isinstance(exposure_policy, CurrencyExposurePolicy):
+                currency_exposure_veto = _blocked(
+                    ResearchDisposition.INSUFFICIENT_DATA,
+                    "currency_exposure_report_or_policy_missing",
+                )
+            else:
+                try:
+                    currency_exposure_risk = evaluate_currency_exposure_policy(
+                        exposure_report, exposure_policy,
+                        evaluated_at_utc=currency_exposure_evaluated_at_utc,
+                    )
+                except (CurrencyRiskPolicyError, TypeError, ValueError, OverflowError):
+                    currency_exposure_veto = _blocked(
+                        ResearchDisposition.INSUFFICIENT_DATA,
+                        "currency_exposure_gate_input_invalid",
+                    )
+                else:
+                    if currency_exposure_risk.status == "BLOCKED":
+                        currency_exposure_veto = _blocked(
+                            ResearchDisposition.BLOCKED_BY_RISK,
+                            "currency_exposure_limit_blocked:" + ",".join(currency_exposure_risk.blockers),
+                        )
+                    elif currency_exposure_risk.status == "STALE":
+                        currency_exposure_veto = _blocked(
+                            ResearchDisposition.WAIT, "currency_exposure_report_stale",
+                        )
+                    elif currency_exposure_risk.status != "PASS":
+                        currency_exposure_veto = _blocked(
+                            ResearchDisposition.INSUFFICIENT_DATA,
+                            "currency_exposure_gate_not_pass:" + currency_exposure_risk.status,
+                        )
 
         account_evaluation = None
         account_veto = None
@@ -562,6 +622,8 @@ def evaluate_research_pipeline(
 
         if economic_event_veto is not None:
             result = economic_event_veto
+        elif currency_exposure_veto is not None:
+            result = currency_exposure_veto
         elif account_veto is not None:
             result = account_veto
         elif strategy_veto is not None:
@@ -651,6 +713,7 @@ def evaluate_research_pipeline(
         evaluations.append(ResearchPipelineItem(
             scanned.opportunity_id, scanned.disposition, result,
             account_evaluation, strategy_validation, pre_trade_council, economic_event_gate,
+            currency_exposure_risk,
         ))
 
     report = ResearchPipelineReport(scan_report, tuple(evaluations))
