@@ -112,6 +112,36 @@ class AccountCurrencyValuationTests(unittest.TestCase):
                 account_currency="USD", as_of_utc=NOW,
             )
 
+    def test_exposure_snapshot_must_be_fresh_and_not_from_future(self):
+        stale = report()
+        stale = PortfolioCurrencyExposureReport(
+            as_of_utc="2026-12-08T11:00:00Z", position_count=1,
+            exposures=stale.exposures, instrument_ids=stale.instrument_ids,
+            source_ids=stale.source_ids, reasons=stale.reasons,
+        )
+        with self.assertRaisesRegex(AccountCurrencyValuationError, "exposure_report_stale"):
+            value_portfolio_in_account_currency(
+                stale, (quote("q-eurusd", "EUR", "USD", "1.10", "1.11"),),
+                account_currency="USD", as_of_utc=NOW,
+            )
+        future = PortfolioCurrencyExposureReport(
+            as_of_utc="2026-12-08T12:00:01Z", position_count=1,
+            exposures=stale.exposures, instrument_ids=stale.instrument_ids,
+            source_ids=stale.source_ids, reasons=stale.reasons,
+        )
+        with self.assertRaisesRegex(AccountCurrencyValuationError, "exposure_report_from_future"):
+            value_portfolio_in_account_currency(
+                future, (quote("q-eurusd", "EUR", "USD", "1.10", "1.11"),),
+                account_currency="USD", as_of_utc=NOW,
+            )
+
+    def test_non_ascii_currency_code_rejected(self):
+        with self.assertRaisesRegex(AccountCurrencyValuationError, "uppercase_iso_code"):
+            value_portfolio_in_account_currency(
+                report(), (quote("q-eurusd", "EUR", "USD", "1.10", "1.11"),),
+                account_currency="ÜSD", as_of_utc=NOW,
+            )
+
     def test_timezone_is_mandatory(self):
         with self.assertRaisesRegex(AccountCurrencyValuationError, "timezone_required"):
             value_portfolio_in_account_currency(
