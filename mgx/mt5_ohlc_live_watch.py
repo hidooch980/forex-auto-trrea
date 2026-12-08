@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,19 @@ def _read_stable_snapshot(path: Path) -> tuple[bytes, tuple[int, int]] | None:
             or not content.endswith(b"\n")):
         return None
     return content, (after.st_dev, after.st_ino)
+
+
+def _prefix_matches(path: Path, prefix_size: int, expected_sha256: str) -> bool:
+    digest = hashlib.sha256()
+    remaining = prefix_size
+    with path.open("rb") as stream:
+        while remaining:
+            chunk = stream.read(min(1024 * 1024, remaining))
+            if not chunk:
+                return False
+            digest.update(chunk)
+            remaining -= len(chunk)
+    return digest.hexdigest() == expected_sha256
 
 
 def _atomic_json(path: Path, payload: dict) -> None:
@@ -106,12 +120,20 @@ def main() -> int:
     print("MGX local closed-OHLC analysis watcher started; Ctrl+C stops it.", flush=True)
     stable_size = None
     accepted_identity: tuple[int, int] | None = None
+    accepted_size = 0
+    accepted_prefix_sha256: str | None = None
     try:
         while True:
             stat = csv_path.stat()
             identity = (stat.st_dev, stat.st_ino)
             if accepted_identity is not None and identity != accepted_identity:
                 raise RuntimeError("closed_ohlc_csv_identity_changed_requires_operator_review")
+            if stat.st_size < accepted_size:
+                raise RuntimeError("closed_ohlc_csv_shrank_requires_operator_review")
+            if accepted_prefix_sha256 is not None and not _prefix_matches(
+                csv_path, accepted_size, accepted_prefix_sha256
+            ):
+                raise RuntimeError("closed_ohlc_csv_existing_content_changed_requires_operator_review")
             if stable_size == stat.st_size:
                 snapshot_result = _read_stable_snapshot(csv_path)
                 if snapshot_result is None:
@@ -144,6 +166,8 @@ def main() -> int:
                 finally:
                     snapshot_path.unlink(missing_ok=True)
                 accepted_identity = snapshot_identity
+                accepted_size = len(snapshot)
+                accepted_prefix_sha256 = hashlib.sha256(snapshot).hexdigest()
                 stable_size = None
             else:
                 stable_size = stat.st_size
