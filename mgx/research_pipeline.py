@@ -43,6 +43,11 @@ from mgx.currency_exposure_risk import (
     CurrencyExposurePolicy, CurrencyExposureRiskDecision,
     CurrencyRiskPolicyError, evaluate_currency_exposure_policy,
 )
+from mgx.account_currency_valuation import (
+    AccountCurrencyRiskDecision, AccountCurrencyRiskPolicy,
+    AccountCurrencyValuationError, AccountCurrencyValuationReport,
+    evaluate_account_currency_risk,
+)
 from mgx.mieds import Opportunity, OpportunityScanReport
 from mgx.pre_trade_council import (
     CouncilStatus, PreTradeCouncilEnvelope, verify_pre_trade_council_envelope,
@@ -137,12 +142,35 @@ class AccountRiskContext:
     rules_source_revisions: tuple[tuple[str, int], ...] = ()
     rules_source_health_states: tuple[tuple[str, str], ...] = ()
     rules_source_validation_reasons: tuple[str, ...] = ()
+    account_currency_valuation: AccountCurrencyValuationReport | None = None
+    account_currency_risk_policy: AccountCurrencyRiskPolicy | None = None
+    account_currency_source_ids: tuple[str, ...] = ()
+    account_currency_evidence_ids: tuple[str, ...] = ()
 
     def validate(self) -> None:
         if not isinstance(self.profile, AccountProfile) or not isinstance(self.snapshot, AccountSnapshot):
             raise AccountGuardError("account_profile_and_snapshot_required")
         if self.rules is not None and not isinstance(self.rules, (AccountLimitPolicy, PropRuleSet)):
             raise AccountGuardError("account_rules_type_invalid")
+        if (self.account_currency_valuation is not None
+                and not isinstance(self.account_currency_valuation, AccountCurrencyValuationReport)):
+            raise AccountGuardError("account_currency_valuation_type_invalid")
+        if (self.account_currency_risk_policy is not None
+                and not isinstance(self.account_currency_risk_policy, AccountCurrencyRiskPolicy)):
+            raise AccountGuardError("account_currency_risk_policy_type_invalid")
+        for name, values in (
+            ("account_currency_source_ids", self.account_currency_source_ids),
+            ("account_currency_evidence_ids", self.account_currency_evidence_ids),
+        ):
+            if (not isinstance(values, tuple)
+                    or any(not isinstance(value, str) or not value.strip() for value in values)
+                    or len(values) != len(set(values))):
+                raise AccountGuardError(name + "_invalid")
+        if self.account_currency_valuation is not None:
+            if tuple(sorted(self.account_currency_source_ids)) != self.account_currency_valuation.source_ids:
+                raise AccountGuardError("account_currency_source_provenance_mismatch")
+            if tuple(sorted(self.account_currency_evidence_ids)) != self.account_currency_valuation.quote_ids:
+                raise AccountGuardError("account_currency_quote_provenance_mismatch")
         if not isinstance(self.positions, tuple) or any(not isinstance(row, PositionRisk) for row in self.positions):
             raise AccountGuardError("account_positions_must_be_typed_tuple")
         for name, values in (("source_ids", self.source_ids), ("evidence_ids", self.evidence_ids)):
@@ -233,6 +261,7 @@ class AccountRiskEvaluation:
     account_type: str | None = None
     evaluation_time_utc: str | None = None
     max_snapshot_age_seconds: int | None = None
+    account_currency_risk: AccountCurrencyRiskDecision | None = None
 
 
 @dataclass(frozen=True)
@@ -263,12 +292,58 @@ def _evaluate_account_context(
     opportunity_id: str, context: object, *, require_trade_permission: bool = False,
     expected_instrument_id: str | None = None, expected_direction: str | None = None,
     require_rule_source_validation: bool = False,
+    require_account_currency_risk: bool = False,
 ) -> tuple[AccountRiskEvaluation, ResearchGateResult | None]:
     if not isinstance(context, AccountRiskContext):
         return (AccountRiskEvaluation(opportunity_id, None, None, None, (), (), None),
                 _blocked(ResearchDisposition.INSUFFICIENT_DATA, "account_risk_context_missing_or_invalid"))
     try:
         context.validate()
+        account_currency_risk = None
+        if require_account_currency_risk:
+            if (context.account_currency_valuation is None
+                    or context.account_currency_risk_policy is None):
+                evaluation = AccountRiskEvaluation(
+                    opportunity_id, context.profile.account_id, None, None,
+                    context.source_ids, context.evidence_ids, context.dataset_hash,
+                )
+                return evaluation, _blocked(
+                    ResearchDisposition.INSUFFICIENT_DATA,
+                    "account_currency_valuation_or_policy_missing",
+                )
+            if (context.profile.base_currency != context.account_currency_valuation.account_currency
+                    or context.profile.base_currency != context.account_currency_risk_policy.account_currency):
+                evaluation = AccountRiskEvaluation(
+                    opportunity_id, context.profile.account_id, None, None,
+                    context.source_ids, context.evidence_ids, context.dataset_hash,
+                )
+                return evaluation, _blocked(
+                    ResearchDisposition.INSUFFICIENT_DATA,
+                    "account_currency_does_not_match_account_profile",
+                )
+            account_currency_risk = evaluate_account_currency_risk(
+                context.account_currency_valuation, context.account_currency_risk_policy,
+                evaluated_at_utc=context.evaluation_time_utc,
+            )
+            if account_currency_risk.status != "PASS":
+                evaluation = AccountRiskEvaluation(
+                    opportunity_id, context.profile.account_id, None, None,
+                    context.source_ids, context.evidence_ids, context.dataset_hash,
+                    account_currency_risk=account_currency_risk,
+                )
+                if account_currency_risk.status == "BLOCKED":
+                    return evaluation, _blocked(
+                        ResearchDisposition.BLOCKED_BY_RISK,
+                        "account_currency_risk_blocked:" + ",".join(account_currency_risk.blockers),
+                    )
+                if account_currency_risk.status == "STALE":
+                    return evaluation, _blocked(
+                        ResearchDisposition.WAIT, "account_currency_valuation_stale",
+                    )
+                return evaluation, _blocked(
+                    ResearchDisposition.INSUFFICIENT_DATA,
+                    "account_currency_risk_not_pass:" + account_currency_risk.status,
+                )
         if context.source_validation_reasons:
             evaluation = AccountRiskEvaluation(
                 opportunity_id, context.profile.account_id, None, None,
@@ -279,6 +354,7 @@ def _evaluate_account_context(
                 rules_source_revisions=context.rules_source_revisions,
                 rules_source_health_states=context.rules_source_health_states,
                 rules_source_validation_reasons=context.rules_source_validation_reasons,
+                account_currency_risk=account_currency_risk,
             )
             return evaluation, _blocked(
                 ResearchDisposition.INSUFFICIENT_DATA,
@@ -345,7 +421,7 @@ def _evaluate_account_context(
         context.rules_source_ids, context.rules_source_revisions,
         context.rules_source_health_states, context.rules_source_validation_reasons,
         context.profile.account_type.value, context.evaluation_time_utc,
-        context.max_snapshot_age_seconds,
+        context.max_snapshot_age_seconds, account_currency_risk,
     )
     if guard.blockers or guard.compliance_status not in {"PASS", "PASS_VERIFIED_RULESET"}:
         reasons = tuple("account_guard:" + value for value in guard.blockers) or ("account_guard_not_pass",)
@@ -372,7 +448,7 @@ def _evaluate_account_context(
             context.rules_source_ids, context.rules_source_revisions,
             context.rules_source_health_states, context.rules_source_validation_reasons,
             context.profile.account_type.value, context.evaluation_time_utc,
-            context.max_snapshot_age_seconds,
+            context.max_snapshot_age_seconds, account_currency_risk,
         )
         if decision.status in {PermissionStatus.APPROVED, PermissionStatus.APPROVED_WITH_LIMITS}:
             return evaluation, None
@@ -397,6 +473,7 @@ def evaluate_research_pipeline(
     require_account_context: bool = False,
     require_trade_permission: bool = False,
     require_rule_source_validation: bool = False,
+    require_account_currency_risk: bool = False,
     strategy_validation_reports: Mapping[str, StrategyValidationReport] | None = None,
     require_strategy_validation: bool = False,
     pre_trade_council_envelopes: Mapping[str, PreTradeCouncilEnvelope] | None = None,
@@ -434,6 +511,12 @@ def evaluate_research_pipeline(
         raise ValueError("require_rule_source_validation_must_be_boolean")
     if require_rule_source_validation and not require_trade_permission:
         raise ValueError("rule_source_validation_requires_trade_permission")
+    if not isinstance(require_account_currency_risk, bool):
+        raise ValueError("require_account_currency_risk_must_be_boolean")
+    if require_account_currency_risk and (
+        not require_account_context or account_risk_contexts is None
+    ):
+        raise ValueError("account_currency_risk_requires_account_context")
     if strategy_validation_reports is not None and not isinstance(strategy_validation_reports, Mapping):
         raise ValueError("strategy_validation_reports_must_be_mapping")
     if not isinstance(require_strategy_validation, bool):
@@ -550,6 +633,7 @@ def evaluate_research_pipeline(
                 scanned.opportunity_id, context,
                 require_trade_permission=require_trade_permission,
                 require_rule_source_validation=require_rule_source_validation,
+                require_account_currency_risk=require_account_currency_risk,
                 expected_instrument_id=opportunity.instrument_id,
                 expected_direction=opportunity.direction,
             )

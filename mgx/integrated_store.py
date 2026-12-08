@@ -327,7 +327,8 @@ class MGXIntegratedStore:
         self, opportunities, *, now_utc: str, trigger_confirmations,
         fusion_by_opportunity_id, research_packets_by_opportunity_id,
         account_risk_contexts, strategy_validation_reports,
-        pre_trade_council_envelopes, **scan_options,
+        pre_trade_council_envelopes, require_account_currency_risk: bool = False,
+        **scan_options,
     ):
         """Run the full research path with mandatory Account Survival context.
 
@@ -344,6 +345,8 @@ class MGXIntegratedStore:
 
         if not isinstance(account_risk_contexts, Mapping):
             raise IntegratedStoreError("account_risk_contexts_must_be_mapping")
+        if not isinstance(require_account_currency_risk, bool):
+            raise IntegratedStoreError("require_account_currency_risk_must_be_boolean")
         if "defer_account_risk_gate" in scan_options:
             raise IntegratedStoreError("account_risk_gate_deferral_is_store_managed")
         rows = tuple(opportunities)
@@ -372,6 +375,31 @@ class MGXIntegratedStore:
             source_revisions = []
             source_health_states = []
             source_failures = []
+            account_currency_source_failures = []
+            if require_account_currency_risk:
+                if context.account_currency_valuation is None or context.account_currency_risk_policy is None:
+                    account_currency_source_failures.append("account_currency_valuation_or_policy_missing")
+                elif context.profile.base_currency != context.account_currency_valuation.account_currency:
+                    account_currency_source_failures.append("account_currency_does_not_match_account_profile")
+                for fx_source_id in context.account_currency_source_ids:
+                    try:
+                        fx_source = registry.get(fx_source_id)
+                    except GFIMACError:
+                        account_currency_source_failures.append("account_currency_source_not_registered:" + fx_source_id)
+                        continue
+                    fx_state = health.get(fx_source_id, "SOURCE_HEALTH_MISSING")
+                    fx_revision = revisions.get(fx_source_id)
+                    if fx_revision is not None:
+                        source_revisions.append((fx_source_id, fx_revision))
+                    source_health_states.append((fx_source_id, fx_state))
+                    if fx_source.status is not SourceStatus.REVIEWED:
+                        account_currency_source_failures.append("account_currency_source_not_reviewed:" + fx_source_id)
+                    if "fx_conversion_quotes" not in fx_source.data_categories:
+                        account_currency_source_failures.append("fx_conversion_quote_category_missing:" + fx_source_id)
+                    if context.profile.account_id not in fx_source.coverage:
+                        account_currency_source_failures.append("account_currency_source_scope_mismatch:" + fx_source_id)
+                    if fx_state != "RECENT_SUCCESS_REPORTED":
+                        account_currency_source_failures.append("account_currency_source_health_not_recent_success:" + fx_source_id)
             for source_id in context.source_ids:
                 try:
                     source = registry.get(source_id)
@@ -432,7 +460,7 @@ class MGXIntegratedStore:
                 context,
                 source_revisions=tuple(source_revisions),
                 source_health_states=tuple(source_health_states),
-                source_validation_reasons=tuple(sorted(set(source_failures))),
+                source_validation_reasons=tuple(sorted(set(source_failures + account_currency_source_failures))),
                 rules_source_revisions=tuple(rules_source_revisions),
                 rules_source_health_states=tuple(rules_source_health_states),
                 rules_source_validation_reasons=tuple(sorted(set(rules_source_failures))),
@@ -473,6 +501,7 @@ class MGXIntegratedStore:
             require_account_context=True,
             require_trade_permission=True,
             require_rule_source_validation=True,
+            require_account_currency_risk=require_account_currency_risk,
             strategy_validation_reports=strategy_validation_reports,
             require_strategy_validation=True,
             pre_trade_council_envelopes=pre_trade_council_envelopes,
