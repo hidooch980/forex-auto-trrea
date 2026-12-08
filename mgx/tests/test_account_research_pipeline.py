@@ -20,6 +20,9 @@ from mgx.mieds import (
     OpportunityScanReport, OpportunityScore, build_entry_map, scan_opportunities,
 )
 from mgx.research_pipeline import AccountRiskContext, AccountTradeRequest, evaluate_research_pipeline
+from mgx.account_currency_valuation import (
+    AccountCurrencyRiskPolicy, AccountCurrencyValuationReport,
+)
 from mgx.strategy_validation import (
     StrategyTradeResult, ValidationPolicy, WalkForwardFold, validate_strategy,
 )
@@ -183,6 +186,28 @@ def account_context(*, equity=9700, evaluation_time="2026-12-05T00:00:05Z",
     )
 
 
+def account_currency_valuation(**changes):
+    values = dict(
+        account_currency="USD", as_of_utc="2026-12-05T00:00:00Z",
+        currency_count=2, net_value_account="878.00", gross_value_account="1322.00",
+        valuations=(), quote_ids=("q-eurusd",), source_ids=("fx-quote-feed",),
+        instrument_ids=("FX.EURUSD.SPOT",),
+    )
+    values.update(changes)
+    return AccountCurrencyValuationReport(**values)
+
+
+def account_currency_policy(**changes):
+    values = dict(
+        policy_id="USD-ACCOUNT-RISK-1", version="v1", account_currency="USD",
+        maximum_absolute_net_value="1000", maximum_gross_value="1500",
+        source_ref="operator-approved-account-risk-policy", approved_by="risk-owner",
+        created_at_utc="2026-12-04T20:00:00Z",
+    )
+    values.update(changes)
+    return AccountCurrencyRiskPolicy(**values)
+
+
 def register_account_source(store, *, source_id="account-feed",
                             outcome=ObservationOutcome.SUCCESS):
     source = SourceContract(
@@ -254,7 +279,7 @@ def run_integrated_account_pipeline(context):
         return report.evaluations[0]
 
 
-def evaluate(contexts, *, require=True, research_packet=None):
+def evaluate(contexts, *, require=True, research_packet=None, require_account_currency_risk=False):
     return evaluate_research_pipeline(
         scan(), (opportunity(),),
         fusion_by_opportunity_id={"opp-account-1": fusion()},
@@ -263,6 +288,7 @@ def evaluate(contexts, *, require=True, research_packet=None):
         },
         account_risk_contexts=contexts,
         require_account_context=require,
+        require_account_currency_risk=require_account_currency_risk,
         strategy_validation_reports={"opp-account-1": strategy_validation_report()},
         require_strategy_validation=True,
         pre_trade_council_envelopes={"opp-account-1": council_envelope()},
@@ -271,6 +297,75 @@ def evaluate(contexts, *, require=True, research_packet=None):
 
 
 class AccountSurvivalResearchGateTests(unittest.TestCase):
+    def test_account_currency_risk_gate_passes_only_with_matching_account_profile(self):
+        context = replace(
+            account_context(),
+            account_currency_valuation=account_currency_valuation(),
+            account_currency_risk_policy=account_currency_policy(),
+        )
+        item = evaluate(
+            {"opp-account-1": context}, require_account_currency_risk=True,
+        )
+        self.assertEqual(item.account_risk.account_currency_risk.status, "PASS")
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+        self.assertFalse(item.account_risk.account_currency_risk.execution_allowed)
+
+    def test_account_currency_risk_gate_blocks_net_or_gross_limit_breach(self):
+        context = replace(
+            account_context(),
+            account_currency_valuation=account_currency_valuation(),
+            account_currency_risk_policy=account_currency_policy(
+                maximum_absolute_net_value="800", maximum_gross_value="1200",
+            ),
+        )
+        item = evaluate(
+            {"opp-account-1": context}, require_account_currency_risk=True,
+        )
+        self.assertEqual(item.account_risk.account_currency_risk.status, "BLOCKED")
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
+
+    def test_account_currency_risk_gate_requires_valuation_and_policy(self):
+        item = evaluate(
+            {"opp-account-1": account_context()}, require_account_currency_risk=True,
+        )
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_currency_valuation_or_policy_missing", item.gate_result.reasons)
+
+    def test_account_currency_risk_gate_rejects_profile_currency_mismatch(self):
+        context = replace(
+            account_context(),
+            account_currency_valuation=account_currency_valuation(account_currency="EUR"),
+            account_currency_risk_policy=account_currency_policy(account_currency="EUR"),
+        )
+        item = evaluate(
+            {"opp-account-1": context}, require_account_currency_risk=True,
+        )
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.INSUFFICIENT_DATA)
+        self.assertIn("account_currency_does_not_match_account_profile", item.gate_result.reasons)
+
+    def test_account_currency_risk_gate_waits_for_stale_valuation(self):
+        context = replace(
+            account_context(),
+            account_currency_valuation=account_currency_valuation(
+                as_of_utc="2026-12-04T23:00:00Z",
+            ),
+            account_currency_risk_policy=account_currency_policy(),
+        )
+        item = evaluate(
+            {"opp-account-1": context}, require_account_currency_risk=True,
+        )
+        self.assertEqual(item.account_risk.account_currency_risk.status, "STALE")
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.WAIT)
+
+    def test_account_currency_risk_requires_account_context(self):
+        with self.assertRaisesRegex(ValueError, "account_currency_risk_requires_account_context"):
+            evaluate_research_pipeline(
+                scan(), (opportunity(),),
+                fusion_by_opportunity_id={"opp-account-1": fusion()},
+                research_packets_by_opportunity_id={"opp-account-1": packet()},
+                require_account_currency_risk=True,
+            )
+
     def test_pending_mieds_risk_labels_are_deferred_only_to_mandatory_account_gate(self):
         pending = replace(
             opportunity(), risk_gate="WAIT", prop_gate="RULE_UNVERIFIED",
