@@ -753,7 +753,20 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                 waiting_for_confirmation=(), rejected_opportunities=(),
                 no_trade_candidates=(),
             )
-            with patch.object(store, "_scan_account_gate_opportunities", return_value=fixture_scan):
+            from mgx.research_opportunity_ranker import rank_research_opportunities as real_rank
+
+            def rank_with_prevalidated_test_surveillance(*args, **kwargs):
+                rows = tuple(args[0])
+                kwargs["surveillance_state_by_opportunity"] = {
+                    row.opportunity_id: "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED" for row in rows
+                }
+                return real_rank(rows, *args[1:], **kwargs)
+
+            with (
+                patch.object(store, "_scan_account_gate_opportunities", return_value=fixture_scan),
+                patch("mgx.research_opportunity_ranker.rank_research_opportunities",
+                      side_effect=rank_with_prevalidated_test_surveillance),
+            ):
                 linked = evaluate_and_persist()
             self.assertEqual(
                 linked.research_report.evaluations[0].gate_result.disposition,
