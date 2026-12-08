@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import unittest
+
+from mgx.market_surveillance import (
+    InstitutionalPositionSnapshot,
+    MarketEvent,
+    SurveillanceError,
+    compare_institutional_positions,
+    robust_price_volume_anomaly,
+    scan_market_events,
+)
+
+
+class MarketSurveillanceTests(unittest.TestCase):
+    def event(self, event_id, seconds, event_type, *, actor="PSEUDO-1",
+              order_id=None, price=1.1, owner_buy=None, owner_sell=None, ref_mid=None):
+        stamp = datetime(2026, 12, 8, tzinfo=timezone.utc) + timedelta(seconds=seconds)
+        return MarketEvent(
+            event_id=event_id,
+            event_time_utc=stamp.isoformat().replace("+00:00", "Z"),
+            symbol="EURUSD",
+            venue="TEST-VENUE",
+            event_type=event_type,
+            actor_ref=actor,
+            order_id=order_id or event_id,
+            side="BUY",
+            price=price,
+            quantity=100000,
+            buyer_owner_ref=owner_buy,
+            seller_owner_ref=owner_sell,
+            reference_mid=ref_mid,
+        )
+
+    def test_empty_data_is_explicitly_insufficient_and_no_trade(self):
+        report = scan_market_events([])
+        self.assertEqual(report["status"], "DATA_INSUFFICIENT")
+        self.assertEqual(report["trade_signal"], "NO_TRADE")
+        self.assertFalse(report["execution_allowed"])
+
+    def test_rapid_multi_level_cancellations_are_review_only(self):
+        events = []
+        for index, price in enumerate((1.1000, 1.1002, 1.1004)):
+            events.append(self.event(f"new-{index}", index, "NEW", order_id=f"o-{index}", price=price))
+            events.append(self.event(f"cancel-{index}", index + 1, "CANCEL", order_id=f"o-{index}", price=price))
+        report = scan_market_events(events, order_book_complete=True)
+        codes = {item["alert_code"] for item in report["alerts"]}
+        self.assertIn("RAPID_MULTI_LEVEL_CANCELS", codes)
+        self.assertTrue(all(item["disposition"] == "REVIEW_REQUIRED" for item in report["alerts"]))
+        self.assertTrue(all(item["legal_conclusion"] is False for item in report["alerts"]))
+        self.assertFalse(report["execution_allowed"])
+
+    def test_self_match_needs_beneficial_owner_linkage(self):
+        event = self.event("trade-1", 1, "EXECUTION", owner_buy="OWNER-X", owner_sell="OWNER-X")
+        report = scan_market_events([event])
+        self.assertEqual(report["alerts"][0]["alert_code"], "SAME_BENEFICIAL_OWNER_EXECUTION")
+
+    def test_off_market_execution_uses_independent_reference_mid(self):
+        event = self.event("trade-2", 1, "EXECUTION", owner_buy="A", owner_sell="B",
+                           price=1.105, ref_mid=1.100)
+        report = scan_market_events([event])
+        self.assertIn("OFF_MARKET_EXECUTION_PRICE", {x["alert_code"] for x in report["alerts"]})
+
+    def test_duplicate_event_and_naive_timestamp_are_rejected(self):
+        event = self.event("same", 1, "NEW")
+        with self.assertRaisesRegex(SurveillanceError, "duplicate_event_id"):
+            scan_market_events([event, event])
+        bad = MarketEvent(**{**event.__dict__, "event_time_utc": "2026-12-08T00:00:00"})
+        with self.assertRaisesRegex(SurveillanceError, "timestamp_must_be_utc"):
+            scan_market_events([bad])
+
+    def test_cancel_ratio_needs_complete_order_book_and_minimum_sample(self):
+        events = []
+        for index in range(20):
+            events.append(self.event(f"new-{index}", index, "NEW", order_id=f"o-{index}"))
+        for index in range(20):
+            events.append(self.event(f"cancel-{index}", index + 30, "CANCEL", order_id=f"o-{index}"))
+        partial = scan_market_events(events, order_book_complete=False)
+        complete = scan_market_events(events, order_book_complete=True)
+        self.assertNotIn("HIGH_CANCEL_TO_NEW_RATIO", {x["alert_code"] for x in partial["alerts"]})
+        self.assertIn("HIGH_CANCEL_TO_NEW_RATIO", {x["alert_code"] for x in complete["alerts"]})
+
+    def test_price_volume_outlier_is_not_attributed_to_a_trader(self):
+        observations = [(0.001, 100.0)] * 19 + [(0.2, 10000.0)]
+        result = robust_price_volume_anomaly(observations)
+        self.assertEqual(result["status"], "MARKET_ANOMALY_REVIEW")
+        self.assertEqual(result["attribution"], "NONE")
+        self.assertFalse(result["execution_allowed"])
+
+    def test_cot_institutional_positioning_is_aggregated_and_not_trade_signal(self):
+        previous = InstitutionalPositionSnapshot(
+            "EUR FX FUTURES", "2026-12-01", "DEALER_INTERMEDIARY",
+            1000, 800, 100, 10000, "CFTC_TFF",
+        )
+        current = InstitutionalPositionSnapshot(
+            "EUR FX FUTURES", "2026-12-08", "DEALER_INTERMEDIARY",
+            1200, 700, 150, 11000, "CFTC_TFF",
+        )
+        result = compare_institutional_positions(current, previous)
+        self.assertEqual(result["net_position_contracts"], 500)
+        self.assertEqual(result["net_change_contracts"], 300)
+        self.assertEqual(result["trade_signal"], "NO_TRADE")
+        self.assertIn("AGGREGATED", result["interpretation"])
+
+    def test_cot_scope_mismatch_rejected(self):
+        a = InstitutionalPositionSnapshot("EUR", "2026-12-01", "LEVERAGED_FUNDS", 10, 5, 0, 100, "CFTC")
+        b = InstitutionalPositionSnapshot("JPY", "2026-12-08", "LEVERAGED_FUNDS", 20, 5, 0, 100, "CFTC")
+        with self.assertRaisesRegex(SurveillanceError, "position_snapshots_scope_mismatch"):
+            compare_institutional_positions(b, a)
+
+
+if __name__ == "__main__":
+    unittest.main()
