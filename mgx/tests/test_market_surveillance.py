@@ -23,6 +23,9 @@ class MarketSurveillanceTests(unittest.TestCase):
     def event(self, event_id, seconds, event_type, *, actor="PSEUDO-1",
               order_id=None, price=1.1, owner_buy=None, owner_sell=None, ref_mid=None):
         stamp = datetime(2026, 12, 8, tzinfo=timezone.utc) + timedelta(seconds=seconds)
+        sequence_by_venue = getattr(self, "_sequence_by_venue", {})
+        sequence_by_venue["TEST-VENUE"] = sequence_by_venue.get("TEST-VENUE", 0) + 1
+        self._sequence_by_venue = sequence_by_venue
         return MarketEvent(
             event_id=event_id,
             event_time_utc=stamp.isoformat().replace("+00:00", "Z"),
@@ -38,6 +41,8 @@ class MarketSurveillanceTests(unittest.TestCase):
             seller_owner_ref=owner_sell,
             reference_mid=ref_mid,
             reference_source_id="INDEPENDENT-LP" if ref_mid is not None else None,
+            sequence_scope_id="TEST-CHANNEL",
+            sequence_number=sequence_by_venue["TEST-VENUE"],
         )
 
 
@@ -139,6 +144,47 @@ class MarketSurveillanceTests(unittest.TestCase):
         self.assertEqual(result["trade_signal"], "NO_TRADE")
         self.assertIn("AGGREGATED", result["interpretation"])
 
+
+    def test_complete_order_book_requires_sequence_numbers(self):
+        event = self.event("missing-sequence", 1, "NEW")
+        missing = MarketEvent(**{
+            **event.__dict__, "sequence_scope_id": None, "sequence_number": None,
+        })
+        report = scan_market_events([missing], order_book_complete=True)
+        self.assertEqual(report["status"], "DATA_INSUFFICIENT")
+        self.assertFalse(report["order_book_complete"])
+        self.assertFalse(report["execution_allowed"])
+
+    def test_sequence_gaps_make_complete_capture_unobservable(self):
+        first = self.event("sequence-1", 1, "NEW")
+        second = self.event("sequence-3", 2, "NEW")
+        second = MarketEvent(**{**second.__dict__, "sequence_number": first.sequence_number + 2})
+        report = scan_market_events([first, second], order_book_complete=True)
+        self.assertEqual(report["status"], "DATA_INSUFFICIENT")
+        self.assertFalse(report["order_book_complete"])
+
+    def test_cancel_ratio_does_not_join_orders_across_venues(self):
+        events = []
+        for index in range(20):
+            events.append(self.event(f"venue-a-new-{index}", index, "NEW", order_id=f"shared-{index}"))
+        for index in range(20):
+            row = self.event(f"venue-b-cancel-{index}", index + 30, "CANCEL", order_id=f"shared-{index}")
+            events.append(MarketEvent(**{**row.__dict__, "venue": "OTHER-VENUE",
+                                         "sequence_scope_id": "OTHER-CHANNEL",
+                                         "sequence_number": index + 1}))
+        report = scan_market_events(events, order_book_complete=True)
+        self.assertNotIn("HIGH_CANCEL_TO_NEW_RATIO", {item["alert_code"] for item in report["alerts"]})
+
+    def test_event_burst_is_not_aggregated_across_venues(self):
+        events = []
+        for venue in ("VENUE-A", "VENUE-B"):
+            for index in range(25):
+                row = self.event(f"{venue}-{index}", index % 2, "NEW")
+                events.append(MarketEvent(**{**row.__dict__, "venue": venue,
+                                             "sequence_scope_id": venue + "-CHANNEL",
+                                             "sequence_number": index + 1}))
+        report = scan_market_events(events, order_book_complete=False)
+        self.assertNotIn("ABNORMAL_ORDER_EVENT_BURST", {item["alert_code"] for item in report["alerts"]})
 
     def test_reference_mid_must_be_from_independent_source(self):
         event = MarketEvent(
