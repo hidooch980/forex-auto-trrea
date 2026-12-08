@@ -248,7 +248,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
 
     def test_caller_cannot_override_store_managed_source_health(self):
         with self.assertRaisesRegex(
-            IntegratedStoreError, "source_health_is_store_managed"
+            IntegratedStoreError, "source_health_and_surveillance_are_store_managed"
         ):
             self.evaluate(source_health_state_by_id={"feed-a": "RECENT_SUCCESS_REPORTED"})
 
