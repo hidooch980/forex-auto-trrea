@@ -27,7 +27,7 @@ MT5 historical bar timestamps are broker-server wall-clock values. The exporter 
 5. Stop the exporter before copying/archiving the file. Do not edit rows manually.
 6. From the repository root, build a report with Python:
    ```powershell
-   python -m mgx.mt5_ohlc_ingest --csv "C:\PATH\TO\MQL5\Files\MGX\market_data\closed_ohlc.csv" --output "$HOME\.mgx\closed-ohlc-reports.json" --max-age-seconds 7200
+   python -m mgx.mt5_ohlc_report_cli --csv "C:\PATH\TO\MQL5\Files\MGX\market_data\closed_ohlc.csv" --output "$HOME\.mgx\closed-ohlc-reports.json" --max-age-seconds 7200
    ```
    The command uses current UTC time, writes atomically, and reports each symbol/timeframe group. A group with fewer than five candles, stale data, invalid schema, timestamp conflict or invalid OHLC fails closed.
 7. Reports remain research-only: `NO_TRADE`, `execution_allowed=false`.
