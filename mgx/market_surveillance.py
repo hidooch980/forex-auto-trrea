@@ -319,6 +319,8 @@ class InstitutionalPositionSnapshot:
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise SurveillanceError(f"{name}_required")
+        if not isinstance(self.report_date, str):
+            raise SurveillanceError("report_date_must_be_iso_date")
         _parse_utc(self.report_date + "T00:00:00Z")
         if self.category not in COT_FINANCIAL_CATEGORIES:
             raise SurveillanceError("cot_category_unknown")
@@ -451,6 +453,8 @@ class BankParticipationSnapshot:
                 raise SurveillanceError(f"{name}_required")
         if self.bank_group not in {"US_BANKS", "NON_US_BANKS"}:
             raise SurveillanceError("bank_group_unknown")
+        if not isinstance(self.report_date, str):
+            raise SurveillanceError("report_date_must_be_iso_date")
         _parse_utc(self.report_date + "T00:00:00Z")
         for name in ("long_contracts", "short_contracts", "spreading_contracts", "open_interest"):
             value = getattr(self, name)
