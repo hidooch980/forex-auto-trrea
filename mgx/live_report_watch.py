@@ -25,9 +25,9 @@ def _atomic_json(path: Path, value: dict) -> None:
     temporary.replace(path)
 
 
-def _read_checkpoint(path: Path, csv_path: Path) -> tuple[int, int]:
+def _read_checkpoint(path: Path, csv_path: Path) -> tuple[int, int, dict[str, int] | None]:
     if not path.exists():
-        return 0, 0
+        return 0, 0, None
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("checkpoint_object_required")
