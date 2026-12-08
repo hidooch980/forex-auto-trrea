@@ -95,6 +95,32 @@ class LocalLiveReportWatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "checkpoint_fields_invalid"):
             live_report_watch._read_checkpoint(self.checkpoint_path, self.csv_path)
 
+
+    def test_partial_csv_row_is_not_accepted_as_stable_snapshot(self):
+        self.csv_path.write_bytes(b"schema_version,source\\n2,MT5_TERMINAL")
+        self.assertIsNone(live_report_watch._read_stable_csv_snapshot(self.csv_path))
+        with self.csv_path.open("ab") as stream:
+            stream.write(b"\\n")
+        self.assertEqual(
+            live_report_watch._read_stable_csv_snapshot(self.csv_path),
+            b"schema_version,source\\n2,MT5_TERMINAL\\n",
+        )
+
+    def test_output_paths_must_be_distinct(self):
+        with self.assertRaisesRegex(ValueError, "output_path_collision:csv:report"):
+            live_report_watch._validate_distinct_paths(
+                self.csv_path, self.journal_path, self.csv_path, self.checkpoint_path
+            )
+        with self.assertRaisesRegex(ValueError, "output_path_collision:journal:checkpoint"):
+            live_report_watch._validate_distinct_paths(
+                self.csv_path, self.journal_path, self.report_path, self.journal_path
+            )
+
+    def test_checkpoint_must_be_json_object(self):
+        self.checkpoint_path.write_text("[]", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "checkpoint_object_required"):
+            live_report_watch._read_checkpoint(self.checkpoint_path, self.csv_path)
+
     def test_local_watcher_ingests_quote_writes_report_and_stops_cleanly(self):
         self.write_quote_csv()
         Phase3Journal.create_new(self.journal_path)
