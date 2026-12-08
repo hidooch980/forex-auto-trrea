@@ -1,0 +1,349 @@
+"""Evidence-led market surveillance primitives for MGX.
+
+Heuristic alerts are review leads, never findings of illegality. Reliable detection
+of spoofing/layering/wash trading requires order/trade-level data and participant
+linkage that ordinary OTC FX quote feeds do not expose.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import math
+from statistics import median
+from typing import Iterable
+
+
+class SurveillanceError(ValueError):
+    """Invalid surveillance input."""
+
+
+@dataclass(frozen=True)
+class MarketEvent:
+    event_id: str
+    event_time_utc: str
+    symbol: str
+    venue: str
+    event_type: str  # NEW, CANCEL, EXECUTION
+    actor_ref: str   # pseudonymous source-provided participant reference
+    order_id: str
+    side: str        # BUY or SELL
+    price: float
+    quantity: float
+    buyer_owner_ref: str | None = None
+    seller_owner_ref: str | None = None
+    reference_mid: float | None = None
+
+    def validate(self) -> None:
+        for name in ("event_id", "symbol", "venue", "event_type", "actor_ref", "order_id"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip() or len(value) > 128:
+                raise SurveillanceError(f"{name}_invalid")
+        if self.event_type not in {"NEW", "CANCEL", "EXECUTION"}:
+            raise SurveillanceError("event_type_invalid")
+        if self.side not in {"BUY", "SELL"}:
+            raise SurveillanceError("side_invalid")
+        _parse_utc(self.event_time_utc)
+        for name in ("price", "quantity"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value <= 0:
+                raise SurveillanceError(f"{name}_must_be_positive_finite")
+        if self.reference_mid is not None and (
+            isinstance(self.reference_mid, bool) or not isinstance(self.reference_mid, (int, float))
+            or not math.isfinite(float(self.reference_mid)) or self.reference_mid <= 0
+        ):
+            raise SurveillanceError("reference_mid_invalid")
+        if self.event_type == "EXECUTION" and (
+            not self.buyer_owner_ref or not self.seller_owner_ref
+        ):
+            raise SurveillanceError("execution_owner_linkage_required")
+
+
+@dataclass(frozen=True)
+class SurveillancePolicy:
+    min_orders_for_cancel_ratio: int = 20
+    cancel_ratio_threshold: float = 0.90
+    rapid_cancel_window_seconds: int = 5
+    rapid_cancel_min_orders: int = 3
+    off_market_threshold_bps: float = 25.0
+    burst_window_seconds: int = 1
+    burst_event_threshold: int = 50
+
+    def validate(self) -> None:
+        if not 2 <= self.min_orders_for_cancel_ratio <= 100000:
+            raise SurveillanceError("min_orders_for_cancel_ratio_out_of_range")
+        if not 0.5 <= self.cancel_ratio_threshold <= 1:
+            raise SurveillanceError("cancel_ratio_threshold_out_of_range")
+        if not 1 <= self.rapid_cancel_window_seconds <= 60:
+            raise SurveillanceError("rapid_cancel_window_out_of_range")
+        if not 2 <= self.rapid_cancel_min_orders <= 1000:
+            raise SurveillanceError("rapid_cancel_min_orders_out_of_range")
+        if not 1 <= self.off_market_threshold_bps <= 10000:
+            raise SurveillanceError("off_market_threshold_bps_out_of_range")
+        if not 1 <= self.burst_window_seconds <= 10:
+            raise SurveillanceError("burst_window_out_of_range")
+        if not 2 <= self.burst_event_threshold <= 1000000:
+            raise SurveillanceError("burst_event_threshold_out_of_range")
+
+
+def _parse_utc(value: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise SurveillanceError("timestamp_required")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise SurveillanceError("timestamp_invalid") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+        raise SurveillanceError("timestamp_must_be_utc")
+    return parsed.astimezone(timezone.utc)
+
+
+def _alert(code: str, severity: str, events: list[str], explanation: str,
+           data_requirement: str) -> dict:
+    return {
+        "alert_code": code,
+        "severity": severity,
+        "disposition": "REVIEW_REQUIRED",
+        "event_ids": sorted(set(events)),
+        "explanation": explanation,
+        "data_requirement": data_requirement,
+        "legal_conclusion": False,
+    }
+
+
+def scan_market_events(
+    events: Iterable[MarketEvent], *, policy: SurveillancePolicy | None = None,
+    order_book_complete: bool = False,
+) -> dict:
+    """Scan supplied order/trade events for explainable review indicators."""
+    policy = policy or SurveillancePolicy()
+    policy.validate()
+    rows = list(events)
+    if not rows:
+        return {
+            "status": "DATA_INSUFFICIENT",
+            "alerts": [],
+            "trade_signal": "NO_TRADE",
+            "execution_allowed": False,
+            "limitations": ["No order/trade event data supplied; suspicious-order patterns cannot be assessed."],
+        }
+    seen: set[str] = set()
+    parsed: list[tuple[MarketEvent, datetime]] = []
+    for row in rows:
+        if not isinstance(row, MarketEvent):
+            raise SurveillanceError("market_event_type_required")
+        row.validate()
+        if row.event_id in seen:
+            raise SurveillanceError("duplicate_event_id")
+        seen.add(row.event_id)
+        parsed.append((row, _parse_utc(row.event_time_utc)))
+    parsed.sort(key=lambda item: item[1])
+    alerts: list[dict] = []
+
+    # High cancel ratio by pseudonymous actor/instrument. Requires a complete
+    # order-event capture; sampled quote ticks are not sufficient.
+    grouped: dict[tuple[str, str], list[MarketEvent]] = {}
+    for row, _ in parsed:
+        grouped.setdefault((row.symbol, row.actor_ref), []).append(row)
+    for (symbol, actor), group in grouped.items():
+        new_count = sum(x.event_type == "NEW" for x in group)
+        cancel_count = sum(x.event_type == "CANCEL" for x in group)
+        denominator = new_count + sum(x.event_type == "EXECUTION" for x in group)
+        ratio = cancel_count / denominator if denominator else 0.0
+        if (order_book_complete and new_count >= policy.min_orders_for_cancel_ratio
+                and ratio >= policy.cancel_ratio_threshold):
+            alerts.append(_alert(
+                "HIGH_CANCEL_TO_NEW_RATIO", "MEDIUM",
+                [x.event_id for x in group if x.event_type in {"NEW", "CANCEL"}],
+                f"{symbol}: actor {actor} has {cancel_count} cancels against {denominator} new/executed orders (ratio {ratio:.3f}).",
+                "Complete venue order lifecycle including amendments, cancels and executions.",
+            ))
+
+    # Rapid multi-level cancellations without execution in the same orders.
+    by_order: dict[tuple[str, str], list[tuple[MarketEvent, datetime]]] = {}
+    for row, stamp in parsed:
+        by_order.setdefault((row.symbol, row.order_id), []).append((row, stamp))
+    cancelled: list[tuple[MarketEvent, datetime]] = []
+    for sequence in by_order.values():
+        new = next(((event, stamp) for event, stamp in sequence if event.event_type == "NEW"), None)
+        cancel = next(((event, stamp) for event, stamp in sequence if event.event_type == "CANCEL"), None)
+        executed = any(event.event_type == "EXECUTION" for event, _ in sequence)
+        if new and cancel and not executed and timedelta(0) <= cancel[1] - new[1] <= timedelta(seconds=policy.rapid_cancel_window_seconds):
+            cancelled.append((new[0], new[1]))
+    for (symbol, actor), group in grouped.items():
+        matching = [(event, stamp) for event, stamp in cancelled
+                    if event.symbol == symbol and event.actor_ref == actor]
+        # Distinct price levels reduce repeated cancel/recreate false positives.
+        if len({event.price for event, _ in matching}) >= policy.rapid_cancel_min_orders:
+            alerts.append(_alert(
+                "RAPID_MULTI_LEVEL_CANCELS", "HIGH",
+                [event.event_id for event, _ in matching],
+                f"{symbol}: actor {actor} rapidly cancelled multiple unfilled price levels; this can be consistent with layering but is not proof of spoofing.",
+                "Complete order IDs, lifecycle events, venue sequence numbers and execution linkage.",
+            ))
+
+    # Self-match/wash-trade indicator requires beneficial-owner linkage from a
+    # trustworthy venue or compliance source; matching account labels alone
+    # must not be treated as proof of common ownership.
+    for row, _ in parsed:
+        if (row.event_type == "EXECUTION" and row.buyer_owner_ref
+                and row.buyer_owner_ref == row.seller_owner_ref):
+            alerts.append(_alert(
+                "SAME_BENEFICIAL_OWNER_EXECUTION", "HIGH", [row.event_id],
+                "Execution is reported with the same beneficial-owner reference on both sides; verify ownership linkage, venue rules and permitted exceptions.",
+                "Authoritative beneficial-owner mapping and venue trade reconstruction.",
+            ))
+
+    for row, _ in parsed:
+        if row.event_type == "EXECUTION" and row.reference_mid:
+            deviation_bps = abs(row.price - row.reference_mid) / row.reference_mid * 10000
+            if deviation_bps >= policy.off_market_threshold_bps:
+                alerts.append(_alert(
+                    "OFF_MARKET_EXECUTION_PRICE", "MEDIUM", [row.event_id],
+                    f"Execution deviates {deviation_bps:.1f} bps from the supplied independent reference midpoint.",
+                    "Synchronized independent reference prices, venue timestamps, spread and market conditions.",
+                ))
+
+    # Event burst: potential quote stuffing / feed anomaly, not an attribution
+    # unless complete, correctly sequenced venue events are supplied.
+    for index, (_, stamp) in enumerate(parsed):
+        window = [(event, ts) for event, ts in parsed
+                  if timedelta(0) <= ts - stamp <= timedelta(seconds=policy.burst_window_seconds)]
+        if len(window) >= policy.burst_event_threshold:
+            alerts.append(_alert(
+                "ABNORMAL_ORDER_EVENT_BURST", "LOW",
+                [event.event_id for event, _ in window],
+                "Unusually dense order-event activity; may reflect algorithmic activity, venue conditions or a feed duplication issue.",
+                "Venue sequence numbers, complete event capture and feed-duplication controls.",
+            ))
+            break
+
+    return {
+        "status": "REVIEW_ALERTS" if alerts else ("NO_PATTERN_FLAGGED" if order_book_complete else "PARTIAL_DATA_NO_PATTERN_FLAGGED"),
+        "alerts": alerts,
+        "events_scanned": len(parsed),
+        "order_book_complete": bool(order_book_complete),
+        "trade_signal": "NO_TRADE",
+        "execution_allowed": False,
+        "limitations": [
+            "Alerts are heuristic review leads, not findings of misconduct or legal conclusions.",
+            "OTC FX is fragmented; one broker's quotes or trades do not represent the whole interbank market.",
+            "Spoofing/layering detection requires complete order lifecycle and venue sequence data.",
+            "No participant identity is inferred; actor and owner references must be supplied by an authorized source.",
+        ],
+    }
+
+
+def robust_price_volume_anomaly(
+    observations: Iterable[tuple[float, float]], *, minimum_samples: int = 20,
+    z_threshold: float = 6.0,
+) -> dict:
+    """Flag robust price/volume outliers only; does not attribute misconduct."""
+    values = list(observations)
+    if (isinstance(minimum_samples, bool) or not isinstance(minimum_samples, int)
+            or minimum_samples < 5):
+        raise SurveillanceError("minimum_samples_must_be_at_least_5")
+    if (isinstance(z_threshold, bool) or not isinstance(z_threshold, (int, float))
+            or not math.isfinite(float(z_threshold)) or z_threshold < 1):
+        raise SurveillanceError("z_threshold_must_be_finite_and_at_least_1")
+    if len(values) < minimum_samples:
+        return {"status": "DATA_INSUFFICIENT", "anomaly": None, "trade_signal": "NO_TRADE"}
+    returns, volumes = [], []
+    for price_return, volume in values:
+        if (isinstance(price_return, bool) or not isinstance(price_return, (int, float))
+                or not math.isfinite(float(price_return))
+                or isinstance(volume, bool) or not isinstance(volume, (int, float))
+                or not math.isfinite(float(volume)) or volume < 0):
+            raise SurveillanceError("price_volume_observation_invalid")
+        returns.append(float(price_return))
+        volumes.append(float(volume))
+    med_r, med_v = median(returns), median(volumes)
+    mad_r = median([abs(x - med_r) for x in returns])
+    mad_v = median([abs(x - med_v) for x in volumes])
+    last_r, last_v = returns[-1], volumes[-1]
+    rz = 0.6745 * (last_r - med_r) / mad_r if mad_r else (0.0 if last_r == med_r else math.inf)
+    vz = 0.6745 * (last_v - med_v) / mad_v if mad_v else (0.0 if last_v == med_v else math.inf)
+    anomaly = abs(rz) >= z_threshold or abs(vz) >= z_threshold
+    return {
+        "status": "MARKET_ANOMALY_REVIEW" if anomaly else "NO_PRICE_VOLUME_OUTLIER",
+        "anomaly": anomaly,
+        "robust_return_z": None if not math.isfinite(rz) else round(rz, 4),
+        "robust_volume_z": None if not math.isfinite(vz) else round(vz, 4),
+        "attribution": "NONE",
+        "trade_signal": "NO_TRADE",
+        "execution_allowed": False,
+        "limitations": ["A price/volume outlier is not evidence of manipulation and does not identify a trader."],
+    }
+
+
+# Public CFTC Traders in Financial Futures report categories. These are
+# aggregated position classes, not named banks or individual traders.
+COT_FINANCIAL_CATEGORIES = frozenset({
+    "DEALER_INTERMEDIARY",
+    "ASSET_MANAGER_INSTITUTIONAL",
+    "LEVERAGED_FUNDS",
+    "OTHER_REPORTABLE",
+    "NONREPORTABLE",
+})
+
+
+@dataclass(frozen=True)
+class InstitutionalPositionSnapshot:
+    market: str
+    report_date: str
+    category: str
+    long_contracts: int
+    short_contracts: int
+    spreading_contracts: int
+    open_interest: int
+    source_id: str
+
+    def validate(self) -> None:
+        for name in ("market", "category", "source_id"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise SurveillanceError(f"{name}_required")
+        _parse_utc(self.report_date + "T00:00:00Z")
+        if self.category not in COT_FINANCIAL_CATEGORIES:
+            raise SurveillanceError("cot_category_unknown")
+        for name in ("long_contracts", "short_contracts", "spreading_contracts", "open_interest"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise SurveillanceError(f"{name}_must_be_nonnegative_integer")
+        if self.open_interest == 0:
+            raise SurveillanceError("open_interest_must_be_positive")
+        if max(self.long_contracts, self.short_contracts, self.spreading_contracts) > self.open_interest:
+            raise SurveillanceError("position_exceeds_open_interest")
+
+
+def compare_institutional_positions(
+    current: InstitutionalPositionSnapshot, previous: InstitutionalPositionSnapshot
+) -> dict:
+    """Compare two official aggregated positioning snapshots; no bank identity inference."""
+    current.validate()
+    previous.validate()
+    if current.market != previous.market or current.category != previous.category:
+        raise SurveillanceError("position_snapshots_scope_mismatch")
+    if current.source_id != previous.source_id:
+        raise SurveillanceError("position_snapshots_source_mismatch")
+    if current.report_date <= previous.report_date:
+        raise SurveillanceError("position_report_dates_not_increasing")
+    net_now = current.long_contracts - current.short_contracts
+    net_before = previous.long_contracts - previous.short_contracts
+    return {
+        "market": current.market,
+        "category": current.category,
+        "current_report_date": current.report_date,
+        "previous_report_date": previous.report_date,
+        "net_position_contracts": net_now,
+        "net_change_contracts": net_now - net_before,
+        "net_as_pct_open_interest": round(net_now / current.open_interest * 100, 4),
+        "source_id": current.source_id,
+        "interpretation": "AGGREGATED_POSITIONING_CONTEXT_NOT_A_TRADE_SIGNAL",
+        "trade_signal": "NO_TRADE",
+        "execution_allowed": False,
+        "limitations": [
+            "CFTC COT is periodic aggregated futures/options positioning, not real-time spot FX flow.",
+            "Dealer/intermediary is an aggregate category; it does not identify any specific bank.",
+            "Use report publication/position dates correctly and do not forward-fill as live positioning.",
+        ],
+    }
