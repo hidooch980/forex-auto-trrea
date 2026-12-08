@@ -10,6 +10,8 @@ from mgx.market_surveillance import (
     compare_institutional_positions,
     robust_price_volume_anomaly,
     scan_market_events,
+    surveillance_research_gate,
+    StrategyStyleProfile,
 )
 
 
@@ -119,6 +121,38 @@ class MarketSurveillanceTests(unittest.TestCase):
     def test_invalid_boolean_completeness_is_rejected(self):
         with self.assertRaisesRegex(SurveillanceError, "order_book_complete_must_be_boolean"):
             scan_market_events([], order_book_complete="yes")
+
+
+    def test_surveillance_gate_blocks_alerts_and_unobservable_order_book(self):
+        alert_report = scan_market_events([
+            self.event("trade-gate", 1, "EXECUTION", owner_buy="X", owner_sell="X")
+        ])
+        self.assertEqual(surveillance_research_gate(alert_report)["disposition"], "WAIT_REVIEW_REQUIRED")
+        partial_report = scan_market_events([self.event("new-gate", 1, "NEW")], order_book_complete=False)
+        self.assertEqual(surveillance_research_gate(partial_report)["disposition"], "NOT_OBSERVABLE")
+        empty_report = scan_market_events([])
+        self.assertEqual(surveillance_research_gate(empty_report)["disposition"], "WAIT_DATA_INSUFFICIENT")
+
+    def test_strategy_profile_requires_traceable_evidence_and_oos_status(self):
+        profile = StrategyStyleProfile(
+            profile_id="FX-TREND-001",
+            style="TREND_MOMENTUM_CTA",
+            hypothesis="Time-series momentum may persist across liquid FX futures.",
+            instruments=("EUR FX FUTURES",),
+            horizons=("W1", "D1"),
+            required_data=("point_in_time_settlement", "roll_adjusted_history"),
+            failure_regimes=("sideways_chop", "volatility_shock"),
+            source_references=("CFTC_TFF_DOC", "PEER_REVIEWED_STUDY_01"),
+            evidence_class="PEER_REVIEWED",
+            validation_status="RESEARCHED",
+        )
+        profile.validate()
+        invalid = StrategyStyleProfile(
+            **{**profile.__dict__, "evidence_class": "SECONDARY_ATTRIBUTED",
+               "validation_status": "OOS_VALIDATED"}
+        )
+        with self.assertRaisesRegex(SurveillanceError, "secondary_attribution_cannot_validate_strategy"):
+            invalid.validate()
 
     def test_cot_scope_mismatch_rejected(self):
         a = InstitutionalPositionSnapshot("EUR", "2026-12-01", "LEVERAGED_FUNDS", 10, 5, 0, 100, "CFTC")
