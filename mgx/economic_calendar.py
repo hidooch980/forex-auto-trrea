@@ -192,6 +192,10 @@ def import_economic_calendar_csv(
         if row is None or None in row:
             raise EconomicCalendarError("csv_row_shape_invalid_at_" + str(row_number))
         event = _parse_row(row)
+        if _utc(event.observed_at_utc, "observed_at_utc") > imported:
+            raise EconomicCalendarError("observed_at_after_import_time")
+        if event.status == "RESCHEDULED" and not event.revision:
+            raise EconomicCalendarError("rescheduled_event_requires_revision")
         if event.event_id in seen:
             raise EconomicCalendarError("duplicate_event_id")
         seen.add(event.event_id)
