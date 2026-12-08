@@ -127,7 +127,7 @@ def import_bpr_table_text(
         raise BPRImportError("pipe_delimited_table_rows_missing")
     parsed_rows = []
     for line in rows:
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        parts = line.strip().split("|")\n        if parts and not parts[0].strip():\n            parts = parts[1:]\n        cells = [cell.strip() for cell in parts]
         if len(cells) != 8:
             # Header/footer lines are ignored only when they are clearly not
             # data; malformed lines that resemble bank rows are rejected.
@@ -148,7 +148,7 @@ def import_bpr_table_text(
     group: dict[str, BankPosition] = {}
     for cells in parsed_rows:
         commodity_cell, bank_label, count_raw, long_raw, long_pct_raw, short_raw, short_pct_raw, oi_raw = cells
-        label = bank_label.upper().replace(".", "").strip()
+        label = re.sub(r"\\s+", "", bank_label.upper().replace(".", "").replace("\\u00a0", ""))
         if commodity_cell:
             if current_commodity and group:
                 raise BPRImportError("incomplete_market_group")
@@ -158,7 +158,7 @@ def import_bpr_table_text(
                 raise BPRImportError("commodity_name_invalid")
             if current_oi is None or current_oi <= 0:
                 raise BPRImportError("open_interest_must_be_positive")
-        elif label in ("U S", "NON U S"):
+        elif label in ("US", "NONUS"):
             if not current_commodity:
                 raise BPRImportError("bank_row_missing_commodity_context")
             if oi_raw:
@@ -181,7 +181,7 @@ def import_bpr_table_text(
         else:
             raise BPRImportError("bank_type_invalid")
 
-        bank_type = "US_BANKS" if label == "U S" else "NON_US_BANKS"
+        bank_type = "US_BANKS" if label == "US" else "NON_US_BANKS"
         if bank_type in group:
             raise BPRImportError("duplicate_bank_type_for_market")
         count = _integer(count_raw, "bank_count", blank_allowed=True)
