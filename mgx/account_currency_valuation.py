@@ -45,7 +45,7 @@ def _decimal(
 
 def _currency(value: str, field: str) -> str:
     if (not isinstance(value, str) or len(value) != 3
-            or not value.isalpha() or value.upper() != value):
+            or not value.isascii() or not value.isalpha() or value.upper() != value):
         raise AccountCurrencyValuationError(field + "_must_be_uppercase_iso_code")
     return value
 
@@ -172,6 +172,7 @@ def value_portfolio_in_account_currency(
     account_currency: str,
     as_of_utc: str,
     max_quote_age_seconds: int = 60,
+    max_exposure_age_seconds: int = 60,
     max_conversion_hops: int = 3,
 ) -> AccountCurrencyValuationReport:
     """Value each currency's long and short units in account currency.
@@ -185,10 +186,24 @@ def value_portfolio_in_account_currency(
 
     if not isinstance(exposure_report, PortfolioCurrencyExposureReport):
         raise AccountCurrencyValuationError("portfolio_exposure_report_required")
-    if exposure_report.execution_allowed or exposure_report.trade_signal != "NO_TRADE":
+    if (exposure_report.execution_allowed or exposure_report.trade_signal != "NO_TRADE"
+            or exposure_report.disposition != "RESEARCH_ONLY"):
         raise AccountCurrencyValuationError("portfolio_exposure_safety_contract_invalid")
+    if (isinstance(exposure_report.position_count, bool)
+            or not isinstance(exposure_report.position_count, int)
+            or exposure_report.position_count < 0):
+        raise AccountCurrencyValuationError("portfolio_position_count_invalid")
     account = _currency(account_currency, "account_currency")
     now = _utc(as_of_utc, "as_of_utc")
+    exposure_time = _utc(exposure_report.as_of_utc, "exposure_report_as_of_utc")
+    if exposure_time > now:
+        raise AccountCurrencyValuationError("exposure_report_from_future")
+    if (isinstance(max_exposure_age_seconds, bool)
+            or not isinstance(max_exposure_age_seconds, int)
+            or not 0 <= max_exposure_age_seconds <= 86400):
+        raise AccountCurrencyValuationError("max_exposure_age_seconds_invalid")
+    if (now - exposure_time).total_seconds() > max_exposure_age_seconds:
+        raise AccountCurrencyValuationError("exposure_report_stale")
     if (isinstance(max_quote_age_seconds, bool) or not isinstance(max_quote_age_seconds, int)
             or not 0 <= max_quote_age_seconds <= 86400):
         raise AccountCurrencyValuationError("max_quote_age_seconds_invalid")
