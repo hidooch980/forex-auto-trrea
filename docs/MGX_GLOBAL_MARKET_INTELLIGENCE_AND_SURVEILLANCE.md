@@ -1,0 +1,116 @@
+# MGX Global Market Intelligence & Suspicious-Activity Surveillance
+
+Status: research design and deterministic local rule engine; not a licensed surveillance service, not an institutional order-flow feed, and not a finding of market abuse.
+
+## 1. Authoritative source hierarchy
+
+Use the original publisher/regulator first. Record source ID, exact dataset/document, publication timestamp, observation period, revision, instrument coverage, methodology, rights, and whether values are reported, estimated or delayed. Never silently substitute a secondary vendor.
+
+| Priority | Source | Use | Important limits |
+|---|---|---|---|
+| A1 | BIS / Global Foreign Exchange Committee — FX Global Code | Market conduct, execution, information sharing, risk and compliance benchmark | Principles, not a feed of bank orders or a substitute for local law |
+| A1 | CFTC — Commitments of Traders (COT), Traders in Financial Futures (TFF) | Weekly aggregated futures/options positioning, including Dealer/Intermediary, Asset Manager/Institutional, Leveraged Funds, Other Reportables and Nonreportables | Not real-time; not spot FX; not named banks; not individual trader positions |
+| A1 | CFTC Market Surveillance Program / enforcement orders | Surveillance typologies, official cases, large-trader and market-integrity context | Enforcement cases are examples, not real-time signals |
+| A1 | ESMA / EU Market Abuse Regulation (MAR) and national competent authorities | Market-abuse framework and official guidance/enforcement | Applicability depends on instrument, venue and jurisdiction; legal review required |
+| A1 | FCA enforcement and market-monitoring publications | Control failures, suspicious trading and surveillance governance | Case facts should not be generalized into claims about other firms |
+| A1 | IOSCO reports and standards | Cross-market surveillance and post-trade control principles | Supervisory guidance, not raw transaction data |
+| A2 | Official central-bank releases, statistics and speeches (Fed, ECB, BoE, BoJ, SNB, BoC, RBA, RBNZ, PBoC) | Macro policy, rates, reserves and official intervention statements | Statements and public statistics do not expose proprietary dealing books |
+| A2 | Official exchange/venue data and rulebooks (CME, ICE, LSEG FX venues where available) | Listed futures/options volume, open interest, order/trade events where licensed | Exchange derivatives are not the whole OTC spot FX market |
+| A2 | SEC EDGAR 13F and public fund letters/filings | Publicly disclosed holdings and documented investment approach | 13F is delayed, covers specified US securities, omits many exposures and is not an FX positioning feed |
+| A3 | Peer-reviewed research and named manager interviews/letters | Testable strategy hypotheses and historical context | Require independent replication; never treat marketing material as verified performance |
+
+### Source acceptance gates
+
+- Primary official URL and document/dataset identifier must be stored.
+- Record published_at_utc, observation_period_end, received_at_utc, revision, coverage, units, methodology, rights_basis, and delay_class.
+- Distinguish publication date from observation date. COT must not be shown as live intraday positioning.
+- Reject stale, revised-without-lineage, out-of-coverage, unit-ambiguous, rights-unknown, or conflicting records.
+- Two sources are not independent if they redistribute the same underlying feed.
+- Never put credentials, licensed raw data, private client information or bank-confidential data in GitHub or CI artifacts.
+- A source is not CONNECTED because a URL exists or CI passes.
+
+## 2. What can and cannot be known about banks and major traders
+
+Public data does not reveal the complete proprietary order books, customer flow, internal risk, stop levels or live positions of global banks. OTC FX is fragmented and bilateral. No public dataset allows MGX to truthfully say "Bank X is buying EURUSD now" or "Trader Y has opened this position".
+
+Permitted evidence:
+- Aggregate CFTC TFF dealer/intermediary positioning as a delayed futures-market context series.
+- Public exchange futures/options volume, open interest, and order-book events where access and redistribution rights permit.
+- Public regulatory filings, official enforcement releases, central-bank disclosures and documented fund letters.
+- Public interviews and research, labelled as attributed statements rather than independently verified trading records.
+
+Not permitted:
+- Inferring a specific bank's current trade from candle shape, volume, COT category or a social-media post.
+- Presenting COT dealer/intermediary category as named-bank positioning.
+- Treating 13F as real-time, comprehensive or forex-specific holdings.
+- Scraping, bypassing access controls, or using confidential/inside information.
+- Copying a famous trader's alleged strategy without traceable primary evidence and out-of-sample validation.
+
+## 3. Strategy-style research library
+
+Maintain strategy profiles as research hypotheses with source citations and explicit failure modes. Initial taxonomy:
+- Macro/discretionary: rates, policy divergence, inflation, growth and geopolitical risk.
+- Trend/momentum / CTA: time-series momentum, breakout and volatility targeting.
+- Carry/value: rate differentials, forward points and valuation anchors; explicit crash-risk control.
+- Mean reversion: range/valuation dislocations; disabled during trend/regime breaks.
+- Event-driven: scheduled data, central-bank decisions and unscheduled shocks; pre/post-event spread and slippage controls.
+- Systematic multi-factor: transparent feature definitions, point-in-time data and multiple-testing correction.
+- Liquidity/microstructure: order-book imbalance, depth, cancellation and execution quality; only with venue-grade event data.
+- Portfolio/relative value: cross-asset and currency-factor exposure, correlation, concentration and hedge effectiveness.
+
+Each profile must contain: hypothesis, instruments, time horizon, required data, entry/exit logic description, risk model, known failure regimes, costs, evidence citations, sample window, in-sample/out-of-sample results, turnover, drawdown, tail loss, and status (HYPOTHESIS, RESEARCHED, OOS_VALIDATED, REJECTED). Do not attribute a style to a named person unless a primary public source supports it.
+
+## 4. Suspicious activity surveillance
+
+mgx/market_surveillance.py provides deterministic, explainable primitives:
+- High cancel-to-new/execution ratio, only when complete order lifecycle is declared.
+- Rapid multi-level cancellations without execution, a possible layering review indicator.
+- Same-beneficial-owner execution, only when trusted ownership linkage is supplied.
+- Off-market execution price against an independent reference midpoint.
+- Abnormal event burst, requiring venue sequencing and duplicate-feed controls.
+- Robust price/volume outlier detection, which does not attribute an actor.
+- Aggregated COT/TFF positioning comparison.
+
+Every alert has REVIEW_REQUIRED, evidence event IDs, explanation and data requirements. It never labels a person or firm guilty, never creates a trade signal, and always returns NO_TRADE / execution_allowed=false.
+
+### Detection limits
+
+- Candle OHLC and broker tick volume can flag market anomalies only. They cannot establish spoofing, layering, wash trades, front-running or manipulation.
+- Spoofing/layering requires full order lifecycle (new/amend/cancel/execute), venue sequence numbers, participant/beneficial-owner linkage where lawful, and market context.
+- Wash-trade review requires reliable common-beneficial-owner linkage and venue trade reconstruction; shared IP/device/account labels alone are insufficient.
+- Marking-the-close requires a defined benchmark/auction window, timestamped executions, positions and price-impact analysis.
+- Front-running requires customer-order and proprietary-order chronology plus access/control evidence; public candles cannot detect it.
+- Quote stuffing requires complete event capture and feed-duplication controls; a high event count alone is not misconduct.
+- For OTC spot FX, a single broker's stream is not a consolidated interbank tape.
+
+## 5. Alert triage and human governance
+
+1. Preserve raw authorized evidence and source hashes; do not overwrite or normalize away original timestamps.
+2. Check clock synchronization, symbol mapping, venue sequence gaps, duplicate events, market session and scheduled news.
+3. Compare at least one independent reference source where rights permit.
+4. Reconstruct the full order/trade lifecycle and distinguish cancelled, amended, rejected and executed quantities.
+5. Calculate exposure, benchmark impact, spread, liquidity and plausible benign explanations.
+6. Assign an independent reviewer; record dissent and missing evidence.
+7. Escalate only through the user's lawful broker/compliance channel. MGX is not a regulator or a substitute for a firm's surveillance/AML obligations.
+8. Keep alerts separate from strategy signals. A suspicious-activity alert must never trigger a trade.
+
+## 6. Integration gates
+
+- P0: approved official-source registry entries, data-rights review, event schema, source/time lineage, stale/conflict handling.
+- P0: order/trade-level data availability assessment per venue; if unavailable, display NOT_OBSERVABLE, not CLEAR.
+- P0: integrate alert evidence into MIEDS with a hard WAIT on missing/contradictory critical evidence; independent Risk/Compliance veto remains final.
+- P1: CFTC TFF ingestion only after official dataset schema, publication schedule, revisions and source rights are verified; preserve weekly as-of semantics.
+- P1: strategy-style profiles with source provenance and walk-forward/OOS validation.
+- P1: event reconstruction, case management, reviewer attribution and immutable audit trail.
+- P2: multi-venue cross-market surveillance and licensed depth/order data only if separately approved.
+- No live broker order, paid feed, hosting, credential, or irreversible external action is authorized by this design.
+
+## 7. Acceptance criteria
+
+- No claim of named-bank/individual live positioning without a direct, lawful, attributable source.
+- Every displayed positioning number identifies futures/options market, category, report date, observation date, unit and publication lag.
+- Every suspicious alert has raw evidence IDs, rule version, data completeness, independent reference and review status.
+- Incomplete order-book coverage must yield NOT_OBSERVABLE or DATA_INSUFFICIENT.
+- False-positive tests cover news spikes, roll/expiry, venue outages, duplicate feeds, crossed/stale quotes and legitimate liquidity provision.
+- Backtests use point-in-time source versions and avoid lookahead.
+- No alert, COT change or public trader-style profile grants execution permission.
