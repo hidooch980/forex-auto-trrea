@@ -66,16 +66,17 @@ class LocalLiveReportWatchTests(unittest.TestCase):
     def test_checkpoint_defaults_and_round_trip(self):
         self.assertEqual(
             live_report_watch._read_checkpoint(self.checkpoint_path, self.csv_path),
-            (0, 0),
+            (0, 0, None),
         )
         live_report_watch._atomic_json(self.checkpoint_path, {
             "csv_path": str(self.csv_path),
             "next_line": 4,
             "last_size_bytes": 512,
+            "file_identity": {"device": 1, "inode": 2},
         })
         self.assertEqual(
             live_report_watch._read_checkpoint(self.checkpoint_path, self.csv_path),
-            (4, 512),
+            (4, 512, {"device": 1, "inode": 2}),
         )
 
     def test_checkpoint_rejects_path_mismatch_and_invalid_offsets(self):
@@ -101,10 +102,11 @@ class LocalLiveReportWatchTests(unittest.TestCase):
         self.assertIsNone(live_report_watch._read_stable_csv_snapshot(self.csv_path))
         with self.csv_path.open("ab") as stream:
             stream.write(b"\n")
-        self.assertEqual(
-            live_report_watch._read_stable_csv_snapshot(self.csv_path),
-            b"schema_version,source\n2,MT5_TERMINAL\n",
-        )
+        snapshot = live_report_watch._read_stable_csv_snapshot(self.csv_path)
+        self.assertIsNotNone(snapshot)
+        self.assertEqual(snapshot[0], b"schema_version,source\n2,MT5_TERMINAL\n")
+        self.assertIn("inode", snapshot[1])
+        self.assertIn("device", snapshot[1])
 
     def test_output_paths_must_be_distinct(self):
         with self.assertRaisesRegex(ValueError, "output_path_collision:csv:report"):
