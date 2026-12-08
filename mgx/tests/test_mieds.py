@@ -378,6 +378,18 @@ class MIEDSEntryTests(unittest.TestCase):
                 session_open_by_opportunity={"bad": 1},
             )
 
+    def test_scanner_requires_surveillance_snapshot_by_default(self):
+        candidate = self.make_opportunity("surveillance-snapshot-required")
+        report = scan_opportunities(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"surveillance-snapshot-required": True},
+            source_health_state_by_id={"feed-a": "RECENT_SUCCESS_REPORTED"},
+        )
+        self.assertEqual(
+            report.waiting_for_confirmation[0].reason,
+            "surveillance_status_missing",
+        )
+
     def test_scanner_requires_source_health_snapshot_by_default(self):
         candidate = self.make_opportunity("snapshot-required")
         report = scan_opportunities(
