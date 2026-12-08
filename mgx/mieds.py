@@ -763,10 +763,10 @@ def scan_opportunities(
         ):
             item = OpportunityScanItem(oid, "WAIT", "source_health_not_eligible", score)
             waiting.append(item)
-        elif surveillance_state_by_opportunity is not None and oid not in surveillance_state_by_opportunity:
+        elif surveillance_state_by_opportunity is None or oid not in surveillance_state_by_opportunity:
             item = OpportunityScanItem(oid, "WAIT", "surveillance_status_missing", score)
             waiting.append(item)
-        elif surveillance_state_by_opportunity is not None and surveillance_state_by_opportunity[oid] != "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED":
+        elif surveillance_state_by_opportunity[oid] != "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED":
             item = OpportunityScanItem(oid, "WAIT", f"surveillance_gate:{surveillance_state_by_opportunity[oid]}", score)
             waiting.append(item)
         elif session_open_by_opportunity is not None and oid not in session_open_by_opportunity:
