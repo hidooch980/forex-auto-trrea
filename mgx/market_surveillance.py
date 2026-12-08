@@ -429,3 +429,65 @@ class StrategyStyleProfile:
             raise SurveillanceError("strategy_validation_status_invalid")
         if self.validation_status == "OOS_VALIDATED" and self.evidence_class == "SECONDARY_ATTRIBUTED":
             raise SurveillanceError("secondary_attribution_cannot_validate_strategy")
+
+
+@dataclass(frozen=True)
+class BankParticipationSnapshot:
+    """CFTC Bank Participation Report: aggregate bank groups, never named banks."""
+    market: str
+    report_date: str
+    bank_group: str  # US_BANKS or NON_US_BANKS
+    long_contracts: int
+    short_contracts: int
+    spreading_contracts: int
+    open_interest: int
+    source_id: str
+
+    def validate(self) -> None:
+        for name in ("market", "bank_group", "source_id"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise SurveillanceError(f"{name}_required")
+        if self.bank_group not in {"US_BANKS", "NON_US_BANKS"}:
+            raise SurveillanceError("bank_group_unknown")
+        _parse_utc(self.report_date + "T00:00:00Z")
+        for name in ("long_contracts", "short_contracts", "spreading_contracts", "open_interest"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise SurveillanceError(f"{name}_must_be_nonnegative_integer")
+        if self.open_interest <= 0 or max(self.long_contracts, self.short_contracts, self.spreading_contracts) > self.open_interest:
+            raise SurveillanceError("bank_position_exceeds_open_interest")
+
+
+def compare_bank_participation(
+    current: BankParticipationSnapshot, previous: BankParticipationSnapshot
+) -> dict:
+    """Compare monthly CFTC bank-group aggregates; cannot identify a bank or OTC spot flow."""
+    current.validate()
+    previous.validate()
+    if current.market != previous.market or current.bank_group != previous.bank_group:
+        raise SurveillanceError("bank_position_snapshots_scope_mismatch")
+    if current.source_id != previous.source_id:
+        raise SurveillanceError("bank_position_snapshots_source_mismatch")
+    if current.report_date <= previous.report_date:
+        raise SurveillanceError("bank_report_dates_not_increasing")
+    net_now = current.long_contracts - current.short_contracts
+    net_before = previous.long_contracts - previous.short_contracts
+    return {
+        "market": current.market,
+        "bank_group": current.bank_group,
+        "current_report_date": current.report_date,
+        "previous_report_date": previous.report_date,
+        "net_position_contracts": net_now,
+        "net_change_contracts": net_now - net_before,
+        "net_as_pct_open_interest": round(net_now / current.open_interest * 100, 4),
+        "source_id": current.source_id,
+        "interpretation": "MONTHLY_AGGREGATED_BANK_FUTURES_POSITIONING_NOT_NAMED_BANK_FLOW",
+        "trade_signal": "NO_TRADE",
+        "execution_allowed": False,
+        "limitations": [
+            "CFTC Bank Participation is monthly aggregate bank positioning in reportable futures markets.",
+            "It does not identify individual banks, customer flow, or current OTC spot FX trades.",
+            "Do not forward-fill a monthly observation as a live signal.",
+        ],
+    }
