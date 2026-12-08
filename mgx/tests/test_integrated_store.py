@@ -13,7 +13,7 @@ from mgx.financial_intelligence_architecture import (
 from mgx.gfimac import CostClass, FusionResult, SourceContract, SourceStatus
 from mgx.mieds import (
     DataVerdict, Evidence, MarketKind, Opportunity, OpportunityScore,
-    build_entry_map,
+    OpportunityScanItem, OpportunityScanReport, build_entry_map,
 )
 from mgx.source_health import ObservationOutcome
 from mgx.strategy_validation import StrategyValidationReport, ValidationDisposition
@@ -232,9 +232,19 @@ class IntegratedStoreTests(unittest.TestCase):
             proposer_identity_id="researcher", adversarial_review_complete=True,
             strategy_validation_hash="b" * 64, pre_trade_council_hash="c" * 64,
         )
-        report = self.store.evaluate_research_pipeline(
-            (candidate,), now_utc="2026-12-05T00:00:30Z",
-            trigger_confirmations={"integrated-research-candidate": True},
+        fixture_scan = OpportunityScanReport(
+            best_opportunities=(OpportunityScanItem(
+                candidate.opportunity_id, "CANDIDATE_FOR_HUMAN_REVIEW",
+                "test_prevalidated_surveillance", 85.0,
+            ),),
+            high_quality_setups=(), developing_setups=(),
+            waiting_for_confirmation=(), rejected_opportunities=(),
+            no_trade_candidates=(),
+        )
+        with patch.object(self.store, "scan_opportunities", return_value=fixture_scan):
+            report = self.store.evaluate_research_pipeline(
+                (candidate,), now_utc="2026-12-05T00:00:30Z",
+                trigger_confirmations={"integrated-research-candidate": True},
             fusion_by_opportunity_id={
                 "integrated-research-candidate": FusionResult(
                     ("record-1",), (), (), (), "VALID", dataset_hash,
@@ -577,9 +587,19 @@ class IntegratedStoreTests(unittest.TestCase):
             risk_disposition="PASS", independent_risk_reviewer_id="risk-reviewer",
             proposer_identity_id="researcher", adversarial_review_complete=True,
         )
-        report = self.store.evaluate_research_pipeline(
-            (candidate,), now_utc="2026-12-05T00:00:30Z",
-            trigger_confirmations={"ready-without-reviews": True},
+        fixture_scan = OpportunityScanReport(
+            best_opportunities=(OpportunityScanItem(
+                candidate.opportunity_id, "CANDIDATE_FOR_HUMAN_REVIEW",
+                "test_prevalidated_surveillance", 85.0,
+            ),),
+            high_quality_setups=(), developing_setups=(),
+            waiting_for_confirmation=(), rejected_opportunities=(),
+            no_trade_candidates=(),
+        )
+        with patch.object(self.store, "scan_opportunities", return_value=fixture_scan):
+            report = self.store.evaluate_research_pipeline(
+                (candidate,), now_utc="2026-12-05T00:00:30Z",
+                trigger_confirmations={"ready-without-reviews": True},
             fusion_by_opportunity_id={
                 "ready-without-reviews": FusionResult(("record-2",), (), (), (), "VALID", "a" * 64)
             },
