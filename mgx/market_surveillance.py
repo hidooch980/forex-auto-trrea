@@ -32,6 +32,7 @@ class MarketEvent:
     buyer_owner_ref: str | None = None
     seller_owner_ref: str | None = None
     reference_mid: float | None = None
+    reference_source_id: str | None = None
 
     def validate(self) -> None:
         for name in ("event_id", "symbol", "venue", "event_type", "actor_ref", "order_id"):
@@ -52,6 +53,11 @@ class MarketEvent:
             or not math.isfinite(float(self.reference_mid)) or self.reference_mid <= 0
         ):
             raise SurveillanceError("reference_mid_invalid")
+        if self.reference_mid is not None and (
+            not isinstance(self.reference_source_id, str) or not self.reference_source_id.strip()
+            or self.reference_source_id == self.venue
+        ):
+            raise SurveillanceError("independent_reference_source_required")
         if self.event_type == "EXECUTION" and (
             not self.buyer_owner_ref or not self.seller_owner_ref
         ):
@@ -69,19 +75,19 @@ class SurveillancePolicy:
     burst_event_threshold: int = 50
 
     def validate(self) -> None:
-        if not 2 <= self.min_orders_for_cancel_ratio <= 100000:
+        if isinstance(self.min_orders_for_cancel_ratio, bool) or not isinstance(self.min_orders_for_cancel_ratio, int) or not 2 <= self.min_orders_for_cancel_ratio <= 100000:
             raise SurveillanceError("min_orders_for_cancel_ratio_out_of_range")
-        if not 0.5 <= self.cancel_ratio_threshold <= 1:
+        if isinstance(self.cancel_ratio_threshold, bool) or not isinstance(self.cancel_ratio_threshold, (int, float)) or not math.isfinite(float(self.cancel_ratio_threshold)) or not 0.5 <= self.cancel_ratio_threshold <= 1:
             raise SurveillanceError("cancel_ratio_threshold_out_of_range")
-        if not 1 <= self.rapid_cancel_window_seconds <= 60:
+        if isinstance(self.rapid_cancel_window_seconds, bool) or not isinstance(self.rapid_cancel_window_seconds, int) or not 1 <= self.rapid_cancel_window_seconds <= 60:
             raise SurveillanceError("rapid_cancel_window_out_of_range")
-        if not 2 <= self.rapid_cancel_min_orders <= 1000:
+        if isinstance(self.rapid_cancel_min_orders, bool) or not isinstance(self.rapid_cancel_min_orders, int) or not 2 <= self.rapid_cancel_min_orders <= 1000:
             raise SurveillanceError("rapid_cancel_min_orders_out_of_range")
-        if not 1 <= self.off_market_threshold_bps <= 10000:
+        if isinstance(self.off_market_threshold_bps, bool) or not isinstance(self.off_market_threshold_bps, (int, float)) or not math.isfinite(float(self.off_market_threshold_bps)) or not 1 <= self.off_market_threshold_bps <= 10000:
             raise SurveillanceError("off_market_threshold_bps_out_of_range")
-        if not 1 <= self.burst_window_seconds <= 10:
+        if isinstance(self.burst_window_seconds, bool) or not isinstance(self.burst_window_seconds, int) or not 1 <= self.burst_window_seconds <= 10:
             raise SurveillanceError("burst_window_out_of_range")
-        if not 2 <= self.burst_event_threshold <= 1000000:
+        if isinstance(self.burst_event_threshold, bool) or not isinstance(self.burst_event_threshold, int) or not 2 <= self.burst_event_threshold <= 1000000:
             raise SurveillanceError("burst_event_threshold_out_of_range")
 
 
@@ -117,7 +123,11 @@ def scan_market_events(
     """Scan supplied order/trade events for explainable review indicators."""
     policy = policy or SurveillancePolicy()
     policy.validate()
+    if not isinstance(order_book_complete, bool):
+        raise SurveillanceError("order_book_complete_must_be_boolean")
     rows = list(events)
+    if len(rows) > 100000:
+        raise SurveillanceError("event_batch_limit_exceeded")
     if not rows:
         return {
             "status": "DATA_INSUFFICIENT",
@@ -205,17 +215,23 @@ def scan_market_events(
 
     # Event burst: potential quote stuffing / feed anomaly, not an attribution
     # unless complete, correctly sequenced venue events are supplied.
-    for index, (_, stamp) in enumerate(parsed):
-        window = [(event, ts) for event, ts in parsed
-                  if timedelta(0) <= ts - stamp <= timedelta(seconds=policy.burst_window_seconds)]
-        if len(window) >= policy.burst_event_threshold:
+    left = 0
+    burst_found = False
+    for right, (_, stamp) in enumerate(parsed):
+        while left <= right and stamp - parsed[left][1] > timedelta(seconds=policy.burst_window_seconds):
+            left += 1
+        if right - left + 1 >= policy.burst_event_threshold:
+            window = parsed[left:right + 1]
             alerts.append(_alert(
                 "ABNORMAL_ORDER_EVENT_BURST", "LOW",
                 [event.event_id for event, _ in window],
                 "Unusually dense order-event activity; may reflect algorithmic activity, venue conditions or a feed duplication issue.",
                 "Venue sequence numbers, complete event capture and feed-duplication controls.",
             ))
+            burst_found = True
             break
+    if not burst_found:
+        pass
 
     return {
         "status": "REVIEW_ALERTS" if alerts else ("NO_PATTERN_FLAGGED" if order_book_complete else "PARTIAL_DATA_NO_PATTERN_FLAGGED"),
