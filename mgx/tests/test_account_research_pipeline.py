@@ -285,6 +285,9 @@ class AccountSurvivalResearchGateTests(unittest.TestCase):
             now_utc="2026-12-05T00:00:10Z",
             trigger_confirmations={pending.opportunity_id: True},
             source_health_state_by_id={"market-feed": "RECENT_SUCCESS_REPORTED"},
+            surveillance_state_by_opportunity={
+                pending.opportunity_id: "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED"
+            },
             session_open_by_opportunity={pending.opportunity_id: True},
         )
         ordinary = scan_opportunities((pending,), **common)
