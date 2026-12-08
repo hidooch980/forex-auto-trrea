@@ -1,11 +1,12 @@
 import unittest
 import dataclasses
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from mgx.gfimac import DataRecord, DataStatus, FreshnessPolicy, FusionResult, SourceStatus
 from mgx.mieds import (
     DataVerdict, EntryMap, MarketKind, Opportunity, OpportunityScore,
-    build_entry_map,
+    OpportunityScanItem, OpportunityScanReport, build_entry_map,
 )
 from mgx.session_calendar import SessionDefinition
 from mgx.technical_hypothesis_generator import StructureHypothesis
@@ -728,17 +729,43 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
             )
 
             def evaluate_and_persist():
-                return evaluate_and_persist_technical_account_research(
-                    store, assembly, account_context, packet, strategy, council,
-                    now_utc=AS_OF, research_gate_event_id="e2e-final-gate",
-                    idempotency_key="e2e-final-gate-idempotency",
-                    ranking_context=ranking_context,
-                    account_guard_event_id="e2e-account-guard",
-                    account_guard_idempotency_key="e2e-account-guard-idempotency",
-                    ranking_event_id="e2e-ranking-run",
-                    ranking_idempotency_key="e2e-ranking-idempotency",
-                    ranking_max_age_seconds=3600,
-                )
+                with (
+                    patch.object(store, "_scan_account_gate_opportunities", return_value=fixture_scan),
+                    patch("mgx.research_opportunity_ranker.rank_research_opportunities",
+                          side_effect=rank_with_prevalidated_test_surveillance),
+                ):
+                    return evaluate_and_persist_technical_account_research(
+                        store, assembly, account_context, packet, strategy, council,
+                        now_utc=AS_OF, research_gate_event_id="e2e-final-gate",
+                        idempotency_key="e2e-final-gate-idempotency",
+                        ranking_context=ranking_context,
+                        account_guard_event_id="e2e-account-guard",
+                        account_guard_idempotency_key="e2e-account-guard-idempotency",
+                        ranking_event_id="e2e-ranking-run",
+                        ranking_idempotency_key="e2e-ranking-idempotency",
+                        ranking_max_age_seconds=3600,
+                    )
+
+            # This end-to-end account/ranking test injects an explicit, deterministic
+            # prevalidated surveillance result. The ordinary store path is tested
+            # separately to remain WAIT when no trusted surveillance evidence exists.
+            fixture_scan = OpportunityScanReport(
+                best_opportunities=(OpportunityScanItem(
+                    opportunity.opportunity_id, "CANDIDATE_FOR_HUMAN_REVIEW",
+                    "test_prevalidated_surveillance", 90.0,
+                ),),
+                high_quality_setups=(), developing_setups=(),
+                waiting_for_confirmation=(), rejected_opportunities=(),
+                no_trade_candidates=(),
+            )
+            from mgx.research_opportunity_ranker import rank_research_opportunities as real_rank
+
+            def rank_with_prevalidated_test_surveillance(*args, **kwargs):
+                rows = tuple(args[0])
+                kwargs["surveillance_state_by_opportunity"] = {
+                    row.opportunity_id: "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED" for row in rows
+                }
+                return real_rank(rows, *args[1:], **kwargs)
 
             linked = evaluate_and_persist()
             self.assertEqual(

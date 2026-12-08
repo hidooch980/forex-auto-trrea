@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from mgx.gfimac import CostClass, SourceContract, SourceStatus
 from mgx.integrated_store import IntegratedStoreError, MGXIntegratedStore
@@ -100,15 +101,44 @@ class PersistedResearchRankingTests(unittest.TestCase):
         self.temp.cleanup()
 
     def evaluate(self, *, context=None, opportunity=None, **options):
-        return self.store.rank_and_persist_research_opportunities(
-            (opportunity or make_opportunity(),),
-            contexts_by_opportunity={"opp-1": context or make_context()},
+        from mgx.research_opportunity_ranker import rank_research_opportunities as real_rank
+
+        def rank_with_prevalidated_test_surveillance(*args, **kwargs):
+            rows = tuple(args[0])
+            kwargs["surveillance_state_by_opportunity"] = {
+                row.opportunity_id: "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED" for row in rows
+            }
+            return real_rank(rows, *args[1:], **kwargs)
+
+        with patch(
+            "mgx.research_opportunity_ranker.rank_research_opportunities",
+            side_effect=rank_with_prevalidated_test_surveillance,
+        ):
+            return self.store.rank_and_persist_research_opportunities(
+                (opportunity or make_opportunity(),),
+                contexts_by_opportunity={"opp-1": context or make_context()},
+                now_utc=NOW,
+                trigger_confirmations={"opp-1": True},
+                actor_ref="local-reviewer-reference",
+                event_id="ranking-run-1",
+                idempotency_key="ranking-run-idem-1",
+                **options,
+            )
+
+    def test_store_ranking_fails_closed_without_surveillance_clearance(self):
+        result = self.store.rank_and_persist_research_opportunities(
+            (make_opportunity(),),
+            contexts_by_opportunity={"opp-1": make_context()},
             now_utc=NOW,
             trigger_confirmations={"opp-1": True},
             actor_ref="local-reviewer-reference",
-            event_id="ranking-run-1",
-            idempotency_key="ranking-run-idem-1",
-            **options,
+            event_id="ranking-wait-run",
+            idempotency_key="ranking-wait-run-idem",
+        )
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertEqual(
+            result.report.scan.waiting_for_confirmation[0].reason,
+            "surveillance_status_missing",
         )
 
     def test_store_owned_snapshot_ranks_and_persists_one_audit_event(self):
@@ -218,7 +248,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
 
     def test_caller_cannot_override_store_managed_source_health(self):
         with self.assertRaisesRegex(
-            IntegratedStoreError, "source_health_is_store_managed"
+            IntegratedStoreError, "source_health_and_surveillance_are_store_managed"
         ):
             self.evaluate(source_health_state_by_id={"feed-a": "RECENT_SUCCESS_REPORTED"})
 

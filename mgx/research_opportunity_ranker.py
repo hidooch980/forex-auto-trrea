@@ -162,6 +162,7 @@ def rank_research_opportunities(
     developing_threshold: float = 65.0,
     limit: int = 10,
     session_open_by_opportunity: Mapping[str, bool] | None = None,
+    surveillance_state_by_opportunity: Mapping[str, str] | None = None,
 ) -> ResearchRankingReport:
     """Rank only candidates with complete MTF, news, cost and fresh evidence.
 
@@ -218,6 +219,7 @@ def rank_research_opportunities(
         limit=limit,
         session_open_by_opportunity=session_open_by_opportunity,
         source_health_state_by_id=source_health_state_by_id,
+        surveillance_state_by_opportunity=surveillance_state_by_opportunity,
     )
     combined_waiting = tuple(sorted(
         base.waiting_for_confirmation + tuple(waiting),

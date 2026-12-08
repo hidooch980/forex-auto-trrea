@@ -106,28 +106,29 @@ class MGXIntegratedStore:
 
     def scan_opportunities(self, opportunities, *, now_utc: str, **options):
         """Run MIEDS with the source-health map from one verified point-in-time snapshot."""
-        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate"}
+        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate", "surveillance_state_by_opportunity"}
         if forbidden.intersection(options):
-            raise IntegratedStoreError("mieds_source_health_and_account_gate_inputs_are_store_managed")
+            raise IntegratedStoreError("mieds_source_health_surveillance_and_account_gate_inputs_are_store_managed")
         from mgx.mieds import scan_opportunities
 
         _, health = self.gfimac_snapshot(as_of_utc=now_utc)
         return scan_opportunities(
             opportunities, now_utc=now_utc, source_health_state_by_id=health,
-            require_source_health=True, **options,
+            require_source_health=True, surveillance_state_by_opportunity={}, **options,
         )
 
     def _scan_account_gate_opportunities(self, opportunities, *, now_utc: str, **options):
         """Internal scanner path: defer pending risk labels only before mandatory Account Survival."""
-        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate"}
+        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate", "surveillance_state_by_opportunity"}
         if forbidden.intersection(options):
-            raise IntegratedStoreError("account_gate_scanner_inputs_are_store_managed")
+            raise IntegratedStoreError("account_gate_surveillance_and_risk_inputs_are_store_managed")
         from mgx.mieds import scan_opportunities
 
         _, health = self.gfimac_snapshot(as_of_utc=now_utc)
         return scan_opportunities(
             opportunities, now_utc=now_utc, source_health_state_by_id=health,
-            require_source_health=True, defer_account_risk_gate=True, **options,
+            require_source_health=True, surveillance_state_by_opportunity={},
+            defer_account_risk_gate=True, **options,
         )
 
     def gfimac_snapshot_details(self, *, as_of_utc: str):
@@ -901,9 +902,9 @@ class MGXIntegratedStore:
             ResearchRankingContext, rank_research_opportunities,
         )
 
-        forbidden = {"source_health_state_by_id", "require_source_health"}
+        forbidden = {"source_health_state_by_id", "require_source_health", "surveillance_state_by_opportunity"}
         if forbidden.intersection(rank_options):
-            raise IntegratedStoreError("research_ranking_source_health_is_store_managed")
+            raise IntegratedStoreError("research_ranking_source_health_and_surveillance_are_store_managed")
         rows = tuple(opportunities)
         if any(not isinstance(item, Opportunity) for item in rows):
             raise IntegratedStoreError("research_ranking_opportunities_must_be_typed")
@@ -970,6 +971,7 @@ class MGXIntegratedStore:
             now_utc=now_utc,
             trigger_confirmations=trigger_confirmations,
             source_health_state_by_id=source_health,
+            surveillance_state_by_opportunity={},
             **rank_options,
         )
         if report.human_review_required is not True or report.execution_allowed is not False:
