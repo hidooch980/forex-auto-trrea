@@ -157,7 +157,7 @@ def scan_market_events(
     for (symbol, actor), group in grouped.items():
         new_count = sum(x.event_type == "NEW" for x in group)
         cancel_count = sum(x.event_type == "CANCEL" for x in group)
-        denominator = new_count + sum(x.event_type == "EXECUTION" for x in group)
+        denominator = new_count
         ratio = cancel_count / denominator if denominator else 0.0
         if (order_book_complete and new_count >= policy.min_orders_for_cancel_ratio
                 and ratio >= policy.cancel_ratio_threshold):
@@ -177,13 +177,15 @@ def scan_market_events(
         new = next(((event, stamp) for event, stamp in sequence if event.event_type == "NEW"), None)
         cancel = next(((event, stamp) for event, stamp in sequence if event.event_type == "CANCEL"), None)
         executed = any(event.event_type == "EXECUTION" for event, _ in sequence)
-        if new and cancel and not executed and timedelta(0) <= cancel[1] - new[1] <= timedelta(seconds=policy.rapid_cancel_window_seconds):
+        if (new and cancel and not executed and new[0].actor_ref == cancel[0].actor_ref
+                and new[0].side == cancel[0].side
+                and timedelta(0) <= cancel[1] - new[1] <= timedelta(seconds=policy.rapid_cancel_window_seconds)):
             cancelled.append((new[0], new[1]))
     for (symbol, actor), group in grouped.items():
         matching = [(event, stamp) for event, stamp in cancelled
                     if event.symbol == symbol and event.actor_ref == actor]
         # Distinct price levels reduce repeated cancel/recreate false positives.
-        if len({event.price for event, _ in matching}) >= policy.rapid_cancel_min_orders:
+        if order_book_complete and len({event.price for event, _ in matching}) >= policy.rapid_cancel_min_orders:
             alerts.append(_alert(
                 "RAPID_MULTI_LEVEL_CANCELS", "HIGH",
                 [event.event_id for event, _ in matching],
