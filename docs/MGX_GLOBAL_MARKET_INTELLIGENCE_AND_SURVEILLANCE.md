@@ -1,6 +1,6 @@
 # MGX Global Market Intelligence & Suspicious-Activity Surveillance
 
-Status: research design and deterministic local rule engine; not a licensed surveillance service, not an institutional order-flow feed, and not a finding of market abuse.
+Status: research design, deterministic local rule engine and curated official-source catalogue; not a licensed surveillance service, not an institutional order-flow feed, and not a finding of market abuse. The catalogue entries remain REGISTERED_UNVERIFIED and no provider is connected.
 
 ## 1. Authoritative source hierarchy
 
@@ -64,7 +64,7 @@ Each profile must contain: hypothesis, instruments, time horizon, required data,
 
 ## 4. Suspicious activity surveillance
 
-mgx/market_surveillance.py provides deterministic, explainable primitives:
+mgx/authoritative_source_catalog.py registers primary regulator/standards metadata as REGISTERED_UNVERIFIED; it does not fetch or connect a feed. mgx/market_surveillance.py provides deterministic, explainable primitives:
 - High cancel-to-new/execution ratio, only when complete order lifecycle is declared.
 - Rapid multi-level cancellations without execution, a possible layering review indicator.
 - Same-beneficial-owner execution, only when trusted ownership linkage is supplied.
