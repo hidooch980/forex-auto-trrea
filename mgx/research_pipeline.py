@@ -448,7 +448,7 @@ def _evaluate_account_context(
             context.rules_source_ids, context.rules_source_revisions,
             context.rules_source_health_states, context.rules_source_validation_reasons,
             context.profile.account_type.value, context.evaluation_time_utc,
-            context.max_snapshot_age_seconds,
+            context.max_snapshot_age_seconds, account_currency_risk,
         )
         if decision.status in {PermissionStatus.APPROVED, PermissionStatus.APPROVED_WITH_LIMITS}:
             return evaluation, None
