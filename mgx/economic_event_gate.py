@@ -84,12 +84,6 @@ def evaluate_economic_event_gate(
     relevant = tuple(event for event in calendar.events
                      if {base, quote}.intersection(event.currencies)
                      and event.status != "CANCELLED")
-    if not relevant:
-        return EconomicEventGateReport(
-            instrument_id, base, quote, now.isoformat().replace("+00:00", "Z"),
-            "PASS_RESEARCH_ONLY", (), (), ("no_relevant_currency_events_in_supplied_calendar",), None,
-        )
-
     risk = evaluate_event_risk(
         calendar, as_of_utc=now.isoformat().replace("+00:00", "Z"),
         currencies=(base, quote),
@@ -99,6 +93,11 @@ def evaluate_economic_event_gate(
         medium_impact_minutes_after=medium_impact_minutes_after,
         max_calendar_age_hours=max_calendar_age_hours,
     )
+    if not relevant and risk.disposition != "WAIT_CALENDAR_STALE":
+        return EconomicEventGateReport(
+            instrument_id, base, quote, risk.as_of_utc,
+            "PASS_RESEARCH_ONLY", (), (), ("no_relevant_currency_events_in_supplied_calendar",), risk,
+        )
     if risk.disposition == "WAIT_CALENDAR_STALE":
         return EconomicEventGateReport(
             instrument_id, base, quote, risk.as_of_utc, "WAIT",
