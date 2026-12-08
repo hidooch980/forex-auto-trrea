@@ -119,9 +119,9 @@ class MGXIntegratedStore:
 
     def _scan_account_gate_opportunities(self, opportunities, *, now_utc: str, **options):
         """Internal scanner path: defer pending risk labels only before mandatory Account Survival."""
-        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate"}
+        forbidden = {"source_health_state_by_id", "require_source_health", "defer_account_risk_gate", "surveillance_state_by_opportunity"}
         if forbidden.intersection(options):
-            raise IntegratedStoreError("account_gate_scanner_inputs_are_store_managed")
+            raise IntegratedStoreError("account_gate_surveillance_and_risk_inputs_are_store_managed")
         from mgx.mieds import scan_opportunities
 
         _, health = self.gfimac_snapshot(as_of_utc=now_utc)
