@@ -11,6 +11,12 @@ from mgx.mieds import (
     OpportunityScanReport, OpportunityScore,
 )
 from mgx.research_pipeline import evaluate_research_pipeline
+from mgx.portfolio_currency_exposure import (
+    CurrencyExposure, PortfolioCurrencyExposureReport,
+)
+from mgx.currency_exposure_risk import (
+    CurrencyExposureLimit, CurrencyExposurePolicy,
+)
 from mgx.strategy_validation import (
     StrategyTradeResult, ValidationPolicy, WalkForwardFold, validate_strategy,
 )
@@ -131,7 +137,40 @@ def packet(**changes):
     return ResearchPacket(**values)
 
 
+def currency_exposure_report(*, net="50", gross="60", as_of="2026-12-05T00:00:00Z"):
+    return PortfolioCurrencyExposureReport(
+        as_of_utc=as_of, position_count=1,
+        exposures=(CurrencyExposure("EUR", net, gross, net, "0"),),
+        instrument_ids=("EURUSD",), source_ids=("mt5-local-snapshot",),
+        reasons=("test_fixture",),
+    )
+
+
+def currency_exposure_policy():
+    return CurrencyExposurePolicy(
+        policy_id="policy-eur-v1", version="1",
+        source_ref="operator-approved-local-policy",
+        approved_by="risk-owner",
+        created_at_utc="2026-12-04T00:00:00Z",
+        limits=(CurrencyExposureLimit("EUR", "100", "1000"),),
+    )
+
+
 class ResearchPipelineTests(unittest.TestCase):
+    def evaluate_with_currency_gate(self, *, report=None, policy=None, evaluated_at="2026-12-05T00:00:30Z"):
+        return evaluate_research_pipeline(
+            scan(), (opportunity(),),
+            fusion_by_opportunity_id={"opp-1": fusion()},
+            research_packets_by_opportunity_id={"opp-1": packet()},
+            strategy_validation_reports={"opp-1": strategy_validation_report()},
+            require_strategy_validation=True,
+            pre_trade_council_envelopes={"opp-1": council_envelope()},
+            require_pre_trade_council=True,
+            currency_exposure_reports_by_opportunity_id={} if report is None else {"opp-1": report},
+            currency_exposure_policies_by_opportunity_id={} if policy is None else {"opp-1": policy},
+            currency_exposure_evaluated_at_utc=evaluated_at,
+            require_currency_exposure_gate=True,
+        )
     def evaluate(self, *, candidate=None, fusion_result=None, research_packet=None):
         return evaluate_research_pipeline(
             scan(), (opportunity(),),
@@ -142,6 +181,57 @@ class ResearchPipelineTests(unittest.TestCase):
             pre_trade_council_envelopes={"opp-1": council_envelope()},
             require_pre_trade_council=True,
         ).evaluations[0].gate_result
+
+    def test_currency_exposure_gate_missing_report_fails_closed(self):
+        report = self.evaluate_with_currency_gate(policy=currency_exposure_policy())
+        self.assertEqual(
+            report.evaluations[0].gate_result.disposition,
+            ResearchDisposition.INSUFFICIENT_DATA,
+        )
+        self.assertIn(
+            "currency_exposure_report_or_policy_missing",
+            report.evaluations[0].gate_result.reasons,
+        )
+
+    def test_currency_exposure_limit_breach_vetoes_candidate(self):
+        report = self.evaluate_with_currency_gate(
+            report=currency_exposure_report(net="150", gross="150"),
+            policy=currency_exposure_policy(),
+        )
+        item = report.evaluations[0]
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
+        self.assertIn("currency_exposure_limit_blocked", item.gate_result.reasons[0])
+        self.assertEqual(item.currency_exposure_risk.status, "BLOCKED")
+        self.assertFalse(report.execution_allowed)
+
+    def test_currency_exposure_pass_allows_only_human_review(self):
+        report = self.evaluate_with_currency_gate(
+            report=currency_exposure_report(),
+            policy=currency_exposure_policy(),
+        )
+        item = report.evaluations[0]
+        self.assertEqual(item.gate_result.disposition, ResearchDisposition.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(item.currency_exposure_risk.status, "PASS")
+        self.assertTrue(report.human_approval_required)
+        self.assertFalse(report.execution_allowed)
+
+    def test_currency_exposure_stale_report_returns_wait(self):
+        report = self.evaluate_with_currency_gate(
+            report=currency_exposure_report(as_of="2026-12-04T23:00:00Z"),
+            policy=currency_exposure_policy(),
+            evaluated_at="2026-12-05T00:00:30Z",
+        )
+        self.assertEqual(report.evaluations[0].gate_result.disposition, ResearchDisposition.WAIT)
+        self.assertEqual(report.evaluations[0].currency_exposure_risk.status, "STALE")
+
+    def test_currency_exposure_gate_requires_explicit_complete_inputs(self):
+        with self.assertRaisesRegex(ValueError, "currency_exposure_gate_inputs_required"):
+            evaluate_research_pipeline(
+                scan(), (opportunity(),),
+                fusion_by_opportunity_id={"opp-1": fusion()},
+                research_packets_by_opportunity_id={"opp-1": packet()},
+                require_currency_exposure_gate=True,
+            )
 
     def test_clean_candidate_reaches_human_review_only(self):
         result = self.evaluate(fusion_result=fusion(), research_packet=packet())
