@@ -30,7 +30,7 @@ class EconomicForecastTests(unittest.TestCase):
         item = validate_forecast_snapshot(snapshot("A", "2.8"))
         self.assertIsNone(item.surprise)
         self.assertEqual(item.surprise_direction, "UNAVAILABLE")
-        self.assertTrue(item.source_verified)
+        self.assertTrue(item.source_metadata_present)
 
     def test_consensus_uses_same_series_period_unit_and_provider_median(self):
         rows = [snapshot("A", "2.7"), snapshot("B", "2.8"), snapshot("C", "3.0")]
