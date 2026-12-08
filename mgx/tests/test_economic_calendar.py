@@ -32,6 +32,13 @@ class EconomicCalendarTests(unittest.TestCase):
         self.assertEqual(self.calendar.trade_signal, "NO_TRADE")
         self.assertFalse(self.calendar.execution_allowed)
 
+    def test_actual_forecast_surprise_is_exact_and_directional(self):
+        released = CSV.replace("SCHEDULED,2026-12-08T09:55:00Z,2.7,2.8,,percent,", "RELEASED,2026-12-08T09:55:00Z,2.7,2.8,3.0,percent,")
+        calendar = import_economic_calendar_csv(released, imported_at_utc=IMPORTED)
+        self.assertEqual(calendar.events[0].surprise, "0.2")
+        self.assertEqual(calendar.events[0].surprise_direction, "ABOVE_FORECAST")
+        self.assertEqual(self.calendar.events[0].surprise_direction, "UNAVAILABLE")
+
     def test_high_impact_pre_release_window_vetoes_research(self):
         report = evaluate_event_risk(
             self.calendar, as_of_utc="2026-12-08T10:30:00Z", currencies=("USD",),
