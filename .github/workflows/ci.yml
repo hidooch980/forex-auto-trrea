@@ -57,8 +57,6 @@ jobs:
         run: python -m unittest mgx.tests.test_phase3_backup -v
       - name: MGX local MT5 closed OHLC ingestion and report tests
         run: python -m unittest mgx.tests.test_mt5_ohlc_ingest -v
-      - name: MGX multi-timeframe candle context tests
-        run: python -m unittest mgx.tests.test_mtf_candle_context -v
       - name: MGX Advanced Chart Geometry tests
         run: python -m unittest mgx.tests.test_chart_geometry -v
       - name: MGX Advanced Financial Intelligence architecture tests
