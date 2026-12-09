@@ -162,6 +162,7 @@ def _closed_ohlc_report_fixture(generated_at_utc):
             "source_snapshot_bytes": 2048,
             "source_snapshot_sha256": "a" * 64,
         },
+        "report_count": 1,
         "summary": {
             "valid_groups": 1, "stale_groups": 0,
             "gap_candidate_groups": 0, "conflicted_groups": 0,
@@ -261,6 +262,23 @@ def test_ohlc_report_api_rejects_execution_authority_and_invalid_group_data(tmp_
     try:
         app_module.mgx_ohlc_report(request)
         assert False, "unknown data-quality labels must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 503
+
+
+def test_ohlc_report_api_rejects_summary_counts_that_disagree_with_groups(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    report_path = tmp_path / "ohlc-report.json"
+    payload = _closed_ohlc_report_fixture(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    payload["summary"]["valid_groups"] = 0
+    report_path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(app_module, "MGX_OHLC_REPORT_PATH", str(report_path))
+    request, _ = make_user("viewer")
+    try:
+        app_module.mgx_ohlc_report(request)
+        assert False, "summary must match per-group quality"
     except app_module.HTTPException as exc:
         assert exc.status_code == 503
 
