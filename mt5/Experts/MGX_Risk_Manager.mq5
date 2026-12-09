@@ -2526,6 +2526,87 @@ bool ProveIntentPositionsClosed(const string intentId)
 //+------------------------------------------------------------------+
 
 //+------------------------------------------------------------------+
+//| Cancel only a broker-confirmed residual of a partial market fill. |
+//| This path is unreachable while the compile-time execution lock is false. |
+//+------------------------------------------------------------------+
+void RequestPartialFillResidualCancel(const string intentId,
+                                      const ulong orderTicket,
+                                      const ulong lastDealTicket)
+  {
+   if(!runtimeEnabled || intentId=="" || orderTicket==0)
+      return;
+   if(!OrderSelect(orderTicket))
+     {
+      // The order may already have left the active pool. Only broker history
+      // can confirm cancellation; otherwise retain the unresolved state.
+      if(HistoryOrderSelect(orderTicket) &&
+         HistoryOrderGetInteger(orderTicket,ORDER_STATE)==ORDER_STATE_CANCELED)
+         mgxOrderLifecycle.Transition(intentId,"CANCELLED_PARTIAL",
+                                      orderTicket,lastDealTicket,0);
+      return;
+     }
+   if(OrderGetString(ORDER_SYMBOL)!=_Symbol ||
+      (ulong)OrderGetInteger(ORDER_MAGIC)!=InpMagicNumber)
+     {
+      stateHealthy=false;
+      AuditEvent("RESIDUAL_ORDER_SCOPE_CONFLICT",
+                 StringFormat("intent=%s order=%I64u; symbol/Magic mismatch; cancellation refused",
+                              intentId,orderTicket));
+      return;
+     }
+   ENUM_ORDER_STATE orderState=(ENUM_ORDER_STATE)OrderGetInteger(ORDER_STATE);
+   if(orderState!=ORDER_STATE_PARTIAL && orderState!=ORDER_STATE_PLACED)
+      return;
+   if(!mgxOrderLifecycle.Transition(intentId,"CANCEL_PENDING",
+                                    orderTicket,lastDealTicket,0))
+     {
+      stateHealthy=false;
+      AuditEvent("RESIDUAL_CANCEL_JOURNAL_FAILED",
+                 StringFormat("intent=%s order=%I64u; durable CANCEL_PENDING failed; broker cancel not sent",
+                              intentId,orderTicket));
+      return;
+     }
+   bool cancelSent=trade.OrderDelete(orderTicket);
+   uint retcode=trade.ResultRetcode();
+   if(!cancelSent || retcode!=TRADE_RETCODE_DONE)
+     {
+      stateHealthy=false;
+      AuditEvent("RESIDUAL_CANCEL_NOT_CONFIRMED",
+                 StringFormat("intent=%s order=%I64u retcode=%u; remains CANCEL_PENDING",
+                              intentId,orderTicket,retcode));
+      return;
+     }
+   AuditEvent("RESIDUAL_CANCEL_REQUESTED",
+              StringFormat("intent=%s order=%I64u; waiting for broker ORDER_DELETE history confirmation",
+                           intentId,orderTicket));
+  }
+//+------------------------------------------------------------------+
+void ProcessResidualOrderDelete(const ulong orderTicket)
+  {
+   if(orderTicket==0 || !HistoryOrderSelect(orderTicket))
+      return;
+   string intentId=mgxOrderLifecycle.FindByOrderTicket(orderTicket);
+   if(intentId=="")
+      return;
+   ENUM_ORDER_STATE state=(ENUM_ORDER_STATE)HistoryOrderGetInteger(orderTicket,ORDER_STATE);
+   if(state!=ORDER_STATE_CANCELED)
+      return;
+   if(!mgxOrderLifecycle.Transition(intentId,"CANCELLED_PARTIAL",
+                                    orderTicket,0,TRADE_RETCODE_DONE))
+     {
+      stateHealthy=false;
+      AuditEvent("RESIDUAL_CANCEL_CONFIRMATION_FAILED",
+                 StringFormat("intent=%s order=%I64u; canceled broker order could not be durably reconciled",
+                              intentId,orderTicket));
+      return;
+     }
+   AuditEvent("RESIDUAL_CANCEL_CONFIRMED",
+              StringFormat("intent=%s order=%I64u; broker history confirms canceled residual; filled position remains unresolved",
+                           intentId,orderTicket));
+  }
+//+------------------------------------------------------------------+
+
+//+------------------------------------------------------------------+
 //| Apply close proof outside the generic transaction/risk callback. |
 //+------------------------------------------------------------------+
 void ProcessIntentCloseEvidence(const string intentId,const long entryType,
@@ -2563,6 +2644,11 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result)
   {
+   if(trans.type==TRADE_TRANSACTION_ORDER_DELETE)
+     {
+      ProcessResidualOrderDelete(trans.order);
+      return;
+     }
    if(trans.type!=TRADE_TRANSACTION_DEAL_ADD || trans.deal==0 ||
       trans.symbol!=_Symbol)
       return;
@@ -2644,6 +2730,9 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                                   lifecycleIntentId,trans.deal,trans.order));
           return;
          }
+       double requestedVolume=mgxOrderLifecycle.RequestedVolume(lifecycleIntentId);
+       if(cumulativeFill>0.0 && cumulativeFill<requestedVolume-0.00000001)
+          RequestPartialFillResidualCancel(lifecycleIntentId,trans.order,trans.deal);
       }
     else if(entryType==(long)DEAL_ENTRY_INOUT)
       {
