@@ -385,6 +385,14 @@ public:
                           order_ticket,deal_ticket,0));
      }
 
+   double RequestedVolume(const string id)
+     {
+      int index=FindIntent(id);
+      if(index<0)
+         return(0.0);
+      return(m_items[index].requested_volume);
+     }
+
    string FindByOrderTicket(const ulong order_ticket)
      {
       if(order_ticket==0)
