@@ -56,7 +56,7 @@ class TemporalReviewDossierTests(unittest.TestCase):
     def test_rejects_candidate_hash_mismatch(self):
         t = temporal()
         t["candidate_snapshot"]["content_sha256"] = "c" * 64
-        with self.assertRaisesRegex(TemporalReviewDossierError, "candidate_binding_mismatch"):
+        with self.assertRaisesRegex(TemporalReviewDossierError, "temporal_candidate_hash_mismatch"):
             self.build(t=t)
 
     def test_rejects_activation_or_execution_flags(self):
