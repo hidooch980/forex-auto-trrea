@@ -268,7 +268,7 @@ class AccountProfileAssessment:
 def assess_account_profile(
     profile: AccountProfile,
     *,
-    observed_trade_mode: AccountTradeMode,
+    observed_trade_mode: AccountTradeMode | None,
     terminal_evidence: TerminalAccountEvidence | None = None,
     rules: AccountLimitPolicy | None = None,
     owner_policy: AccountLimitPolicy | None = None,
@@ -279,7 +279,9 @@ def assess_account_profile(
     profile.validate()
     if profile.profile_id is None:
         raise AccountGuardError("explicit_account_profile_id_required")
-    if not isinstance(observed_trade_mode, AccountTradeMode):
+    if observed_trade_mode is None:
+        observed_trade_mode = AccountTradeMode.UNKNOWN
+    elif not isinstance(observed_trade_mode, AccountTradeMode):
         raise AccountGuardError("observed_account_trade_mode_invalid")
     for name, value in (
         ("demo_gates_passed", demo_gates_passed),
@@ -317,8 +319,13 @@ def assess_account_profile(
                 or rules.firm.casefold() != profile.broker_or_firm.casefold()
                 or rules.phase is not profile.phase):
             return result(PermissionStatus.RULE_UNVERIFIED, False, "prop_ruleset_identity_or_phase_mismatch")
-        return result(PermissionStatus.BLOCKED, False,
-                      "non_demo_profile_blocked_until_demo_gates_and_separate_owner_decision")
+        if not demo_gates_passed:
+            reason = "demo_gates_not_passed"
+        elif not owner_approved:
+            reason = "separate_owner_decision_missing"
+        else:
+            reason = "non_demo_profile_activation_out_of_scope_in_this_stage"
+        return result(PermissionStatus.BLOCKED, False, reason)
     if profile.profile_id is AccountProfileId.PERSONAL_REAL:
         if not isinstance(owner_policy, AccountLimitPolicy) or isinstance(owner_policy, PropRuleSet):
             return result(PermissionStatus.BLOCKED, False, "owner_account_limit_policy_missing")
@@ -327,10 +334,17 @@ def assess_account_profile(
         except AccountGuardError:
             return result(PermissionStatus.BLOCKED, False, "owner_account_limit_policy_invalid")
         if (owner_policy.ruleset_id != profile.ruleset_id
-                or owner_policy.firm.casefold() != profile.broker_or_firm.casefold()):
+                or owner_policy.firm.casefold() != profile.broker_or_firm.casefold()
+                or owner_policy.timezone_name != profile.timezone_name
+                or owner_policy.daily_reset_local != profile.daily_reset_local):
             return result(PermissionStatus.BLOCKED, False, "owner_account_limit_policy_identity_mismatch")
-        return result(PermissionStatus.BLOCKED, False,
-                      "personal_real_blocked_until_demo_gates_and_separate_owner_decision")
+        if not demo_gates_passed:
+            reason = "demo_gates_not_passed"
+        elif not owner_approved:
+            reason = "separate_owner_decision_missing"
+        else:
+            reason = "personal_real_activation_out_of_scope_in_this_stage"
+        return result(PermissionStatus.BLOCKED, False, reason)
     return result(PermissionStatus.BLOCKED, False, "account_profile_not_supported")
 
 
