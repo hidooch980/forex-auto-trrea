@@ -2435,6 +2435,40 @@ bool ProveIntentPositionsClosed(const string intentId)
   }
 //+------------------------------------------------------------------+
 
+//+------------------------------------------------------------------+
+//| Apply close proof outside the generic transaction/risk callback. |
+//+------------------------------------------------------------------+
+void ProcessIntentCloseEvidence(const string intentId,const long entryType,
+                                const ulong orderTicket,const ulong dealTicket,
+                                const ulong positionIdentifier)
+  {
+   if(entryType!=(long)DEAL_ENTRY_OUT &&
+      entryType!=(long)DEAL_ENTRY_OUT_BY)
+      return;
+   if(intentId=="")
+      return;
+   if(ProveIntentPositionsClosed(intentId))
+     {
+      if(!mgxOrderLifecycle.Transition(intentId,"CLOSED",
+                                       orderTicket,dealTicket,0))
+        {
+         stateHealthy=false;
+         AuditEvent("POSITION_CLOSED_JOURNAL_TRANSITION_FAILED",
+                    StringFormat("intent=%s position_id=%I64u; proof succeeded but durable close event failed",
+                                 intentId,positionIdentifier));
+         return;
+        }
+      AuditEvent("POSITION_CLOSED_PROVEN",
+                 StringFormat("intent=%s position_id=%I64u; no matching live position or EA pending order and history volume reconciled",
+                              intentId,positionIdentifier));
+     }
+   else
+      AuditEvent("POSITION_CLOSE_NOT_PROVEN",
+                 StringFormat("intent=%s position_id=%I64u; position, residual order, history or ledger still unresolved; lock retained",
+                              intentId,positionIdentifier));
+  }
+//+------------------------------------------------------------------+
+
 void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result)
@@ -2506,30 +2540,9 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                                lifecycleIntentId,trans.deal,trans.order));
        return;
       }
-    else if(entryType==(long)DEAL_ENTRY_OUT ||
-            entryType==(long)DEAL_ENTRY_OUT_BY)
-      {
-       if(ProveIntentPositionsClosed(lifecycleIntentId))
-         {
-          if(!mgxOrderLifecycle.Transition(lifecycleIntentId,"CLOSED",
-                                           trans.order,trans.deal,0))
-            {
-             stateHealthy=false;
-             AuditEvent("POSITION_CLOSED_JOURNAL_TRANSITION_FAILED",
-                        StringFormat("intent=%s position_id=%I64u; proof succeeded but durable close event failed",
-                                     lifecycleIntentId,positionIdentifier));
-             return;
-            }
-          AuditEvent("POSITION_CLOSED_PROVEN",
-                     StringFormat("intent=%s position_id=%I64u; no matching live position or EA pending order and history volume reconciled",
-                                  lifecycleIntentId,positionIdentifier));
-         }
-       else
-         AuditEvent("POSITION_CLOSE_NOT_PROVEN",
-                    StringFormat("intent=%s position_id=%I64u; position, residual order, history or ledger still unresolved; lock retained",
-                                 lifecycleIntentId,positionIdentifier));
-      }
-double price=HistoryDealGetDouble(trans.deal,DEAL_PRICE);
+   ProcessIntentCloseEvidence(lifecycleIntentId,entryType,trans.order,
+                              trans.deal,positionIdentifier);
+   double price=HistoryDealGetDouble(trans.deal,DEAL_PRICE);
    double commission=HistoryDealGetDouble(trans.deal,DEAL_COMMISSION);
    double swap=HistoryDealGetDouble(trans.deal,DEAL_SWAP);
    double profit=HistoryDealGetDouble(trans.deal,DEAL_PROFIT);
