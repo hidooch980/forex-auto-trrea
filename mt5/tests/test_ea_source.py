@@ -836,8 +836,12 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("trans.position>0 && PositionSelectByTicket(trans.position)", handler)
         self.assertIn("GlobalVariableCheck(riskKey)", handler)
         self.assertIn("GlobalVariableSet(riskKey,initialRisk)", handler)
-        self.assertNotIn("DEAL_ENTRY_OUT", handler)
-        self.assertNotIn("DEAL_ENTRY_OUT_BY", handler)
+        risk_section_start = handler.index("// Only an opening/in-out deal may establish a missing initial-risk baseline.")
+        risk_handler = handler[risk_section_start:]
+        self.assertNotIn("DEAL_ENTRY_OUT", risk_handler)
+        self.assertNotIn("DEAL_ENTRY_OUT_BY", risk_handler)
+        self.assertIn("FindIntentByPositionIdentifier", handler)
+        self.assertIn("DEAL_CORRELATED_BY_POSITION", handler)
 
     def test_missing_initial_risk_is_persisted_as_fail_closed_sentinel(self):
         start = EA.index("void OnTradeTransaction(")
