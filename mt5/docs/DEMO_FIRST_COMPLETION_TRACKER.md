@@ -144,3 +144,16 @@ See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the a
 - The build continues to reject Netting/Exchange accounts at initialization. This is not a general Netting implementation.
 - Static contract tests were added. Latest PR-head workflow run IDs: Python 48258482114; MT5 source validation 48258482025; Broker Intelligence 48258482019; Registry 48258482208. Results pending at the time of this tracker update.
 - No MetaEditor compile, Strategy Tester, supervised broker demo, or independent anti-rollback anchor has been produced. Demo readiness remains 2.5/7 = 35.7% until independent gate evidence exists.
+
+
+## Final CI evidence — position-close proof source/test commit
+
+- Source/test commit `74c2bd797b71cacda6b056bca83873c32e4598cc` passed all four PR workflows:
+  - Python checks `48258601812` — PASS (58 workflow steps).
+  - MT5 EA source validation `48258601667` — PASS.
+  - Broker intelligence `48258601750` — PASS.
+  - Registry tests `48258601901` — PASS.
+- An earlier iteration failed three source-contract assertions because close-event handling had been placed directly inside `OnTradeTransaction`. The close-proof logic was refactored into `ProcessIntentCloseEvidence`; the callback contract was restored, the tests were updated to require proof-gated `CLOSED`, and the four workflows above passed on the revised source/test commit.
+- CI is source/static/Python evidence only. It is not MetaEditor compilation, Strategy Tester, broker demo, or independent audit.
+- PR #189 remains Draft and unmerged; `main` remains unchanged; execution remains disabled.
+- Demo readiness remains 2.5/7 = 35.7%. G2, G3, G4 and G6 still have no qualifying terminal evidence.
