@@ -45,6 +45,18 @@ class OrderLifecycleLockContractTests(unittest.TestCase):
         self.assertIn("DEAL_INTENT_UNMAPPED", callback)
         self.assertIn("stateHealthy=false", callback)
 
+    def test_partial_fill_uses_unique_deal_ledger_and_cumulative_volume(self):
+        self.assertIn("bool ReadCumulativeIntentFill(", EA)
+        self.assertIn("savedIntent==intentId", EA)
+        self.assertIn("entry==(long)DEAL_ENTRY_IN", EA)
+        self.assertIn("entry==(long)DEAL_ENTRY_INOUT", EA)
+        self.assertIn("DEAL_ENTRY_INOUT_REQUIRES_RECONCILIATION", EA)
+        self.assertIn("RecordFillProgress(lifecycleIntentId,cumulativeFill", EA)
+        self.assertIn("bool RecordFillProgress(", JOURNAL)
+        self.assertIn('string event=complete ? "FILLED" : "PARTIALLY_FILLED"', JOURNAL)
+        self.assertIn("cumulative>requested+tolerance", JOURNAL)
+        self.assertIn("Duplicate transaction replay does not append or double count", JOURNAL)
+
     def test_deal_evidence_never_claims_close_or_releases_filled_lock(self):
         self.assertIn("This is an evidence ledger, not proof that a position is closed.", EA)
         self.assertNotIn('mgxOrderLifecycle.Transition(lifecycleIntentId,"CLOSED"', EA)
