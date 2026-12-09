@@ -12,6 +12,10 @@ from pathlib import Path
 import tempfile
 from typing import Any
 
+from mgx.mt5_normalization_evidence import (
+    NormalizationEvidenceError, verify_normalized_mt5_export,
+)
+
 LEDGER_FIELDS = (
     "sequence", "account", "server", "currency", "deal", "order", "position",
     "symbol", "magic", "deal_type", "entry", "reason", "volume", "price",
@@ -103,6 +107,19 @@ def _read_broker_export(path: str | Path, account: str, server: str,
     return records
 
 
+def _file_sha256_and_size(path: Path) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with path.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+                size += len(chunk)
+    except OSError as exc:
+        raise ValueError("broker_export_unreadable") from exc
+    return digest.hexdigest(), size
+
+
 def _same_value(field: str, left: str, right: str) -> bool:
     if field in NUMERIC_FIELDS:
         try:
@@ -120,10 +137,30 @@ def reconcile_financial_deals(
     server: str,
     currency: str,
     broker_export_complete: bool = False,
+    normalization_evidence_root: str | Path | None = None,
+    normalization_manifest_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Compare two operator-provided files. Never writes to either source file."""
     if not account.strip() or not server.strip() or not currency.strip():
         raise ValueError("account_server_currency_required")
+    if (normalization_evidence_root is None) != (normalization_manifest_path is None):
+        raise ValueError("normalization_evidence_root_and_manifest_must_be_supplied_together")
+    source_evidence = None
+    if normalization_manifest_path is not None:
+        try:
+            source_evidence = verify_normalized_mt5_export(
+                normalization_evidence_root, normalization_manifest_path
+            )
+        except NormalizationEvidenceError as exc:
+            raise ValueError(f"normalization_evidence_invalid:{exc}") from exc
+        evidence_scope = source_evidence["scope"]
+        if any(evidence_scope[key] != value for key, value in {
+            "account": account, "server": server, "currency": currency
+        }.items()):
+            raise ValueError("normalization_evidence_account_scope_mismatch")
+        supplied_hash, supplied_size = _file_sha256_and_size(Path(broker_export_path))
+        if supplied_hash != source_evidence["normalized_sha256"] or supplied_size != source_evidence["normalized_size_bytes"]:
+            raise ValueError("broker_csv_does_not_match_archived_normalized_evidence")
     ledger, ledger_head = _read_ledger(ledger_path, account, server, currency)
     broker = _read_broker_export(broker_export_path, account, server, currency)
     ledger_tickets, broker_tickets = set(ledger), set(broker)
@@ -164,6 +201,24 @@ def reconcile_financial_deals(
         "absent_from_broker_export": absent_from_export,
         "conflicts": conflicts,
         "ledger_head_sha256": ledger_head,
+        "source_evidence": ({
+            "status": "LINKED_AND_HASH_VERIFIED",
+            "raw_manifest_ref": source_evidence["raw_manifest_ref"],
+            "raw_sha256": source_evidence["raw_sha256"],
+            "normalized_export_ref": source_evidence["normalized_export_ref"],
+            "normalized_sha256": source_evidence["normalized_sha256"],
+            "normalized_size_bytes": source_evidence["normalized_size_bytes"],
+            "mapping_version": source_evidence["transformation"]["mapping_version"],
+            "transformation_description": source_evidence["transformation"]["transformation_description"],
+            "operator_label": source_evidence["transformation"]["operator_label"],
+            "transformed_at": source_evidence["transformation"]["transformed_at"],
+            "source_authenticity": source_evidence["source_authenticity"],
+            "source_completeness": source_evidence["source_completeness"],
+            "mapping_accuracy": source_evidence["mapping_accuracy"],
+        } if source_evidence else {
+            "status": "NOT_PROVIDED",
+            "limitation": "No raw-to-normalized provenance manifest was supplied.",
+        }),
         "broker_export_completeness": (
             "OPERATOR_ASSERTED" if broker_export_complete else "NOT_VERIFIED"
         ),
@@ -204,6 +259,8 @@ def main() -> int:
     parser.add_argument("--server", required=True, help="Exact MT5 server name")
     parser.add_argument("--currency", required=True, help="MT5 account currency")
     parser.add_argument("--output", required=True, help="JSON report output path")
+    parser.add_argument("--normalization-evidence-root", help="Local evidence root containing raw and normalized export archives")
+    parser.add_argument("--normalization-manifest", help="Normalized-export manifest path relative to evidence root")
     parser.add_argument(
         "--confirm-broker-export-complete", action="store_true",
         help="Operator attests that the supplied broker export covers the intended scope",
@@ -212,6 +269,8 @@ def main() -> int:
     report = reconcile_financial_deals(
         args.ledger_csv, args.broker_csv, account=args.account, server=args.server,
         currency=args.currency, broker_export_complete=args.confirm_broker_export_complete,
+        normalization_evidence_root=args.normalization_evidence_root,
+        normalization_manifest_path=args.normalization_manifest,
     )
     _write_json_atomic(args.output, report)
     print(json.dumps({
