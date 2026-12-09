@@ -1633,10 +1633,21 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
    // Recalculate account-wide exposure and margin at the last permission
    // boundary. Positions or free margin may have changed since sizing.
    bool finalAggregateRiskClear=AggregateOpenRiskAllowed(projectedRisk);
-   bool finalMarginClear=FreeMarginAllowed(orderType,lots,entry);
+   // The quote used for sizing must still be the current quote at the final
+   // permission boundary. If either side changed, abort and recalculate on a
+   // later tick rather than submitting with stale entry/SL/TP/risk inputs.
+   MqlTick finalTick;
+   bool finalQuoteClear=SymbolInfoTick(_Symbol,finalTick) &&
+                        finalTick.bid>0.0 && finalTick.ask>0.0 &&
+                        finalTick.ask>=finalTick.bid &&
+                        tick.time_msc>0 && finalTick.time_msc>0 &&
+                        finalTick.bid==tick.bid && finalTick.ask==tick.ask &&
+                        finalTick.time_msc>=tick.time_msc;
+   bool finalMarginClear=finalQuoteClear &&
+                         FreeMarginAllowed(orderType,lots,entry);
    if(!stateHealthy || !dailyStateHealthy || !finalPauseClear ||
       !finalDailyClear || !finalDrawdownClear || equityDrawdownLock ||
-      !finalAggregateRiskClear || !finalMarginClear ||
+      !finalQuoteClear || !finalAggregateRiskClear || !finalMarginClear ||
       !accountProfileAllowsValidation || !runtimeEnabled || !InpStartEnabled ||
       !InpAllowNewEntries || !TerminalInfoInteger(TERMINAL_CONNECTED) ||
       !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
@@ -1644,7 +1655,7 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
       !AccountInfoInteger(ACCOUNT_TRADE_ALLOWED))
      {
       AuditEvent("FINAL_PERMISSION_RECHECK_BLOCK",
-                 "Permission, connection, pause or daily-risk state changed before OrderSend");
+                 "Permission, quote, connection, pause or daily-risk state changed before OrderSend");
       return(false);
      }
 

@@ -50,7 +50,14 @@ class OrderLifecycleLockContractTests(unittest.TestCase):
         end = EA.index("string lifecycleIntentId=", start)
         final_gate = EA[start:end]
         self.assertIn("AggregateOpenRiskAllowed(projectedRisk)", final_gate)
+        self.assertIn("MqlTick finalTick;", final_gate)
+        self.assertIn("SymbolInfoTick(_Symbol,finalTick)", final_gate)
+        self.assertIn("finalTick.bid==tick.bid", final_gate)
+        self.assertIn("finalTick.ask==tick.ask", final_gate)
+        self.assertIn("finalTick.time_msc>=tick.time_msc", final_gate)
+        self.assertIn("bool finalMarginClear=finalQuoteClear", final_gate)
         self.assertIn("FreeMarginAllowed(orderType,lots,entry)", final_gate)
+        self.assertIn("!finalQuoteClear", final_gate)
         self.assertIn("!finalAggregateRiskClear", final_gate)
         self.assertIn("!finalMarginClear", final_gate)
 
