@@ -277,6 +277,13 @@ if os.getenv("MGX_BOOTSTRAP_EMPTY_STORE", "").strip().lower() == "true" and not 
 else:
     MGX_STORE = MGXIntegratedStore(_mgx_path)
 MGX_JOURNAL = MGX_STORE.phase3
+# The local MT5 OHLC watcher writes this file atomically. The Control Center
+# reads it only; it never starts the watcher or reads the CSV itself.
+MGX_OHLC_REPORT_PATH = os.getenv(
+    "MGX_OHLC_REPORT_PATH",
+    str(Path.home() / ".mgx" / "live-closed-ohlc-analysis.json"),
+)
+MGX_OHLC_REPORT_MAX_BYTES = 16 * 1024 * 1024
 
 
 @app.get("/api/mgx/live-report")
@@ -293,6 +300,88 @@ def mgx_live_report(request: Request, max_age_seconds: int = 30):
         raise HTTPException(
             status_code=503,
             detail="Local market report unavailable; verify journal integrity and collector ingestion.",
+        ) from exc
+
+
+@app.get("/api/mgx/ohlc-report")
+def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
+    """Read the operator-generated local closed-OHLC report; never starts a watcher."""
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    if isinstance(max_age_seconds, bool) or not 1 <= max_age_seconds <= 604800:
+        raise HTTPException(status_code=422, detail="max_age_seconds_out_of_range")
+    path = Path(MGX_OHLC_REPORT_PATH).expanduser()
+    try:
+        if path.is_symlink():
+            raise ValueError("ohlc_report_symlink_not_allowed")
+        stat = path.stat()
+        if not path.is_file() or stat.st_size <= 0 or stat.st_size > MGX_OHLC_REPORT_MAX_BYTES:
+            raise ValueError("ohlc_report_file_size_or_type_invalid")
+        with path.open("r", encoding="utf-8") as stream:
+            payload = json.load(stream)
+        if not isinstance(payload, dict) or payload.get("report_type") != "MGX_LOCAL_LIVE_CLOSED_OHLC_ANALYSIS":
+            raise ValueError("ohlc_report_type_invalid")
+        if payload.get("execution_allowed") is not False or payload.get("trade_signal") != "NO_TRADE":
+            raise ValueError("ohlc_report_execution_boundary_invalid")
+        generated_raw = payload.get("generated_at_utc")
+        if not isinstance(generated_raw, str):
+            raise ValueError("ohlc_report_timestamp_missing")
+        generated = datetime.fromisoformat(generated_raw.replace("Z", "+00:00"))
+        if generated.tzinfo is None or generated.utcoffset() is None:
+            raise ValueError("ohlc_report_timestamp_must_be_timezone_aware")
+        now = datetime.now(timezone.utc)
+        age_seconds = (now - generated.astimezone(timezone.utc)).total_seconds()
+        if age_seconds < 0:
+            raise ValueError("ohlc_report_timestamp_in_future")
+        reports = payload.get("reports")
+        if not isinstance(reports, list) or not 1 <= len(reports) <= 5000:
+            raise ValueError("ohlc_report_groups_invalid")
+        safe_reports = []
+        allowed_quality = {"VALID", "STALE", "GAP_CANDIDATE", "CONFLICTED"}
+        for item in reports:
+            if not isinstance(item, dict):
+                raise ValueError("ohlc_report_group_invalid")
+            if item.get("identity_status") != "OPERATOR_ASSERTED_UNVERIFIED":
+                raise ValueError("ohlc_report_identity_status_invalid")
+            if item.get("trade_signal") != "NO_TRADE" or item.get("execution_allowed") is not False:
+                raise ValueError("ohlc_report_group_execution_boundary_invalid")
+            if item.get("data_quality") not in allowed_quality:
+                raise ValueError("ohlc_report_data_quality_invalid")
+            if not isinstance(item.get("symbol"), str) or not isinstance(item.get("timeframe"), str):
+                raise ValueError("ohlc_report_instrument_identity_invalid")
+            for field in ("trendlines", "support_resistance_candidates", "candlestick_patterns"):
+                if not isinstance(item.get(field), list) or len(item[field]) > 10000:
+                    raise ValueError(f"ohlc_report_{field}_invalid")
+            safe_reports.append({
+                key: item.get(key) for key in (
+                    "broker_server_id", "terminal_instance_id", "identity_status",
+                    "symbol", "timeframe", "data_quality", "quality_audit",
+                    "analysis_state", "candle_count", "trendlines",
+                    "support_resistance_candidates", "candlestick_patterns",
+                    "candlestick_pattern_count", "trade_signal", "execution_allowed",
+                )
+            })
+        fresh = age_seconds <= max_age_seconds
+        return {
+            "report_type": payload["report_type"],
+            "generated_at_utc": generated.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "age_seconds": round(age_seconds, 3),
+            "max_age_seconds": max_age_seconds,
+            "freshness": "FRESH" if fresh else "STALE",
+            "status": payload.get("status") if fresh else "WAIT_STALE_OHLC_REPORT",
+            "data_source": "LOCAL_MT5_CLOSED_OHLC_CSV",
+            "summary": payload.get("summary", {}),
+            "reports": safe_reports,
+            "multi_timeframe_candle_context": payload.get("multi_timeframe_candle_context", []),
+            "trade_signal": "NO_TRADE",
+            "execution_allowed": False,
+            "limitations": payload.get("limitations", []),
+        }
+    except HTTPException:
+        raise
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Local closed-OHLC report unavailable or invalid; verify watcher output and file integrity.",
         ) from exc
 
 
