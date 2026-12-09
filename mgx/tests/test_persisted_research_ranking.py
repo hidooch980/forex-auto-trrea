@@ -238,6 +238,18 @@ class PersistedResearchRankingTests(unittest.TestCase):
             "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
         )
         self.assertEqual(result.event.payload["evidence_ids"], ["evidence-1"])
+        self.assertEqual(
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["dq03"],
+            "COVERED",
+        )
+        self.assertEqual(
+            result.event.payload["dq_evidence_inputs_by_opportunity"]["opp-1"]["calendar_import"]["raw_sha256"],
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["calendar_raw_sha256"],
+        )
+        self.assertEqual(
+            result.event.payload["dq_evidence_inputs_by_opportunity"]["opp-1"]["coverage_manifest"]["review_status"],
+            "REVIEWED",
+        )
         self.assertTrue(result.event.payload["human_review_required"])
         self.assertFalse(result.event.payload["execution_allowed"])
         self.assertFalse(result.event.payload["actor_ref_is_authenticated"])
