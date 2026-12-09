@@ -34,6 +34,12 @@ class OrderLifecycleLockContractTests(unittest.TestCase):
         self.assertIn("MGX_DEAL_EVIDENCE_%I64d_%I64u_%s.csv", EA)
         self.assertIn("savedDeal", EA)
         self.assertIn("return(identical); // Exact replay is idempotent", EA)
+        self.assertIn('string previousHash="GENESIS"', EA)
+        self.assertIn("RiskStateChecksum(payload)", EA)
+        self.assertIn("savedPreviousHash!=previousHash", EA)
+        self.assertIn("calculatedHash!=savedHash", EA)
+        self.assertIn("HistoryOrderSelect(trans.order)", EA)
+        self.assertIn("DEAL_CORRELATED_BY_ORDER", EA)
         callback = EA[EA.index("void OnTradeTransaction("):]
         self.assertIn("PersistDealEvidence(trans.deal,trans.order,positionIdentifier", callback)
         self.assertIn("DEAL_INTENT_UNMAPPED", callback)
