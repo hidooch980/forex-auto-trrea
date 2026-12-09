@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //| MGX durable local order lifecycle journal                         |
-//| Local terminal only. No broker requests are issued by this file. |
+//| Append-only terminal-local CSV. No broker requests are issued.    |
 //+------------------------------------------------------------------+
 #ifndef MGX_ORDER_LIFECYCLE_MQH
 #define MGX_ORDER_LIFECYCLE_MQH
@@ -10,8 +10,11 @@ struct MGXOrderJournalItem
    string id;
    string state;
    string correlation;
+   datetime signal_bar;
    double requested_volume;
    double filled_volume;
+   double stop_loss;
+   double take_profit;
   };
 
 class CMGXOrderLifecycle
@@ -26,8 +29,8 @@ private:
    string m_symbol;
    string m_timeframe;
    ulong m_magic;
+   ENUM_TIMEFRAMES m_period;
    MGXOrderJournalItem m_items[];
-   ulong m_deals[];
 
    int FindIntent(const string id)
      {
@@ -41,6 +44,17 @@ private:
      {
       return(state=="REJECTED_FINAL" || state=="CANCELLED_ZERO" ||
              state=="CLOSED");
+     }
+
+   void RefreshLock(void)
+     {
+      m_locked=false;
+      for(int i=0;i<ArraySize(m_items);i++)
+         if(!IsTerminal(m_items[i].state))
+           {
+            m_locked=true;
+            return;
+           }
      }
 
    bool IsAllowed(const string from,const string to)
@@ -75,11 +89,16 @@ private:
      }
 
    bool ApplyLoaded(const string id,const string event,const string correlation,
-                    const double requested,const double filled)
+                    const datetime signal_bar,const double requested,
+                    const double filled,const double sl,const double tp)
      {
+      if(event=="RECONCILIATION_NO_MATCH" ||
+         event=="RECONCILIATION_HISTORY_UNAVAILABLE")
+         return(FindIntent(id)>=0);
       if(event=="INTENT_RECORDED")
         {
-         if(FindIntent(id)>=0 || requested<=0.0)
+         if(FindIntent(id)>=0 || requested<=0.0 || signal_bar<=0 ||
+            sl<=0.0 || tp<=0.0)
             return(false);
          int n=ArraySize(m_items);
          if(ArrayResize(m_items,n+1)!=n+1)
@@ -87,28 +106,27 @@ private:
          m_items[n].id=id;
          m_items[n].state=event;
          m_items[n].correlation=correlation;
+         m_items[n].signal_bar=signal_bar;
          m_items[n].requested_volume=requested;
          m_items[n].filled_volume=0.0;
+         m_items[n].stop_loss=sl;
+         m_items[n].take_profit=tp;
+         RefreshLock();
          return(true);
         }
       int index=FindIntent(id);
-      if(index<0)
-         return(false);
-      // Negative/no-history evidence is deliberately non-transitioning.
-      if(event=="RECONCILIATION_NO_MATCH" ||
-         event=="RECONCILIATION_HISTORY_UNAVAILABLE")
-         return(true);
-      if(!IsAllowed(m_items[index].state,event))
+      if(index<0 || !IsAllowed(m_items[index].state,event))
          return(false);
       m_items[index].state=event;
-      if(filled>=0.0)
-         m_items[index].filled_volume=filled;
+      m_items[index].filled_volume=filled;
+      RefreshLock();
       return(true);
      }
 
    bool AppendRecord(const string id,const string event,
-                     const string correlation,const double requested,
-                     const double filled,const ulong order_ticket,
+                     const string correlation,const datetime signal_bar,
+                     const double requested,const double filled,
+                     const double sl,const double tp,const ulong order_ticket,
                      const ulong deal_ticket,const uint retcode)
      {
       if(!m_healthy)
@@ -124,8 +142,9 @@ private:
       ResetLastError();
       uint written=FileWrite(handle,
          (string)(m_sequence+1),id,event,m_account,m_server,m_symbol,
-         m_timeframe,(string)(long)0,(string)m_magic,
+         m_timeframe,(string)(long)signal_bar,(string)m_magic,
          DoubleToString(requested,8),DoubleToString(filled,8),
+         DoubleToString(sl,_Digits),DoubleToString(tp,_Digits),
          (string)order_ticket,(string)deal_ticket,(string)retcode,
          correlation,(string)TimeCurrent());
       FileFlush(handle);
@@ -137,7 +156,7 @@ private:
          m_locked=true;
          return(false);
         }
-      if(!ApplyLoaded(id,event,correlation,requested,filled))
+      if(!ApplyLoaded(id,event,correlation,signal_bar,requested,filled,sl,tp))
         {
          m_healthy=false;
          m_locked=true;
@@ -159,6 +178,7 @@ public:
       m_symbol="";
       m_timeframe="";
       m_magic=0;
+      m_period=PERIOD_CURRENT;
      }
 
    bool Open(const string account,const string server,const string symbol,
@@ -167,6 +187,7 @@ public:
       m_account=account;
       m_server=server;
       m_symbol=symbol;
+      m_period=timeframe;
       m_timeframe=EnumToString(timeframe);
       m_magic=magic;
       string safeSymbol=symbol;
@@ -200,6 +221,8 @@ public:
             string magicValue=FileReadString(handle);
             string requestedValue=FileReadString(handle);
             string filledValue=FileReadString(handle);
+            string slValue=FileReadString(handle);
+            string tpValue=FileReadString(handle);
             string orderValue=FileReadString(handle);
             string dealValue=FileReadString(handle);
             string retcodeValue=FileReadString(handle);
@@ -211,8 +234,10 @@ public:
                symbolValue!=m_symbol || timeframeValue!=m_timeframe ||
                (ulong)StringToInteger(magicValue)!=m_magic ||
                !ApplyLoaded(id,event,correlation,
+                            (datetime)StringToInteger(barValue),
                             StringToDouble(requestedValue),
-                            StringToDouble(filledValue)))
+                            StringToDouble(filledValue),
+                            StringToDouble(slValue),StringToDouble(tpValue)))
               {
                FileClose(handle);
                m_healthy=false;
@@ -225,10 +250,7 @@ public:
       FileSeek(handle,0,SEEK_END);
       FileClose(handle);
       m_healthy=true;
-      m_locked=false;
-      for(int i=0;i<ArraySize(m_items);i++)
-         if(!IsTerminal(m_items[i].state))
-            m_locked=true;
+      RefreshLock();
       return(true);
      }
 
@@ -237,20 +259,20 @@ public:
 
    string CreateIntentId(const datetime bar_time)
      {
-      // Bar time is only one component; account, Magic, symbol, timeframe and
-      // monotonic terminal tick count prevent timestamp-only correlation.
       return(StringFormat("%I64d-%I64u-%s-%d-%I64d-%I64u",
              (long)AccountInfoInteger(ACCOUNT_LOGIN),m_magic,m_symbol,
-             (int)Period(),(long)bar_time,GetTickCount64()));
+             (int)m_period,(long)bar_time,GetTickCount64()));
      }
 
    bool RecordIntent(const string id,const string correlation,
-                     const double volume,const double sl,const double tp)
+                     const datetime bar_time,const double volume,
+                     const double sl,const double tp)
      {
       if(id=="" || correlation=="" || volume<=0.0 || sl<=0.0 || tp<=0.0 ||
-         FindIntent(id)>=0 || m_locked)
+         bar_time<=0 || FindIntent(id)>=0 || m_locked)
          return(false);
-      return(AppendRecord(id,"INTENT_RECORDED",correlation,volume,0.0,0,0,0));
+      return(AppendRecord(id,"INTENT_RECORDED",correlation,bar_time,
+                          volume,0.0,sl,tp,0,0,0));
      }
 
    bool Transition(const string id,const string event,const ulong order_ticket,
@@ -260,8 +282,10 @@ public:
       if(index<0 || !IsAllowed(m_items[index].state,event))
          return(false);
       return(AppendRecord(id,event,m_items[index].correlation,
+                          m_items[index].signal_bar,
                           m_items[index].requested_volume,
                           m_items[index].filled_volume,
+                          m_items[index].stop_loss,m_items[index].take_profit,
                           order_ticket,deal_ticket,retcode));
      }
 
@@ -281,14 +305,12 @@ public:
          return(false);
       string event=!history_available ? "RECONCILIATION_HISTORY_UNAVAILABLE" :
                    (matched ? "RECONCILIATION_MATCHED" : "RECONCILIATION_NO_MATCH");
-      if(event=="RECONCILIATION_MATCHED")
-         return(AppendRecord(id,event,m_items[index].correlation,
-                             m_items[index].requested_volume,
-                             m_items[index].filled_volume,0,0,0));
-      // Negative/unavailable evidence is append-only and never unlocks.
       return(AppendRecord(id,event,m_items[index].correlation,
+                          m_items[index].signal_bar,
                           m_items[index].requested_volume,
-                          m_items[index].filled_volume,0,0,0));
+                          m_items[index].filled_volume,
+                          m_items[index].stop_loss,m_items[index].take_profit,
+                          0,0,0));
      }
   };
 
