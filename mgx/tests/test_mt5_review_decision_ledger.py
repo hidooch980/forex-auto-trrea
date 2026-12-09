@@ -126,6 +126,31 @@ class MT5ReviewDecisionLedgerTests(unittest.TestCase):
             with self.assertRaisesRegex(ReviewDecisionLedgerError, "event_hash_mismatch"):
                 verify_review_decision_ledger(path, dossier)
 
+    def test_rejects_rehashed_dossier_with_reversed_period(self):
+        dossier = make_dossier()
+        dossier["scope"]["period_start"] = "2026-12-10T00:00:00Z"
+        dossier["scope"]["period_end"] = "2026-12-09T00:00:00Z"
+        unsigned = {key: value for key, value in dossier.items() if key != "dossier_sha256"}
+        dossier["dossier_sha256"] = hashlib.sha256(json.dumps(
+            unsigned, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ReviewDecisionLedgerError, "dossier_period_order_invalid"):
+                verify_review_decision_ledger(Path(tmp) / "ledger.jsonl", dossier)
+
+    def test_rejects_rehashed_dossier_with_invalid_source_diff_hash(self):
+        dossier = make_dossier()
+        dossier["source_diff_sha256"] = "not-a-sha256"
+        unsigned = {key: value for key, value in dossier.items() if key != "dossier_sha256"}
+        dossier["dossier_sha256"] = hashlib.sha256(json.dumps(
+            unsigned, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ReviewDecisionLedgerError, "dossier_source_diff_hash_invalid"):
+                verify_review_decision_ledger(Path(tmp) / "ledger.jsonl", dossier)
+
 
 if __name__ == "__main__":
     unittest.main()
