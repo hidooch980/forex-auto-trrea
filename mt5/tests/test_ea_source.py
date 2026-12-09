@@ -939,7 +939,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
 
     def test_mql5_order_lifecycle_journal_is_wired_before_submission_and_fails_closed(self):
         journal = Path("mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8")
-        self.assertIn('#include <MGX_Order_Lifecycle.mqh>', EA)
+        self.assertIn('#include "MGX_Order_Lifecycle.mqh"', EA)
         self.assertIn('mgxOrderLifecycle.Open(', EA)
         self.assertIn('mgxOrderLifecycle.RecordIntent(', EA)
         self.assertLess(EA.index('mgxOrderLifecycle.RecordIntent('), EA.index('trade.Buy('))
