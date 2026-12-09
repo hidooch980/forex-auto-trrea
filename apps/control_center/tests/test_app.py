@@ -200,6 +200,10 @@ def test_ohlc_report_api_returns_only_validated_local_research_evidence(tmp_path
     assert result["reports"][0]["identity_status"] == "OPERATOR_ASSERTED_UNVERIFIED"
     assert result["execution_allowed"] is False
     assert result["trade_signal"] == "NO_TRADE"
+    assert result["reports"][0]["trendline_candidate_count"] == 1
+    assert result["reports"][0]["support_resistance_candidate_count"] == 1
+    assert "trendlines" not in result["reports"][0]
+    assert "support_resistance_candidates" not in result["reports"][0]
     assert "raw_candles" not in result["reports"][0]
 
 
