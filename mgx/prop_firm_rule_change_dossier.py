@@ -181,8 +181,8 @@ def main() -> int:
         )
         output = Path(args.output)
         output.parent.mkdir(parents=True, exist_ok=True)
-        with output.open("x", encoding="utf-8", newline="\\n") as stream:
-            stream.write(json.dumps(dossier, ensure_ascii=False, sort_keys=True, indent=2) + "\\n")
+        with output.open("x", encoding="utf-8") as stream:
+            stream.write(json.dumps(dossier, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
     except (OSError, RuleChangeDossierError) as exc:
         parser.error(str(exc))
     print(json.dumps({
