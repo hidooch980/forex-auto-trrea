@@ -15,6 +15,9 @@ struct MGXOrderJournalItem
    double filled_volume;
    double stop_loss;
    double take_profit;
+   ulong order_ticket;
+   ulong deal_ticket;
+   uint retcode;
   };
 
 class CMGXOrderLifecycle
@@ -111,7 +114,9 @@ private:
 
    bool ApplyLoaded(const string id,const string event,const string correlation,
                     const datetime signal_bar,const double requested,
-                    const double filled,const double sl,const double tp)
+                    const double filled,const double sl,const double tp,
+                    const ulong order_ticket,const ulong deal_ticket,
+                    const uint retcode)
      {
       if(event=="RECONCILIATION_NO_MATCH" ||
          event=="RECONCILIATION_HISTORY_UNAVAILABLE")
@@ -132,6 +137,9 @@ private:
          m_items[n].filled_volume=0.0;
          m_items[n].stop_loss=sl;
          m_items[n].take_profit=tp;
+         m_items[n].order_ticket=order_ticket;
+         m_items[n].deal_ticket=deal_ticket;
+         m_items[n].retcode=retcode;
          RefreshLock();
          return(true);
         }
@@ -140,6 +148,9 @@ private:
          return(false);
       m_items[index].state=event;
       m_items[index].filled_volume=filled;
+      m_items[index].order_ticket=order_ticket;
+      m_items[index].deal_ticket=deal_ticket;
+      m_items[index].retcode=retcode;
       RefreshLock();
       return(true);
      }
@@ -196,7 +207,8 @@ private:
          m_locked=true;
          return(false);
         }
-      if(!ApplyLoaded(id,event,correlation,signal_bar,requested,filled,sl,tp))
+      if(!ApplyLoaded(id,event,correlation,signal_bar,requested,filled,sl,tp,
+                      order_ticket,deal_ticket,retcode))
         {
          m_healthy=false;
          m_locked=true;
@@ -292,7 +304,10 @@ public:
                             (datetime)StringToInteger(barValue),
                             StringToDouble(requestedValue),
                             StringToDouble(filledValue),
-                            StringToDouble(slValue),StringToDouble(tpValue)))
+                            StringToDouble(slValue),StringToDouble(tpValue),
+                            (ulong)StringToInteger(orderValue),
+                            (ulong)StringToInteger(dealValue),
+                            (uint)StringToInteger(retcodeValue)))
               {
                FileClose(handle);
                m_healthy=false;
@@ -368,6 +383,16 @@ public:
                           m_items[index].signal_bar,requested,persisted,
                           m_items[index].stop_loss,m_items[index].take_profit,
                           order_ticket,deal_ticket,0));
+     }
+
+   string FindByOrderTicket(const ulong order_ticket)
+     {
+      if(order_ticket==0)
+         return("");
+      for(int i=ArraySize(m_items)-1;i>=0;i--)
+         if(m_items[i].order_ticket==order_ticket && !IsTerminal(m_items[i].state))
+            return(m_items[i].id);
+      return("");
      }
 
    string UnresolvedCorrelation(void)
