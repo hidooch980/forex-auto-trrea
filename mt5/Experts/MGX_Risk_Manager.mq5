@@ -2117,6 +2117,75 @@ void OnTick()
       PlaceEntry(false,atr);
   }
 //+------------------------------------------------------------------+
+//| Persist idempotent raw deal evidence before risk-state handling. |
+//| This is an evidence ledger, not proof that a position is closed. |
+//+------------------------------------------------------------------+
+bool PersistDealEvidence(const ulong dealTicket,const ulong orderTicket,
+                         const ulong positionIdentifier,const long entryType,
+                         const double volume,const string symbol,
+                         const string dealComment,const string intentId)
+  {
+   if(dealTicket==0 || orderTicket==0 || positionIdentifier==0 ||
+      !MathIsValidNumber(volume) || volume<=0.0 || symbol=="")
+      return(false);
+   string safeSymbol=symbol;
+   StringReplace(safeSymbol,"/","_");
+   StringReplace(safeSymbol,"\\","_");
+   string fileName=StringFormat("MGX_DEAL_EVIDENCE_%I64d_%I64u_%s_%d.csv",
+      (long)AccountInfoInteger(ACCOUNT_LOGIN),InpMagicNumber,
+      safeSymbol,(int)InpSignalTimeframe);
+   int handle=FileOpen(fileName,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI,',');
+   if(handle==INVALID_HANDLE)
+      return(false);
+   if(FileSize(handle)>0)
+     {
+      FileSeek(handle,0,SEEK_SET);
+      while(!FileIsEnding(handle))
+        {
+         string savedDeal=FileReadString(handle);
+         if(savedDeal=="")
+            break;
+         string savedOrder=FileReadString(handle);
+         string savedPosition=FileReadString(handle);
+         string savedEntry=FileReadString(handle);
+         string savedVolume=FileReadString(handle);
+         string savedSymbol=FileReadString(handle);
+         string savedMagic=FileReadString(handle);
+         string savedComment=FileReadString(handle);
+         string savedIntent=FileReadString(handle);
+         string savedTime=FileReadString(handle);
+         if(savedOrder=="" || savedPosition=="" || savedEntry=="" ||
+            savedVolume=="" || savedSymbol=="" || savedMagic=="")
+           {
+            FileClose(handle);
+            return(false); // Partial/corrupt record: fail closed.
+           }
+         if((ulong)StringToInteger(savedDeal)==dealTicket)
+           {
+            bool identical=(ulong)StringToInteger(savedOrder)==orderTicket &&
+               (ulong)StringToInteger(savedPosition)==positionIdentifier &&
+               (long)StringToInteger(savedEntry)==entryType &&
+               MathAbs(StringToDouble(savedVolume)-volume)<=0.00000001 &&
+               savedSymbol==symbol &&
+               (ulong)StringToInteger(savedMagic)==InpMagicNumber &&
+               savedComment==dealComment && savedIntent==intentId;
+            FileClose(handle);
+            return(identical); // Exact replay is idempotent; conflicting replay is not.
+           }
+        }
+     }
+   FileSeek(handle,0,SEEK_END);
+   ResetLastError();
+   uint written=FileWrite(handle,(string)dealTicket,(string)orderTicket,
+      (string)positionIdentifier,(string)entryType,DoubleToString(volume,8),
+      symbol,(string)InpMagicNumber,dealComment,intentId,(string)TimeCurrent());
+   FileFlush(handle);
+   int error=GetLastError();
+   FileClose(handle);
+   return(written>0 && error==0);
+  }
+//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result)
@@ -2138,6 +2207,25 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 
    long entryType=HistoryDealGetInteger(trans.deal,DEAL_ENTRY);
    double volume=HistoryDealGetDouble(trans.deal,DEAL_VOLUME);
+   ulong positionIdentifier=(ulong)HistoryDealGetInteger(trans.deal,DEAL_POSITION_ID);
+   string dealComment=HistoryDealGetString(trans.deal,DEAL_COMMENT);
+   string lifecycleIntentId=mgxOrderLifecycle.FindByCorrelation(dealComment);
+   if(!PersistDealEvidence(trans.deal,trans.order,positionIdentifier,entryType,
+                           volume,dealSymbol,dealComment,lifecycleIntentId))
+     {
+      stateHealthy=false;
+      AuditEvent("DEAL_EVIDENCE_PERSIST_FAILED",
+                 StringFormat("deal=%I64u order=%I64u position_id=%I64u; duplicate conflict, corrupt ledger or write failure",
+                              trans.deal,trans.order,positionIdentifier));
+      return;
+     }
+   if(lifecycleIntentId=="")
+     {
+      stateHealthy=false;
+      AuditEvent("DEAL_INTENT_UNMAPPED",
+                 StringFormat("deal=%I64u order=%I64u position_id=%I64u; comment did not resolve to an open intent; no automatic close/release",
+                              trans.deal,trans.order,positionIdentifier));
+     }
    double price=HistoryDealGetDouble(trans.deal,DEAL_PRICE);
    double commission=HistoryDealGetDouble(trans.deal,DEAL_COMMISSION);
    double swap=HistoryDealGetDouble(trans.deal,DEAL_SWAP);
