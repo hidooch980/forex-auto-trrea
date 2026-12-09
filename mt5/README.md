@@ -85,3 +85,14 @@ No EA guarantees returns. Static Python tests do not prove compiler correctness,
 - Strict local parser and report command: `python -m mgx.mt5_ohlc_report_cli --csv "C:\\PATH\\TO\\MQL5\\Files\\MGX\\market_data\\closed_ohlc.csv" --output "$HOME\\.mgx\\closed-ohlc-reports.json" --max-age-seconds 7200`.
 - See `docs/MGX_MT5_CLOSED_OHLC_EXPORT_STAGE3.md` for schema, rejection rules and commissioning gates.
 - Python CI does not compile this MQL5 source. MetaEditor compile and comparison against MT5 chart Data Window remain mandatory.
+
+
+## Demo-first work priority — 2026-12-09
+
+Development priority is now the MT5 Expert Advisor and its demo validation. No new research engines or data gateways should be added until the MT5 gates are evidenced.
+
+- Canonical operator checklist and evidence ledger: [Demo-First Completion Tracker](docs/DEMO_FIRST_COMPLETION_TRACKER.md).
+- Current verified baseline: main commit `a9a3b4efc8dd10f1a1f8f80b28dae2b9699261db`.
+- Status remains **NOT READY**: no MetaEditor log/EX5, Strategy Tester report, or broker demo forward evidence has been supplied or verified.
+- Keep `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false` and `InpAllowNewEntries=false`. Do not enable execution on a real account.
+- GitHub MT5 workflow is Ubuntu source-contract validation and source-ZIP packaging only; it is not an MQL5 compiler or MT5 terminal test.
