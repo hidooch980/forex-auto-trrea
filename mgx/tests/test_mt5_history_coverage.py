@@ -8,7 +8,7 @@ from mgx.mt5_history_coverage import (
 class MT5HistoryCoverageTests(unittest.TestCase):
     def test_rows_inside_declared_utc_period(self):
         result = summarize_history_coverage(
-            ["1796803200", "1796889600"],
+            ["1796803200", "1796846400"],
             "2026-12-09T00:00:00Z", "2026-12-10T00:00:00Z",
         )
         self.assertEqual(result["status"], "OBSERVED_ROWS_WITHIN_DECLARED_PERIOD")
