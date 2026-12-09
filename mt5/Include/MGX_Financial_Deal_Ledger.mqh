@@ -76,7 +76,7 @@ public:
       StringReplace(safeServer,"\\","_");
       StringReplace(safeServer,":","_");
       StringReplace(safeServer," ","_");
-      m_file_name=StringFormat("MGX_FINANCIAL_DEALS_%s_%s.csv",account,safeServer);
+      m_file_name=StringFormat("MGX_FINANCIAL_DEALS_UTF8_%s_%s.csv",account,safeServer);
       int handle=FileOpen(m_file_name,FILE_READ|FILE_WRITE|FILE_CSV|FILE_UTF8,',');
       if(handle==INVALID_HANDLE)
          return(false);
