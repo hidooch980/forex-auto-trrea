@@ -149,3 +149,12 @@ No GitHub source workflow or Python test can substitute for these terminal-side 
 - The latch is checked at startup and immediately before later order attempts. It survives EA/chart restarts through terminal Global Variables when the terminal retains its global-variable store.
 - **Not yet implemented:** automatic matching of stored intents to active orders, positions and deal/order history. Until that is added and validated, an operator must inspect the broker terminal's active orders, positions and account history before manually clearing the exact ORDER_OUTCOME_UNKNOWN key. Never clear it merely to resume trading.
 - This is source-level defensive handling only. MetaEditor compile, Strategy Tester and broker demo fault-injection remain outstanding. Execution compile-time lock and default-off switches remain unchanged.
+
+
+## Restart evidence reconciliation — conservative, source-level implementation
+
+- New requests use a compact correlation token derived from the signal bar timestamp in the broker order comment; the existing per-bar request-intent key remains persisted before send.
+- When an unresolved outcome latch is found at startup, the EA searches current active orders, current positions, broker order history and deal history for an exact match on token, symbol and Magic Number.
+- Positive matches are audit evidence only. A missing match is explicitly inconclusive because broker comments may be rewritten and history may be delayed or incomplete.
+- The EA never automatically clears the unresolved-outcome latch or resubmits the request. The account remains blocked for operator reconciliation.
+- This is not a full broker-independent reconciliation guarantee. Validate comment preservation and history availability with the target broker in Strategy Tester and demo; MetaEditor compilation remains mandatory.
