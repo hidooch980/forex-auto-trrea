@@ -79,7 +79,9 @@ def scan(root: Path) -> dict[str, Any]:
                         targets.append(base_name)
                     for alias in node.names:
                         if alias.name != "*":
-                            targets.append(".".join(x for x in (base_name, alias.name) if x))
+                            submodule = ".".join(x for x in (base_name, alias.name) if x)
+                            if submodule in py_modules:
+                                targets.append(submodule)
                 for target in sorted(set(targets)):
                     resolved = resolve_python_import(target, py_modules)
                     edges.append({
