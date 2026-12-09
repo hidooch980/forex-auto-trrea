@@ -142,6 +142,9 @@ def final_decision_with_dq_evidence(
             raise EvidenceContractError("coverage_broker_server_venue_mismatch")
         if coverage_manifest.symbol != exact_broker_symbol:
             raise EvidenceContractError("coverage_symbol_exact_match_required")
+        coverage_status = coverage_manifest.validate()
+        if coverage_status != "BROKER_SCHEDULE_AND_HOLIDAYS_REVIEWED":
+            raise EvidenceContractError("coverage_schedule_or_holidays_unreviewed")
         covered = coverage_manifest.is_covered(as_of_utc)
         statuses["DQ03"] = "COVERED" if covered else "NOT_COVERED"
         if not covered:
