@@ -40,8 +40,36 @@ The archive is byte-for-byte, content-addressed by SHA-256, and created without 
 1. Archive and verify the original export first.
 2. Keep the archived original unchanged.
 3. Produce a separate normalized CSV using a documented mapping version and preserve every source row/value. Do not silently drop unsupported rows or convert missing values to zero.
-4. Record the normalized CSV's own SHA-256 and the transformation procedure/operator separately before reconciliation. This intake utility intentionally does not normalize or claim a verified mapping.
-5. Run `mgx.mt5_financial_reconcile` only against the separate normalized CSV and the local deal ledger. The reconciliation output should be retained alongside the raw manifest and normalization record.
+4. Archive the normalized CSV separately and bind it to the raw manifest. The transformation metadata must identify the exact mapping version, a concise transformation description, operator label and timezone-aware transformation time. Example:
+   ```python
+   from pathlib import Path
+   from mgx.mt5_normalization_evidence import archive_normalized_mt5_export
+
+   result = archive_normalized_mt5_export(
+       "./incoming/normalized-deals.csv",
+       "./local-evidence",
+       "mt5-raw-exports/<raw-name>.manifest.json",
+       {
+           "mapping_version": "mt5-deals-csv.v1",
+           "transformation_description": "Documented manual field mapping; source rows preserved",
+           "operator_label": "local-operator",
+           "transformed_at": "2026-12-09T14:00:00Z",
+       },
+   )
+   print(result)
+   ```
+5. Verify the normalized manifest with `verify_normalized_mt5_export` before using it. It checks the raw manifest and raw hash, normalized CSV hash/size, account scope, period, timezone and mapping-version link. It does not certify that the transformation is semantically correct.
+6. Reconcile using the archived normalized file and provide both evidence arguments:
+   ```bash
+   python -m mgx.mt5_financial_reconcile \\
+     --ledger-csv ./local-ledger/MGX_FINANCIAL_DEALS_UTF8_<account>_<server>.csv \\
+     --broker-csv ./local-evidence/mt5-normalized-exports/<normalized-file> \\
+     --account <account> --server <exact-server> --currency <currency> \\
+     --normalization-evidence-root ./local-evidence \\
+     --normalization-manifest mt5-normalized-exports/<normalized-file>.manifest.json \\
+     --output ./local-evidence/reconciliation-report.json
+   ```
+   The report binds the raw hash, raw manifest reference, normalized hash, mapping version, operator label and transformation time. The reconciler rejects a CSV whose bytes do not match the normalized evidence manifest. The output should be retained with both manifests.
 
 ## What the hashes do and do not prove
 
