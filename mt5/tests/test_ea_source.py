@@ -326,6 +326,20 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         ):
             self.assertIn(token, EA)
 
+    def test_done_retcode_waits_for_durable_deal_evidence_before_filled_state(self):
+        order_start = EA.index("bool PlaceEntryUnderLock(bool isBuy,double atr)")
+        order_end = EA.index("bool PlaceEntry(bool isBuy,double atr)", order_start)
+        order = EA[order_start:order_end]
+        done_start = order.index("if(ok && retcode==TRADE_RETCODE_DONE)")
+        done_end = order.index("else if(ok && (retcode==TRADE_RETCODE_DONE_PARTIAL", done_start)
+        done_branch = order[done_start:done_end]
+        self.assertIn('mgxOrderLifecycle.Transition(lifecycleIntentId,"ACCEPTED_WORKING"', done_branch)
+        self.assertNotIn('mgxOrderLifecycle.Transition(lifecycleIntentId,"FILLED"', done_branch)
+        event_start = EA.index("void OnTradeTransaction(")
+        event_end = EA.index("void OnChartEvent(", event_start)
+        event = EA[event_start:event_end]
+        self.assertIn("mgxOrderLifecycle.RecordFillProgress(lifecycleIntentId,cumulativeFill", event)
+
     def test_partial_fill_acceptance_and_per_position_risk_mapping(self):
         order_start = EA.index("bool PlaceEntryUnderLock(bool isBuy,double atr)")
         order_end = EA.index("bool PlaceEntry(bool isBuy,double atr)", order_start)
