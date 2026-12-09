@@ -155,3 +155,10 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - Tests: `test_prop_firm_owner_review_audit.py`; synthetic package tampering and invariant tests only. See `docs/MGX_PROP_FIRM_OWNER_REVIEW_PACKAGE_AUDIT.md`.
 
 - `prop_firm_temporal_review_dossier.py`: binds the change dossier to temporal and pairwise-conflict evidence; both current and candidate snapshot version/hash/timestamps must match the comparison; future-effective or conflicting evidence blocks progression. Tests: `test_prop_firm_temporal_review_dossier.py`.
+
+
+## MT5 financial export evidence
+
+- `mt5_export_evidence.py`: archives the exact original MT5 export bytes locally with SHA-256, byte size, account/server/currency, operator-supplied date range/timezone/export time, operator label and normalization mapping version. No overwrite, normalization, broker contact or authenticity/completeness claim.
+- `tests/test_mt5_export_evidence.py`: synthetic tests for exact-byte preservation, manifest scope, tampering, traversal, metadata validation and no-overwrite.
+- Workflow and limitations: `docs/MT5_RAW_EXPORT_EVIDENCE_INTAKE.md`. Raw account evidence and manifests remain local; do not commit them to GitHub.
