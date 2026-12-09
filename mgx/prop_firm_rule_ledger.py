@@ -181,7 +181,7 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     verify = sub.add_parser("verify", help="verify the complete hash chain")
     verify.add_argument("--ledger", required=True)
-    verify.add_argument("--evidence-root", help="optional local root for verifying every archived source document")
+    verify.add_argument("--evidence-root", required=True, help="local root used to verify every archived source document")
     append = sub.add_parser("append", help="append one manually imported rule snapshot")
     append.add_argument("--identity", required=True, help="MT5 identity envelope JSON")
     append.add_argument("--candidate", required=True, help="rule snapshot JSON")
