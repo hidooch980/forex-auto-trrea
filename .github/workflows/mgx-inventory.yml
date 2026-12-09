@@ -1,0 +1,56 @@
+name: mgx-structural-inventory
+on:
+  pull_request:
+    paths:
+      - "scripts/mgx_inventory.py"
+      - "scripts/mgx_dependency_graph.py"
+      - "tests/test_mgx_inventory.py"
+      - "tests/test_mgx_dependency_graph.py"
+      - ".github/workflows/mgx-inventory.yml"
+      - "apps/**"
+      - "mgx/**"
+      - "modules/**"
+      - "mt5/**"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/mgx_inventory.py"
+      - "scripts/mgx_dependency_graph.py"
+      - "tests/test_mgx_inventory.py"
+      - "tests/test_mgx_dependency_graph.py"
+      - ".github/workflows/mgx-inventory.yml"
+      - "apps/**"
+      - "mgx/**"
+      - "modules/**"
+      - "mt5/**"
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Test inventory scanner
+        run: python tests/test_mgx_inventory.py -v
+      - name: Test dependency graph scanner
+        run: python tests/test_mgx_dependency_graph.py -v
+      - name: Generate structural inventory
+        run: |
+          python scripts/mgx_inventory.py --source-commit "$GITHUB_SHA" --json-out build/mgx-inventory.json --markdown-out build/MGX_INVENTORY.md
+      - name: Generate dependency graph
+        run: python scripts/mgx_dependency_graph.py --root . --output build/mgx-dependency-graph.json
+      - name: Upload inventory artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mgx-structural-inventory
+          path: |
+            build/mgx-inventory.json
+            build/MGX_INVENTORY.md
+            build/mgx-dependency-graph.json
+          if-no-files-found: error
