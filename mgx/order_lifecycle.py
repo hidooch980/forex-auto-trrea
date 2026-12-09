@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from enum import Enum
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import threading
@@ -44,23 +45,23 @@ TERMINAL = {State.REJECTED_FINAL, State.CANCELLED_ZERO, State.CLOSED}
 TRANSITIONS: dict[State, set[State]] = {
     State.INTENT_RECORDED: {State.ACCEPTED_WORKING, State.PARTIALLY_FILLED,
         State.FILLED, State.REJECTED_FINAL, State.SUBMISSION_UNKNOWN,
-        State.CONFLICT, State.LOCKED_CORRUPT},
+        State.RECONCILIATION_MATCHED, State.CONFLICT, State.LOCKED_CORRUPT},
     State.ACCEPTED_WORKING: {State.PARTIALLY_FILLED, State.FILLED,
         State.CANCEL_PENDING, State.SUBMISSION_UNKNOWN, State.CONFLICT,
-        State.LOCKED_CORRUPT},
+        State.RECONCILIATION_MATCHED, State.LOCKED_CORRUPT},
     State.PARTIALLY_FILLED: {State.FILLED, State.CANCEL_PENDING,
         State.CANCELLED_PARTIAL, State.SUBMISSION_UNKNOWN, State.CONFLICT,
-        State.LOCKED_CORRUPT},
+        State.RECONCILIATION_MATCHED, State.LOCKED_CORRUPT},
     State.CANCEL_PENDING: {State.CANCELLED_ZERO, State.CANCELLED_PARTIAL,
-        State.FILLED, State.SUBMISSION_UNKNOWN, State.CONFLICT,
-        State.LOCKED_CORRUPT},
+        State.PARTIALLY_FILLED, State.FILLED, State.SUBMISSION_UNKNOWN,
+        State.CONFLICT, State.RECONCILIATION_MATCHED, State.LOCKED_CORRUPT},
     State.SUBMISSION_UNKNOWN: {State.RECONCILIATION_MATCHED,
         State.REJECTED_FINAL, State.CONFLICT, State.LOCKED_CORRUPT},
     State.RECONCILIATION_MATCHED: {State.CLOSED, State.CONFLICT,
         State.LOCKED_CORRUPT},
     State.FILLED: {State.CLOSED, State.CONFLICT, State.LOCKED_CORRUPT},
-    State.CANCELLED_PARTIAL: {State.CLOSED, State.CONFLICT,
-        State.LOCKED_CORRUPT},
+    State.CANCELLED_PARTIAL: {State.CANCELLED_PARTIAL, State.FILLED,
+        State.CLOSED, State.CONFLICT, State.LOCKED_CORRUPT},
     State.CONFLICT: {State.LOCKED_CORRUPT},
     State.LOCKED_CORRUPT: set(),
     State.REJECTED_FINAL: set(),
@@ -276,3 +277,71 @@ class OrderJournal:
 
     def events(self) -> tuple[dict[str, Any], ...]:
         return tuple(dict(item) for item in self._events)
+
+
+@dataclass(frozen=True)
+class PositionDealEvidence:
+    """Broker-history deal row used by the Hedging close-proof reference model."""
+    position_identifier: int
+    symbol: str
+    magic: int
+    entry: str
+    volume: float
+    intent_id: str = ""
+
+
+def prove_hedging_intent_closed(
+    intent_id: str,
+    deal_ledger: list[PositionDealEvidence],
+    broker_history: list[PositionDealEvidence],
+    *,
+    live_position_ids: set[int],
+    active_orders: list[tuple[str, int]],
+    history_available: bool,
+    ledger_valid: bool,
+    tolerance: float = 1e-8,
+) -> bool:
+    """Mirror the EA's conservative Hedging-only close proof.
+
+    OUT_BY contributes to closed volume (close-by). INOUT is rejected.
+    Every position identifier linked to the intent must reconcile completely,
+    have no live exposure, and have no active order for the same symbol/Magic.
+    """
+    if not intent_id or not history_available or not ledger_valid:
+        return False
+    linked = [row for row in deal_ledger if row.intent_id == intent_id]
+    position_ids = {row.position_identifier for row in linked}
+    if not position_ids or any(value <= 0 for value in position_ids):
+        return False
+    scopes = {(row.symbol, row.magic) for row in linked}
+    if len(scopes) != 1:
+        return False
+    symbol, magic = next(iter(scopes))
+    if (symbol, magic) in active_orders:
+        return False
+    for position_id in position_ids:
+        if position_id in live_position_ids:
+            return False
+        rows = [row for row in broker_history
+                if row.position_identifier == position_id]
+        if not rows:
+            return False
+        opened = 0.0
+        closed = 0.0
+        for row in rows:
+            # Exit Deals may be manual/external (Magic=0); position identity
+            # and broker history are authoritative for this close reconciliation.
+            if row.symbol != symbol:
+                return False
+            if (not isinstance(row.volume, (int, float)) or
+                    not math.isfinite(row.volume) or row.volume <= 0):
+                return False
+            if row.entry == "IN":
+                opened += row.volume
+            elif row.entry in {"OUT", "OUT_BY"}:
+                closed += row.volume
+            elif row.entry == "INOUT":
+                return False
+        if opened <= 0 or closed <= 0 or abs(opened - closed) > tolerance:
+            return False
+    return True

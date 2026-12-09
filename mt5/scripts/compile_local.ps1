@@ -32,6 +32,11 @@ try {
         # Compile a staging copy. Never delete or overwrite an EX5 beside the
         # repository source, and give every build uniquely named output files.
         Copy-Item -LiteralPath $source -Destination $stagedSource
+        if ($baseName -eq "MGX_Risk_Manager") {
+            $lifecycleInclude = Join-Path $PSScriptRoot "..\\Include\\MGX_Order_Lifecycle.mqh"
+            $resolvedInclude = (Resolve-Path -LiteralPath $lifecycleInclude).Path
+            Copy-Item -LiteralPath $resolvedInclude -Destination (Join-Path $stagingDir "MGX_Order_Lifecycle.mqh")
+        }
         $arguments = @('/compile:"' + $stagedSource + '"', '/log:"' + $logPath + '"')
         $process = Start-Process -FilePath $editor -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
 
@@ -46,6 +51,58 @@ try {
         if ($logText -notmatch $zeroErrorSummary) {
             throw "Compile log does not contain an exact zero-error summary for $baseName. Review: $logPath"
         }
+        $warningMatch = [regex]::Match(
+            $logText,
+            '(?im)^\s*(?:Result:\s*)?0\s+errors?\s*,\s*(\d+)\s+warnings?'
+        )
+        $warningCount = $warningMatch.Groups[1].Value
+        $editorVersion = (Get-Item -LiteralPath $editor).VersionInfo
+        $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+
+        if (-not (Test-Path -LiteralPath $compiledPath)) {
+            throw "MetaEditor did not create the expected EX5 for $baseName."
+        }
+
+        # Destination names include a unique UTC build ID; no prior artifact is
+        # replaced. Copy is therefore safe without a force/overwrite option.
+        Copy-Item -LiteralPath $compiledPath -Destination $destination
+        $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
+        @(
+            "source=$source"
+            "staged_source=$stagedSource"
+            "metaeditor=$editor"
+            "metaeditor_file_version=$($editorVersion.FileVersion)"
+            "metaeditor_product_version=$($editorVersion.ProductVersion)"
+            "build_id=$buildId"
+            "source_sha256=$sourceHash"
+            "process_exit_code=$($process.ExitCode)"
+            "compile_errors=0"
+            "compile_warnings=$warningCount"
+            "compiled_at_utc=$([DateTime]::UtcNow.ToString('o'))"
+            "ex5_sha256=$hash"
+            "compile_log=$logPath"
+        ) | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+
+        Write-Host "EX5 compile output: $destination"
+        Write-Host "SHA256: $hash"
+        Write-Host "Manifest: $manifestPath"
+        Write-Host "Review compiler warnings in: $logPath"
+    }
+}
+finally {
+    # Only the uniquely named temporary staging directory is removed.
+    if (Test-Path -LiteralPath $stagingDir) {
+        Remove-Item -LiteralPath $stagingDir -Recurse -Force
+    }
+}
+
+        )
+        if (-not $zeroErrorSummary.Success) {
+            throw "Compile log does not contain an exact zero-error summary for $baseName. Review: $logPath"
+        }
+        $warningCount = $zeroErrorSummary.Groups[1].Value
+        $editorVersion = (Get-Item -LiteralPath $editor).VersionInfo
+        $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
         if (-not (Test-Path -LiteralPath $compiledPath)) {
             throw "MetaEditor did not create the expected EX5 for $baseName."
         }

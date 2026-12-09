@@ -326,6 +326,29 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         ):
             self.assertIn(token, EA)
 
+    def test_done_retcode_waits_for_durable_deal_evidence_before_filled_state(self):
+        order_start = EA.index("bool PlaceEntryUnderLock(bool isBuy,double atr)")
+        order_end = EA.index("bool PlaceEntry(bool isBuy,double atr)", order_start)
+        order = EA[order_start:order_end]
+        done_start = order.index("if(ok && retcode==TRADE_RETCODE_DONE)")
+        done_end = order.index("else if(ok && (retcode==TRADE_RETCODE_DONE_PARTIAL", done_start)
+        done_branch = order[done_start:done_end]
+        self.assertIn('mgxOrderLifecycle.Transition(lifecycleIntentId,"ACCEPTED_WORKING"', done_branch)
+        self.assertNotIn('mgxOrderLifecycle.Transition(lifecycleIntentId,"FILLED"', done_branch)
+        event_start = EA.index("void OnTradeTransaction(")
+        event_end = EA.index("void OnChartEvent(", event_start)
+        event = EA[event_start:event_end]
+        self.assertIn("mgxOrderLifecycle.RecordFillProgress(lifecycleIntentId,cumulativeFill", event)
+
+    def test_late_deal_after_cancel_confirmation_preserves_fill_progress_and_lock(self):
+        journal = Path("mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8")
+        self.assertIn('if(from=="CANCEL_PENDING")', journal)
+        self.assertIn('to=="PARTIALLY_FILLED" || to=="FILLED"', journal)
+        self.assertIn('if(from=="CANCELLED_PARTIAL")', journal)
+        self.assertIn('to=="CANCELLED_PARTIAL" || to=="FILLED"', journal)
+        self.assertIn('m_items[index].state=="CANCELLED_PARTIAL"', journal)
+        self.assertIn('!IsAllowed(m_items[index].state,event)', journal)
+
     def test_partial_fill_acceptance_and_per_position_risk_mapping(self):
         order_start = EA.index("bool PlaceEntryUnderLock(bool isBuy,double atr)")
         order_end = EA.index("bool PlaceEntry(bool isBuy,double atr)", order_start)
@@ -344,8 +367,11 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("if(!GlobalVariableCheck(riskKey))", event)
         self.assertIn("GlobalVariableSet(riskKey,initialRisk)", event)
         self.assertIn("GlobalVariableSet(riskKey,-1.0)", event)
-        self.assertNotIn("DEAL_ENTRY_OUT", event)
-        self.assertNotIn("DEAL_ENTRY_OUT_BY", event)
+        self.assertIn("isExitDeal", event)
+        risk_section_start = event.index("// Only an opening/in-out deal may establish a missing initial-risk baseline.")
+        risk_event = event[risk_section_start:]
+        self.assertNotIn("DEAL_ENTRY_OUT", risk_event)
+        self.assertNotIn("DEAL_ENTRY_OUT_BY", risk_event)
 
     def test_cross_chart_entry_mutex_is_fail_closed_and_compare_and_swap_owned(self):
         start = EA.index("bool PlaceEntry(bool isBuy,double atr)")
@@ -836,8 +862,12 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("trans.position>0 && PositionSelectByTicket(trans.position)", handler)
         self.assertIn("GlobalVariableCheck(riskKey)", handler)
         self.assertIn("GlobalVariableSet(riskKey,initialRisk)", handler)
-        self.assertNotIn("DEAL_ENTRY_OUT", handler)
-        self.assertNotIn("DEAL_ENTRY_OUT_BY", handler)
+        risk_section_start = handler.index("// Only an opening/in-out deal may establish a missing initial-risk baseline.")
+        risk_handler = handler[risk_section_start:]
+        self.assertNotIn("DEAL_ENTRY_OUT", risk_handler)
+        self.assertNotIn("DEAL_ENTRY_OUT_BY", risk_handler)
+        self.assertIn("FindIntentByPositionIdentifier", handler)
+        self.assertIn("DEAL_CORRELATED_BY_POSITION", handler)
 
     def test_missing_initial_risk_is_persisted_as_fail_closed_sentinel(self):
         start = EA.index("void OnTradeTransaction(")
@@ -929,13 +959,43 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
 
     def test_demo_gate_tracker_records_exact_ci_evidence_and_unrun_terminal_gates(self):
         tracker = Path("mt5/docs/DEMO_FIRST_COMPLETION_TRACKER.md").read_text(encoding="utf-8")
-        self.assertIn("242bc19515758cb0bc933e9d84cc02497174f056", tracker)
-        self.assertIn("48202518309", tracker)
-        self.assertIn("48202518361", tracker)
+        self.assertIn("328689e34e9f08a0a7cd5634d835623264a082a0", tracker)
+        self.assertIn("48208540029", tracker)
+        self.assertIn("48208540165", tracker)
         self.assertIn("NOT RUN — Windows terminal required", tracker)
         self.assertIn("NOT DEMO-VALIDATED", tracker)
-        self.assertIn("not yet a full durable order lifecycle state machine", tracker)
+        self.assertIn("MQL5 now has a local append-only intent/outcome journal", tracker)
         self.assertIn("unkeyed checksum", tracker)
+
+    def test_mql5_order_lifecycle_journal_is_wired_before_submission_and_fails_closed(self):
+        journal = Path("mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8")
+        self.assertIn('#include "MGX_Order_Lifecycle.mqh"', EA)
+        self.assertIn('mgxOrderLifecycle.Open(', EA)
+        self.assertIn('mgxOrderLifecycle.RecordIntent(', EA)
+        self.assertLess(EA.index('mgxOrderLifecycle.RecordIntent('), EA.index('trade.Buy('))
+        self.assertLess(EA.index('mgxOrderLifecycle.RecordIntent('), EA.index('trade.Sell('))
+        self.assertIn('mgxOrderLifecycle.Transition(lifecycleIntentId,"SUBMISSION_UNKNOWN"', EA)
+        self.assertIn('mgxOrderLifecycle.RecordReconciliationEvidence(', EA)
+        self.assertIn('FileFlush(handle)', journal)
+        self.assertIn('FileSeek(handle,0,SEEK_SET)', journal)
+        self.assertIn('accountValue==m_account', journal)
+        self.assertIn('serverValue==m_server', journal)
+        self.assertIn('previousHash==m_head_hash', journal)
+        self.assertIn('calculatedHash==savedHash', journal)
+        self.assertIn('m_locked=true', journal)
+        self.assertIn('GetMicrosecondCount()', journal)
+        self.assertIn('#define MGX_EXECUTION_BUILD_ENABLED false', EA)
+        self.assertIn('InpStartEnabled=false', EA)
+        self.assertIn('InpAllowNewEntries=false', EA)
+
+    def test_interrupted_intent_recovery_uses_saved_correlation_and_keeps_lock(self):
+        journal = Path("mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8")
+        self.assertIn("UnresolvedCorrelation(void)", journal)
+        self.assertIn('to=="RECONCILIATION_MATCHED"', journal)
+        self.assertIn("mgxOrderLifecycle.Locked()", EA)
+        self.assertIn("StringSubstr(recoveredCorrelation,3)", EA)
+        self.assertIn('GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())', EA)
+        self.assertIn("Never clear the latch automatically", EA)
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,6 +18,8 @@ class ReleaseArtifactScopeTests(unittest.TestCase):
     def test_ci_verification_bundle_includes_both_risk_state_scripts_and_contracts(self):
         self.assertIn("MGX_Initialize_Risk_State.mq5", CI_WORKFLOW)
         self.assertIn("MGX_Reset_Drawdown_Lock.mq5", CI_WORKFLOW)
+        self.assertIn("MGX_Order_Lifecycle.mqh dist/package/mt5/Experts/", CI_WORKFLOW)
+        self.assertIn("MGX_Order_Lifecycle.mqh dist/package/mt5/Experts/", WORKFLOW)
         self.assertIn("test_risk_state_reset_script.py", CI_WORKFLOW)
         self.assertIn("test_risk_state_threat_model_contract.py", CI_WORKFLOW)
         self.assertIn("test_release_artifact_scope.py", CI_WORKFLOW)

@@ -11,6 +11,7 @@
 #define MGX_EXECUTION_BUILD_ENABLED false
 
 #include <Trade/Trade.mqh>
+#include "MGX_Order_Lifecycle.mqh"
 
 enum ENUM_MGX_LOT_MODE
   {
@@ -82,6 +83,7 @@ input double             InpTrailingStartR=1.5;
 input double             InpTrailingATRMultiplier=1.5;
 
 CTrade trade;
+CMGXOrderLifecycle mgxOrderLifecycle;
 int fastHandle=INVALID_HANDLE;
 int slowHandle=INVALID_HANDLE;
 int rsiHandle=INVALID_HANDLE;
@@ -1410,6 +1412,13 @@ bool ReconcileUnknownOrderEvidence()
       return(false);
      }
    string token=BuildOrderIntentComment((datetime)intentBarValue);
+   string lifecycleIntentId=mgxOrderLifecycle.FindByCorrelation(token);
+   if(lifecycleIntentId=="")
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_JOURNAL_INTENT_MISSING","Unknown outcome latch has no matching durable lifecycle intent; manual review required");
+      return(false);
+     }
    int activeOrderMatches=0;
    int positionMatches=0;
    int historyOrderMatches=0;
@@ -1441,6 +1450,7 @@ bool ReconcileUnknownOrderEvidence()
    datetime toTime=TimeCurrent()+60;
    if(!HistorySelect(fromTime,toTime))
      {
+      mgxOrderLifecycle.RecordReconciliationEvidence(lifecycleIntentId,false,false);
       stateHealthy=false;
       AuditEvent("ORDER_RECONCILIATION_HISTORY_UNAVAILABLE",
                  "Broker history query failed; unknown-outcome latch retained");
@@ -1470,6 +1480,12 @@ bool ReconcileUnknownOrderEvidence()
      }
 
    int totalMatches=activeOrderMatches+positionMatches+historyOrderMatches+dealMatches;
+   if(!mgxOrderLifecycle.RecordReconciliationEvidence(lifecycleIntentId,true,totalMatches>0))
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_JOURNAL_RECONCILIATION_WRITE_FAILED","Could not append reconciliation evidence; latch retained");
+      return(false);
+     }
    if(totalMatches>0)
       AuditEvent("ORDER_RECONCILIATION_EVIDENCE",StringFormat(
                  "token=%s active_orders=%d positions=%d history_orders=%d deals=%d; latch retained for operator review",
@@ -1617,6 +1633,19 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
       return(false);
      }
 
+   string lifecycleIntentId=mgxOrderLifecycle.CreateIntentId(lastBarTime);
+   if(GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)lastBarTime)==0)
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_JOURNAL_CORRELATION_WRITE_FAILED","Could not persist recovery correlation; broker submission refused");
+      return(false);
+     }
+   if(!mgxOrderLifecycle.RecordIntent(lifecycleIntentId,intentComment,lastBarTime,lots,sl,tp))
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_JOURNAL_WRITE_FAILED","Could not durably record unique order intent; broker submission refused");
+      return(false);
+     }
    bool ok=false;
    if(isBuy)
       ok=trade.Buy(lots,_Symbol,0.0,sl,tp,intentComment);
@@ -1626,11 +1655,24 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
    uint retcode=trade.ResultRetcode();
    if(ok && retcode==TRADE_RETCODE_DONE)
      {
+      // DONE is the broker's synchronous request result, not a substitute for
+      // the durable DEAL_ADD evidence callback. Keep the intent unresolved until
+      // the Deal ledger is appended and cumulative fill volume is reconciled.
+      if(!mgxOrderLifecycle.Transition(lifecycleIntentId,"ACCEPTED_WORKING",
+                                       trade.ResultOrder(),trade.ResultDeal(),retcode))
+        {
+         stateHealthy=false;
+         AuditEvent("ORDER_JOURNAL_TRANSITION_FAILED",
+                    "Broker reports DONE but awaiting durable Deal evidence could not be persisted");
+        }
       StoreInitialRiskForDeal(trade.ResultDeal());
      }
    else if(ok && (retcode==TRADE_RETCODE_DONE_PARTIAL ||
                   retcode==TRADE_RETCODE_PLACED))
      {
+      string lifecycleState=(retcode==TRADE_RETCODE_DONE_PARTIAL ? "PARTIALLY_FILLED" : "ACCEPTED_WORKING");
+      if(!mgxOrderLifecycle.Transition(lifecycleIntentId,lifecycleState,trade.ResultOrder(),trade.ResultDeal(),retcode))
+         stateHealthy=false;
       // A partial fill or placed order can leave residual broker-side exposure.
       // Keep a durable account/Magic lock until an operator reconciles history.
       bool latchStored=GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())!=0;
@@ -1646,6 +1688,11 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
      }
    else if(!ok && IsDefinitiveOrderRejection(retcode))
      {
+      if(!mgxOrderLifecycle.Transition(lifecycleIntentId,"REJECTED_FINAL",trade.ResultOrder(),trade.ResultDeal(),retcode))
+        {
+         stateHealthy=false;
+         AuditEvent("ORDER_JOURNAL_TRANSITION_FAILED","Definitive rejection could not be persisted");
+        }
       AuditEvent("ORDER_REJECTED",StringFormat("retcode=%u %s",
                  retcode,trade.ResultRetcodeDescription()));
       PrintFormat("MGX: broker explicitly rejected order. retcode=%u %s",
@@ -1654,6 +1701,8 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
      }
    else
      {
+      if(!mgxOrderLifecycle.Transition(lifecycleIntentId,"SUBMISSION_UNKNOWN",trade.ResultOrder(),trade.ResultDeal(),retcode))
+         stateHealthy=false;
       bool latchStored=GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())!=0;
       bool intentStored=GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)lastBarTime)!=0;
       if(!latchStored || !intentStored)
@@ -1973,9 +2022,34 @@ int OnInit()
    trade.SetExpertMagicNumber(InpMagicNumber);
    trade.SetDeviationInPoints(InpDeviationPoints);
    trade.SetTypeFillingBySymbol(_Symbol);
+   string lifecycleAccount=StringFormat("%I64d",(long)AccountInfoInteger(ACCOUNT_LOGIN));
+   if(!mgxOrderLifecycle.Open(lifecycleAccount,AccountInfoString(ACCOUNT_SERVER),
+                              _Symbol,InpSignalTimeframe,InpMagicNumber))
+     {
+      stateHealthy=false;
+      Print("MGX: durable order lifecycle journal unavailable or corrupt; initialization refused.");
+      return(INIT_FAILED);
+     }
+   if(mgxOrderLifecycle.Locked())
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_JOURNAL_UNRESOLVED_RECOVERED","Unresolved durable order lifecycle record found; entries blocked");
+     }
    runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries;
    LoadRiskState();
    string unknownOrderKey=UnknownOrderOutcomeKey();
+   if(mgxOrderLifecycle.Locked() && !GlobalVariableCheck(unknownOrderKey))
+     {
+      string recoveredCorrelation=mgxOrderLifecycle.UnresolvedCorrelation();
+      datetime recoveredBar=(datetime)StringToInteger(StringSubstr(recoveredCorrelation,3));
+      if(StringFind(recoveredCorrelation,"MGX")!=0 || recoveredBar<=0 ||
+         GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)recoveredBar)==0 ||
+         GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())==0)
+        {
+         stateHealthy=false;
+         AuditEvent("ORDER_JOURNAL_RECOVERY_LOCK_FAILED","Unresolved journal record could not be correlated; manual review required");
+        }
+     }
    if(GlobalVariableCheck(unknownOrderKey))
      {
       double unknownOrderTime=GlobalVariableGet(unknownOrderKey);
@@ -2048,10 +2122,539 @@ void OnTick()
       PlaceEntry(false,atr);
   }
 //+------------------------------------------------------------------+
+//| Persist idempotent raw deal evidence before risk-state handling. |
+//| This is an evidence ledger, not proof that a position is closed. |
+//+------------------------------------------------------------------+
+bool PersistDealEvidence(const ulong dealTicket,const ulong orderTicket,
+                         const ulong positionIdentifier,const long entryType,
+                         const double volume,const string symbol,
+                         const string dealComment,const string intentId)
+  {
+   if(dealTicket==0 || orderTicket==0 || positionIdentifier==0 ||
+      !MathIsValidNumber(volume) || volume<=0.0 || symbol=="")
+      return(false);
+   string safeSymbol=symbol;
+   StringReplace(safeSymbol,"/","_");
+   StringReplace(safeSymbol,"\\","_");
+   string fileName=StringFormat("MGX_DEAL_EVIDENCE_%I64d_%I64u_%s.csv",
+      (long)AccountInfoInteger(ACCOUNT_LOGIN),InpMagicNumber,safeSymbol);
+   int handle=FileOpen(fileName,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI,',');
+   if(handle==INVALID_HANDLE)
+      return(false);
+
+   int sequence=0;
+   string previousHash="GENESIS";
+   if(FileSize(handle)>0)
+     {
+      FileSeek(handle,0,SEEK_SET);
+      while(!FileIsEnding(handle))
+        {
+         string savedSequence=FileReadString(handle);
+         if(savedSequence=="")
+            break;
+         string savedDeal=FileReadString(handle);
+         string savedOrder=FileReadString(handle);
+         string savedPosition=FileReadString(handle);
+         string savedEntry=FileReadString(handle);
+         string savedVolume=FileReadString(handle);
+         string savedSymbol=FileReadString(handle);
+         string savedMagic=FileReadString(handle);
+         string savedComment=FileReadString(handle);
+         string savedIntent=FileReadString(handle);
+         string savedTime=FileReadString(handle);
+         string savedPreviousHash=FileReadString(handle);
+         string savedHash=FileReadString(handle);
+         int expectedSequence=sequence+1;
+         string payload=savedSequence+"|"+savedDeal+"|"+savedOrder+"|"+
+            savedPosition+"|"+savedEntry+"|"+savedVolume+"|"+savedSymbol+"|"+
+            savedMagic+"|"+savedComment+"|"+savedIntent+"|"+savedTime+"|"+
+            savedPreviousHash;
+         string calculatedHash=RiskStateChecksum(payload);
+         if((int)StringToInteger(savedSequence)!=expectedSequence ||
+            savedDeal=="" || savedOrder=="" || savedPosition=="" ||
+            savedEntry=="" || savedVolume=="" || savedSymbol=="" ||
+            savedMagic=="" || savedPreviousHash!=previousHash ||
+            calculatedHash=="" || calculatedHash!=savedHash)
+           {
+            FileClose(handle);
+            return(false); // Broken sequence, chain or partial/corrupt record.
+           }
+         sequence=expectedSequence;
+         previousHash=savedHash;
+         if((ulong)StringToInteger(savedDeal)==dealTicket)
+           {
+            bool identical=(ulong)StringToInteger(savedOrder)==orderTicket &&
+               (ulong)StringToInteger(savedPosition)==positionIdentifier &&
+               (long)StringToInteger(savedEntry)==entryType &&
+               MathAbs(StringToDouble(savedVolume)-volume)<=0.00000001 &&
+               savedSymbol==symbol &&
+               (ulong)StringToInteger(savedMagic)==InpMagicNumber &&
+               savedComment==dealComment && savedIntent==intentId;
+            FileClose(handle);
+            return(identical); // Exact replay is idempotent; conflicting replay is not.
+           }
+        }
+     }
+
+   int nextSequence=sequence+1;
+   string sequenceText=(string)nextSequence;
+   string dealText=(string)dealTicket;
+   string orderText=(string)orderTicket;
+   string positionText=(string)positionIdentifier;
+   string entryText=(string)entryType;
+   string volumeText=DoubleToString(volume,8);
+   string magicText=(string)InpMagicNumber;
+   string timeText=(string)TimeCurrent();
+   string payload=sequenceText+"|"+dealText+"|"+orderText+"|"+
+      positionText+"|"+entryText+"|"+volumeText+"|"+symbol+"|"+
+      magicText+"|"+dealComment+"|"+intentId+"|"+timeText+"|"+previousHash;
+   string recordHash=RiskStateChecksum(payload);
+   if(recordHash=="")
+     {
+      FileClose(handle);
+      return(false);
+     }
+   FileSeek(handle,0,SEEK_END);
+   ResetLastError();
+   uint written=FileWrite(handle,sequenceText,dealText,orderText,positionText,
+      entryText,volumeText,symbol,magicText,dealComment,intentId,timeText,
+      previousHash,recordHash);
+   FileFlush(handle);
+   int error=GetLastError();
+   FileClose(handle);
+   return(written>0 && error==0);
+  }
+//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
+//| Resolve manual/external close Deals through a unique position ID. |
+//| Ambiguous, unmapped, or corrupt evidence never releases the lock. |
+//+------------------------------------------------------------------+
+string FindIntentByPositionIdentifier(const ulong positionIdentifier,
+                                      bool &ambiguous)
+  {
+   ambiguous=false;
+   if(positionIdentifier==0)
+     {
+      ambiguous=true;
+      return("");
+     }
+   string safeSymbol=_Symbol;
+   StringReplace(safeSymbol,"/","_");
+   StringReplace(safeSymbol,"\\\\","_");
+   string fileName=StringFormat("MGX_DEAL_EVIDENCE_%I64d_%I64u_%s.csv",
+      (long)AccountInfoInteger(ACCOUNT_LOGIN),InpMagicNumber,safeSymbol);
+   int handle=FileOpen(fileName,FILE_READ|FILE_CSV|FILE_ANSI,',');
+   if(handle==INVALID_HANDLE)
+     {
+      ambiguous=true;
+      return("");
+     }
+   int sequence=0;
+   string previousHash="GENESIS";
+   string candidate="";
+   bool valid=true;
+   while(!FileIsEnding(handle))
+     {
+      string savedSequence=FileReadString(handle);
+      if(savedSequence=="")
+         break;
+      string savedDeal=FileReadString(handle);
+      string savedOrder=FileReadString(handle);
+      string savedPosition=FileReadString(handle);
+      string savedEntry=FileReadString(handle);
+      string savedVolume=FileReadString(handle);
+      string savedSymbol=FileReadString(handle);
+      string savedMagic=FileReadString(handle);
+      string savedComment=FileReadString(handle);
+      string savedIntent=FileReadString(handle);
+      string savedTime=FileReadString(handle);
+      string savedPreviousHash=FileReadString(handle);
+      string savedHash=FileReadString(handle);
+      int expected=sequence+1;
+      string payload=savedSequence+"|"+savedDeal+"|"+savedOrder+"|"+
+         savedPosition+"|"+savedEntry+"|"+savedVolume+"|"+savedSymbol+"|"+
+         savedMagic+"|"+savedComment+"|"+savedIntent+"|"+savedTime+"|"+
+         savedPreviousHash;
+      string calculatedHash=RiskStateChecksum(payload);
+      if(savedSequence!=(string)expected || savedDeal=="" || savedOrder=="" ||
+         savedPosition=="" || savedEntry=="" || savedVolume=="" ||
+         savedSymbol!=_Symbol || savedMagic!=(string)InpMagicNumber ||
+         savedTime=="" || savedPreviousHash!=previousHash ||
+         calculatedHash=="" || calculatedHash!=savedHash)
+        {
+         valid=false;
+         break;
+        }
+      if((ulong)StringToInteger(savedPosition)==positionIdentifier)
+        {
+         if(savedIntent=="")
+           {
+            ambiguous=true;
+            valid=false;
+            break;
+           }
+         if(candidate!="" && candidate!=savedIntent)
+           {
+            ambiguous=true;
+            valid=false;
+            break;
+           }
+         candidate=savedIntent;
+        }
+      sequence=expected;
+      previousHash=savedHash;
+     }
+   FileClose(handle);
+   if(!valid || candidate=="")
+     {
+      if(!valid)
+         ambiguous=true;
+      return("");
+     }
+   return(candidate);
+  }
+//+------------------------------------------------------------------+
+
+//+------------------------------------------------------------------+
+//| Rebuild cumulative opening fill volume from the validated ledger.|
+//| INOUT is deliberately ambiguous (netting reversal) and fails closed.|
+//+------------------------------------------------------------------+
+bool ReadCumulativeIntentFill(const string intentId,double &cumulative)
+  {
+   cumulative=0.0;
+   if(intentId=="")
+      return(false);
+   string safeSymbol=_Symbol;
+   StringReplace(safeSymbol,"/","_");
+   StringReplace(safeSymbol,"\\","_");
+   string fileName=StringFormat("MGX_DEAL_EVIDENCE_%I64d_%I64u_%s.csv",
+      (long)AccountInfoInteger(ACCOUNT_LOGIN),InpMagicNumber,safeSymbol);
+   int handle=FileOpen(fileName,FILE_READ|FILE_CSV|FILE_ANSI,',');
+   if(handle==INVALID_HANDLE)
+      return(false);
+   int sequence=0;
+   string previousHash="GENESIS";
+   bool found=false;
+   while(!FileIsEnding(handle))
+     {
+      string savedSequence=FileReadString(handle);
+      if(savedSequence=="")
+         break;
+      string savedDeal=FileReadString(handle);
+      string savedOrder=FileReadString(handle);
+      string savedPosition=FileReadString(handle);
+      string savedEntry=FileReadString(handle);
+      string savedVolume=FileReadString(handle);
+      string savedSymbol=FileReadString(handle);
+      string savedMagic=FileReadString(handle);
+      string savedComment=FileReadString(handle);
+      string savedIntent=FileReadString(handle);
+      string savedTime=FileReadString(handle);
+      string savedPreviousHash=FileReadString(handle);
+      string savedHash=FileReadString(handle);
+      int expected=sequence+1;
+      string payload=savedSequence+"|"+savedDeal+"|"+savedOrder+"|"+
+         savedPosition+"|"+savedEntry+"|"+savedVolume+"|"+savedSymbol+"|"+
+         savedMagic+"|"+savedComment+"|"+savedIntent+"|"+savedTime+"|"+
+         savedPreviousHash;
+      string calculatedHash=RiskStateChecksum(payload);
+      double dealVolume=StringToDouble(savedVolume);
+      long entry=(long)StringToInteger(savedEntry);
+      if((int)StringToInteger(savedSequence)!=expected || savedDeal=="" ||
+         savedOrder=="" || savedPosition=="" || savedEntry=="" ||
+         !MathIsValidNumber(dealVolume) || dealVolume<=0.0 ||
+         savedSymbol!=_Symbol || savedMagic!=(string)InpMagicNumber ||
+         savedPreviousHash!=previousHash || calculatedHash=="" ||
+         calculatedHash!=savedHash)
+        {
+         FileClose(handle);
+         return(false);
+        }
+      if(savedIntent==intentId)
+        {
+         if(entry==(long)DEAL_ENTRY_IN)
+           {
+            cumulative+=dealVolume;
+            found=true;
+           }
+         else if(entry==(long)DEAL_ENTRY_INOUT)
+           {
+            FileClose(handle);
+            return(false); // A reversal cannot be treated as a plain opening fill.
+           }
+        }
+      sequence=expected;
+      previousHash=savedHash;
+     }
+   FileClose(handle);
+   return(found && MathIsValidNumber(cumulative) && cumulative>0.0);
+  }
+//+------------------------------------------------------------------+
+
+//+------------------------------------------------------------------+
+//| Prove a hedging position is fully closed before releasing intent. |
+//| This build rejects netting accounts in OnInit.                    |
+//+------------------------------------------------------------------+
+bool ProveIntentPositionsClosed(const string intentId)
+  {
+   if(intentId=="")
+      return(false);
+   string safeSymbol=_Symbol;
+   StringReplace(safeSymbol,"/","_");
+   StringReplace(safeSymbol,"\\","_");
+   string fileName=StringFormat("MGX_DEAL_EVIDENCE_%I64d_%I64u_%s.csv",
+      (long)AccountInfoInteger(ACCOUNT_LOGIN),InpMagicNumber,safeSymbol);
+   int handle=FileOpen(fileName,FILE_READ|FILE_CSV|FILE_ANSI,',');
+   if(handle==INVALID_HANDLE)
+      return(false);
+   ulong positionIds[];
+   int sequence=0;
+   string previousHash="GENESIS";
+   bool ledgerValid=true;
+   while(!FileIsEnding(handle))
+     {
+      string savedSequence=FileReadString(handle);
+      if(savedSequence=="")
+         break;
+      string savedDeal=FileReadString(handle);
+      string savedOrder=FileReadString(handle);
+      string savedPosition=FileReadString(handle);
+      string savedEntry=FileReadString(handle);
+      string savedVolume=FileReadString(handle);
+      string savedSymbol=FileReadString(handle);
+      string savedMagic=FileReadString(handle);
+      string savedComment=FileReadString(handle);
+      string savedIntent=FileReadString(handle);
+      string savedTime=FileReadString(handle);
+      string savedPreviousHash=FileReadString(handle);
+      string savedHash=FileReadString(handle);
+      int expected=sequence+1;
+      string payload=savedSequence+"|"+savedDeal+"|"+savedOrder+"|"+
+         savedPosition+"|"+savedEntry+"|"+savedVolume+"|"+savedSymbol+"|"+
+         savedMagic+"|"+savedComment+"|"+savedIntent+"|"+savedTime+"|"+
+         savedPreviousHash;
+      string calculatedHash=RiskStateChecksum(payload);
+      ulong positionId=(ulong)StringToInteger(savedPosition);
+      if((int)StringToInteger(savedSequence)!=expected || savedDeal=="" ||
+         savedOrder=="" || positionId==0 || savedEntry=="" ||
+         !MathIsValidNumber(StringToDouble(savedVolume)) ||
+         StringToDouble(savedVolume)<=0.0 || savedSymbol!=_Symbol ||
+         savedMagic!=(string)InpMagicNumber ||
+         savedPreviousHash!=previousHash || calculatedHash=="" ||
+         calculatedHash!=savedHash)
+        {
+         ledgerValid=false;
+         break;
+        }
+      if(savedIntent==intentId)
+        {
+         bool exists=false;
+         for(int p=0;p<ArraySize(positionIds);p++)
+            if(positionIds[p]==positionId)
+               exists=true;
+         if(!exists)
+           {
+            int n=ArraySize(positionIds);
+            if(ArrayResize(positionIds,n+1)!=n+1)
+              {
+               ledgerValid=false;
+               break;
+              }
+            positionIds[n]=positionId;
+           }
+        }
+      sequence=expected;
+      previousHash=savedHash;
+     }
+   FileClose(handle);
+   if(!ledgerValid || ArraySize(positionIds)==0)
+      return(false);
+
+   // A pending order on this EA's symbol/Magic could refill a closed
+   // partial position. Conservatively block closure while any exists.
+   for(int o=OrdersTotal()-1;o>=0;o--)
+     {
+      ulong orderTicket=OrderGetTicket(o);
+      if(orderTicket==0)
+         return(false);
+      if(OrderGetString(ORDER_SYMBOL)==_Symbol &&
+         (ulong)OrderGetInteger(ORDER_MAGIC)==InpMagicNumber)
+         return(false);
+     }
+
+   double volumeStep=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP);
+   if(!MathIsValidNumber(volumeStep) || volumeStep<=0.0)
+      return(false);
+   double tolerance=MathMax(0.00000001,volumeStep*0.25);
+   for(int p=0;p<ArraySize(positionIds);p++)
+     {
+      ulong positionId=positionIds[p];
+      for(int i=PositionsTotal()-1;i>=0;i--)
+        {
+         ulong ticket=PositionGetTicket(i);
+         if(ticket==0 || !PositionSelectByTicket(ticket))
+            return(false);
+         if((ulong)PositionGetInteger(POSITION_IDENTIFIER)==positionId)
+            return(false);
+        }
+      if(!HistorySelectByPosition(positionId))
+         return(false);
+      double opened=0.0;
+      double closed=0.0;
+      int deals=HistoryDealsTotal();
+      if(deals<=0)
+         return(false);
+      for(int d=0;d<deals;d++)
+        {
+         ulong deal=HistoryDealGetTicket(d);
+         if(deal==0)
+            return(false);
+         long entry=HistoryDealGetInteger(deal,DEAL_ENTRY);
+         double dealVolume=HistoryDealGetDouble(deal,DEAL_VOLUME);
+         if(!MathIsValidNumber(dealVolume) || dealVolume<=0.0)
+            return(false);
+         if(entry==(long)DEAL_ENTRY_IN)
+            opened+=dealVolume;
+         else if(entry==(long)DEAL_ENTRY_OUT ||
+                 entry==(long)DEAL_ENTRY_OUT_BY)
+            closed+=dealVolume;
+         else if(entry==(long)DEAL_ENTRY_INOUT)
+            return(false); // Netting reversal is never accepted in this build.
+        }
+      if(!MathIsValidNumber(opened) || !MathIsValidNumber(closed) ||
+         opened<=0.0 || closed<=0.0 || MathAbs(opened-closed)>tolerance)
+         return(false);
+     }
+   return(true);
+  }
+//+------------------------------------------------------------------+
+
+//+------------------------------------------------------------------+
+//| Cancel only a broker-confirmed residual of a partial market fill. |
+//| This path is unreachable while the compile-time execution lock is false. |
+//+------------------------------------------------------------------+
+void RequestPartialFillResidualCancel(const string intentId,
+                                      const ulong orderTicket,
+                                      const ulong lastDealTicket)
+  {
+   if(!runtimeEnabled || intentId=="" || orderTicket==0 ||
+      mgxOrderLifecycle.FindByOrderTicket(orderTicket)!=intentId)
+      return;
+   if(!OrderSelect(orderTicket))
+     {
+      // The order may already have left the active pool. Only broker history
+      // can confirm cancellation; otherwise retain the unresolved state.
+      if(HistoryOrderSelect(orderTicket) &&
+         HistoryOrderGetInteger(orderTicket,ORDER_STATE)==ORDER_STATE_CANCELED)
+         mgxOrderLifecycle.Transition(intentId,"CANCELLED_PARTIAL",
+                                      orderTicket,lastDealTicket,0);
+      return;
+     }
+   if(OrderGetString(ORDER_SYMBOL)!=_Symbol ||
+      (ulong)OrderGetInteger(ORDER_MAGIC)!=InpMagicNumber)
+     {
+      stateHealthy=false;
+      AuditEvent("RESIDUAL_ORDER_SCOPE_CONFLICT",
+                 StringFormat("intent=%s order=%I64u; symbol/Magic mismatch; cancellation refused",
+                              intentId,orderTicket));
+      return;
+     }
+   ENUM_ORDER_STATE orderState=(ENUM_ORDER_STATE)OrderGetInteger(ORDER_STATE);
+   if(orderState!=ORDER_STATE_PARTIAL && orderState!=ORDER_STATE_PLACED)
+      return;
+   if(!mgxOrderLifecycle.Transition(intentId,"CANCEL_PENDING",
+                                    orderTicket,lastDealTicket,0))
+     {
+      stateHealthy=false;
+      AuditEvent("RESIDUAL_CANCEL_JOURNAL_FAILED",
+                 StringFormat("intent=%s order=%I64u; durable CANCEL_PENDING failed; broker cancel not sent",
+                              intentId,orderTicket));
+      return;
+     }
+   bool cancelSent=trade.OrderDelete(orderTicket);
+   uint retcode=trade.ResultRetcode();
+   if(!cancelSent || retcode!=TRADE_RETCODE_DONE)
+     {
+      stateHealthy=false;
+      AuditEvent("RESIDUAL_CANCEL_NOT_CONFIRMED",
+                 StringFormat("intent=%s order=%I64u retcode=%u; remains CANCEL_PENDING",
+                              intentId,orderTicket,retcode));
+      return;
+     }
+   AuditEvent("RESIDUAL_CANCEL_REQUESTED",
+              StringFormat("intent=%s order=%I64u; waiting for broker ORDER_DELETE history confirmation",
+                           intentId,orderTicket));
+  }
+//+------------------------------------------------------------------+
+void ProcessResidualOrderDelete(const ulong orderTicket)
+  {
+   if(orderTicket==0 || !HistoryOrderSelect(orderTicket))
+      return;
+   string intentId=mgxOrderLifecycle.FindByOrderTicket(orderTicket);
+   if(intentId=="")
+      return;
+   ENUM_ORDER_STATE state=(ENUM_ORDER_STATE)HistoryOrderGetInteger(orderTicket,ORDER_STATE);
+   if(state!=ORDER_STATE_CANCELED)
+      return;
+   if(!mgxOrderLifecycle.Transition(intentId,"CANCELLED_PARTIAL",
+                                    orderTicket,0,TRADE_RETCODE_DONE))
+     {
+      stateHealthy=false;
+      AuditEvent("RESIDUAL_CANCEL_CONFIRMATION_FAILED",
+                 StringFormat("intent=%s order=%I64u; canceled broker order could not be durably reconciled",
+                              intentId,orderTicket));
+      return;
+     }
+   AuditEvent("RESIDUAL_CANCEL_CONFIRMED",
+              StringFormat("intent=%s order=%I64u; broker history confirms canceled residual; filled position remains unresolved",
+                           intentId,orderTicket));
+  }
+//+------------------------------------------------------------------+
+
+//+------------------------------------------------------------------+
+//| Apply close proof outside the generic transaction/risk callback. |
+//+------------------------------------------------------------------+
+void ProcessIntentCloseEvidence(const string intentId,const long entryType,
+                                const ulong orderTicket,const ulong dealTicket,
+                                const ulong positionIdentifier)
+  {
+   if(entryType!=(long)DEAL_ENTRY_OUT &&
+      entryType!=(long)DEAL_ENTRY_OUT_BY)
+      return;
+   if(intentId=="")
+      return;
+   if(ProveIntentPositionsClosed(intentId))
+     {
+      if(!mgxOrderLifecycle.Transition(intentId,"CLOSED",
+                                       orderTicket,dealTicket,0))
+        {
+         stateHealthy=false;
+         AuditEvent("POSITION_CLOSED_JOURNAL_TRANSITION_FAILED",
+                    StringFormat("intent=%s position_id=%I64u; proof succeeded but durable close event failed",
+                                 intentId,positionIdentifier));
+         return;
+        }
+      AuditEvent("POSITION_CLOSED_PROVEN",
+                 StringFormat("intent=%s position_id=%I64u; no matching live position or EA pending order and history volume reconciled",
+                              intentId,positionIdentifier));
+     }
+   else
+      AuditEvent("POSITION_CLOSE_NOT_PROVEN",
+                 StringFormat("intent=%s position_id=%I64u; position, residual order, history or ledger still unresolved; lock retained",
+                              intentId,positionIdentifier));
+  }
+//+------------------------------------------------------------------+
+
 void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result)
   {
+   if(trans.type==TRADE_TRANSACTION_ORDER_DELETE)
+     {
+      ProcessResidualOrderDelete(trans.order);
+      return;
+     }
    if(trans.type!=TRADE_TRANSACTION_DEAL_ADD || trans.deal==0 ||
       trans.symbol!=_Symbol)
       return;
@@ -2061,14 +2664,92 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
       AuditEvent("DEAL_HISTORY_UNAVAILABLE","Trade event deal history is not selectable; R-based management remains fail-closed");
       return;
      }
-   if((ulong)HistoryDealGetInteger(trans.deal,DEAL_MAGIC)!=InpMagicNumber)
-      return;
+   long dealMagic=HistoryDealGetInteger(trans.deal,DEAL_MAGIC);
    string dealSymbol=HistoryDealGetString(trans.deal,DEAL_SYMBOL);
    if(dealSymbol!=_Symbol)
       return;
 
    long entryType=HistoryDealGetInteger(trans.deal,DEAL_ENTRY);
    double volume=HistoryDealGetDouble(trans.deal,DEAL_VOLUME);
+   ulong positionIdentifier=(ulong)HistoryDealGetInteger(trans.deal,DEAL_POSITION_ID);
+   string dealComment=HistoryDealGetString(trans.deal,DEAL_COMMENT);
+   bool isExitDeal=(entryType==(long)DEAL_ENTRY_OUT ||
+                    entryType==(long)DEAL_ENTRY_OUT_BY);
+   if(dealMagic!=(long)InpMagicNumber && !isExitDeal)
+      return;
+   string lifecycleIntentId=mgxOrderLifecycle.FindByCorrelation(dealComment);
+   if(lifecycleIntentId=="" && isExitDeal)
+     {
+      bool ambiguousPositionLink=false;
+      lifecycleIntentId=FindIntentByPositionIdentifier(positionIdentifier,
+                                                        ambiguousPositionLink);
+      if(lifecycleIntentId!="")
+         AuditEvent("DEAL_CORRELATED_BY_POSITION",
+                    StringFormat("deal=%I64u position_id=%I64u; resolved through unique persisted position identifier",
+                                 trans.deal,positionIdentifier));
+      else if(dealMagic!=(long)InpMagicNumber && !ambiguousPositionLink)
+         return; // Unrelated manual close; not an MGX intent.
+      else if(ambiguousPositionLink)
+        {
+         stateHealthy=false;
+         AuditEvent("DEAL_POSITION_CORRELATION_AMBIGUOUS",
+                    StringFormat("deal=%I64u position_id=%I64u; journal evidence is ambiguous/corrupt; lock retained",
+                                 trans.deal,positionIdentifier));
+         return;
+        }
+     }
+   if(lifecycleIntentId=="" && trans.order>0 && HistoryOrderSelect(trans.order))
+     {
+      string orderComment=HistoryOrderGetString(trans.order,ORDER_COMMENT);
+      lifecycleIntentId=mgxOrderLifecycle.FindByCorrelation(orderComment);
+      if(lifecycleIntentId!="")
+         AuditEvent("DEAL_CORRELATED_BY_ORDER",
+                    StringFormat("deal=%I64u order=%I64u; resolved using historical order comment",
+                                 trans.deal,trans.order));
+     }
+   if(!PersistDealEvidence(trans.deal,trans.order,positionIdentifier,entryType,
+                           volume,dealSymbol,dealComment,lifecycleIntentId))
+     {
+      stateHealthy=false;
+      AuditEvent("DEAL_EVIDENCE_PERSIST_FAILED",
+                 StringFormat("deal=%I64u order=%I64u position_id=%I64u; duplicate conflict, corrupt ledger or write failure",
+                              trans.deal,trans.order,positionIdentifier));
+      return;
+     }
+   if(lifecycleIntentId=="")
+     {
+      stateHealthy=false;
+      AuditEvent("DEAL_INTENT_UNMAPPED",
+                 StringFormat("deal=%I64u order=%I64u position_id=%I64u; comment did not resolve to an open intent; no automatic close/release",
+                              trans.deal,trans.order,positionIdentifier));
+     }
+       else if(entryType==(long)DEAL_ENTRY_IN)
+      {
+       double cumulativeFill=0.0;
+       if(!ReadCumulativeIntentFill(lifecycleIntentId,cumulativeFill) ||
+          !mgxOrderLifecycle.RecordFillProgress(lifecycleIntentId,cumulativeFill,
+                                                 trans.order,trans.deal))
+         {
+          stateHealthy=false;
+          AuditEvent("CUMULATIVE_FILL_RECONCILIATION_FAILED",
+                     StringFormat("intent=%s deal=%I64u order=%I64u; fill ledger could not be reconciled; lock retained",
+                                  lifecycleIntentId,trans.deal,trans.order));
+          return;
+         }
+       double requestedVolume=mgxOrderLifecycle.RequestedVolume(lifecycleIntentId);
+       if(cumulativeFill>0.0 && cumulativeFill<requestedVolume-0.00000001)
+          RequestPartialFillResidualCancel(lifecycleIntentId,trans.order,trans.deal);
+      }
+    else if(entryType==(long)DEAL_ENTRY_INOUT)
+      {
+       stateHealthy=false;
+       AuditEvent("DEAL_ENTRY_INOUT_REQUIRES_RECONCILIATION",
+                  StringFormat("intent=%s deal=%I64u order=%I64u; netting reversal is not aggregated as an opening fill",
+                               lifecycleIntentId,trans.deal,trans.order));
+       return;
+      }
+   ProcessIntentCloseEvidence(lifecycleIntentId,entryType,trans.order,
+                              trans.deal,positionIdentifier);
    double price=HistoryDealGetDouble(trans.deal,DEAL_PRICE);
    double commission=HistoryDealGetDouble(trans.deal,DEAL_COMMISSION);
    double swap=HistoryDealGetDouble(trans.deal,DEAL_SWAP);
