@@ -82,10 +82,16 @@ def evaluate_opportunity_dq_evidence(
         raise EvidenceContractError("coverage_venue_identity_mismatch")
     if context.coverage_manifest.symbol != context.exact_broker_symbol:
         raise EvidenceContractError("coverage_symbol_exact_match_required")
-    if context.exact_broker_symbol != opportunity.instrument_id:
-        # Canonical instrument IDs may differ from broker symbols, so the exact
-        # broker symbol is checked against the reviewed contract below instead.
-        pass
+    try:
+        resolved = resolve_reviewed_broker_instrument(
+            context.instrument_registry, context.currency_registry,
+            venue_id=context.venue_id, market_scope=context.market_scope,
+            exact_broker_symbol=context.exact_broker_symbol,
+        )
+    except EvidenceContractError:
+        raise
+    if resolved.instrument_id != opportunity.instrument_id:
+        raise EvidenceContractError("canonical_instrument_opportunity_mismatch")
     return final_decision_with_dq_evidence(
         as_of_utc=as_of_utc,
         coverage_manifest=context.coverage_manifest,
