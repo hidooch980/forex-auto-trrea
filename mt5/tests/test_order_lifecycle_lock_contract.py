@@ -7,7 +7,7 @@ JOURNAL = Path("mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8"
 class OrderLifecycleLockContractTests(unittest.TestCase):
     def test_filled_is_not_terminal_while_position_may_remain_open(self):
         start = JOURNAL.index("bool IsTerminal(const string state)")
-        end = JOURNAL.index("void RefreshLock()", start)
+        end = JOURNAL.index("void RefreshLock(void)", start)
         terminal = JOURNAL[start:end]
         self.assertIn('state=="REJECTED_FINAL"', terminal)
         self.assertIn('state=="CANCELLED_ZERO"', terminal)
