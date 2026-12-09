@@ -87,12 +87,16 @@ def _validate_dossier(dossier: Any) -> tuple[str, set[str]]:
     return supplied, ids
 
 
-def verify_review_decision_ledger(ledger_path: str | Path, dossier: Any) -> dict[str, Any]:
+def verify_review_decision_events(events: list[dict[str, Any]], dossier: Any) -> dict[str, Any]:
+    """Verify one already-read ledger snapshot against its exact dossier scope."""
     dossier_hash, item_ids = _validate_dossier(dossier)
-    events = _read(Path(ledger_path))
+    if not isinstance(events, list):
+        raise ReviewDecisionLedgerError("ledger_events_invalid")
     previous = GENESIS_HASH
     seen_items: set[str] = set()
     for sequence, event in enumerate(events, 1):
+        if not isinstance(event, dict):
+            raise ReviewDecisionLedgerError(f"event_not_object_at:{sequence}")
         if event.get("schema_version") != LEDGER_SCHEMA or event.get("sequence") != sequence:
             raise ReviewDecisionLedgerError(f"sequence_or_schema_invalid_at:{sequence}")
         if event.get("previous_event_hash") != previous:
@@ -109,6 +113,10 @@ def verify_review_decision_ledger(ledger_path: str | Path, dossier: Any) -> dict
             raise ReviewDecisionLedgerError(f"decision_invalid_at:{sequence}")
         if event.get("reviewer_identity_authenticated") is not False:
             raise ReviewDecisionLedgerError(f"reviewer_authentication_claim_invalid_at:{sequence}")
+        if event.get("execution_allowed") is not False:
+            raise ReviewDecisionLedgerError(f"execution_safety_invariant_failed_at:{sequence}")
+        if event.get("financial_ledger_mutation_allowed") is not False:
+            raise ReviewDecisionLedgerError(f"financial_mutation_safety_invariant_failed_at:{sequence}")
         _utc(event.get("decided_at_utc"))
         if not isinstance(event.get("reviewer_label"), str) or not event["reviewer_label"].strip():
             raise ReviewDecisionLedgerError(f"reviewer_label_invalid_at:{sequence}")
@@ -129,6 +137,11 @@ def verify_review_decision_ledger(ledger_path: str | Path, dossier: Any) -> dict
         "execution_allowed": False,
         "financial_ledger_mutation_allowed": False,
     }
+
+
+def verify_review_decision_ledger(ledger_path: str | Path, dossier: Any) -> dict[str, Any]:
+    """Read the ledger once and verify that immutable in-memory snapshot."""
+    return verify_review_decision_events(_read(Path(ledger_path)), dossier)
 
 
 def append_review_decision(
