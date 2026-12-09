@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 import re
 from typing import Any
@@ -66,6 +67,12 @@ def archive_normalized_mt5_export(
         if not isinstance(value, str) or not value.strip():
             raise NormalizationEvidenceError(f"{field}_required")
         details[field] = value.strip()
+    try:
+        transformed_at = datetime.fromisoformat(details["transformed_at"].replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise NormalizationEvidenceError("transformed_at_must_be_iso8601") from exc
+    if transformed_at.tzinfo is None or transformed_at.utcoffset() is None:
+        raise NormalizationEvidenceError("transformed_at_must_include_timezone")
     if details["mapping_version"] != raw_verified["metadata"]["normalization_mapping_version"]:
         raise NormalizationEvidenceError("mapping_version_does_not_match_raw_manifest")
     if not details["transformation_description"]:
