@@ -264,7 +264,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
     def test_aggregate_open_risk_includes_proposed_order(self):
         self.assertIn("bool AggregateOpenRiskAllowed(double additionalRiskCash)", EA)
         self.assertIn("OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit)", EA)
-        self.assertIn("AggregateOpenRiskAllowed(MathMax(0.0,-projectedProfit))", EA)
+        self.assertIn("AggregateOpenRiskAllowed(projectedRisk)", EA)
         self.assertIn("stopPrice<=0.0", EA)
 
     def test_aggregate_risk_includes_all_account_positions_and_fails_closed(self):
@@ -469,10 +469,14 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         start = EA.index("double CalculateLots(bool isBuy,double entryPrice,double stopPrice)")
         end = EA.index("bool SessionAllowed()", start)
         sizing = EA[start:end]
-        self.assertIn("OrderCalcProfit(orderType,_Symbol,1.0,entryPrice,stopPrice,lossForOneLot)", sizing)
-        self.assertIn("MathAbs(lossForOneLot)", sizing)
-        self.assertIn("return(0.0)", sizing)
-        self.assertNotIn("SYMBOL_TRADE_TICK_VALUE", sizing)
+        helper_start = EA.index("bool EstimatePreTradeRiskPerLot(")
+        helper_end = EA.index("double CalculateLots(", helper_start)
+        cost_model = EA[helper_start:helper_end]
+        self.assertIn("OrderCalcProfit(orderType,_Symbol,1.0,entryPrice,stopPrice,baseProfit)", cost_model)
+        self.assertIn("MathAbs(adverseProfit)", cost_model)
+        self.assertIn("return(false)", cost_model)
+        self.assertNotIn("SYMBOL_TRADE_TICK_VALUE", cost_model)
+        self.assertIn("EstimatePreTradeRiskPerLot(isBuy,entryPrice,stopPrice", sizing)
         self.assertIn("CalculateLots(isBuy,entry,sl)", EA)
 
     def test_missing_initial_risk_never_uses_tightened_current_stop_as_r_baseline(self):
@@ -740,11 +744,15 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         for token in (
             "MathIsValidNumber(equity)",
             "MathIsValidNumber(riskCash)",
-            "MathIsValidNumber(lossForOneLot)",
             "MathIsValidNumber(lossPerLot)",
             "MathIsValidNumber(requestedLots)",
         ):
             self.assertIn(token, calculate)
+        helper_start = EA.index("bool EstimatePreTradeRiskPerLot(")
+        helper_end = EA.index("double CalculateLots(", helper_start)
+        cost_model = EA[helper_start:helper_end]
+        self.assertIn("MathIsValidNumber(adverseProfit)", cost_model)
+        self.assertIn("MathIsValidNumber(baseProfit)", cost_model)
 
     def test_free_margin_guard_rejects_nonfinite_margin_and_account_values(self):
         start = EA.index("bool FreeMarginAllowed(")
