@@ -54,9 +54,12 @@ class DependencyGraphTests(unittest.TestCase):
     def test_reads_requirement_names_and_continuations(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "requirements-ci.txt").write_text(
-                "numpy==2.0 \\\n    --hash=sha256:abc\\nscikit-learn>=1.4\\n", encoding="utf-8"
-            )
+            lines = [
+                "numpy==2.0 " + chr(92),
+                "    --hash=sha256:abc",
+                "scikit-learn>=1.4",
+            ]
+            (root / "requirements-ci.txt").write_text("\\n".join(lines) + "\\n", encoding="utf-8")
             names, sources = MODULE.declared_requirement_names(root)
             self.assertEqual(names, {"numpy", "scikit-learn"})
             self.assertEqual(sources, ["requirements-ci.txt"])
