@@ -155,7 +155,7 @@ def archive_raw_mt5_export(
     except FileExistsError as exc:
         if raw_created:
             raw_target.unlink(missing_ok=True)
-        raise ExportEvidenceError("archive_destination_exists_no_overwrite") from exc
+        raise ExportEvidenceError("archive_destination_already_exists_no_overwrite") from exc
     except Exception:
         if raw_created:
             raw_target.unlink(missing_ok=True)
