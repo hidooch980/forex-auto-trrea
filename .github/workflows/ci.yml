@@ -28,6 +28,8 @@ jobs:
         run: "python -m pip install --only-binary=:all: --require-hashes --requirement requirements-ci.txt"
       - name: Compile Python modules
         run: python -m compileall -q apps modules mgx
+      - name: MGX durable order lifecycle reference tests
+        run: python -m unittest mgx.tests.test_order_lifecycle -v
       - name: MGX MT5 EA source safety contracts
         run: python -m unittest discover -s mt5/tests -v
       - name: Package MT5 source verification bundle
