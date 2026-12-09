@@ -66,8 +66,8 @@ def declared_requirement_names(root: Path) -> tuple[set[str], list[str]]:
             line = raw.split("#", 1)[0].strip()
             if not line:
                 continue
-            continuation += " " + line.rstrip("\\\\").strip()
-            if line.endswith("\\\\"):
+            continuation += " " + line.rstrip(chr(92)).strip()
+            if line.endswith(chr(92)):
                 continue
             match = REQUIREMENT_NAME.match(continuation)
             if match:
