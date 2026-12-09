@@ -14,7 +14,7 @@ def make_dossier():
     report = {
         "schema": "mgx.mt5-independent-export-diff.v1",
         "status": "DEAL_SET_DIFFERENCES_FOUND",
-        "earlier_deals": 1, "later_deals": 1, "unchanged_deals": 0,
+        "earlier_deals": 0, "later_deals": 1, "unchanged_deals": 0,
         "added_in_later": ["2"], "removed_from_later": [],
         "changed_deals": [],
         "completeness": "NOT_VERIFIED", "difference_cause": "NOT_INFERRED",
@@ -29,6 +29,16 @@ def make_dossier():
     }
     return build_mt5_export_diff_review_dossier(report)
 
+
+
+def rehash_dossier(dossier):
+    unsigned = {key: value for key, value in dossier.items() if key != "dossier_sha256"}
+    canonical = json.dumps(
+        unsigned, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")
+    dossier["dossier_sha256"] = hashlib.sha256(canonical).hexdigest()
+    return dossier
 
 class MT5ReviewDecisionLedgerTests(unittest.TestCase):
     def test_append_and_verify_one_decision(self):
@@ -134,6 +144,31 @@ class MT5ReviewDecisionLedgerTests(unittest.TestCase):
             path.write_text(json.dumps(event, sort_keys=True) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ReviewDecisionLedgerError, "evidence_reference_verification_claim_invalid"):
                 verify_review_decision_ledger(path, dossier)
+
+
+    def test_rejects_rehashed_dossier_with_naive_period(self):
+        dossier = make_dossier()
+        dossier["scope"]["period_start"] = "2026-12-01T00:00:00"
+        rehash_dossier(dossier)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ReviewDecisionLedgerError, "period_must_be_timezone_aware"):
+                verify_review_decision_ledger(Path(tmp) / "ledger.jsonl", dossier)
+
+    def test_rejects_rehashed_dossier_with_inconsistent_deal_counts(self):
+        dossier = make_dossier()
+        dossier["comparison_summary"]["earlier_deals"] = 1
+        rehash_dossier(dossier)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ReviewDecisionLedgerError, "earlier_count_inconsistent"):
+                verify_review_decision_ledger(Path(tmp) / "ledger.jsonl", dossier)
+
+    def test_rejects_rehashed_dossier_when_review_items_do_not_match_summary(self):
+        dossier = make_dossier()
+        dossier["review_items"] = []
+        rehash_dossier(dossier)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ReviewDecisionLedgerError, "review_item_count_mismatch"):
+                verify_review_decision_ledger(Path(tmp) / "ledger.jsonl", dossier)
 
     def test_detects_tampering(self):
         dossier = make_dossier()
