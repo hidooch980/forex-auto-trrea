@@ -1,0 +1,219 @@
+"""Evidence-backed MGX cross-module integration registry.
+
+This registry describes source-level call paths, not runtime deployment or
+production readiness. Every endpoint is checked against the repository AST.
+"""
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class IntegrationEdge:
+    edge_id: str
+    producer: str
+    consumer: str
+    evidence: tuple[str, ...]
+    status: str
+    boundary: str
+
+
+@dataclass(frozen=True)
+class IntegrationGap:
+    gap_id: str
+    area: str
+    status: str
+    evidence: tuple[str, ...]
+    blocker: str
+
+
+INTEGRATION_EDGES = (
+    IntegrationEdge(
+        "provider_batch_to_phase3",
+        "mgx.provider_adapter:ProviderBatch",
+        "mgx.integrated_store:MGXIntegratedStore.ingest_provider_batch",
+        ("mgx.integrated_store:MGXIntegratedStore.validate_provider_batch",
+         "mgx.phase3_runtime:Phase3Journal.append"),
+        "SOURCE_CONNECTED",
+        "Caller-supplied normalized batches only; no provider fetch, polling or source-health promotion.",
+    ),
+    IntegrationEdge(
+        "phase3_replay_to_gfimac",
+        "mgx.integrated_store:MGXIntegratedStore.load_provider_records",
+        "mgx.integrated_store:MGXIntegratedStore.fuse_persisted_gfimac_evidence",
+        ("mgx.integrated_store:MGXIntegratedStore.gfimac_snapshot_details",
+         "mgx.integrated_store:MGXIntegratedStore.fuse_evidence",
+         "mgx.gfimac:fuse_evidence"),
+        "SOURCE_CONNECTED",
+        "Point-in-time replay requires registered source revision, accepted batch and source-health gates.",
+    ),
+    IntegrationEdge(
+        "persisted_evidence_to_technical_hypothesis",
+        "mgx.persisted_evidence_intake:build_persisted_evidence_snapshot",
+        "mgx.technical_research_pipeline:discover_persisted_structure_hypotheses",
+        ("mgx.technical_hypothesis_generator:generate_structure_hypotheses",
+         "mgx.structural_hypothesis:generate_structural_hypotheses_from_snapshot"),
+        "SOURCE_CONNECTED",
+        "Only persisted, fused OHLC and confirmed structure hypotheses; no entry, stop, target or trade permission.",
+    ),
+    IntegrationEdge(
+        "analyst_hypothesis_to_mieds",
+        "mgx.technical_research_pipeline:assemble_structure_hypothesis_for_mieds",
+        "mgx.mieds_opportunity_builder:assemble_persisted_opportunity",
+        ("mgx.integrated_store:MGXIntegratedStore.scan_opportunities",
+         "mgx.mieds_opportunity_builder:persist_opportunity_assembly"),
+        "SOURCE_CONNECTED_HUMAN_INPUT",
+        "Analyst supplies opportunity, price/risk fields, evidence selection, counter-review and trigger confirmation.",
+    ),
+    IntegrationEdge(
+        "mieds_to_financial_research_gate",
+        "mgx.integrated_store:MGXIntegratedStore.evaluate_research_pipeline",
+        "mgx.research_pipeline:evaluate_research_pipeline",
+        ("mgx.integrated_store:MGXIntegratedStore.scan_opportunities",
+         "mgx.pre_trade_council:evaluate_pre_trade_council_envelope"),
+        "SOURCE_CONNECTED_FAIL_CLOSED",
+        "IntegratedStore requires typed strategy-validation and pre-trade council envelopes; review only, no execution.",
+    ),
+    IntegrationEdge(
+        "account_survival_to_research_gate",
+        "mgx.integrated_store:MGXIntegratedStore.evaluate_account_research_pipeline",
+        "mgx.research_pipeline:evaluate_research_pipeline",
+        ("mgx.account_survival:evaluate_account",
+         "mgx.account_survival:TradePermissionGateway"),
+        "SOURCE_CONNECTED_FAIL_CLOSED",
+        "Account snapshot, source lineage and applicable rule evidence are mandatory; account veto precedes research disposition.",
+    ),
+    IntegrationEdge(
+        "phase2_services_to_phase3_journal",
+        "mgx.phase2_services:aggregate_exposures",
+        "mgx.phase2_orchestrator:Phase2JournaledOrchestrator._persist",
+        ("mgx.phase2_journal_bridge:record_phase2_result",
+         "mgx.phase3_runtime:Phase3Journal.append"),
+        "SOURCE_CONNECTED",
+        "Local sequential persistence; producer and journal are not a distributed transaction.",
+    ),
+    IntegrationEdge(
+        "omnibrain_research_to_phase3_journal",
+        "mgx.omnibrain_runtime:OmniBrainCoordinator.plan_research",
+        "mgx.phase3_runtime:Phase3Journal.append",
+        ("mgx.omnibrain_runtime:OmniBrainCoordinator.record_desk_output",
+         "mgx.omnibrain_runtime:OmniBrainCoordinator.record_forecast"),
+        "SOURCE_CONNECTED_HUMAN_ORCHESTRATED",
+        "Routes work and validates provenance; does not run LLMs or autonomous research agents.",
+    ),
+    IntegrationEdge(
+        "persisted_evidence_to_market_board",
+        "mgx.market_board_service:build_persisted_market_board",
+        "mgx.persisted_evidence_intake:build_persisted_evidence_snapshot",
+        ("mgx.market_intelligence_board:build_market_board",),
+        "SOURCE_CONNECTED",
+        "Requires explicit instruments and freshness policies; does not fetch live feeds.",
+    ),
+    IntegrationEdge(
+        "local_quote_journal_to_live_report",
+        "mgx.phase3_runtime:Phase3Journal.append",
+        "mgx.live_reports:build_live_market_report",
+        ("mgx.live_reports:build_live_market_report",),
+        "SOURCE_CONNECTED_LIMITED",
+        "Latest quote snapshots only; not OHLC history, tick tape, chart geometry, news impact or trade permission.",
+    ),
+)
+
+
+INTEGRATION_GAPS = (
+    IntegrationGap(
+        "licensed_live_provider",
+        "External market data",
+        "NOT_CONNECTED",
+        ("mgx.provider_adapter:ReadOnlyProviderAdapter", "mgx.integrated_store:MGXIntegratedStore.ingest_provider_batch"),
+        "Contracts and offline ingestion exist; no licensed provider adapter or network fetch is connected.",
+    ),
+    IntegrationGap(
+        "persistent_scheduler",
+        "Continuous ingestion and refresh",
+        "NOT_IMPLEMENTED",
+        ("mgx.integrated_store:MGXIntegratedStore.ingest_provider_batch",),
+        "Ingestion is caller-driven; no persistent scheduler or always-on runtime is established.",
+    ),
+    IntegrationGap(
+        "autonomous_ai_desks",
+        "OMNIBRAIN agent execution",
+        "NOT_IMPLEMENTED",
+        ("mgx.omnibrain_runtime:OmniBrainCoordinator.record_desk_output",),
+        "Desk outputs are supplied by callers; role contracts do not prove deployed autonomous agents.",
+    ),
+    IntegrationGap(
+        "full_research_to_ea_runtime",
+        "Research engines to MT5 EA",
+        "NOT_PROVEN",
+        ("mgx.research_pipeline:evaluate_research_pipeline", "mt5:OnTick"),
+        "A typed, authenticated and terminal-tested gateway from all research engines to the EA is not established.",
+    ),
+    IntegrationGap(
+        "terminal_validation",
+        "MetaEditor and MT5 validation",
+        "NOT_AVAILABLE_IN_CI",
+        ("mt5:OnTick",),
+        "No MetaEditor compile, EX5 artifact, Strategy Tester report or broker forward-test evidence is represented by Python CI.",
+    ),
+)
+
+
+def _symbol_exists(tree: ast.Module, dotted_name: str) -> bool:
+    parts = dotted_name.split(".")
+    nodes = tree.body
+    for index, part in enumerate(parts):
+        found = next((node for node in nodes
+                      if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                      and node.name == part), None)
+        if found is None:
+            return False
+        if index < len(parts) - 1:
+            if not isinstance(found, ast.ClassDef):
+                return False
+            nodes = found.body
+    return True
+
+
+def validate_integration_registry(root: str | Path | None = None) -> tuple[str, ...]:
+    repo_root = Path(root).resolve() if root is not None else Path(__file__).resolve().parents[1]
+    errors: list[str] = []
+    seen: set[str] = set()
+    parsed: dict[str, ast.Module] = {}
+
+    references = []
+    for edge in INTEGRATION_EDGES:
+        if edge.edge_id in seen:
+            errors.append("duplicate_edge_id:" + edge.edge_id)
+        seen.add(edge.edge_id)
+        references.extend((edge.producer, edge.consumer, *edge.evidence))
+    for gap in INTEGRATION_GAPS:
+        if gap.gap_id in seen:
+            errors.append("duplicate_registry_id:" + gap.gap_id)
+        seen.add(gap.gap_id)
+        references.extend(gap.evidence)
+
+    for reference in sorted(set(references)):
+        if ":" not in reference:
+            errors.append("invalid_reference:" + reference)
+            continue
+        module, symbol = reference.split(":", 1)
+        if module == "mt5":
+            path = repo_root / "mt5"
+            if not path.exists():
+                errors.append("missing_evidence_path:" + reference)
+            continue
+        path = repo_root.joinpath(*module.split(".")).with_suffix(".py")
+        if not path.is_file():
+            errors.append("missing_module:" + module)
+            continue
+        try:
+            tree = parsed.setdefault(module, ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+        except (OSError, UnicodeError, SyntaxError):
+            errors.append("unreadable_module:" + module)
+            continue
+        if not _symbol_exists(tree, symbol):
+            errors.append("missing_symbol:" + reference)
+    return tuple(sorted(errors))
