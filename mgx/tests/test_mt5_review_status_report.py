@@ -65,6 +65,9 @@ class MT5ReviewStatusReportTests(unittest.TestCase):
             report = build_review_status_report(dossier, ledger)
         self.assertEqual(report["review_status"], "ALL_ITEMS_HAVE_RECORDED_DECISIONS")
         self.assertEqual(report["source_authenticity"], "NOT_VERIFIED")
+        self.assertEqual(report["scope"], dossier["scope"])
+        self.assertEqual(report["evidence"], dossier["evidence"])
+        self.assertEqual(report["source_diff_sha256"], dossier["source_diff_sha256"])
         self.assertFalse(report["execution_allowed"])
         self.assertFalse(report["financial_ledger_mutation_allowed"])
 
