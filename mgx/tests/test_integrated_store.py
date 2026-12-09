@@ -743,7 +743,7 @@ class IntegratedStoreTests(unittest.TestCase):
             early_batch, request=early_request, actor_ref="offline-test",
             recorded_at_utc="2026-12-05T00:00:14Z",
         )
-        self.assertTrue(ingested.appended)
+        self.assertTrue(ingested.persisted)
         self.assertTrue(ingested.validation.promotion_eligible)
         self.assertTrue(self.store.verify())
 
@@ -763,7 +763,7 @@ class IntegratedStoreTests(unittest.TestCase):
             late_batch, request=late_request, actor_ref="offline-test",
             recorded_at_utc="2026-12-05T00:01:14Z",
         )
-        self.assertTrue(late_ingested.appended)
+        self.assertTrue(late_ingested.persisted)
 
         replayed = self.store.load_provider_records(
             as_of_utc="2026-12-05T00:00:30Z", page_size=1,
@@ -794,7 +794,7 @@ class IntegratedStoreTests(unittest.TestCase):
             duplicate_batch, request=duplicate_request, actor_ref="offline-test",
             recorded_at_utc="2026-12-05T00:00:14Z",
         )
-        self.assertFalse(rejected.appended)
+        self.assertFalse(rejected.persisted)
         self.assertFalse(rejected.validation.promotion_eligible)
         self.assertEqual(rejected.validation.disposition, "REJECTED")
         self.assertEqual(self.store.phase3.count, before)
