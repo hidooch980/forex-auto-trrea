@@ -375,9 +375,11 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
                 raise ValueError("ohlc_report_candle_count_invalid")
             if type(item.get("candlestick_pattern_count")) is not int or item["candlestick_pattern_count"] < 0:
                 raise ValueError("ohlc_report_pattern_count_invalid")
-            for field in ("trendlines", "support_resistance_candidates", "candlestick_patterns"):
+            for field in ("trendlines", "support_resistance_candidates", "order_block_candidates", "candlestick_patterns"):
                 if not isinstance(item.get(field), list) or len(item[field]) > 10000:
                     raise ValueError(f"ohlc_report_{field}_invalid")
+            if item.get("order_block_candidate_count") != len(item["order_block_candidates"]):
+                raise ValueError("ohlc_report_order_block_count_mismatch")
             safe_reports.append({
                 "broker_server_id": item.get("broker_server_id"),
                 "terminal_instance_id": item.get("terminal_instance_id"),
@@ -388,6 +390,7 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
                 "candle_count": item.get("candle_count"),
                 "trendline_candidate_count": len(item["trendlines"]),
                 "support_resistance_candidate_count": len(item["support_resistance_candidates"]),
+                "order_block_candidate_count": len(item["order_block_candidates"]),
                 "candlestick_pattern_count": item.get("candlestick_pattern_count"),
                 "trade_signal": "NO_TRADE",
                 "execution_allowed": False,
