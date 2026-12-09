@@ -217,3 +217,15 @@ Historical snapshot — superseded by the **Current verified PR #189 snapshot** 
 - Residual source/terminal findings: no independent anti-rollback anchor; valid-tail deletion and whole-file rollback remain undetectable; broker residual-order cancellation event ordering and restart recovery remain terminal-unverified; manual/external close correlation is source-level only; full broker-history reconciliation and independent review remain outstanding.
 - Gate ledger (authoritative here only): G0 PASS; G1 PASS (current tested source/test checkpoint); G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%. No source or CI credit is added to the score.
 - Execution remains disabled in both `main` and the PR source: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. Netting/Exchange remains rejected.
+
+
+## Current repository checkpoint — 2026-12-09 (post-merge)
+
+- Current main includes merged PR #190 (source catalog/offline intake), PR #192 (rebased replacement for #189: durable MT5 order-intent/outcome journal), and PR #193 (rebased replacement for #191: broker-scoped OHLC schema v2 and offline data-quality safeguards).
+- Superseded original PRs #189 and #191 were closed unmerged after their changes were transplanted onto branches based on the then-current main; this avoided squash-history divergence. No direct push to main was used.
+- PR #192 CI at head f16e2a2865d85930ff67fd30990f764296041ac2: Python checks PASS (1,019 unittest cases plus 69 pytest cases); Registry Tests PASS; Broker Intelligence Tests PASS; MT5 EA Source Validation PASS.
+- PR #193 CI at head e00abb0a5462df7a9cc11d314f1871c77eb94eb9: Python checks PASS (1,050 unittest cases plus 69 pytest cases); Registry Tests PASS; Broker Intelligence Tests PASS; MT5 EA Source Validation PASS. The added CFTC future-date and news provenance regression tests are included in this Python suite.
+- These results are GitHub-hosted CI evidence only. They do not prove MetaEditor compilation, MT5 terminal runtime, broker server-time/DST reconciliation, Strategy Tester results, or demo-account execution.
+- Remaining data-quality evidence gaps: DQ-03 operator-defined expected coverage/session/holiday windows; DQ-04 publisher snapshot/version and calendar completeness evidence; DQ-06 canonical currency/symbol registry; DQ-08 exact CFTC BPR percentage methodology/rounding specification. DQ-01/DQ-02 still require terminal/server and DST operator verification. Source records remain unverified until reviewed.
+- Execution remains locked: MGX_EXECUTION_BUILD_ENABLED=false, InpStartEnabled=false, InpAllowNewEntries=false. Netting/Exchange remains rejected; no live orders or broker credentials were used.
+- Gate ledger remains: G0 PASS; G1 PASS for the stated CI checkpoints; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%; merges and source-level tests do not increase the score.
