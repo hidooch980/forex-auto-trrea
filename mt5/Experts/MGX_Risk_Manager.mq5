@@ -1142,6 +1142,8 @@ double CalculateLots(bool isBuy,double entryPrice,double stopPrice)
    if(!EstimatePreTradeRiskPerLot(isBuy,entryPrice,stopPrice,
                                   grossStopLoss,slippageCost,lossPerLot))
       return(0.0);
+   if(!MathIsValidNumber(lossPerLot) || lossPerLot<=0.0)
+      return(0.0);
    double requestedLots=riskCash/lossPerLot;
    if(!MathIsValidNumber(requestedLots) || requestedLots<=0.0)
       return(0.0);
