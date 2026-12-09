@@ -89,6 +89,13 @@ class MT5NormalizationEvidenceTests(unittest.TestCase):
                 self.normalized_source, self.evidence, self.raw_manifest, TRANSFORMATION
             )
 
+    def test_naive_transformation_timestamp_rejected(self):
+        wrong = {**TRANSFORMATION, "transformed_at": "2026-12-09T13:00:00"}
+        with self.assertRaisesRegex(NormalizationEvidenceError, "must_include_timezone"):
+            archive_normalized_mt5_export(
+                self.normalized_source, self.evidence, self.raw_manifest, wrong
+            )
+
     def test_raw_manifest_tampering_breaks_link(self):
         result = archive_normalized_mt5_export(
             self.normalized_source, self.evidence, self.raw_manifest, TRANSFORMATION
