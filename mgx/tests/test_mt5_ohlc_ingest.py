@@ -5,7 +5,7 @@ from pathlib import Path
 
 from mgx.mt5_ohlc_ingest import (
     EXPECTED_FIELDS, LEGACY_V1_FIELDS, load_closed_ohlc_csv,
-    build_reports_from_closed_ohlc_csv,
+    build_reports_from_closed_ohlc_csv, audit_closed_ohlc_csv,
 )
 
 
@@ -143,6 +143,62 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         self.assertEqual(reports[0]["identity_status"], "OPERATOR_ASSERTED_UNVERIFIED")
         self.assertEqual(reports[0]["trade_signal"], "NO_TRADE")
         self.assertFalse(reports[0]["execution_allowed"])
+
+
+    def test_quality_audit_marks_unexplained_intraday_gap_without_filling(self):
+        rows = [
+            row(bar_open_utc="2026-01-01T00:00:00Z"),
+            row(bar_open_utc="2026-01-01T03:00:00Z",
+                captured_at_utc="2026-01-01T04:00:00Z"),
+        ]
+        path = self.write(rows)
+        audit = audit_closed_ohlc_csv(
+            path, as_of_utc="2026-01-01T05:00:00Z", max_candle_age_seconds=7200
+        )
+        self.assertEqual(audit["status"], "GAP")
+        self.assertEqual(audit["gap_groups"], 1)
+        self.assertEqual(audit["groups"][0]["gap_count"], 1)
+        self.assertEqual(audit["auto_filled_gaps"], 0)
+
+    def test_quality_audit_marks_stale_group(self):
+        path = self.write([row()])
+        audit = audit_closed_ohlc_csv(
+            path, as_of_utc="2026-01-02T00:00:00Z", max_candle_age_seconds=60
+        )
+        self.assertEqual(audit["status"], "STALE")
+        self.assertEqual(audit["stale_groups"], 1)
+
+    def test_quality_audit_marks_future_bar(self):
+        path = self.write([row()])
+        audit = audit_closed_ohlc_csv(
+            path, as_of_utc="2025-12-31T23:00:00Z", max_candle_age_seconds=7200
+        )
+        self.assertEqual(audit["status"], "FUTURE")
+        self.assertEqual(audit["future_groups"], 1)
+
+    def test_quality_audit_marks_conflicting_duplicate(self):
+        path = self.write([row(), row(close="1.0995")])
+        audit = audit_closed_ohlc_csv(
+            path, as_of_utc="2026-01-01T02:00:00Z", max_candle_age_seconds=7200
+        )
+        self.assertEqual(audit["status"], "CONFLICTED")
+        self.assertEqual(audit["conflicted_groups"], 1)
+
+    def test_report_quality_is_gap_and_analysis_waits(self):
+        rows = [
+            row(bar_open_utc="2026-01-01T00:00:00Z"),
+            row(bar_open_utc="2026-01-01T03:00:00Z",
+                captured_at_utc="2026-01-01T04:00:00Z"),
+        ]
+        path = self.write(rows)
+        report = build_reports_from_closed_ohlc_csv(
+            path, as_of_utc="2026-01-01T05:00:00Z",
+            max_candle_age_seconds=7200,
+        )[0]
+        self.assertEqual(report["data_quality"], "GAP")
+        self.assertEqual(report["analysis_state"], "WAIT_GAP_REVIEW")
+        self.assertEqual(report["trade_signal"], "NO_TRADE")
+        self.assertFalse(report["execution_allowed"])
 
     def test_volume_semantics_not_inferred(self):
         path = self.write([row(volume_kind="REAL_EXCHANGE_VOLUME")])
