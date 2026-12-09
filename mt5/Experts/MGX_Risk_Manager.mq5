@@ -1293,6 +1293,111 @@ bool IsDefinitiveOrderRejection(const uint retcode)
    return(false);
   }
 //+------------------------------------------------------------------+
+string BuildOrderIntentComment(const datetime intentBar)
+  {
+   // Short correlation token retained in broker order/deal comments.
+   return("MGX"+(string)((long)intentBar));
+  }
+//+------------------------------------------------------------------+
+bool ReconcileUnknownOrderEvidence()
+  {
+   string latchKey=UnknownOrderOutcomeKey();
+   if(!GlobalVariableCheck(latchKey))
+      return(true);
+   double latchTimeValue=GlobalVariableGet(latchKey);
+   string intentBarKey=StateKey("UNKNOWN_INTENT_BAR");
+   if(!MathIsValidNumber(latchTimeValue) || latchTimeValue<=0.0 ||
+      !GlobalVariableCheck(intentBarKey))
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_RECONCILIATION_INCOMPLETE",
+                 "Unknown outcome has no valid persisted correlation token; manual broker-terminal reconciliation required");
+      return(false);
+     }
+   double intentBarValue=GlobalVariableGet(intentBarKey);
+   if(!MathIsValidNumber(intentBarValue) || intentBarValue<=0.0 ||
+      MathFloor(intentBarValue)!=intentBarValue)
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_RECONCILIATION_INCOMPLETE",
+                 "Persisted intent correlation token is invalid; latch retained");
+      return(false);
+     }
+   string token=BuildOrderIntentComment((datetime)intentBarValue);
+   int activeOrderMatches=0;
+   int positionMatches=0;
+   int historyOrderMatches=0;
+   int dealMatches=0;
+
+   for(int i=OrdersTotal()-1;i>=0;i--)
+     {
+      ulong ticket=OrderGetTicket(i);
+      if(ticket==0)
+         continue;
+      if((ulong)OrderGetInteger(ORDER_MAGIC)!=InpMagicNumber ||
+         OrderGetString(ORDER_SYMBOL)!=_Symbol)
+         continue;
+      if(OrderGetString(ORDER_COMMENT)==token)
+         activeOrderMatches++;
+     }
+   for(int i=PositionsTotal()-1;i>=0;i--)
+     {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket==0 || !PositionSelectByTicket(ticket))
+         continue;
+      if((ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber ||
+         PositionGetString(POSITION_SYMBOL)!=_Symbol)
+         continue;
+      if(PositionGetString(POSITION_COMMENT)==token)
+         positionMatches++;
+     }
+   datetime fromTime=(datetime)MathMax(0.0,latchTimeValue-60.0);
+   datetime toTime=TimeCurrent()+60;
+   if(!HistorySelect(fromTime,toTime))
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_RECONCILIATION_HISTORY_UNAVAILABLE",
+                 "Broker history query failed; unknown-outcome latch retained");
+      return(false);
+     }
+   for(int i=HistoryOrdersTotal()-1;i>=0;i--)
+     {
+      ulong ticket=HistoryOrderGetTicket(i);
+      if(ticket==0)
+         continue;
+      if((ulong)HistoryOrderGetInteger(ticket,ORDER_MAGIC)!=InpMagicNumber ||
+         HistoryOrderGetString(ticket,ORDER_SYMBOL)!=_Symbol)
+         continue;
+      if(HistoryOrderGetString(ticket,ORDER_COMMENT)==token)
+         historyOrderMatches++;
+     }
+   for(int i=HistoryDealsTotal()-1;i>=0;i--)
+     {
+      ulong ticket=HistoryDealGetTicket(i);
+      if(ticket==0)
+         continue;
+      if((ulong)HistoryDealGetInteger(ticket,DEAL_MAGIC)!=InpMagicNumber ||
+         HistoryDealGetString(ticket,DEAL_SYMBOL)!=_Symbol)
+         continue;
+      if(HistoryDealGetString(ticket,DEAL_COMMENT)==token)
+         dealMatches++;
+     }
+
+   int totalMatches=activeOrderMatches+positionMatches+historyOrderMatches+dealMatches;
+   if(totalMatches>0)
+      AuditEvent("ORDER_RECONCILIATION_EVIDENCE",StringFormat(
+                 "token=%s active_orders=%d positions=%d history_orders=%d deals=%d; latch retained for operator review",
+                 token,activeOrderMatches,positionMatches,historyOrderMatches,dealMatches));
+   else
+      AuditEvent("ORDER_RECONCILIATION_NO_MATCH",StringFormat(
+                 "token=%s no exact broker-comment match found; this is not proof of rejection; latch retained",
+                 token));
+   // Never clear the latch automatically: broker comment rewriting, delayed
+   // history synchronization and partial fills can make a negative match inconclusive.
+   stateHealthy=false;
+   return(false);
+  }
+//+------------------------------------------------------------------+
 bool PlaceEntryUnderLock(bool isBuy,double atr)
   {
    if(!MGX_EXECUTION_BUILD_ENABLED)
@@ -1390,8 +1495,9 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
       AuditEvent("STATE_WRITE_FAILED","Could not persist order intent; order not sent");
       return(false);
      }
-   AuditEvent("ORDER_INTENT",StringFormat("side=%s lots=%.3f sl=%.*f tp=%.*f",
-              isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp));
+   string intentComment=BuildOrderIntentComment(lastBarTime);
+   AuditEvent("ORDER_INTENT",StringFormat("side=%s lots=%.3f sl=%.*f tp=%.*f token=%s",
+              isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp,intentComment));
 
    // Last-moment fail-closed permission check immediately before OrderSend.
    // Shared pause or daily lock may change while sizing and broker checks run.
@@ -1416,9 +1522,9 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
 
    bool ok=false;
    if(isBuy)
-      ok=trade.Buy(lots,_Symbol,0.0,sl,tp,"MGX EMA-RSI-ATR");
+      ok=trade.Buy(lots,_Symbol,0.0,sl,tp,intentComment);
    else
-      ok=trade.Sell(lots,_Symbol,0.0,sl,tp,"MGX EMA-RSI-ATR");
+      ok=trade.Sell(lots,_Symbol,0.0,sl,tp,intentComment);
 
    uint retcode=trade.ResultRetcode();
    if(ok && retcode==TRADE_RETCODE_DONE)
@@ -1430,7 +1536,8 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
      {
       // A partial fill or placed order can leave residual broker-side exposure.
       // Keep a durable account/Magic lock until an operator reconciles history.
-      if(GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())==0)
+      if(GlobalVariableSet(unknownOrderKey,(double)TimeCurrent());
+      GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)lastBarTime)==0)
          AuditEvent("ORDER_OUTCOME_UNKNOWN_PERSIST_FAILED",
                     "Could not persist partial/pending order state; manual terminal review required");
       stateHealthy=false;
@@ -1449,7 +1556,8 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
      }
    else
      {
-      if(GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())==0)
+      if(GlobalVariableSet(unknownOrderKey,(double)TimeCurrent());
+      GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)lastBarTime)==0)
          AuditEvent("ORDER_OUTCOME_UNKNOWN_PERSIST_FAILED",
                     "Could not persist ambiguous broker outcome; manual terminal review required");
       stateHealthy=false;
@@ -1772,7 +1880,8 @@ int OnInit()
       else
          stateHealthy=false; // Never auto-resubmit after an unresolved broker outcome.
       AuditEvent("ORDER_OUTCOME_UNKNOWN_RECOVERED",
-                 "Persistent unresolved order outcome found; entries remain blocked pending manual reconciliation");
+                 "Persistent unresolved order outcome found; entries remain blocked pending evidence reconciliation");
+      ReconcileUnknownOrderEvidence();
      }
    CreateButton(buttonToggle,MGX_EXECUTION_BUILD_ENABLED ? (runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES") : "EXECUTION LOCKED",14,clrDarkSlateGray);
    CreateButton(buttonClose,MGX_EXECUTION_BUILD_ENABLED ? "CLOSE MGX POSITIONS" : "POSITION ACTIONS LOCKED",46,clrFireBrick);
