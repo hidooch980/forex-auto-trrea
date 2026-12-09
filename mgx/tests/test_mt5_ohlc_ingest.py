@@ -261,6 +261,39 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         self.assertEqual(reports[0]["data_quality"], "STALE")
         self.assertEqual(reports[0]["analysis_state"], "WAIT_STALE_OHLC")
 
+    def test_conflicting_offset_evidence_windows_are_rejected(self):
+        first = row(
+            offset_valid_from_utc="2025-12-31T00:00:00Z",
+            offset_valid_until_utc="2026-01-02T00:00:00Z",
+        )
+        second = row(
+            bar_open_utc="2026-01-01T02:00:00Z",
+            captured_at_utc="2026-01-01T03:00:00Z",
+            server_utc_offset_seconds="3600",
+            offset_evidence_ref="broker-docs/dst-transition-v4",
+            offset_valid_from_utc="2026-01-01T01:00:00Z",
+            offset_valid_until_utc="2026-01-03T00:00:00Z",
+        )
+        with self.assertRaisesRegex(ValueError, "offset_validity_overlap_conflict"):
+            load_closed_ohlc_csv(self.write([first, second]))
+
+    def test_adjacent_offset_evidence_windows_are_allowed(self):
+        first = row(
+            offset_valid_from_utc="2025-12-31T00:00:00Z",
+            offset_valid_until_utc="2026-01-01T01:00:00Z",
+        )
+        second = row(
+            bar_open_utc="2026-01-01T02:00:00Z",
+            captured_at_utc="2026-01-01T03:00:00Z",
+            server_utc_offset_seconds="3600",
+            offset_evidence_ref="broker-docs/dst-transition-v4",
+            offset_valid_from_utc="2026-01-01T01:00:00Z",
+            offset_valid_until_utc="2026-01-03T00:00:00Z",
+        )
+        result = load_closed_ohlc_csv(self.write([first, second]))
+        self.assertEqual(len(result), 1)
+        self.assertEqual(len(next(iter(result.values()))), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
