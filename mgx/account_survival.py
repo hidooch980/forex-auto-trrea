@@ -237,6 +237,25 @@ class PropRuleSet(AccountLimitPolicy):
 
 
 @dataclass(frozen=True)
+class TerminalAccountEvidence:
+    account_id: str
+    trade_mode: AccountTradeMode
+    terminal_instance_ref: str
+    evidence_ref: str
+    captured_at_utc: str
+    reviewed_by: str
+
+    def validate(self) -> None:
+        for name in ("account_id", "terminal_instance_ref", "evidence_ref", "reviewed_by"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise AccountGuardError(f"terminal_evidence_{name}_required")
+        if not isinstance(self.trade_mode, AccountTradeMode) or self.trade_mode is AccountTradeMode.UNKNOWN:
+            raise AccountGuardError("terminal_evidence_trade_mode_invalid")
+        _utc(self.captured_at_utc, "terminal_evidence_captured_at_utc")
+
+
+@dataclass(frozen=True)
 class AccountProfileAssessment:
     profile_id: AccountProfileId
     status: PermissionStatus
@@ -250,7 +269,7 @@ def assess_account_profile(
     profile: AccountProfile,
     *,
     observed_trade_mode: AccountTradeMode,
-    terminal_evidence_verified: bool = False,
+    terminal_evidence: TerminalAccountEvidence | None = None,
     rules: AccountLimitPolicy | None = None,
     owner_policy: AccountLimitPolicy | None = None,
     demo_gates_passed: bool = False,
@@ -263,7 +282,6 @@ def assess_account_profile(
     if not isinstance(observed_trade_mode, AccountTradeMode):
         raise AccountGuardError("observed_account_trade_mode_invalid")
     for name, value in (
-        ("terminal_evidence_verified", terminal_evidence_verified),
         ("demo_gates_passed", demo_gates_passed),
         ("owner_approved", owner_approved),
     ):
@@ -278,8 +296,15 @@ def assess_account_profile(
     if observed_trade_mode is not profile.expected_trade_mode:
         return result(PermissionStatus.BLOCKED, False, "observed_account_trade_mode_mismatch")
     if profile.profile_id is AccountProfileId.DEMO:
-        if not terminal_evidence_verified:
+        if not isinstance(terminal_evidence, TerminalAccountEvidence):
             return result(PermissionStatus.INSUFFICIENT_DATA, False, "demo_terminal_evidence_missing")
+        try:
+            terminal_evidence.validate()
+        except AccountGuardError:
+            return result(PermissionStatus.INSUFFICIENT_DATA, False, "demo_terminal_evidence_invalid")
+        if (terminal_evidence.account_id != profile.account_id
+                or terminal_evidence.trade_mode is not observed_trade_mode):
+            return result(PermissionStatus.INSUFFICIENT_DATA, False, "demo_terminal_evidence_identity_or_mode_mismatch")
         return result(PermissionStatus.VALIDATION_ONLY, True, "demo_profile_validation_only_execution_disabled")
     if profile.profile_id in {AccountProfileId.PROP_CHALLENGE, AccountProfileId.PROP_FUNDED}:
         if not isinstance(rules, PropRuleSet):
