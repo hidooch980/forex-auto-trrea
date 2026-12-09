@@ -21,7 +21,7 @@
 - PR183: startup scans active orders, positions, historical orders and deals using the correlation comment. A match is evidence only; no match is inconclusive. The latch is never automatically cleared; operator review is required.
 - PR184: pre-trade risk estimate includes adverse entry/stop slippage, configured round-turn commission/fees and a swap reserve. Entry is blocked unless the operator explicitly verifies the cost assumptions. Values are manually configured, not discovered from the broker.
 - PR185: risk snapshot schema V3 uses SHA-256 checksum and retains V1/V2 compatibility. SHA-256 here is an unkeyed checksum, not a digital signature, HMAC, independent trust anchor, or anti-rollback guarantee.
-- Aggregate open stop-risk and total open-position count inspect all account positions, not only this EA's Magic Number. Position management remains scoped to this EA's Magic Number when `InpManageOnlyThisMagic=true`. Daily trade count remains Magic-scoped. This is a conservative account-wide entry-risk check, but not a promise that MGX manages manual or other-EA positions.
+- Aggregate open stop-risk inspects all account positions, including manual and other-EA positions. However, the total-position count limit (`InpMaxTotalPositions`) counts only positions carrying this EA's Magic Number across symbols; daily trade count is also Magic-scoped. Therefore, the aggregate stop-risk guard is account-wide, but the position-count/trade-count limits are not full-account limits. Position management remains scoped to this EA's Magic Number when `InpManageOnlyThisMagic=true`.
 - Python currency exposure/concentration modules are advisory research components; they are not an EA runtime authorization gate.
 
 ## Gate status
@@ -39,7 +39,7 @@
 
 ## Critical limitations still open
 
-1. **Order lifecycle is not yet a complete durable state machine.** The current persistent unknown-outcome latch and startup evidence scan are safeguards, but do not implement a full durable journal for every state (intent, submitted, accepted, partial, rejected, unknown, reconciled, closed). Broker comment preservation and history availability remain broker-specific and untested.
+1. **Order lifecycle is not yet a full durable order lifecycle state machine.** The current persistent unknown-outcome latch and startup evidence scan are safeguards, but do not implement a full durable journal for every state (intent, submitted, accepted, partial, rejected, unknown, reconciled, closed). Broker comment preservation and history availability remain broker-specific and untested.
 2. **No MetaEditor compiler evidence.** Static Python tests cannot detect all MQL5 compiler errors or warnings.
 3. **No Strategy Tester or demo evidence.** The embedded EMA/RSI/ATR logic is a baseline only; no profitability claim is justified.
 4. **Costs require operator verification.** Commission/fees, swap reserve and slippage assumptions are manual. If not verified, new entries must remain blocked.
