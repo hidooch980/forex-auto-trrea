@@ -20,16 +20,18 @@
 
 Owner: `mgx/mt5_ohlc_ingest.py`; exporter: `mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5`.
 
-Exact CSV header (already documented in `docs/MGX_MT5_CLOSED_OHLC_EXPORT_STAGE3.md`):
+Exact CSV header v2 (see `docs/MGX_MT5_CLOSED_OHLC_EXPORT_STAGE3.md`):
 
 ```csv
-schema_version,source,symbol,timeframe,bar_open_utc,server_utc_offset_seconds,open,high,low,close,tick_volume,volume_kind,bar_closed,captured_at_utc
+schema_version,source,broker_server_id,terminal_instance_id,symbol,timeframe,bar_open_utc,server_utc_offset_seconds,offset_evidence_ref,offset_verified_at_utc,offset_valid_from_utc,offset_valid_until_utc,open,high,low,close,tick_volume,volume_kind,bar_closed,captured_at_utc
 ```
 
-- Required values: schema `1`; source `MT5_TERMINAL`; `bar_closed=true`; `volume_kind=BROKER_TICK`; timestamps UTC; timeframes M5, M15, M30, H1, H4, D1, W1.
-- The broker-server UTC offset must be explicitly established for the historical period. Do not guess DST or treat a default zero offset as verified.
-- A header-only CSV is a template, not an importable dataset: the parser correctly rejects a file with no candles.
-- Tick volume is broker tick activity, not consolidated spot-FX volume or exchange traded volume.
+- Required values: schema `2`; source `MT5_TERMINAL`; operator-supplied broker-server and terminal-instance labels; offset evidence reference, verification time and UTC validity interval; `bar_closed=true`; `volume_kind=BROKER_TICK`; timestamps UTC; timeframes M5, M15, M30, H1, H4, D1, W1.
+- Identity labels are operator assertions, not cryptographic proof. Parser groups by broker, terminal, symbol and timeframe; downstream multi-timeframe context preserves the same identity scope.
+- The old 14-column v1 schema is rejected with `ohlc_schema_v1_legacy_unverified_quarantined`; identity is never inferred and legacy data is not silently relabelled.
+- The server offset must be evidenced for its exact UTC validity interval. A single exporter instance uses one fixed offset; reconfigure and export separate files for DST/offset changes.
+- A header-only CSV is a template, not an importable dataset. Tick volume is broker tick activity, not consolidated spot-FX volume or exchange traded volume.
+- Research outputs label identity `OPERATOR_ASSERTED_UNVERIFIED`, retain `NO_TRADE` and `execution_allowed=false`.
 
 ### 2.2 Economic calendar
 
@@ -399,3 +401,21 @@ These tests do not currently cover the specific gaps DQ-01 through DQ-09. No tes
 5. Add future-date and report-vintage validation to TFF/BPR (DQ-07/DQ-08).
 
 Until these blockers are implemented and tested, cross-broker OHLC files and unverified legacy OHLC must not be used for broker-specific strategy validation. Existing execution locks remain mandatory; every research output remains NO_TRADE and execution_allowed=false.
+
+
+## 14. OHLC schema v2 implementation status (2026-12-09)
+
+A separate implementation branch `feat/ohlc-v2-broker-identity-2026-12-09` carries the schema-v2 migration, isolated from the documentation-only source-register PR.
+
+Implemented in code on this branch:
+- The MT5 exporter requires operator-supplied `broker_server_id`, `terminal_instance_id`, an offset-evidence reference, verification timestamp, and UTC validity bounds. It writes the 20-column schema-v2 file `closed_ohlc_v2.csv`; old v1 files are not appended to.
+- The Python importer accepts exact v2 headers only, rejects v1 with an explicit legacy-quarantine error, validates identity labels and offset-evidence fields, checks that each bar lies within the declared offset-validity interval, and groups by broker/terminal/symbol/timeframe.
+- Technical research reports carry the identity labels and remain `OPERATOR_ASSERTED_UNVERIFIED`, `NO_TRADE`, and `execution_allowed=false`.
+- Multi-timeframe candle context now partitions by broker and terminal. Reports without identity stay in an explicit `LEGACY_UNSCOPED` bucket and cannot be merged with identified reports.
+- The local report CLI displays broker/terminal identity for every report group.
+
+Important limitations:
+- Operator-supplied identity labels are not authenticated broker identity. Human verification against the actual MT5 terminal/server is still required.
+- The exporter uses one configured offset per run/file. DST changes require a separate evidenced configuration/export; it does not infer historical DST.
+- MQL5 compilation and MT5 runtime validation have not been performed by GitHub CI.
+- This is not a feed connection, not broker onboarding, not Strategy Tester evidence and not permission to trade.
