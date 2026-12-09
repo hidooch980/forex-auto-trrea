@@ -6,14 +6,14 @@
 
 - Main/base commit for PR #189: `328689e34e9f08a0a7cd5634d835623264a082a0`.
 - PR #189 branch: `mgx/mql5-durable-intent-journal`.
-- Audited PR head: `f5a779f5c381958921cd405e34208c1d3db41c45`.
+- Audited EA source-code head: `df052a4e06283302eb90d4adc0083e68c102120f` (the subsequent commits in this audit window updated evidence docs and test assertions, not EA source).
 - PR #189 remains Draft and unmerged.
-- Four GitHub Actions runs on the audited PR head completed successfully:
+- Four GitHub Actions runs on evidence snapshot `f5a779f5c381958921cd405e34208c1d3db41c` completed successfully:
   - Python checks: run 48208540029 (latest PR head) — PASS.
   - MT5 EA source validation: run 48208540165 — PASS.
   - Broker intelligence tests: run 48208540206 — PASS.
   - Registry tests: run 48208540007 — PASS.
-- The full Python workflow includes the durable order lifecycle lock-contract tests. The immediately preceding head had one test-selector error (`RefreshLock` signature mismatch); this was corrected in commit `df052a4`, and the rerun passed. The latest Python PR workflow completed successfully. Its completion confirms the CI job passed; no MetaEditor or terminal evidence is implied. These are CI/source-contract tests, not MetaEditor or terminal tests.
+- The full Python workflow includes the durable order lifecycle lock-contract tests. The immediately preceding head had one test-selector error (`RefreshLock` signature mismatch); this was corrected in commit `df052a4`, and the rerun passed. These are CI/source-contract tests, not MetaEditor or terminal tests. A later source-validation run found stale hard-coded evidence IDs in the tracker test; the assertions were corrected to the verified base/run IDs. The subsequent CI rerun must pass before the updated branch snapshot is marked green.
 
 ## Gate accounting
 
@@ -46,7 +46,7 @@ The 35.7% figure is a gate-weighted planning estimate, not a repository-wide com
 
 - `IsTerminal()` no longer treats `FILLED` as terminal; a fill does not prove that the resulting position is closed. The unresolved lock remains until a valid close transition or conflict.
 - Added source-contract tests that assert this lock behavior and verify that the EA execution flags remain disabled.
-- Fixed a test selector typo discovered by CI; all four PR workflows now pass on `f5a779f`.
+- Fixed a test selector typo discovered by CI; all four PR workflows passed on evidence snapshot `f5a779f`.
 
 ## Blocking findings
 
