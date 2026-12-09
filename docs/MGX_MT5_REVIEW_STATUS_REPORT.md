@@ -9,3 +9,11 @@
 - A fully decided dossier is not proof of authentic source exports, complete broker history, or a correct explanation of differences.
 - Tampered or out-of-scope decision ledgers are rejected before report generation.
 - No financial ledger mutation, rule activation, network access or order execution is performed.
+
+
+## Reviewer assertions and evidence references
+
+- Every recorded decision is explicitly marked as a reviewer assertion, not an independently established fact. Reviewer identity remains unauthenticated.
+- Evidence references are operator-supplied labels only. The decision ledger does not open, hash, authenticate, or verify the referenced files or their contents; reports therefore set `evidence_refs_verified=false`.
+- Each event is review-only and carries `decision_effect=REVIEW_ONLY_NO_FINANCIAL_MUTATION`. These decisions cannot modify financial history, activate rules, or authorize execution.
+- The verifier rejects events that claim verified evidence references or omit/change these fixed authority-boundary fields, even if an event hash is recomputed.

@@ -54,6 +54,9 @@ def build_review_status_report(dossier: Any, ledger_path: str | Path) -> dict[st
                 "decided_at_utc": event["decided_at_utc"],
                 "rationale": event["rationale"],
                 "evidence_refs": list(event["evidence_refs"]),
+                "decision_is_reviewer_assertion": event["decision_is_reviewer_assertion"],
+                "evidence_refs_verified": event["evidence_refs_verified"],
+                "decision_effect": event["decision_effect"],
             })
     report = {
         "schema": REPORT_SCHEMA,
@@ -74,6 +77,9 @@ def build_review_status_report(dossier: Any, ledger_path: str | Path) -> dict[st
         },
         "items": rows,
         "reviewer_identity_authenticated": False,
+        "decision_is_reviewer_assertion": True,
+        "evidence_refs_verified": False,
+        "decision_effect": "REVIEW_ONLY_NO_FINANCIAL_MUTATION",
         "source_authenticity": dossier.get("source_authenticity", "NOT_VERIFIED"),
         "source_completeness": dossier.get("source_completeness", "NOT_VERIFIED"),
         "difference_cause": dossier.get("difference_cause", "NOT_INFERRED"),
@@ -81,7 +87,8 @@ def build_review_status_report(dossier: Any, ledger_path: str | Path) -> dict[st
         "rules_activated": False,
         "execution_allowed": False,
         "limitations": [
-            "A recorded decision is a reviewer assertion, not independently authenticated.",
+            "A recorded decision is a reviewer assertion, not independently authenticated or an independently established fact.",
+            "Evidence references are operator-supplied labels only; referenced files and their contents are not verified by this ledger.",
             "All-items-decided does not establish source authenticity, export completeness or correctness.",
             "This report is read-only and does not change the dossier, decision ledger or financial records.",
         ],

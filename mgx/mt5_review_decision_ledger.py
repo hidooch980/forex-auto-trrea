@@ -156,6 +156,12 @@ def verify_review_decision_events(events: list[dict[str, Any]], dossier: Any) ->
             raise ReviewDecisionLedgerError(f"execution_safety_invariant_failed_at:{sequence}")
         if event.get("financial_ledger_mutation_allowed") is not False:
             raise ReviewDecisionLedgerError(f"financial_mutation_safety_invariant_failed_at:{sequence}")
+        if event.get("decision_is_reviewer_assertion") is not True:
+            raise ReviewDecisionLedgerError(f"decision_authority_claim_invalid_at:{sequence}")
+        if event.get("evidence_refs_verified") is not False:
+            raise ReviewDecisionLedgerError(f"evidence_reference_verification_claim_invalid_at:{sequence}")
+        if event.get("decision_effect") != "REVIEW_ONLY_NO_FINANCIAL_MUTATION":
+            raise ReviewDecisionLedgerError(f"decision_effect_invariant_failed_at:{sequence}")
         _utc(event.get("decided_at_utc"))
         if not isinstance(event.get("reviewer_label"), str) or not event["reviewer_label"].strip():
             raise ReviewDecisionLedgerError(f"reviewer_label_invalid_at:{sequence}")
@@ -175,6 +181,9 @@ def verify_review_decision_events(events: list[dict[str, Any]], dossier: Any) ->
         "reviewer_identity_authenticated": False,
         "execution_allowed": False,
         "financial_ledger_mutation_allowed": False,
+        "decision_is_reviewer_assertion": True,
+        "evidence_refs_verified": False,
+        "decision_effect": "REVIEW_ONLY_NO_FINANCIAL_MUTATION",
     }
 
 
@@ -225,6 +234,9 @@ def append_review_decision(
         "previous_event_hash": existing["last_event_hash"],
         "execution_allowed": False,
         "financial_ledger_mutation_allowed": False,
+        "decision_is_reviewer_assertion": True,
+        "evidence_refs_verified": False,
+        "decision_effect": "REVIEW_ONLY_NO_FINANCIAL_MUTATION",
     }
     event["event_hash"] = _sha256(_canonical(event))
     path.parent.mkdir(parents=True, exist_ok=True)
