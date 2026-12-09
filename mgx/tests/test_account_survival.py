@@ -8,7 +8,8 @@ from mgx.account_survival import (
     AccountLimitPolicy, AccountProfile, AccountRegistry, AccountSnapshot,
     AccountType, AccountProfileId, AccountPhase, AccountTradeMode,
     DrawdownMode, LimitKind, MeasurementBasis, PermissionStatus,
-    PositionRisk, PositionSizeRequest, PropRuleSet, TradePermissionGateway,
+    PositionRisk, PositionSizeRequest, PropRuleSet, TerminalAccountEvidence,
+    TradePermissionGateway,
     TradeProposal, aggregate_multi_account_risk, assess_payout_eligibility,
     calculate_position_size, emergency_protection_state, evaluate_account,
     assess_account_profile, persist_account_twin,
@@ -89,7 +90,11 @@ class FourAccountProfileTests(unittest.TestCase):
         )
         result = assess_account_profile(
             item, observed_trade_mode=AccountTradeMode.DEMO,
-            terminal_evidence_verified=True,
+            terminal_evidence=TerminalAccountEvidence(
+                "acct-1", AccountTradeMode.DEMO, "terminal-instance:test",
+                "evidence:test-terminal-account", "2026-12-09T12:00:00Z",
+                "test-reviewer",
+            ),
         )
         self.assertEqual(result.status, PermissionStatus.VALIDATION_ONLY)
         self.assertTrue(result.validation_eligible)
@@ -103,6 +108,26 @@ class FourAccountProfileTests(unittest.TestCase):
         twin, guard = evaluate_account(item, snapshot(), rules=None)
         self.assertEqual(twin.rule_compliance_status, "BLOCKED")
         self.assertIn("demo_profile_is_validation_only", guard.blockers[0])
+
+    def test_demo_terminal_evidence_for_other_account_or_mode_is_rejected(self):
+        item = self.make_profile(
+            AccountProfileId.DEMO, AccountType.DEMO, AccountPhase.NONE,
+            AccountTradeMode.DEMO,
+        )
+        evidence = TerminalAccountEvidence(
+            "different-account", AccountTradeMode.REAL, "terminal-instance:test",
+            "evidence:test-terminal-account", "2026-12-09T12:00:00Z",
+            "test-reviewer",
+        )
+        result = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+            terminal_evidence=evidence,
+        )
+        self.assertEqual(result.status, PermissionStatus.INSUFFICIENT_DATA)
+        self.assertEqual(
+            result.reason, "demo_terminal_evidence_identity_or_mode_mismatch",
+        )
+        self.assertFalse(result.execution_allowed)
 
     def test_prop_challenge_without_phase_specific_rules_is_unverified(self):
         item = self.make_profile(
