@@ -955,5 +955,14 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn('InpStartEnabled=false', EA)
         self.assertIn('InpAllowNewEntries=false', EA)
 
+    def test_interrupted_intent_recovery_uses_saved_correlation_and_keeps_lock(self):
+        journal = Path("mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8")
+        self.assertIn("UnresolvedCorrelation(void)", journal)
+        self.assertIn('to=="RECONCILIATION_MATCHED"', journal)
+        self.assertIn("mgxOrderLifecycle.Locked()", EA)
+        self.assertIn("StringSubstr(recoveredCorrelation,3)", EA)
+        self.assertIn('GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())', EA)
+        self.assertIn("Never clear the latch automatically", EA)
+
 if __name__ == "__main__":
     unittest.main()
