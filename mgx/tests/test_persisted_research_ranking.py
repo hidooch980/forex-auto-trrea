@@ -20,9 +20,8 @@ from mgx.research_opportunity_ranker import (
 from mgx.source_health import ObservationOutcome
 from mgx.dq_decision_gate import DQEvidenceContext
 from mgx.data_quality_evidence import (
-    BrokerSymbolAlias, CalendarSnapshotEnvelope, CompletenessReview,
-    CoverageManifest, CurrencyCodeType, CurrencyDefinition, CurrencyRegistry,
-    InstrumentIdentity, InstrumentIdentityRegistry, MaintenanceStatus,
+    CalendarSnapshotEnvelope, CompletenessReview, CoverageManifest,
+    CurrencyCodeType, CurrencyDefinition, CurrencyRegistry, MaintenanceStatus,
 )
 from mgx.economic_calendar import import_economic_calendar_csv
 from mgx.instrument_registry import InstrumentContract, InstrumentRegistry, InstrumentStatus
@@ -88,8 +87,8 @@ def make_dq_evidence_context(*, holiday_dates=(), completeness=CompletenessRevie
                              symbol="EURUSD.a"):
     source_url = "https://example.test/economic-calendar"
     csv_text = (
-        "event_id,source_id,source_name,source_url,country,currency,event_name,impact,release_at_utc,status,observed_at_utc\\n"
-        f"event-1,OFFICIAL_A,Publisher,{source_url},US,USD,CPI,HIGH,2026-12-06T13:30:00Z,SCHEDULED,2026-12-05T11:59:40Z\\n"
+        "event_id,source_id,source_name,source_url,country,currency,event_name,impact,release_at_utc,status,observed_at_utc\n"
+        f"event-1,OFFICIAL_A,Publisher,{source_url},US,USD,CPI,HIGH,2026-12-06T13:30:00Z,SCHEDULED,2026-12-05T11:59:40Z\n"
     )
     calendar = import_economic_calendar_csv(
         csv_text, imported_at_utc="2026-12-05T11:59:50Z",
