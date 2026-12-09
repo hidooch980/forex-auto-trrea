@@ -131,3 +131,12 @@ Current verified status:
 - G7 live enablement: **DISABLED / NOT AUTHORIZED**.
 
 No GitHub source workflow or Python test can substitute for these terminal-side gates. Preserve the compile-time execution lock and both default-off entry switches. Any future order-path commissioning must use a separately reviewed DEMO-ONLY build; no live build or live-account test is authorized by this tracker.
+
+
+## Account-wide open stop-risk correction — 2026-12-09
+
+- The EA aggregate open-risk gate evaluates every open account position, including manual trades and positions from other Magic Numbers; it no longer silently excludes non-MGX positions.
+- Any position that cannot be selected, has a missing/invalid stop, or cannot be valued with `OrderCalcProfit` blocks all new entries and emits a specific audit event.
+- This is a conservative stop-distance risk estimate in account currency. It does not yet include commissions, swap, slippage, gaps, correlated portfolio stress or guaranteed stop execution; those remain separate risk-model limitations.
+- The change does not authorize or unlock broker order execution. Compile-time and default-off entry locks remain unchanged.
+- Python source-contract tests cover the account-wide inclusion and fail-closed cases. MetaEditor, Strategy Tester and broker demo verification remain mandatory and are not implied by CI.

@@ -247,17 +247,22 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("bool AggregateOpenRiskAllowed(double additionalRiskCash)", EA)
         self.assertIn("OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit)", EA)
         self.assertIn("AggregateOpenRiskAllowed(MathMax(0.0,-projectedProfit))", EA)
-        self.assertIn("if(stopPrice<=0.0)", EA)
+        self.assertIn("stopPrice<=0.0", EA)
 
-    def test_aggregate_risk_is_account_wide_for_matching_magic_across_symbols(self):
+    def test_aggregate_risk_includes_all_account_positions_and_fails_closed(self):
         start = EA.index("bool AggregateOpenRiskAllowed(double additionalRiskCash)")
         end = EA.index("bool FreeMarginAllowed(", start)
         aggregate = EA[start:end]
         self.assertIn("PositionsTotal()", aggregate)
-        self.assertIn('PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber', aggregate)
         self.assertIn('string symbol=PositionGetString(POSITION_SYMBOL)', aggregate)
+        self.assertNotIn("POSITION_MAGIC", aggregate)
+        self.assertNotIn("InpMagicNumber", aggregate)
         self.assertNotIn('PositionGetString(POSITION_SYMBOL)!=_Symbol', aggregate)
-        self.assertIn("if(stopPrice<=0.0)", aggregate)
+        self.assertIn("stopPrice<=0.0", aggregate)
+        self.assertIn("ACCOUNT_POSITION_UNPROTECTED", aggregate)
+        self.assertIn("ACCOUNT_POSITION_RISK_UNKNOWN", aggregate)
+        self.assertIn("ticket==0 || !PositionSelectByTicket(ticket)", aggregate)
+        self.assertIn("return(false)", aggregate)
         count_start = EA.index("int CountAccountPositions()")
         count_end = EA.index("int CountTodayEntries()", count_start)
         self.assertNotIn('PositionGetString(POSITION_SYMBOL)!=_Symbol', EA[count_start:count_end])

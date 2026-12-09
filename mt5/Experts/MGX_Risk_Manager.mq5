@@ -1180,25 +1180,41 @@ bool AggregateOpenRiskAllowed(double additionalRiskCash)
       InpMaxAggregateOpenRiskPercent<=0.0)
       return(false);
    double totalRiskCash=0.0;
+   // Account-wide protection: include MGX, other EAs and manual positions.
+   // If a position changes/disappears during enumeration, fail closed.
    for(int i=PositionsTotal()-1;i>=0;i--)
      {
       ulong ticket=PositionGetTicket(i);
       if(ticket==0 || !PositionSelectByTicket(ticket))
-         continue;
-      if((ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
-         continue;
+        {
+         AuditEvent("ACCOUNT_POSITION_SNAPSHOT_UNAVAILABLE",
+                    "Could not select an account position while calculating aggregate risk");
+         return(false);
+        }
       string symbol=PositionGetString(POSITION_SYMBOL);
       double volume=PositionGetDouble(POSITION_VOLUME);
       double openPrice=PositionGetDouble(POSITION_PRICE_OPEN);
       double stopPrice=PositionGetDouble(POSITION_SL);
-      if(stopPrice<=0.0)
-         return(false); // Unknown/unprotected position risk blocks new entries
+      if(symbol=="" || !MathIsValidNumber(volume) || volume<=0.0 ||
+         !MathIsValidNumber(openPrice) || openPrice<=0.0 ||
+         !MathIsValidNumber(stopPrice) || stopPrice<=0.0)
+        {
+         AuditEvent("ACCOUNT_POSITION_UNPROTECTED",
+                    StringFormat("ticket=%I64u symbol=%s missing or invalid risk inputs; all new entries blocked",
+                                 ticket,symbol));
+         return(false); // Any manual/other-EA/MGX position without a valid SL blocks entries.
+        }
       ENUM_POSITION_TYPE positionType=(ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
       ENUM_ORDER_TYPE orderType=positionType==POSITION_TYPE_BUY ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
       double estimatedProfit=0.0;
       if(!OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit) ||
          !MathIsValidNumber(estimatedProfit))
+        {
+         AuditEvent("ACCOUNT_POSITION_RISK_UNKNOWN",
+                    StringFormat("ticket=%I64u symbol=%s OrderCalcProfit failed; all new entries blocked",
+                                 ticket,symbol));
          return(false);
+        }
       totalRiskCash+=MathMax(0.0,-estimatedProfit);
       if(!MathIsValidNumber(totalRiskCash))
          return(false);
