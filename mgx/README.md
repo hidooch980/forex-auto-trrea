@@ -191,3 +191,6 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 
 - `mt5_review_status_report.py` builds a read-only itemized status report from a hash-validated export-difference dossier and its decision JSONL ledger. It carries forward the source-diff hash, exact account/server/currency/period/timezone scope and raw/normalized evidence manifests. It reads the ledger once and verifies and renders that same snapshot; decision-event safety flags must remain false. It distinguishes pending items from recorded decisions and reports decision counts and ledger verification metadata.
 - A fully decided review is not proof of source authenticity or export completeness. Invalid or tampered decision ledgers are rejected. No financial history mutation, rule activation or execution is permitted. See `docs/MGX_MT5_REVIEW_STATUS_REPORT.md`.
+
+
+- MT5 review decision events explicitly identify reviewer decisions as unauthenticated assertions, mark operator-supplied evidence references as unverified, and declare their effect as review-only with no financial-ledger mutation. Status reports preserve these boundaries; synthetic tests only.
