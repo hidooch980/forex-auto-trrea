@@ -221,8 +221,13 @@ def verify_raw_mt5_export(
     if actual_hash != digest or actual_size != size_expected:
         raise ExportEvidenceError("raw_export_hash_or_size_mismatch")
     details = _metadata(manifest.get("metadata"))
-    if manifest.get("normalization", {}).get("status") != "NOT_PERFORMED":
+    normalization = manifest.get("normalization")
+    if not isinstance(normalization, dict) or normalization.get("status") != "NOT_PERFORMED":
         raise ExportEvidenceError("unexpected_normalization_state")
+    if normalization.get("mapping_version") != details["normalization_mapping_version"]:
+        raise ExportEvidenceError("normalization_mapping_version_mismatch")
+    if normalization.get("normalized_file_sha256") is not None:
+        raise ExportEvidenceError("unexpected_normalized_file_hash")
     return {
         "valid": True,
         "raw_export_ref": ref,
