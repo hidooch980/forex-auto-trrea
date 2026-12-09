@@ -8,7 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mgx.order_lifecycle import (Intent, LifecycleError, OrderJournal, State,\n                                 PositionDealEvidence, prove_hedging_intent_closed)
+from mgx.order_lifecycle import (
+    Intent, LifecycleError, OrderJournal, State,
+    PositionDealEvidence, prove_hedging_intent_closed,
+)
 
 
 class OrderJournalBehaviorTests(unittest.TestCase):
