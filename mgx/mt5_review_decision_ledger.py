@@ -100,6 +100,51 @@ def _validate_dossier(dossier: Any) -> tuple[str, set[str]]:
         not isinstance(value, str) or not value.strip() for value in scope.values()
     ):
         raise ReviewDecisionLedgerError("dossier_scope_invalid")
+    try:
+        period_start = datetime.fromisoformat(scope["period_start"].replace("Z", "+00:00"))
+        period_end = datetime.fromisoformat(scope["period_end"].replace("Z", "+00:00"))
+    except (TypeError, ValueError) as exc:
+        raise ReviewDecisionLedgerError("dossier_period_timestamp_invalid") from exc
+    if period_start.tzinfo is None or period_end.tzinfo is None:
+        raise ReviewDecisionLedgerError("dossier_period_must_be_timezone_aware")
+    if period_start.utcoffset() is None or period_end.utcoffset() is None or period_start >= period_end:
+        raise ReviewDecisionLedgerError("dossier_period_order_invalid")
+
+    source_diff_hash = dossier.get("source_diff_sha256")
+    if not isinstance(source_diff_hash, str) or len(source_diff_hash) != 64 or any(
+        ch not in "0123456789abcdef" for ch in source_diff_hash
+    ):
+        raise ReviewDecisionLedgerError("dossier_source_diff_hash_invalid")
+    if dossier.get("dossier_status") not in {
+        "READY_FOR_HUMAN_REVIEW", "IDENTICAL_EXPORTS_REQUIRE_SCOPE_ACK"
+    }:
+        raise ReviewDecisionLedgerError("dossier_status_invalid")
+    summary = dossier.get("comparison_summary")
+    summary_fields = {
+        "status", "earlier_deals", "later_deals", "unchanged_deals",
+        "added_count", "removed_count", "changed_count",
+    }
+    if not isinstance(summary, dict) or set(summary) != summary_fields:
+        raise ReviewDecisionLedgerError("dossier_comparison_summary_invalid")
+    count_fields = (
+        "earlier_deals", "later_deals", "unchanged_deals",
+        "added_count", "removed_count", "changed_count",
+    )
+    for field in count_fields:
+        if type(summary[field]) is not int or summary[field] < 0:
+            raise ReviewDecisionLedgerError(f"dossier_comparison_count_invalid:{field}")
+    if summary["status"] not in {"IDENTICAL_DEAL_SETS", "DEAL_SET_DIFFERENCES_FOUND"}:
+        raise ReviewDecisionLedgerError("dossier_comparison_status_invalid")
+    if summary["earlier_deals"] != summary["unchanged_deals"] + summary["removed_count"] + summary["changed_count"]:
+        raise ReviewDecisionLedgerError("dossier_earlier_count_inconsistent")
+    if summary["later_deals"] != summary["unchanged_deals"] + summary["added_count"] + summary["changed_count"]:
+        raise ReviewDecisionLedgerError("dossier_later_count_inconsistent")
+    identical = summary["status"] == "IDENTICAL_DEAL_SETS"
+    if (dossier["dossier_status"] == "IDENTICAL_EXPORTS_REQUIRE_SCOPE_ACK") != identical:
+        raise ReviewDecisionLedgerError("dossier_status_summary_conflict")
+    if identical and any(summary[field] for field in ("added_count", "removed_count", "changed_count")):
+        raise ReviewDecisionLedgerError("dossier_identical_summary_has_differences")
+
     evidence = dossier.get("evidence")
     if not isinstance(evidence, dict) or set(evidence) != {"earlier", "later"}:
         raise ReviewDecisionLedgerError("dossier_evidence_invalid")
@@ -122,7 +167,21 @@ def _validate_dossier(dossier: Any) -> tuple[str, set[str]]:
             raise ReviewDecisionLedgerError("dossier_item_invalid")
         if item["item_id"] in ids:
             raise ReviewDecisionLedgerError("dossier_duplicate_item")
+        if item.get("review_status") != "PENDING":
+            raise ReviewDecisionLedgerError("dossier_item_status_invalid")
+        if not any(item["item_id"].startswith(prefix) for prefix in ("ADDED:", "REMOVED:", "CHANGED:")):
+            raise ReviewDecisionLedgerError("dossier_item_id_prefix_invalid")
         ids.add(item["item_id"])
+    item_counts = {
+        "added_count": sum(item_id.startswith("ADDED:") for item_id in ids),
+        "removed_count": sum(item_id.startswith("REMOVED:") for item_id in ids),
+        "changed_count": sum(item_id.startswith("CHANGED:") for item_id in ids),
+    }
+    for field, actual in item_counts.items():
+        if actual != summary[field]:
+            raise ReviewDecisionLedgerError(f"dossier_review_item_count_mismatch:{field}")
+    if len(ids) != summary["added_count"] + summary["removed_count"] + summary["changed_count"]:
+        raise ReviewDecisionLedgerError("dossier_review_item_total_mismatch")
     return supplied, ids
 
 
@@ -216,8 +275,9 @@ def append_review_decision(
         raise ReviewDecisionLedgerError("evidence_refs_invalid")
     timestamp = _utc(decided_at_utc)
     path = Path(ledger_path)
-    existing = verify_review_decision_ledger(path, dossier)
+    # Validate and inspect the same in-memory snapshot; do not verify then re-read.
     events = _read(path)
+    existing = verify_review_decision_events(events, dossier)
     if any(event["item_id"] == item_id for event in events):
         raise ReviewDecisionLedgerError("item_already_has_decision")
     event = {
