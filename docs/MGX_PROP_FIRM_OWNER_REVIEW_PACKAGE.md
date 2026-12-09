@@ -51,8 +51,9 @@ The output is created with exclusive-create semantics and is never overwritten. 
 ## Owner decision semantics
 
 - `PENDING`: no actor or timestamp is claimed.
-- `ACCEPT_FOR_REVIEW`: records a local label and timestamp meaning accepted for a later review step only.
-- `REJECT`: records a local label and timestamp meaning rejected by the recorded operator.
+- `ACCEPT_FOR_REVIEW`: records a local label and UTC timestamp meaning accepted for a later review step only; package status becomes `ACCEPTED_FOR_LATER_REVIEW`.
+- `REJECT`: records a local label and UTC timestamp meaning rejected by the recorded operator; package status becomes `REJECTED_BY_RECORDED_OPERATOR`.
+- `PENDING` packages use `READY_FOR_OWNER_REVIEW`. Non-pending decision timestamps must explicitly resolve to UTC.
 - The actor label is self-asserted, not authenticated. The timestamp is caller-supplied, not trusted or independently timestamped.
 - The package SHA-256 detects changes relative to the generated package bytes; it is not a digital signature.
 
