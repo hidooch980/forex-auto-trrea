@@ -325,6 +325,17 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
             raise ValueError("ohlc_report_type_invalid")
         if payload.get("execution_allowed") is not False or payload.get("trade_signal") != "NO_TRADE":
             raise ValueError("ohlc_report_execution_boundary_invalid")
+        watcher = payload.get("watcher")
+        if not isinstance(watcher, dict) or watcher.get("mode") != "LOCAL_POLLING":
+            raise ValueError("ohlc_report_watcher_provenance_invalid")
+        snapshot_size = watcher.get("source_snapshot_bytes")
+        snapshot_hash = watcher.get("source_snapshot_sha256")
+        if type(snapshot_size) is not int or snapshot_size <= 0 or snapshot_size > 64 * 1024 * 1024:
+            raise ValueError("ohlc_report_source_snapshot_size_invalid")
+        if not isinstance(snapshot_hash, str) or len(snapshot_hash) != 64 or any(
+            char not in "0123456789abcdef" for char in snapshot_hash
+        ):
+            raise ValueError("ohlc_report_source_snapshot_hash_invalid")
         generated_raw = payload.get("generated_at_utc")
         if not isinstance(generated_raw, str):
             raise ValueError("ohlc_report_timestamp_missing")
@@ -387,7 +398,12 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
             "freshness": "FRESH" if fresh else "STALE",
             "status": payload.get("status") if fresh else "WAIT_STALE_OHLC_REPORT",
             "data_source": "LOCAL_MT5_CLOSED_OHLC_CSV",
-            "summary": payload.get("summary", {}),
+            "watcher": {
+                "mode": "LOCAL_POLLING",
+                "source_snapshot_bytes": snapshot_size,
+                "source_snapshot_sha256": snapshot_hash,
+            },
+            "summary": summary,
             "reports": safe_reports,
             "multi_timeframe_candle_context": payload.get("multi_timeframe_candle_context", []),
             "trade_signal": "NO_TRADE",
