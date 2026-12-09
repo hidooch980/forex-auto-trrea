@@ -2131,9 +2131,8 @@ bool PersistDealEvidence(const ulong dealTicket,const ulong orderTicket,
    string safeSymbol=symbol;
    StringReplace(safeSymbol,"/","_");
    StringReplace(safeSymbol,"\\","_");
-   string fileName=StringFormat("MGX_DEAL_EVIDENCE_%I64d_%I64u_%s_%d.csv",
-      (long)AccountInfoInteger(ACCOUNT_LOGIN),InpMagicNumber,
-      safeSymbol,(int)InpSignalTimeframe);
+   string fileName=StringFormat("MGX_DEAL_EVIDENCE_%I64d_%I64u_%s.csv",
+      (long)AccountInfoInteger(ACCOUNT_LOGIN),InpMagicNumber,safeSymbol);
    int handle=FileOpen(fileName,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI,',');
    if(handle==INVALID_HANDLE)
       return(false);
