@@ -19,7 +19,7 @@ LEDGER_FIELDS = (
     "comment", "previous_hash", "record_hash",
 )
 BROKER_FIELDS = (
-    "deal", "order", "position", "symbol", "magic", "deal_type", "entry",
+    "account", "server", "currency", "deal", "order", "position", "symbol", "magic", "deal_type", "entry
     "reason", "volume", "price", "profit", "commission", "swap", "fee",
     "time_msc", "deal_time", "comment",
 )
@@ -72,7 +72,7 @@ def _read_ledger(path: str | Path, account: str, server: str,
     return records, previous
 
 
-def _read_broker_export(path: str | Path) -> dict[str, dict[str, str]]:
+def _read_broker_export(path: str | Path, account: str, server: str,\n                        currency: str) -> dict[str, dict[str, str]]:
     try:
         stream = Path(path).open("r", encoding="utf-8-sig", newline="")
     except OSError as exc:
@@ -84,6 +84,8 @@ def _read_broker_export(path: str | Path) -> dict[str, dict[str, str]]:
             raise ValueError("broker_export_schema_mismatch")
         for line, raw in enumerate(reader, 2):
             row = {field: (raw.get(field) or "").strip() for field in BROKER_FIELDS}
+            if row["account"] != account or row["server"] != server or row["currency"] != currency:
+                raise ValueError(f"broker_export_line_{line}_account_scope_mismatch")
             ticket = row["deal"]
             if not ticket.isdigit() or int(ticket) <= 0 or ticket in records:
                 raise ValueError(f"broker_export_line_{line}_deal_ticket_invalid_or_duplicate")
@@ -122,7 +124,7 @@ def reconcile_financial_deals(
     if not account.strip() or not server.strip() or not currency.strip():
         raise ValueError("account_server_currency_required")
     ledger, ledger_head = _read_ledger(ledger_path, account, server, currency)
-    broker = _read_broker_export(broker_export_path)
+    broker = _read_broker_export(broker_export_path, account, server, currency)
     ledger_tickets, broker_tickets = set(ledger), set(broker)
     missing_from_ledger = sorted(broker_tickets - ledger_tickets, key=int)
     absent_from_export = sorted(ledger_tickets - broker_tickets, key=int)
