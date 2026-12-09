@@ -229,3 +229,15 @@ Historical snapshot — superseded by the **Current verified PR #189 snapshot** 
 - Remaining data-quality evidence gaps: DQ-03 operator-defined expected coverage/session/holiday windows; DQ-04 publisher snapshot/version and calendar completeness evidence; DQ-06 canonical currency/symbol registry; DQ-08 exact CFTC BPR percentage methodology/rounding specification. DQ-01/DQ-02 still require terminal/server and DST operator verification. Source records remain unverified until reviewed.
 - Execution remains locked: MGX_EXECUTION_BUILD_ENABLED=false, InpStartEnabled=false, InpAllowNewEntries=false. Netting/Exchange remains rejected; no live orders or broker credentials were used.
 - Gate ledger remains: G0 PASS; G1 PASS for the stated CI checkpoints; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%; merges and source-level tests do not increase the score.
+
+
+## DQ evidence-contract follow-up — 2026-12-09
+
+- The post-merge baseline is `main` commit `4935da4a2be647228518e9825801a9ee2c50db10`; the older historical snapshots above are retained as history and must not be read as current PR state.
+- A documentation-only follow-up branch `docs/dq03-dq04-dq06-evidence-contract-2026-12-09` defines explicit evidence requirements for DQ-03 (broker/symbol/timeframe coverage, sessions, holidays and maintenance), DQ-04 (publisher snapshot/version/revision/completeness envelope), and DQ-06 (versioned currency/instrument registry and exact broker aliases).
+- This contract does not claim implementation or closure. DQ-03, DQ-04 and DQ-06 remain OPEN until validators/tests and the required operator/publisher/broker evidence are present.
+- DQ-03: the existing IANA session evaluator is deterministic but is not an authoritative broker-hours or holiday feed. Unknown holiday/maintenance coverage must remain UNKNOWN.
+- DQ-04: existing CSV row validation, raw hash and exact-host allowlist do not prove publisher authenticity or calendar completeness. Snapshot hashes prove byte identity only.
+- DQ-06: current syntax checks do not prove ISO currency validity or broker-symbol identity. Unknown/ambiguous mappings must be quarantined; suffixes/prefixes must not be stripped or guessed.
+- Execution remains disabled: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`; outputs remain `NO_TRADE` / `execution_allowed=false`.
+- Demo gate ledger remains G0 PASS; G1 PASS for the stated CI checkpoints; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%. No documentation or CI credit changes this score.
