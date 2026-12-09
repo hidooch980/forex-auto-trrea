@@ -833,6 +833,8 @@ class TradePermissionGateway:
             return finish(PermissionStatus.BLOCKED, 0.0, "account_identity_mismatch")
         if key in self._emergency_locks or profile.account_id.casefold() in self._emergency_locks:
             return finish(PermissionStatus.EMERGENCY_LOCK, 0.0, "account_emergency_lock_active")
+        if profile.account_type is AccountType.DEMO:
+            return finish(PermissionStatus.BLOCKED, 0.0, "demo_account_execution_disabled")
         if profile.profile_id is not None:
             return finish(PermissionStatus.BLOCKED, 0.0, "account_profile_execution_disabled_in_this_stage")
         if profile.account_type is AccountType.PROP and not isinstance(rules, PropRuleSet):
