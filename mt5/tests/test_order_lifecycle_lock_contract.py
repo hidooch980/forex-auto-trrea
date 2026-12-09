@@ -53,7 +53,9 @@ class OrderLifecycleLockContractTests(unittest.TestCase):
         self.assertIn("DEAL_ENTRY_INOUT_REQUIRES_RECONCILIATION", EA)
         self.assertIn("RecordFillProgress(lifecycleIntentId,cumulativeFill", EA)
         self.assertIn("bool RecordFillProgress(", JOURNAL)
-        self.assertIn('string event=complete ? "FILLED" : "PARTIALLY_FILLED"', JOURNAL)
+        self.assertIn('string event=complete ? "FILLED" :', JOURNAL)
+        self.assertIn('m_items[index].state=="CANCELLED_PARTIAL"', JOURNAL)
+        self.assertIn('to=="PARTIALLY_FILLED" || to=="FILLED"', JOURNAL)
         self.assertIn("cumulative>requested+tolerance", JOURNAL)
         self.assertIn("Duplicate transaction replay does not append or double count", JOURNAL)
 
