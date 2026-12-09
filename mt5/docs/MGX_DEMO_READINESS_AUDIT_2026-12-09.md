@@ -4,14 +4,15 @@
 
 This is a supporting audit note. The sole authoritative G0–G7 score and current tracker is `mt5/docs/DEMO_FIRST_COMPLETION_TRACKER.md`.
 
-- PR #189 remains open, Draft and unmerged. Base `main`: `328689e34e9f08a0a7cd5634d835623264a082a0`. Current PR branch is `mgx/mql5-durable-intent-journal`; latest source/test commit audited: `acb3468dc38fe7f0b6a5edce993bb994dd91dce5`. Later documentation commits do not change EA or test source.
-- Four workflows passed on source/test commit `acb3468`: Python checks `48276656598`, MT5 EA source validation `48276656495`, Broker Intelligence `48276656551`, Registry `48276656519`. These are CI/source evidence, not MetaEditor or MT5 terminal evidence. Earlier checkpoint `28e6440` had a 1,674-case report (1,673 pass, one expected failure); that count is historical and is not attributed to this newer run.
-- Source correction on `acb3468`: synchronous `TRADE_RETCODE_DONE` no longer marks an intent `FILLED` before durable `DEAL_ADD` evidence. It remains `ACCEPTED_WORKING` until the Deal ledger is appended and cumulative fill volume reconciled. A source-contract test guards this ordering. This has not been compiled or run in MT5.
-- Other lifecycle protections remain source-only: intent/outcome SHA-256 chain, idempotent Deal ledger, cumulative partial-fill reconstruction, broker-history-confirmed residual cancellation, unique `DEAL_POSITION_ID` correlation for manual/external exits, and conservative Hedging close proof. Missed cancellation confirmation across restart remains fail-closed/manual reconciliation.
-- Local SHA-256 chaining is tamper-evident, not anti-rollback proof. Valid suffix deletion and whole-file rollback/replacement remain undetectable without an independent monotonic trust anchor.
-- G0 PASS; G1 PASS on latest source/test checkpoint; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%. G7 is excluded. No terminal evidence or independent audit acceptance exists.
+- PR #189 remains open, Draft and unmerged. Base `main`: `328689e34e9f08a0a7cd5634d835623264a082a0`. Latest source/test commit: `55c4b3e651a5f90cb5df10de81837ee3a1f82c37`.
+- Four workflows passed on this exact source/test commit: Python checks `48277354929`, MT5 EA source validation `48277354903`, Broker Intelligence `48277354911`, Registry `48277355070`. CI is static/Python source evidence, not MetaEditor or terminal evidence.
+- Full-fill correction: synchronous `TRADE_RETCODE_DONE` now records `ACCEPTED_WORKING`; only durable Deal-ledger append and cumulative volume reconciliation can advance it to `FILLED`.
+- Late-fill/cancel race correction: `CANCEL_PENDING` accepts additional partial-fill progress. `CANCELLED_PARTIAL` can accept a late cumulative update or advance to `FILLED` if late Deal evidence completes the requested volume. The intent remains unresolved and locked. Python behavioral and source-contract tests cover the transitions.
+- This correction accounts for MQL5's documented non-guaranteed arrival order of trade-transaction notifications: [MQL5 OnTradeTransaction](https://www.mql5.com/en/docs/event_handlers/ontradetransaction).
+- All lifecycle changes remain uncompiled and broker-unverified. Restart recovery after a missed cancellation confirmation still requires manual reconciliation. Local SHA-256 chaining is not anti-rollback protection; valid suffix deletion and whole-file rollback/replacement remain undetectable without an independent monotonic trust anchor.
+- G0 PASS; G1 PASS on this tested source/test commit; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%.
 - Execution locks remain false: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. Netting/Exchange remains rejected. No demo/live order was submitted.
-- PR #189 must remain Draft and unmerged. No Windows MetaEditor/MT5 terminal or broker account was available in this work session.
+- PR #189 remains Draft and unmerged. No Windows MetaEditor/MT5 terminal or broker account was available in this work session.
 
 **Status: NOT DEMO-VALIDATED. This is an evidence-based snapshot, not a claim of operational readiness.**
 
