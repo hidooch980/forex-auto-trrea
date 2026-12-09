@@ -145,7 +145,7 @@ def test_live_market_room_dashboard_is_read_only_and_uses_existing_quote_report(
     assert 'id="page-live-room"' in html
     assert 'id="live-room-quotes"' in html
     assert 'id="live-room-signal"' in html
-    assert 'onclick="loadLiveRoom()"' in html
+    assert 'onclick="loadLiveRoom();loadOhlcRoom()"' in html
     assert '"/api/mgx/live-report?max_age_seconds=30"' in html
     assert "execution_allowed" in html
     assert "createElement(\"td\")" in html
