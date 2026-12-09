@@ -235,6 +235,7 @@ def evaluate_event_risk(
     medium_impact_minutes_before: int = 15,
     medium_impact_minutes_after: int = 10,
     max_calendar_age_hours: int = 72,
+    max_event_age_hours: int = 72,
 ) -> CalendarRiskReport:
     """Evaluate explicit event windows; this is a conservative research veto only."""
     if not isinstance(calendar, EconomicCalendar):
@@ -262,6 +263,9 @@ def evaluate_event_risk(
             event_risks=(), high_impact_active=True,
             disposition="WAIT_CALENDAR_STALE",
         )
+    if (isinstance(max_event_age_hours, bool) or not isinstance(max_event_age_hours, int)
+            or max_event_age_hours <= 0 or max_event_age_hours > 24 * 365):
+        raise EconomicCalendarError("max_event_age_hours_invalid")
     requested = {str(item).strip().upper() for item in currencies}
     if any(re.fullmatch(r"[A-Z0-9]{3,8}", item) is None for item in requested):
         raise EconomicCalendarError("requested_currency_invalid")
@@ -275,6 +279,19 @@ def evaluate_event_risk(
             continue
         release = _utc(event.release_at_utc, "release_at_utc")
         delta = (release - instant).total_seconds() / 60.0
+        if event.status in {"SCHEDULED", "RESCHEDULED"}:
+            observed = _utc(event.observed_at_utc, "observed_at_utc")
+            if instant - observed > timedelta(hours=max_event_age_hours):
+                risks.append(EventRisk(
+                    event_id=event.event_id, event_name=event.event_name,
+                    impact=event.impact, release_at_utc=event.release_at_utc,
+                    minutes_to_release=delta,
+                    affected_currencies=event.currencies,
+                    disposition="WAIT_EVENT_STATUS_STALE",
+                    reasons=("event_observation_is_stale",),
+                ))
+                high_active = True
+                continue
         if event.impact in {"HIGH", "CRITICAL"}:
             before, after = high_impact_minutes_before, high_impact_minutes_after
         elif event.impact == "MEDIUM":
