@@ -932,7 +932,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
             "DEAL_PROFIT", "DEAL_COMMISSION", "DEAL_SWAP", "DEAL_FEE",
             "DEAL_TYPE", "DEAL_ENTRY", "DEAL_REASON", "DEAL_TIME_MSC",
             "DEAL_POSITION_ID", "DEAL_ORDER", "DEAL_SYMBOL",
-            "MGX_FINANCIAL_DEALS_%s_%s.csv", "ACCOUNT_CURRENCY",
+            "MGX_FINANCIAL_DEALS_%s_%s.csv",
             "savedDeal==dealText", "savedCommission==commissionText",
             "savedProfit==profitText", "savedSwap==swapText",
             "savedFee==feeText", "FileFlush(handle)", "CRYPT_HASH_SHA256",
@@ -940,6 +940,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
             self.assertIn(token, ledger)
         self.assertIn('#include "MGX_Financial_Deal_Ledger.mqh"', EA)
         self.assertIn("mgxFinancialDealLedger.Open(", EA)
+        self.assertIn("AccountInfoString(ACCOUNT_CURRENCY)", EA)
         handler = EA[EA.index("void OnTradeTransaction("):EA.index("void OnChartEvent(")]
         self.assertLess(handler.index("mgxFinancialDealLedger.PersistSelectedDeal(trans.deal)"),
                         handler.index("if(dealSymbol!=_Symbol)"))
