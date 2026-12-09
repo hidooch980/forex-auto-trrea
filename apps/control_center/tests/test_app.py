@@ -254,7 +254,7 @@ def test_ohlc_report_api_rejects_execution_authority_and_invalid_group_data(tmp_
     payload["execution_allowed"] = True
     report_path.write_text(__import__("json").dumps(payload), encoding="utf-8")
     monkeypatch.setattr(app_module, "MGX_OHLC_REPORT_PATH", str(report_path))
-    request, _ = make_user("admin")
+    request, _ = make_user("viewer")
     try:
         app_module.mgx_ohlc_report(request)
         assert False, "execution-authorized reports must be rejected"
