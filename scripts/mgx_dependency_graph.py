@@ -144,10 +144,12 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
-    result = json.dumps(scan(args.root), ensure_ascii=False, indent=2) + "\n"
+    data = scan(args.root)
+    result = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(result, encoding="utf-8")
+        print(json.dumps({"status": data["status"], "counts": data["counts"]}, ensure_ascii=False))
     else:
         print(result, end="")
     return 0
