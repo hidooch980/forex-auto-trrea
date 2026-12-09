@@ -73,7 +73,7 @@ class DQ03CoverageManifestTests(unittest.TestCase):
     def test_reviewed_schedule_and_holiday_evidence_can_establish_coverage(self):
         item = manifest(
             review_status="REVIEWED", reviewed_by="reviewer-1",
-            reviewed_at_utc="2026-12-09T10:06:00Z",
+            reviewed_at_utc="2026-12-09T09:59:00Z",
         )
         self.assertEqual(item.validate(), "BROKER_SCHEDULE_AND_HOLIDAYS_REVIEWED")
         self.assertTrue(item.is_covered("2026-12-09T10:00:00Z"))
@@ -132,7 +132,7 @@ class DQ04CalendarSnapshotTests(unittest.TestCase):
         item = envelope(
             completeness_review=CompletenessReview.MATCHED_TO_PUBLISHER,
             review_evidence_ref="local:publisher-comparison-1",
-            reviewed_by="reviewer-1", reviewed_at_utc="2026-12-09T10:06:00Z",
+            reviewed_by="reviewer-1", reviewed_at_utc="2026-12-09T09:59:00Z",
         )
         self.assertEqual(item.validate_against(CALENDAR), "MANUALLY_MATCHED_TO_PUBLISHER")
 
@@ -236,7 +236,7 @@ class DQEvidenceRuntimeIntegrationTests(unittest.TestCase):
     def test_coverage_manifest_evaluates_session_and_maintenance(self):
         item = manifest(
             review_status="REVIEWED", reviewed_by="reviewer-1",
-            reviewed_at_utc="2026-12-09T10:06:00Z",
+            reviewed_at_utc="2026-12-09T09:59:00Z",
         )
         self.assertTrue(item.is_covered("2026-12-09T10:00:00Z"))
         self.assertFalse(item.is_covered("2026-12-12T00:30:00Z"))
