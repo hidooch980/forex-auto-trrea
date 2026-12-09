@@ -1444,8 +1444,20 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
     <article class="card"><div class="metric-top"><span>رویدادهای ردشده</span><span class="metric-icon">!</span></div><div class="metric-value" id="live-room-rejected">—</div><div class="metric-foot">داده نامعتبر یا ردشده</div></article>
     <article class="card"><div class="metric-top"><span>آخرین دریافت</span><span class="metric-icon">◷</span></div><div class="metric-value" id="live-room-updated" style="font-size:15px">—</div><div class="metric-foot">زمان UTC</div></article>
    </div>
-   <div class="actions" style="margin-top:14px"><button class="ghost" onclick="loadLiveRoom()">بازخوانی قیمت‌ها</button><span class="eyebrow">حداکثر عمر قیمت: ۳۰ ثانیه · منبع: ژورنال محلی MT5</span></div>
+   <div class="actions" style="margin-top:14px"><button class="ghost" onclick="loadLiveRoom();loadOhlcRoom()">بازخوانی قیمت‌ها</button><span class="eyebrow">حداکثر عمر قیمت: ۳۰ ثانیه · منبع: ژورنال محلی MT5</span></div>
    <div class="table-wrap"><table class="data-table"><thead><tr><th>نماد</th><th>سرور</th><th>Bid</th><th>Ask</th><th>Spread</th><th>سن داده (ثانیه)</th><th>وضعیت</th><th>منبع</th></tr></thead><tbody id="live-room-quotes"><tr><td colspan="8">در انتظار دریافت داده معتبر…</td></tr></tbody></table></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+   <div class="section-head"><h3>تحلیل تکنیکال بر اساس کندل‌های بسته‌شده</h3><span class="pill" id="live-room-ohlc-status">گزارش OHLC متصل نیست</span></div>
+   <p class="eyebrow">منبع: فایل گزارش محلی تولیدشده توسط MT5 OHLC watcher. خطوط، سطوح و الگوها فقط نامزدهای پژوهشی هستند؛ هویت سرور/ترمینال توسط اپراتور اظهار شده و مستقلاً احراز نشده است.</p>
+   <div class="grid" style="margin-top:0">
+    <article class="card"><div class="metric-top"><span>گروه‌های کندلی معتبر</span></div><div class="metric-value" id="live-room-ohlc-valid">—</div></article>
+    <article class="card"><div class="metric-top"><span>گروه‌های کهنه</span></div><div class="metric-value" id="live-room-ohlc-stale">—</div></article>
+    <article class="card"><div class="metric-top"><span>نامزدهای شکاف</span></div><div class="metric-value" id="live-room-ohlc-gaps">—</div></article>
+    <article class="card"><div class="metric-top"><span>زمان ساخت گزارش (UTC)</span></div><div class="metric-value" id="live-room-ohlc-updated" style="font-size:14px">—</div></article>
+   </div>
+   <div class="actions"><button class="ghost" onclick="loadOhlcRoom()">بازخوانی تحلیل کندلی</button><span class="eyebrow">حداکثر عمر گزارش: ۲ ساعت · فقط‌خواندنی</span></div>
+   <div class="table-wrap"><table class="data-table"><thead><tr><th>نماد</th><th>تایم‌فریم</th><th>کیفیت</th><th>تعداد کندل</th><th>خطوط روند</th><th>سطوح حمایت/مقاومت</th><th>الگوهای کندلی</th></tr></thead><tbody id="live-room-ohlc"><tr><td colspan="7">در انتظار گزارش معتبر OHLC…</td></tr></tbody></table></div>
   </div>
   <div class="content-grid" style="margin-top:14px">
    <article class="card"><div class="section-head"><h3>وضعیت تحلیل بازار</h3><span class="pill">بدون حدس و داده ساختگی</span></div>
@@ -1540,7 +1552,7 @@ async function api(path,options={}){const headers=Object.assign({"X-UI-Language"
 async function login(){const msg=document.getElementById('login-message');try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-UI-Language':activeLocale},body:JSON.stringify({username:document.getElementById('login-user').value,password:document.getElementById('login-pass').value})});const d=await r.json();if(!r.ok)throw Error(t('ورود ناموفق بود')+(d.detail?' · '+d.detail:''));csrfToken=d.csrf_token;document.getElementById('login-pass').value='';showApp(d.user);}catch(e){msg.textContent=e.message;}}
 function showApp(user){currentUser=user;document.getElementById('login-screen').hidden=true;document.getElementById('app-shell').hidden=false;document.getElementById('account-label').textContent=user.username;document.getElementById('role-label').textContent=t('نقش: ')+t(user.role);document.getElementById('avatar').textContent=(user.username||'U').slice(0,1).toUpperCase();document.getElementById('users-nav').hidden=user.role!=='admin';refreshStatus();loadFtmoProducts();loadFtmoAccounts();if(user.role==='admin')loadUsers();}
 async function restoreSession(){try{const r=await fetch('/api/auth/me',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();csrfToken=d.csrf_token;showApp(d.user);}catch(e){}}
-function goPage(name,button){currentPage=name;if(name==='users'&&(!currentUser||currentUser.role!=='admin'))return;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(button)button.classList.add('active');if(name==='news')loadNews();if(name==='performance')loadPerformance();if(name==='live-room')loadLiveRoom();if(name==='mgx')loadMgx();if(name==='ftmo'){loadFtmoProducts();loadFtmoAccounts();}document.getElementById('page-title').textContent=t(pageTitles[name]);document.getElementById('crumb').textContent=t(pageTitles[name]);}
+function goPage(name,button){currentPage=name;if(name==='users'&&(!currentUser||currentUser.role!=='admin'))return;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(button)button.classList.add('active');if(name==='news')loadNews();if(name==='performance')loadPerformance();if(name==='live-room'){loadLiveRoom();loadOhlcRoom();}if(name==='mgx')loadMgx();if(name==='ftmo'){loadFtmoProducts();loadFtmoAccounts();}document.getElementById('page-title').textContent=t(pageTitles[name]);document.getElementById('crumb').textContent=t(pageTitles[name]);}
 function toggleTheme(){document.documentElement.classList.toggle('light');}
 async function logout(){try{await api('/api/auth/logout',{method:'POST'});}finally{csrfToken='';location.reload();}}
 let brokerSearchTimer=null;
@@ -1635,6 +1647,60 @@ async function loadLiveRoom(){
   row.appendChild(cell);body.appendChild(row);
   set("live-room-signal","NO TRADE");
   set("live-room-reason","داده یا گزارش معتبر در دسترس نیست؛ هیچ اقدامی مجاز نیست.");
+ }
+}
+async function loadOhlcRoom(){
+ const status=document.getElementById("live-room-ohlc-status");
+ const body=document.getElementById("live-room-ohlc");
+ const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value??"—";};
+ const count=(value)=>Number.isInteger(value)&&value>=0?String(value):"—";
+ status.textContent="در حال خواندن گزارش OHLC محلی…";
+ try{
+  const response=await api("/api/mgx/ohlc-report?max_age_seconds=7200");
+  const report=await response.json();
+  if(!response.ok)throw Error(report.detail||"گزارش OHLC در دسترس نیست");
+  if(report.execution_allowed!==false||report.trade_signal!=="NO_TRADE")throw Error("گزارش OHLC مجوز اجرا ندارد");
+  const summary=report.summary||{};
+  set("live-room-ohlc-valid",count(summary.valid_groups));
+  set("live-room-ohlc-stale",count(summary.stale_groups));
+  set("live-room-ohlc-gaps",count(summary.gap_candidate_groups));
+  set("live-room-ohlc-updated",report.generated_at_utc||"—");
+  status.textContent=report.freshness==="FRESH"?"گزارش کندلی تازه · پژوهشی":"گزارش کهنه · WAIT";
+  body.replaceChildren();
+  const groups=Array.isArray(report.reports)?report.reports:[];
+  if(!groups.length){
+   const row=document.createElement("tr"),cell=document.createElement("td");
+   cell.colSpan=7;cell.textContent="گروه کندلی در گزارش وجود ندارد.";
+   row.appendChild(cell);body.appendChild(row);
+  }else{
+   groups.forEach(item=>{
+    const row=document.createElement("tr");
+    const values=[
+     item.symbol,item.timeframe,item.data_quality,count(item.candle_count),
+     count(Array.isArray(item.trendlines)?item.trendlines.length:null),
+     count(Array.isArray(item.support_resistance_candidates)?item.support_resistance_candidates.length:null),
+     count(item.candlestick_pattern_count)
+    ];
+    values.forEach(value=>{const cell=document.createElement("td");cell.textContent=String(value??"—");row.appendChild(cell);});
+    body.appendChild(row);
+   });
+  }
+  set("live-room-trend",groups.length?"OHLC evidence loaded · no directional conclusion":"NOT_ASSESSED");
+  const lineCount=groups.reduce((sum,item)=>sum+(Array.isArray(item.trendlines)?item.trendlines.length:0),0);
+  const levelCount=groups.reduce((sum,item)=>sum+(Array.isArray(item.support_resistance_candidates)?item.support_resistance_candidates.length:0),0);
+  set("live-room-geometry",lineCount+" trendline candidates · "+levelCount+" S/R candidates");
+  set("live-room-signal","NO TRADE");
+  set("live-room-reason","کندل‌های بسته‌شده و نامزدهای هندسی فقط شواهد پژوهشی هستند؛ هیچ‌کدام به‌تنهایی مجوز معامله نیستند.");
+ }catch(error){
+  status.textContent="گزارش OHLC موجود یا معتبر نیست";
+  body.replaceChildren();
+  const row=document.createElement("tr"),cell=document.createElement("td");
+  cell.colSpan=7;cell.textContent="خطا: "+error.message;
+  row.appendChild(cell);body.appendChild(row);
+  set("live-room-ohlc-valid","—");
+  set("live-room-ohlc-stale","—");
+  set("live-room-ohlc-gaps","—");
+  set("live-room-signal","NO TRADE");
  }
 }
 async function loadMgx(){
