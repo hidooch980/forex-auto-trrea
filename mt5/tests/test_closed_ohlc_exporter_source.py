@@ -13,7 +13,7 @@ class ClosedOhlcExporterSourceTests(unittest.TestCase):
 
     def test_reads_only_closed_bars(self):
         self.assertIn("CopyRates(symbol,tf,1,InpBarsPerSeries,rates)", self.source)
-        self.assertIn("start at shift 1", self.source)
+        self.assertIn("CopyRates(symbol,tf,1,InpBarsPerSeries,rates)", self.source)  # shift 1 excludes the forming bar
 
     def test_has_explicit_timeframes_and_market_watch_scope(self):
         for token in ("PERIOD_M5", "PERIOD_M15", "PERIOD_M30", "PERIOD_H1",
@@ -24,6 +24,12 @@ class ClosedOhlcExporterSourceTests(unittest.TestCase):
         self.assertIn("InpServerUtcOffsetSeconds=0", self.source)
         self.assertIn("bar_time-InpServerUtcOffsetSeconds", self.source)
         self.assertIn("InpServerUtcOffsetSeconds < -50400", self.source)
+        self.assertIn("InpOffsetEvidenceRef", self.source)
+        self.assertIn("InpOffsetValidFromUtc", self.source)
+        self.assertIn("InpOffsetValidUntilUtc", self.source)
+        self.assertIn("utc_bar<g_offset_from || utc_bar>=g_offset_until", self.source)
+        self.assertIn("InpBrokerServerId", self.source)
+        self.assertIn("InpTerminalInstanceId", self.source)
 
     def test_schema_marks_closed_bar_and_tick_volume_semantics(self):
         for token in ('"bar_closed"', '"captured_at_utc"', '"BROKER_TICK"', '"true"'):
@@ -36,7 +42,7 @@ class ClosedOhlcExporterSourceTests(unittest.TestCase):
             self.assertNotIn(token, self.source)
 
     def test_local_output_path_and_no_network_api(self):
-        self.assertIn("MGX/market_data/closed_ohlc.csv", self.source)
+        self.assertIn("MGX/market_data/closed_ohlc_v2.csv", self.source)
         for token in ("WebRequest(", "SocketCreate(", "SendFTP("):
             self.assertNotIn(token, self.source)
 

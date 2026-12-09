@@ -20,16 +20,18 @@
 
 Owner: `mgx/mt5_ohlc_ingest.py`; exporter: `mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5`.
 
-Exact CSV header (already documented in `docs/MGX_MT5_CLOSED_OHLC_EXPORT_STAGE3.md`):
+Exact CSV header v2 (see `docs/MGX_MT5_CLOSED_OHLC_EXPORT_STAGE3.md`):
 
 ```csv
-schema_version,source,symbol,timeframe,bar_open_utc,server_utc_offset_seconds,open,high,low,close,tick_volume,volume_kind,bar_closed,captured_at_utc
+schema_version,source,broker_server_id,terminal_instance_id,symbol,timeframe,bar_open_utc,server_utc_offset_seconds,offset_evidence_ref,offset_verified_at_utc,offset_valid_from_utc,offset_valid_until_utc,open,high,low,close,tick_volume,volume_kind,bar_closed,captured_at_utc
 ```
 
-- Required values: schema `1`; source `MT5_TERMINAL`; `bar_closed=true`; `volume_kind=BROKER_TICK`; timestamps UTC; timeframes M5, M15, M30, H1, H4, D1, W1.
-- The broker-server UTC offset must be explicitly established for the historical period. Do not guess DST or treat a default zero offset as verified.
-- A header-only CSV is a template, not an importable dataset: the parser correctly rejects a file with no candles.
-- Tick volume is broker tick activity, not consolidated spot-FX volume or exchange traded volume.
+- Required values: schema `2`; source `MT5_TERMINAL`; operator-supplied broker-server and terminal-instance labels; offset evidence reference, verification time and UTC validity interval; `bar_closed=true`; `volume_kind=BROKER_TICK`; timestamps UTC; timeframes M5, M15, M30, H1, H4, D1, W1.
+- Identity labels are operator assertions, not cryptographic proof. Parser groups by broker, terminal, symbol and timeframe; downstream multi-timeframe context preserves the same identity scope.
+- The old 14-column v1 schema is rejected with `ohlc_schema_v1_legacy_unverified_quarantined`; identity is never inferred and legacy data is not silently relabelled.
+- The server offset must be evidenced for its exact UTC validity interval. A single exporter instance uses one fixed offset; reconfigure and export separate files for DST/offset changes.
+- A header-only CSV is a template, not an importable dataset. Tick volume is broker tick activity, not consolidated spot-FX volume or exchange traded volume.
+- Research outputs label identity `OPERATOR_ASSERTED_UNVERIFIED`, retain `NO_TRADE` and `execution_allowed=false`.
 
 ### 2.2 Economic calendar
 
@@ -196,9 +198,9 @@ Owner: `modules/news_ai/news_schema.py`. Existing article contract:
 
 ## 10. Legacy example-file warning
 
-- Root `news_calendar.example.csv` currently has the legacy four-column header `time,currency,impact,title`; it does **not** match `mgx/economic_calendar.py` and must not be supplied to that importer.
-- `apps/control_center/data/economic_calendar.example.csv` contains an illustrative row with an `example.invalid` URL; it is a UI/schema illustration, not a real event or an acceptable source record.
-- The canonical calendar contract remains the required 11-column header in section 2.2. No live or sample event has been inserted by this change.
+- Root `news_calendar.example.csv` now contains the blank 11-column header required by `mgx/economic_calendar.py`; it is a template, not an event dataset.
+- `apps/control_center/data/economic_calendar.example.csv` contains an illustrative row with an `example.invalid` URL; it is UI/schema illustration only, not a real event or an acceptable source record.
+- The canonical calendar contract remains the required 11-column header in section 2.2. No live event or verified source record is supplied by either example file.
 
 
 ## 11. Field-level crosswalk for every structural area
@@ -254,7 +256,7 @@ All MIEDS records additionally require source ID/version, rights basis, canonica
 | MIEDS collector | Data-specific fields | Existing intake / mode |
 |---|---|---|
 | price | broker_server, symbol, bid, ask, source_time, received_utc, market_kind, contract_spec, rights_basis, quality | Existing local MT5 quote CSV and Phase 3 bridge |
-| OHLC | Exact 14-column contract in section 2.1; OHLC values, bar-open UTC, broker offset, tick volume, closed flag | Canonical MT5 CSV import |
+| OHLC | Exact 20-column schema-v2 contract in section 2.1, including broker/terminal labels and offset-evidence validity; OHLC values, bar-open UTC, tick volume and closed flag | Canonical MT5 schema-v2 CSV import; legacy v1 quarantined |
 | ticks | broker_server, symbol, source_time_msc, received_utc, bid/ask, flags, capture_mode | Existing sampled quote collector is not a full tick tape; no full-tick importer claimed |
 | spread | bid, ask, source_time_utc, received_utc, broker_server, symbol, sample/measurement window | Derived locally from same-broker quotes |
 | volume | volume_type, venue_scope, source_id, instrument/contract, event time, amount/unit | MT5 OHLC accepts BROKER_TICK only; no consolidated spot volume |
@@ -266,7 +268,7 @@ All MIEDS records additionally require source ID/version, rights basis, canonica
 | correlation | canonical instrument IDs, compatible market kinds/contracts, return window, sample_count, as_of_utc | Existing MIEDS/portfolio-risk calculation |
 | volatility | canonical instrument, closed-bar series, window, method/version, price units, as_of_utc | Existing OHLC/analysis modules |
 | broker feed | broker_server, symbol, bid, ask, source time, receive time, quote flags, market/contract mapping, rights basis | Existing local MT5 quote intake only |
-| historical data | MT5 schema 14 columns for canonical data; external dataset ID/provider/timezone/license for separate research | Only MT5 CSV canonical; third-party history is not imported as broker candles |
+| historical data | MT5 schema-v2 20-column contract for canonical data; external dataset ID/provider/timezone/licence for separately labelled research | Only MT5 schema-v2 CSV canonical; legacy v1 quarantined and third-party history is not imported as broker candles |
 | news | Exact article fields and localized text contract in section 2.3 | Existing manual article object; no news CSV importer |
 
 
@@ -370,32 +372,66 @@ Scope: source-code and test review of the existing OHLC, calendar, news, TFF and
 
 | ID | Severity | Existing contract / observed behavior | Risk | Required next action |
 |---|---|---|---|---|
-| DQ-01 | **BLOCKER for multi-broker research** | mgx/mt5_ohlc_ingest.py exact 14-column schema and mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5 do not carry a stable broker-server/account-environment identity. Rows use only source=MT5_TERMINAL; the parser groups by (symbol,timeframe) and bar timestamp. | Two terminals/brokers exporting the same symbol/timeframe into one file can be silently combined or conflict, while the contract cannot prove that all bars came from the evaluated broker. This conflicts with the same-broker canonical-candle rule. | Add a versioned schema migration (e.g. broker_server_id, terminal/environment fingerprint and exporter instance ID), make identity mandatory, partition groups by identity, and reject mixed identities in one research run. Preserve old v1 files as LEGACY_UNVERIFIED; do not silently infer broker identity from symbol names. |
-| DQ-02 | **HIGH** | Exporter input InpServerUtcOffsetSeconds defaults to 0; the file records the chosen offset but not its evidence source/effective interval. Exporter converts server bar time to UTC by subtracting this fixed offset. | An operator can leave the default or use a fixed offset across DST/history changes, creating systematically shifted timestamps while the CSV still passes parser checks. | Require an explicit operator-confirmed offset with source/effective dates or a per-bar offset history; make an unconfirmed default fail closed. Add DST-boundary fixtures and a reconciliation check against broker server-time evidence. |
-| DQ-03 | **HIGH** | OHLC parser validates closed flag, UTC syntax, positive prices, OHLC envelope, nonnegative tick volume, duplicate conflicts and bar_open_utc <= captured_at_utc. It does not enforce expected bar cadence, detect missing intervals, validate captured_at_utc <= report as_of_utc, or preserve broker identity. | Gaps, future capture timestamps, delayed exports and discontinuous history may enter research without a complete quality disposition. | Add a separate quality report with VALID / STALE / GAP / FUTURE / CONFLICTED / IDENTITY_UNVERIFIED; do not silently fill missing bars. Define session/holiday-aware gap rules by instrument and timeframe. |
-| DQ-04 | **HIGH** | Calendar stale protection in evaluate_event_risk is based on calendar.imported_at_utc; each event's observed_at_utc is checked only against import time. | Re-importing an old publisher snapshot with a new local import timestamp can make the calendar appear fresh even though its event observations are stale. | Evaluate freshness per source/event using observed_at_utc, retain source snapshot/publication version, and fail closed when any required currency/source coverage is stale or incomplete. Keep import time and observation time distinct. |
-| DQ-05 | **MEDIUM** | Calendar parser validates required fields, HTTPS URL, timezone-aware times, country/currency shape, event status, duplicate event IDs, actual/status consistency and reschedule revision. It does not prove that source_id is an approved source contract or that the URL belongs to the named publisher. | Well-formed but unapproved or impersonated source metadata can be imported as UNVERIFIED_IMPORT. | Add a manual source-ID/host allowlist review step in the existing governance layer; retain UNVERIFIED_IMPORT until human verification. Do not equate HTTPS with publisher authenticity. |
-| DQ-06 | **HIGH** | News validator accepts both HTTP and HTTPS, requires timezone-aware published_at, and accepts currencies after uppercase normalization but without ISO currency/symbol registry validation. It has no separate observed_at/ingested timestamp or content hash in this schema. | Non-secure URLs, malformed currency tags, stale articles and edited content may be difficult to identify or audit consistently. | For new entries require HTTPS at the governance boundary; validate currency codes against the project's instrument/currency registry; store observed/ingested UTC, original publisher ID, canonical URL and content hash in an envelope without changing the existing article object silently. |
-| DQ-07 | **MEDIUM** | TFF importer validates file shape, columns, nonnegative counts, duplicate conflicts and UTC import timestamp, but does not check that each report_date is not after imported_at_utc; import metadata does not attest CFTC publication timestamp or signed download provenance. | A malformed/future-dated or incorrectly labelled file can be parsed as UNVERIFIED_IMPORT; parser success is not source authenticity. | Reject report dates later than import date; capture publication date, report vintage/revision and operator source attestation in the surrounding evidence envelope. Keep data delayed and aggregate. |
-| DQ-08 | **MEDIUM** | BPR parser validates report date format, UTC import timestamp, row shape, group totals, counts, percentages in 0–100 and position bounds, but does not check report_date <= imported_at_utc or validate published percentages against counts/open interest within a documented rounding tolerance. | Incorrect/future-dated report metadata or inconsistent percentage columns may pass. | Add future-date rejection and a CFTC-methodology-backed percentage reconciliation with explicit rounding tolerance before relying on percentage fields. |
-| DQ-09 | **MEDIUM** | News sentiment and impact are accepted as caller-supplied categorical fields; schema does not record whether these are publisher-provided, editor-assigned or model-inferred. | Downstream users may mistake a subjective/editorial classification for measured market fact. | Add provenance labels for classification method, reviewer/model/version and confidence; keep sentiment as context only and never as an execution signal. |
+| DQ-01 | **IMPLEMENTED IN PR #191; OPERATOR VERIFICATION PENDING** | Schema-v2 adds broker_server_id and terminal_instance_id, requires them as operator-supplied labels, partitions parser groups by broker/terminal/symbol/timeframe, quarantines legacy v1, and isolates unscoped legacy reports. | Labels are not cryptographically authenticated; an operator can still misidentify a terminal or broker. | Verify labels against the actual terminal/server during controlled operator intake; retain `OPERATOR_ASSERTED_UNVERIFIED` until independently reviewed. Do not treat schema presence as broker authentication. |
+| DQ-02 | **IMPLEMENTED IN PR #191; HISTORICAL/DST EVIDENCE STILL OPERATOR-DEPENDENT** | Schema-v2 requires an offset-evidence reference, verification timestamp and UTC validity bounds; importer checks each bar against its declared interval. Exporter uses one configured offset per run/file. | Incorrect operator evidence or an offset carried across a DST transition can still shift timestamps; MT5 runtime and terminal-time reconciliation are not verified. | Require human review of offset evidence and validity intervals; create a separately evidenced export/configuration for each offset regime. Validate DST boundaries against the broker terminal before relying on history. |
+| DQ-03 | **PARTIALLY IMPLEMENTED IN PR #191; COVERAGE POLICY PENDING** | Schema-v2 quality audit detects adjacent-interval gap candidates, stale last bars, future bars relative to report as-of time, conflicting duplicates and invalid input; it does not synthesize missing bars. | Without operator-declared expected coverage and session/holiday calendars, an interval candidate cannot be classified conclusively as missing market data; leading/trailing gaps remain unknown. | Add reviewed coverage windows and versioned session/holiday expectations before classifying gaps. Keep `GAP_CANDIDATE`/WAIT states until human review; never fill gaps automatically. |
+| DQ-04 | **PARTIALLY IMPLEMENTED IN THIS BRANCH; SOURCE-VINTAGE EVIDENCE PENDING** | `evaluate_event_risk` retains the calendar import-age guard and now independently checks `observed_at_utc` for each applicable SCHEDULED/RESCHEDULED event; default maximum event-observation age is 72 hours and stale events produce `WAIT_EVENT_STATUS_STALE`. | A fresh local import timestamp can no longer make an old scheduled-event observation appear fresh, but the schema still has no publisher snapshot ID/publication-vintage field or per-source completeness proof. | Keep import and event-observation ages distinct; add publisher snapshot/publication version and reviewed source/currency coverage evidence before treating the calendar as complete or verified. |
+| DQ-05 | **IMPLEMENTED GUARD; OPERATOR REGISTRY STILL REQUIRED** | `validate_calendar_source_registry` checks each event's exact `source_id` against an operator-supplied allowlist of exact HTTPS hostnames; it rejects unapproved IDs, host mismatches, credentials in URLs and nonstandard ports. | A manually supplied mapping can still be wrong or stale; host matching does not authenticate article/event content or publisher identity cryptographically. | Maintain the mapping from reviewed official publisher evidence, review changes manually, and retain `UNVERIFIED_IMPORT`. Never infer approval from a successful parser or host match alone. |
+| DQ-06 | **PARTIALLY IMPLEMENTED** | News article validation now requires HTTPS. `build_news_provenance_envelope` records publisher ID, publication/observation UTC, canonical normalized-content SHA-256 and classification provenance. Currency tags are normalized but not yet checked against a complete ISO 4217 plus project-symbol registry. | HTTPS and a content hash do not prove publisher authenticity, licence, completeness or truth; currency tags may still be malformed or represent symbols rather than ISO currencies. | Add a reviewed currency/symbol registry before treating tags as canonical. Keep provenance unverified and require human source review. |
+| DQ-07 | **PARTIALLY IMPLEMENTED** | TFF now rejects any row whose report date is later than the UTC import date. It still records raw-file hash and `UNVERIFIED_IMPORT` only; CFTC publication timestamp, report vintage/revision and operator source attestation are not part of the import envelope. | A date-valid file can still be mislabeled, altered or imported from a nonofficial copy. | Capture the exact official report URL, publication timestamp/vintage and operator retrieval attestation in a separate evidence record; never promote on parser success. |
+| DQ-08 | **PARTIALLY IMPLEMENTED; PERCENTAGE RECONCILIATION BLOCKED ON FORMAL METHOD** | BPR now rejects a report date later than import date. Percentages remain range-checked only. The CFTC BPR explanatory notes describe aggregate gross positions and report dates/publication cadence but do not specify a precise displayed-percent rounding algorithm or tolerance. | Applying an assumed rounding rule may reject valid official rows or accept inconsistent data. | Keep published percentages informational/unverified until the exact calculation and rounding convention is documented by an authoritative CFTC specification or confirmed sample methodology. Then add boundary tests. |
+| DQ-09 | **IMPLEMENTED PROVENANCE CONTRACT** | News provenance envelope requires a declared `PUBLISHER`, `EDITOR` or `MODEL` classification method; editor labels require reviewer reference, model labels require model version, and optional confidence must be finite and within 0–1. Sentiment is explicitly `CONTEXT_ONLY`; output remains `NO_TRADE`. | Provenance values are operator assertions, not cryptographic proof that a named reviewer/model produced the classification or that confidence is calibrated. | Retain reviewer/model evidence externally in the local audit trail; never interpret confidence as calibrated probability or use sentiment alone as a trade signal. |
 
 ### 13.2 Existing test coverage observed
 
 - OHLC tests cover exact schema ordering, closed-bar flag, UTC syntax, OHLC envelope, duplicate idempotency/conflict, tick-volume semantics and research-only output.
-- Economic-calendar tests cover required/invalid fields, UTC/timezone handling, numeric finiteness, duplicate IDs, status/revision constraints, stale import age and event-window vetoes.
+- Economic-calendar tests cover required/invalid fields, UTC/timezone handling, numeric finiteness, duplicate IDs, status/revision constraints, stale import age, stale per-event observation despite a recent import, event-window vetoes, and exact-host source-registry allowlist failures.
+- News provenance tests cover HTTPS-only article URLs, publication/observation ordering, editor/model provenance requirements, confidence bounds, content hashing and context-only sentiment.
+- CFTC date tests cover future report-date rejection for TFF and BPR imports.
 - TFF tests cover official-header aliases, required columns, counts, duplicate conflicts, import timestamp and nonzero open interest.
 - BPR tests cover row layout, U.S./non-U.S. aggregate groups, total arithmetic, dates, percentages, position bounds and duplicate bank types.
-- News schema review shows locale/text, URL shape, timezone-aware publication timestamp, category, impact, sentiment and currency container checks.
+- News schema review now enforces HTTPS and adds a separate provenance envelope; the legacy article object remains compatible, and no canonical currency registry is claimed.
 
-These tests do not currently cover the specific gaps DQ-01 through DQ-09. No test result in GitHub CI establishes MT5 terminal behaviour, broker identity, server-time/DST correctness, official-source authenticity or source licensing.
+The new OHLC schema-v2 test coverage addresses parser-side DQ-01/DQ-02 controls and adds interval-gap candidates, stale-data waits and conflict quarantine. DQ-04 has an event-observation freshness guard; DQ-05 has an exact-host manual allowlist check; DQ-06/DQ-09 have news HTTPS and provenance contracts; DQ-07/DQ-08 reject future report dates. Remaining DQ work includes reviewed publisher-vintage/coverage evidence, canonical currency registry, formal BPR percentage rounding methodology, and operator-defined OHLC coverage/session calendars. No GitHub CI result establishes MT5 terminal behaviour, cryptographic broker identity, server-time/DST correctness, official-source authenticity or source licensing.
 
 ### 13.3 Safe implementation order
 
-1. **Resolve DQ-01 and DQ-02 first** with a versioned OHLC schema/exporter/parser migration and explicit legacy quarantine. This is a prerequisite for broker-specific historical research.
-2. Add OHLC completeness/future-time quality reporting (DQ-03), without synthetic candle filling.
-3. Correct event-level calendar freshness and source registry verification (DQ-04/DQ-05).
-4. Add provenance envelope and validation for news (DQ-06/DQ-09).
-5. Add future-date and report-vintage validation to TFF/BPR (DQ-07/DQ-08).
+1. **DQ-01/DQ-02 implementation is present in PR #191**: schema-v2 identity partitioning, legacy-v1 quarantine, offset evidence fields and validity-window checks. Remaining work is operator verification against the real terminal/server and DST-boundary validation; CI alone cannot provide that evidence.
+2. **DQ-03 is partially implemented in PR #191**: gap candidates, stale/future classifications and conflict quarantine exist. Define reviewed coverage windows plus session/holiday expectations before classifying gaps conclusively; leading/trailing coverage remains unknown.
+3. DQ-04 event-observation freshness guard and DQ-05 exact-host manual source registry check are implemented; publisher snapshot/version and completeness evidence remain operator-reviewed work.
+4. DQ-06/DQ-09 news HTTPS and classification provenance contracts are implemented; canonical currency/symbol registry and independent reviewer/model attestations remain.
+5. DQ-07/DQ-08 future report-date rejection is implemented for TFF/BPR. BPR percentage reconciliation remains blocked until CFTC publishes or confirms the exact rounding method; do not guess a tolerance.
 
 Until these blockers are implemented and tested, cross-broker OHLC files and unverified legacy OHLC must not be used for broker-specific strategy validation. Existing execution locks remain mandatory; every research output remains NO_TRADE and execution_allowed=false.
+
+
+## 14. OHLC schema v2 implementation status (2026-12-09)
+
+The implementation branch `feat/ohlc-v2-broker-identity-2026-12-09` carries the schema-v2 migration. PR #191 is based on the source-register branch used by PR #190, so the PRs have a dependency relationship and must be reviewed/merged in order; this is not an independent branch from `main`.
+
+Implemented in code on this branch:
+- The MT5 exporter requires operator-supplied `broker_server_id`, `terminal_instance_id`, an offset-evidence reference, verification timestamp, and UTC validity bounds. It writes the 20-column schema-v2 file `closed_ohlc_v2.csv`; old v1 files are not appended to.
+- The Python importer accepts exact v2 headers only, rejects v1 with an explicit legacy-quarantine error, validates identity labels and offset-evidence fields, checks that each bar lies within the declared offset-validity interval, and groups by broker/terminal/symbol/timeframe.
+- Technical research reports carry the identity labels and remain `OPERATOR_ASSERTED_UNVERIFIED`, `NO_TRADE`, and `execution_allowed=false`.
+- Multi-timeframe candle context now partitions by broker and terminal. Reports without identity stay in an explicit `LEGACY_UNSCOPED` bucket and cannot be merged with identified reports.
+- The local report CLI displays broker/terminal identity for every report group.
+
+Important limitations:
+- Operator-supplied identity labels are not authenticated broker identity. Human verification against the actual MT5 terminal/server is still required.
+- The exporter uses one configured offset per run/file. DST changes require a separate evidenced configuration/export; it does not infer historical DST.
+- MQL5 compilation and MT5 runtime validation have not been performed by GitHub CI.
+- This is not a feed connection, not broker onboarding, not Strategy Tester evidence and not permission to trade.
+
+
+### 14.1 OHLC historical quality audit extension
+
+The schema-v2 branch now performs a bounded, local quality review after parsing:
+- Adjacent candle open times are compared against the timeframe interval, within each broker/terminal/symbol/timeframe group only.
+- An interval larger than the nominal timeframe is recorded as `UNEXPLAINED_INTERVAL_GAP_CANDIDATE`; it is not asserted to be a missing trading candle because weekends, sessions, holidays and broker maintenance are not modelled.
+- A group with a recent last bar and one or more interval candidates receives `data_quality=GAP_CANDIDATE` and `analysis_state=WAIT_GAP_REVIEW`. Old data receives `STALE` / `WAIT_STALE_OHLC`. A last bar later than the report's as-of time fails closed and the audit classifies it as `FUTURE`.
+- Conflicting duplicate candles are quarantined as `CONFLICTED`; malformed input is `INVALID`.
+- For a single broker/terminal/symbol/timeframe series, overlapping UTC-offset evidence validity windows that assert different offsets are rejected. Non-overlapping offset segments may coexist in one manually assembled history only when each candle falls within its own evidence-backed validity interval.
+- No interpolation, forward-fill, synthetic candle generation or automatic repair occurs. Leading/trailing missing coverage is not inferable without an operator-declared expected coverage window.
+- Every resulting report remains `NO_TRADE` and `execution_allowed=false`.
+
+These checks are parser-side diagnostics, not proof of data completeness or broker history integrity. Market-session calendars and human review are still required before treating any candidate interval as a true data gap.

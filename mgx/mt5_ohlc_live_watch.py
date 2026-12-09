@@ -67,11 +67,15 @@ def _bundle(csv_snapshot: Path, *, now_utc: str, max_age_seconds: int) -> dict:
     )
     if not reports:
         raise ValueError("ohlc_csv_contains_no_candle_groups")
-    valid_count = sum(report["data_quality"] == "VALID" for report in reports)
+    quality_counts = {
+        name.lower() + "_groups": sum(report["data_quality"] == name for report in reports)
+        for name in ("VALID", "STALE", "GAP", "FUTURE", "CONFLICTED")
+    }
+    valid_count = quality_counts["valid_groups"]
     return {
         "report_type": "MGX_LOCAL_LIVE_CLOSED_OHLC_ANALYSIS",
         "generated_at_utc": now_utc,
-        "status": "LIVE_OHLC_ANALYSIS_AVAILABLE" if valid_count else "WAIT_STALE_OHLC",
+        "status": "LIVE_OHLC_ANALYSIS_AVAILABLE" if valid_count == len(reports) else "WAIT_DATA_QUALITY_REVIEW",
         "data_source": "LOCAL_MT5_CLOSED_OHLC_CSV",
         "reports": reports,
         "report_count": len(reports),
@@ -79,7 +83,7 @@ def _bundle(csv_snapshot: Path, *, now_utc: str, max_age_seconds: int) -> dict:
         "summary": {
             "symbol_timeframe_groups": len(reports),
             "fresh_groups": valid_count,
-            "stale_groups": len(reports) - valid_count,
+            **quality_counts,
             "trendlines": sum(len(report["trendlines"]) for report in reports),
             "support_resistance_candidates": sum(
                 len(report["support_resistance_candidates"]) for report in reports
@@ -92,6 +96,8 @@ def _bundle(csv_snapshot: Path, *, now_utc: str, max_age_seconds: int) -> dict:
         "execution_allowed": False,
         "limitations": [
             "Analysis uses only explicitly closed bars in the local MT5 CSV.",
+            "Any stale or unexplained interval gap requires review; no missing candle is synthesized.",
+            "Gap candidates may reflect weekends, holidays or broker session closures; the watcher does not infer a trading calendar.",
             "Trendline and support/resistance outputs are candidates, not trade instructions.",
             "Multi-timeframe context covers candlestick-pattern direction only.",
             "No news, COT, options, order-flow, broker-account risk or trade execution is connected.",

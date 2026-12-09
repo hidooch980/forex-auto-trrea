@@ -1,17 +1,21 @@
 //+------------------------------------------------------------------+
-//| MGX read-only closed OHLC exporter for local research             |
-//| Exports shift=1 (closed) bars only; never reads or sends orders.   |
+//| MGX read-only closed OHLC exporter - schema v2                    |
+//| Operator-labelled broker/terminal identity; no account IDs/orders |
 //+------------------------------------------------------------------+
 #property strict
-#property version   "1.00"
-#property description "MGX local closed-bar OHLC exporter; research-only."
+#property version   "2.00"
+#property description "MGX local closed-bar OHLC exporter; research-only schema v2."
 
-input group "01 - Instrument scope"
+input group "01 - Operator identity (labels are not cryptographic proof)"
+input string InpBrokerServerId="";
+input string InpTerminalInstanceId="";
+
+input group "02 - Instrument scope"
 input bool InpMarketWatchOnly=true;
 input bool InpChartSymbol=true;
 input bool InpOnlyForexSymbols=true;
 
-input group "02 - Timeframes"
+input group "03 - Timeframes"
 input bool InpM5=true;
 input bool InpM15=true;
 input bool InpM30=true;
@@ -20,18 +24,39 @@ input bool InpH4=true;
 input bool InpD1=true;
 input bool InpW1=true;
 
-input group "03 - Export and timestamp"
-input int InpBarsPerSeries=300; // Closed bars per symbol/timeframe per terminal session.
+input group "04 - UTC offset evidence (operator supplied)"
+input int InpServerUtcOffsetSeconds=0;
+input string InpOffsetEvidenceRef="";
+input string InpOffsetVerifiedAtUtc="";
+input string InpOffsetValidFromUtc="";
+input string InpOffsetValidUntilUtc="";
+
+input group "05 - Export"
+input int InpBarsPerSeries=300;
 input int InpPollSeconds=5;
-input int InpServerUtcOffsetSeconds=0; // Set from broker documentation; do not guess. Re-export across DST with correct offset.
-input string InpOutputFile="MGX/market_data/closed_ohlc.csv";
+input string InpOutputFile="MGX/market_data/closed_ohlc_v2.csv";
 
 int g_file=INVALID_HANDLE;
 string g_symbols[];
 ENUM_TIMEFRAMES g_timeframes[];
 string g_last_keys[];
 datetime g_last_times[];
+datetime g_offset_verified=0;
+datetime g_offset_from=0;
+datetime g_offset_until=0;
 bool g_write_failed=false;
+
+bool ParseUtcInput(const string value,datetime &parsed)
+  {
+   if(StringLen(value)!=20 || StringSubstr(value,10,1)!="T" ||
+      StringSubstr(value,19,1)!="Z") return(false);
+   string normalized=value;
+   StringReplace(normalized,"-",".");
+   StringReplace(normalized,"T"," ");
+   StringReplace(normalized,"Z","");
+   parsed=StringToTime(normalized);
+   return(parsed>0);
+  }
 
 bool IsForexSymbol(const string symbol)
   {
@@ -98,9 +123,10 @@ bool HeaderMatches()
   {
    int h=FileOpen(InpOutputFile,FILE_READ|FILE_CSV|FILE_ANSI,',');
    if(h==INVALID_HANDLE) return(false);
-   string expected[]={"schema_version","source","symbol","timeframe","bar_open_utc",
-      "server_utc_offset_seconds","open","high","low","close","tick_volume",
-      "volume_kind","bar_closed","captured_at_utc"};
+   string expected[]={"schema_version","source","broker_server_id","terminal_instance_id",
+      "symbol","timeframe","bar_open_utc","server_utc_offset_seconds","offset_evidence_ref",
+      "offset_verified_at_utc","offset_valid_from_utc","offset_valid_until_utc",
+      "open","high","low","close","tick_volume","volume_kind","bar_closed","captured_at_utc"};
    bool ok=true;
    for(int i=0;i<ArraySize(expected);i++)
      {
@@ -124,9 +150,10 @@ bool OpenOutput()
      }
    if(FileSize(g_file)==0)
      {
-      uint n=FileWrite(g_file,"schema_version","source","symbol","timeframe","bar_open_utc",
-         "server_utc_offset_seconds","open","high","low","close","tick_volume",
-         "volume_kind","bar_closed","captured_at_utc");
+      uint n=FileWrite(g_file,"schema_version","source","broker_server_id","terminal_instance_id",
+         "symbol","timeframe","bar_open_utc","server_utc_offset_seconds","offset_evidence_ref",
+         "offset_verified_at_utc","offset_valid_from_utc","offset_valid_until_utc",
+         "open","high","low","close","tick_volume","volume_kind","bar_closed","captured_at_utc");
       if(n==0)
         {
          int e=GetLastError(); FileClose(g_file); g_file=INVALID_HANDLE;
@@ -137,7 +164,7 @@ bool OpenOutput()
    else if(!HeaderMatches())
      {
       FileClose(g_file); g_file=INVALID_HANDLE;
-      Print("MGX OHLC exporter: incompatible existing header; refusing append. Rename file or choose another output.");
+      Print("MGX OHLC exporter: incompatible existing file (including v1); refusing append. Use a new v2 file.");
       return(false);
      }
    FileSeek(g_file,0,SEEK_END);
@@ -149,13 +176,13 @@ void CaptureSeries(const string symbol,const ENUM_TIMEFRAMES tf)
    if(g_write_failed || !OpenOutput()) return;
    MqlRates rates[];
    ArraySetAsSeries(rates,false);
-   int copied=CopyRates(symbol,tf,1,InpBarsPerSeries,rates); // start at shift 1: current forming bar is excluded.
+   int copied=CopyRates(symbol,tf,1,InpBarsPerSeries,rates);
    if(copied<=0) return;
    string key=SeriesKey(symbol,tf);
    int index=LastIndex(key);
    datetime last=(index<0 ? 0 : g_last_times[index]);
    datetime captured=TimeGMT();
-   if(captured<=0) return;
+   if(captured<=0 || g_offset_verified>captured) return;
 
    int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
    for(int i=0;i<copied;i++)
@@ -168,11 +195,14 @@ void CaptureSeries(const string symbol,const ENUM_TIMEFRAMES tf)
          rates[i].low>MathMin(rates[i].open,MathMin(rates[i].close,rates[i].high)))
          continue;
       datetime utc_bar=bar_time-InpServerUtcOffsetSeconds;
-      uint n=FileWrite(g_file,"1","MT5_TERMINAL",symbol,TimeframeName(tf),
-         UtcTimestamp(utc_bar),(string)InpServerUtcOffsetSeconds,
-         DoubleToString(rates[i].open,digits),DoubleToString(rates[i].high,digits),
-         DoubleToString(rates[i].low,digits),DoubleToString(rates[i].close,digits),
-         (string)rates[i].tick_volume,"BROKER_TICK","true",UtcTimestamp(captured));
+      if(utc_bar<g_offset_from || utc_bar>=g_offset_until) continue;
+      uint n=FileWrite(g_file,"2","MT5_TERMINAL",InpBrokerServerId,InpTerminalInstanceId,
+         symbol,TimeframeName(tf),UtcTimestamp(utc_bar),(string)InpServerUtcOffsetSeconds,
+         InpOffsetEvidenceRef,UtcTimestamp(g_offset_verified),UtcTimestamp(g_offset_from),
+         UtcTimestamp(g_offset_until),DoubleToString(rates[i].open,digits),
+         DoubleToString(rates[i].high,digits),DoubleToString(rates[i].low,digits),
+         DoubleToString(rates[i].close,digits),(string)rates[i].tick_volume,
+         "BROKER_TICK","true",UtcTimestamp(captured));
       if(n==0)
         {
          g_write_failed=true;
@@ -202,11 +232,17 @@ void CaptureAll()
 
 int OnInit()
   {
-   if(InpBarsPerSeries<5 || InpBarsPerSeries>5000 ||
-      InpPollSeconds<1 || InpPollSeconds>3600 ||
-      InpServerUtcOffsetSeconds < -50400 || InpServerUtcOffsetSeconds > 50400)
+   if(StringLen(InpBrokerServerId)<2 || StringLen(InpBrokerServerId)>96 ||
+      StringLen(InpTerminalInstanceId)<8 || StringLen(InpTerminalInstanceId)>96 ||
+      StringLen(InpOffsetEvidenceRef)<1 || StringLen(InpOffsetEvidenceRef)>512 ||
+      !ParseUtcInput(InpOffsetVerifiedAtUtc,g_offset_verified) ||
+      !ParseUtcInput(InpOffsetValidFromUtc,g_offset_from) ||
+      !ParseUtcInput(InpOffsetValidUntilUtc,g_offset_until) ||
+      g_offset_from>=g_offset_until || InpServerUtcOffsetSeconds < -50400 ||
+      InpServerUtcOffsetSeconds > 50400 || InpBarsPerSeries<5 ||
+      InpBarsPerSeries>5000 || InpPollSeconds<1 || InpPollSeconds>3600)
      {
-      Print("MGX OHLC exporter: invalid bars, polling interval or server UTC offset.");
+      Print("MGX OHLC exporter: broker/terminal identity and valid offset evidence are mandatory.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpM5) AddTimeframe(PERIOD_M5);
@@ -227,10 +263,9 @@ int OnInit()
    if(ArraySize(g_symbols)==0) return(INIT_FAILED);
    if(!OpenOutput()) return(INIT_FAILED);
    if(!EventSetTimer(InpPollSeconds)) return(INIT_FAILED);
-   Print("MGX closed OHLC exporter started. Symbols=",ArraySize(g_symbols),
-      " timeframes=",ArraySize(g_timeframes),
-      ". Output=MQL5/Files/",InpOutputFile,
-      ". No orders or account fields are accessed.");
+   Print("MGX schema v2 exporter started. Identity labels are operator assertions, not authenticated identity.",
+      " Symbols=",ArraySize(g_symbols)," timeframes=",ArraySize(g_timeframes),
+      ". No account identifiers or order functions are used.");
    CaptureAll();
    return(INIT_SUCCEEDED);
   }
@@ -251,5 +286,5 @@ void OnDeinit(const int reason)
   {
    EventKillTimer();
    if(g_file!=INVALID_HANDLE) { FileFlush(g_file); FileClose(g_file); g_file=INVALID_HANDLE; }
-   Print("MGX closed OHLC exporter stopped. Reason=",reason);
+   Print("MGX schema v2 closed OHLC exporter stopped. Reason=",reason);
   }

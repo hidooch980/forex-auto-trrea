@@ -1,21 +1,23 @@
-"""Multi-timeframe candle-pattern context; descriptive and fail-closed."""
+"""Multi-timeframe candle-pattern context; isolated by broker identity."""
 from __future__ import annotations
 
 from collections import defaultdict
 from typing import Any, Iterable
 
 _TIMEFRAME_ORDER = {"M5": 0, "M15": 1, "M30": 2, "H1": 3, "H4": 4, "D1": 5, "W1": 6}
+_UNSCOPED = "UNSCOPED_LEGACY"
 
 
 def build_multi_timeframe_candle_context(reports: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Compare candle-pattern directions by timeframe without creating trade signals.
+    """Compare pattern directions only within one broker/terminal identity scope.
 
-    Counts distinct timeframe states, not raw pattern frequency, to avoid
-    letting several overlapping patterns from one bar dominate the summary.
+    Reports without identity are retained under an explicit legacy bucket and
+    can never be combined with identity-labelled reports. This function never
+    creates a trade signal.
     """
     if isinstance(reports, (str, bytes)):
         raise ValueError("reports_must_be_iterable_of_objects")
-    by_symbol: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
+    by_scope: dict[tuple[str, str, str], dict[str, dict[str, Any]]] = defaultdict(dict)
     for index, report in enumerate(reports):
         if not isinstance(report, dict):
             raise ValueError(f"report_{index}_must_be_object")
@@ -30,8 +32,18 @@ def build_multi_timeframe_candle_context(reports: Iterable[dict[str, Any]]) -> l
             raise ValueError(f"report_{index}_patterns_must_be_list")
         if report.get("trade_signal") != "NO_TRADE" or report.get("execution_allowed") is not False:
             raise ValueError(f"report_{index}_must_be_research_only")
-        if timeframe in by_symbol[symbol]:
-            raise ValueError(f"duplicate_symbol_timeframe:{symbol}:{timeframe}")
+
+        broker = report.get("broker_server_id", _UNSCOPED)
+        terminal = report.get("terminal_instance_id", _UNSCOPED)
+        if not isinstance(broker, str) or not broker.strip():
+            raise ValueError(f"report_{index}_broker_server_id_invalid")
+        if not isinstance(terminal, str) or not terminal.strip():
+            raise ValueError(f"report_{index}_terminal_instance_id_invalid")
+        if (broker == _UNSCOPED) != (terminal == _UNSCOPED):
+            raise ValueError(f"report_{index}_identity_pair_incomplete")
+        scope = (broker, terminal, symbol)
+        if timeframe in by_scope[scope]:
+            raise ValueError(f"duplicate_broker_terminal_symbol_timeframe:{broker}:{terminal}:{symbol}:{timeframe}")
 
         quality = report.get("data_quality")
         directions = set()
@@ -65,7 +77,7 @@ def build_multi_timeframe_candle_context(reports: Iterable[dict[str, Any]]) -> l
             state = "BEARISH_PATTERN_EVIDENCE"
         else:
             state = "NO_DIRECTIONAL_PATTERN_EVIDENCE"
-        by_symbol[symbol][timeframe] = {
+        by_scope[scope][timeframe] = {
             "timeframe": timeframe,
             "state": state,
             "directional_evidence": sorted(directions),
@@ -75,8 +87,8 @@ def build_multi_timeframe_candle_context(reports: Iterable[dict[str, Any]]) -> l
         }
 
     output = []
-    for symbol in sorted(by_symbol):
-        frames = sorted(by_symbol[symbol].values(), key=lambda x: _TIMEFRAME_ORDER[x["timeframe"]])
+    for (broker, terminal, symbol), timeframe_map in sorted(by_scope.items()):
+        frames = sorted(timeframe_map.values(), key=lambda x: _TIMEFRAME_ORDER[x["timeframe"]])
         bullish = sum(x["state"] == "BULLISH_PATTERN_EVIDENCE" for x in frames)
         bearish = sum(x["state"] == "BEARISH_PATTERN_EVIDENCE" for x in frames)
         conflicted = sum(x["state"] == "INTRA_TIMEFRAME_CONFLICT" for x in frames)
@@ -92,6 +104,9 @@ def build_multi_timeframe_candle_context(reports: Iterable[dict[str, Any]]) -> l
         else:
             state = "NO_DIRECTIONAL_PATTERN_EVIDENCE"
         output.append({
+            "broker_server_id": broker,
+            "terminal_instance_id": terminal,
+            "identity_scope": "LEGACY_UNSCOPED" if broker == _UNSCOPED else "OPERATOR_ASSERTED_UNVERIFIED",
             "symbol": symbol,
             "timeframes": frames,
             "timeframe_count": len(frames),
