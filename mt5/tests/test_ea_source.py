@@ -20,6 +20,24 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         ):
             self.assertIn(token, EA)
 
+    def test_pretrade_risk_includes_verified_commission_swap_and_adverse_slippage(self):
+        self.assertIn('InpCostAssumptionsVerified=false', EA)
+        self.assertIn('InpRoundTurnCostPerLotAccountCurrency=0.0', EA)
+        self.assertIn('InpSwapReservePerLotAccountCurrency=0.0', EA)
+        self.assertIn('InpSlippagePointsPerSide=0', EA)
+        self.assertIn('bool EstimatePreTradeRiskPerLot', EA)
+        self.assertIn('!InpCostAssumptionsVerified', EA)
+        self.assertIn('InpRoundTurnCostPerLotAccountCurrency<0.0', EA)
+        self.assertIn('InpSwapReservePerLotAccountCurrency<0.0', EA)
+        self.assertIn('adverseEntry=isBuy ? entryPrice+slipDistance : entryPrice-slipDistance', EA)
+        self.assertIn('adverseStop=isBuy ? stopPrice-slipDistance : stopPrice+slipDistance', EA)
+        self.assertIn('InpRoundTurnCostPerLotAccountCurrency+', EA)
+        self.assertIn('InpSwapReservePerLotAccountCurrency;', EA)
+        self.assertIn('double requestedLots=riskCash/lossPerLot;', EA)
+        self.assertIn('double projectedRisk=totalRiskPerLot*lots;', EA)
+        self.assertIn('COST_ASSUMPTIONS_UNVERIFIED', EA)
+        self.assertIn('PRETRADE_COST_ESTIMATE', EA)
+
     def test_reward_risk_identifier_is_consistent(self):
         self.assertIn("input double             InpRewardRiskRatio=2.0;", EA)
         self.assertIn("InpRewardRiskRatio<=0.0", EA)
