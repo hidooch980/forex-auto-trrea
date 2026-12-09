@@ -114,3 +114,20 @@ PR77 is merged to `main` as `93f7075d392a2f9d5cbda4613a5ac074a885376d`. Main pus
 The subsequent MGX audit and geometry/news hardening PRs (#150–#153) are merged. Mainline revision checked immediately before this documentation refresh: `5f56521daf8e80d42b1c769e1563fcfad8843234`. Mainline Python CI run `47946623326` completed successfully. PR #151 added geometry input validation; PR #152 made news identity-conflict quarantine independent of input order; PR #153 recorded the audit trail.
 
 This newer Python CI result does not supersede any external acceptance gate in the matrix above. MetaEditor compile, EX5 generation, MT5 Strategy Tester, demo forward, terminal restart/recovery and independent risk/security review remain **NOT RUN / NOT VERIFIED** until actual local evidence is recorded. Live trading remains disabled. The historical PR77 artifact and its hash above are retained as historical evidence only, not as the current mainline artifact.
+
+
+## Demo-first completion freeze — 2026-12-09
+
+The current repository baseline is `a9a3b4efc8dd10f1a1f8f80b28dae2b9699261db`. Work is frozen to MT5 EA source correctness, order/risk safety, local compile/test evidence and demo readiness. New research capabilities are out of scope until the MT5 gates pass.
+
+The canonical operator procedure, scenario matrix and evidence ledger are maintained in [DEMO_FIRST_COMPLETION_TRACKER.md](DEMO_FIRST_COMPLETION_TRACKER.md).
+
+Current verified status:
+- G2 MetaEditor/EX5: **NOT RUN**.
+- G3 Strategy Tester: **NOT RUN**.
+- G4 broker demo forward: **NOT RUN**.
+- G5 order lifecycle/account-wide risk: **NOT ACCEPTED**.
+- G6 independent audit/release linkage: **NOT RUN**.
+- G7 live enablement: **DISABLED / NOT AUTHORIZED**.
+
+No GitHub source workflow or Python test can substitute for these terminal-side gates. Preserve the compile-time execution lock and both default-off entry switches. Any future order-path commissioning must use a separately reviewed DEMO-ONLY build; no live build or live-account test is authorized by this tracker.
