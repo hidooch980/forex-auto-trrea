@@ -5,6 +5,15 @@
 **Work branch: `feature/one-ea-four-account-profiles-2026-12-09`.**
 **Status: source/model work only; PR #200 is Draft and unmerged.**
 
+## Broker identity and rule-update addendum
+
+- EA reads local MT5 `ACCOUNT_COMPANY` and `ACCOUNT_SERVER` strings. They identify broker/terminal metadata only; they do not prove a prop-firm brand, product, or phase.
+- Exact owner-reviewed alias matching and offline rule-document change detection are implemented in `mgx/prop_firm_identity.py`; no fuzzy matching or company-name guessing.
+- Changed official-document snapshot => `UPDATE_DETECTED`, pending owner review. Wrong/unverified firm, product, phase, or source domain => `RULE_UNVERIFIED`.
+- No remote polling, web scraping, external API, account-data egress, or automatic rule activation is implemented. An official document must first be imported as a candidate snapshot.
+- Every identity/rule assessment retains `execution_allowed=false`; the three EA execution locks remain false.
+- This addendum does not change demo readiness: **2.5/7 = 35.7%**.
+
 ## Four-profile change checkpoint
 
 - The user-provided historical baseline `4935da4` is not the current main head. The actual main head was refreshed to `2d110531b7e86c02d0b372c0857632b3c213801c`; no open PRs existed at task start. The implementation is isolated in PR #200, Draft only.
