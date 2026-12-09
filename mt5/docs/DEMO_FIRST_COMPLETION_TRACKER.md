@@ -241,3 +241,13 @@ Historical snapshot — superseded by the **Current verified PR #189 snapshot** 
 - DQ-06: current syntax checks do not prove ISO currency validity or broker-symbol identity. Unknown/ambiguous mappings must be quarantined; suffixes/prefixes must not be stripped or guessed.
 - Execution remains disabled: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`; outputs remain `NO_TRADE` / `execution_allowed=false`.
 - Demo gate ledger remains G0 PASS; G1 PASS for the stated CI checkpoints; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%. No documentation or CI credit changes this score.
+
+
+## Repository checkpoint — 2026-12-09 (post PR #196)
+
+- Mainline includes PR #190, #192, #193, #194, #195 and #196. Latest known merge commit: `836aad292048b7c7707fa9e8876604f6ae70feec`.
+- PR #196 adds offline DQ-03 coverage-manifest validation, DQ-04 calendar snapshot envelope validation, and an explicit versioned currency/instrument identity registry. Its GitHub checks passed before merge.
+- Follow-up PR #197 (branch `fix/dq-evidence-runtime-integration-2026-12-09`) hardens actual evaluation boundaries: coverage is evaluated against effective dates, IANA-local holidays, declared sessions and maintenance windows; unknown maintenance returns uncovered. Calendar snapshot source URL, event-period bounds and publisher publication-vs-capture chronology are checked. DQ-06 resolution is bridged to the repository's existing canonical `InstrumentRegistry` and requires an exact venue/market/symbol match, ACTIVE contract and reviewed FX currencies.
+- PR #197 is not merged until all required checks pass. These code contracts do not establish that any broker schedule, publisher snapshot, holiday set, ISO subset or broker symbol mapping has actually been supplied or independently verified.
+- Demo gate score remains **2.5/7 = 35.7%**. G2 MetaEditor, G3 Strategy Tester, G4 supervised demo, G5 acceptance and G6 independent audit still require external evidence. CI is not a substitute.
+- Execution remains disabled: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. No feed, credentials, hosting, paid service or broker order was used.
