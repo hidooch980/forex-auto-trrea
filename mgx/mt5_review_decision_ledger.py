@@ -167,7 +167,21 @@ def _validate_dossier(dossier: Any) -> tuple[str, set[str]]:
             raise ReviewDecisionLedgerError("dossier_item_invalid")
         if item["item_id"] in ids:
             raise ReviewDecisionLedgerError("dossier_duplicate_item")
+        if item.get("review_status") != "PENDING":
+            raise ReviewDecisionLedgerError("dossier_item_status_invalid")
+        if not any(item["item_id"].startswith(prefix) for prefix in ("ADDED:", "REMOVED:", "CHANGED:")):
+            raise ReviewDecisionLedgerError("dossier_item_id_prefix_invalid")
         ids.add(item["item_id"])
+    item_counts = {
+        "added_count": sum(item_id.startswith("ADDED:") for item_id in ids),
+        "removed_count": sum(item_id.startswith("REMOVED:") for item_id in ids),
+        "changed_count": sum(item_id.startswith("CHANGED:") for item_id in ids),
+    }
+    for field, actual in item_counts.items():
+        if actual != summary[field]:
+            raise ReviewDecisionLedgerError(f"dossier_review_item_count_mismatch:{field}")
+    if len(ids) != summary["added_count"] + summary["removed_count"] + summary["changed_count"]:
+        raise ReviewDecisionLedgerError("dossier_review_item_total_mismatch")
     return supplied, ids
 
 
