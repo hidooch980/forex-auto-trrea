@@ -185,3 +185,19 @@ This section supersedes earlier snapshot statements in this file where commit ID
 - Not yet covered behaviorally by the reference model: broker close-by volume reconciliation and true partial-position-close proof. Residual-order cancellation and reliable manual/external close-to-intent mapping are still not complete in the EA.
 - Canonical gate ledger remains: G0 PASS; G1 PASS only when current-head CI is confirmed; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%; source changes do not increase it.
 - Execution flags remain false. Hedging-only restriction remains; Netting/Exchange remains rejected. No Windows MetaEditor/MT5 terminal is available in this work session, so compile, Strategy Tester, broker demo and broker-history reconciliation have not been run.
+
+
+## Verified source/test checkpoint — 2026-12-09
+
+- Tested source/test commit: `6c9288f7c69a37ca8af525cef49ffb1cae3b7cfb`. At the time of this checkpoint, `main` remained `328689e34e9f08a0a7cd5634d835623264a082a0`; PR #189 remained open, Draft and unmerged.
+- All four GitHub workflows passed for this source/test checkpoint:
+  - Python checks run `48270445165` — PASS.
+  - MT5 EA source validation run `48270444994` — PASS.
+  - Broker Intelligence run `48270444880` — PASS.
+  - Registry run `48270444835` — PASS.
+- Python CI executed 33 test suites / 1,674 test cases: 1,673 passed, 0 unexpected failures, and 1 expected failure. The expected failure is the valid-tail-deletion case, which demonstrates that a local hash chain without an independent monotonic anchor cannot detect truncation of a valid suffix. The dedicated lifecycle behavioral module contains 12 tests.
+- Source changes since the prior checkpoint: intent/outcome SHA-256 chain; durable order-ticket retention; partial-fill residual-order cancellation request with durable `CANCEL_PENDING` and broker-history-confirmed `CANCELLED_PARTIAL`; duplicate cancellation confirmation suppression; unique position-ID mapping for manual/external exit Deals; Hedging close-proof reference-model cases for `OUT_BY`, partial closes, history unavailable, live positions, pending orders and `INOUT` rejection.
+- These are CI and Python reference-model results. The MQL5 changes have **not** been compiled in MetaEditor or exercised in a terminal. Static source validation is not proof of MQL5 compiler acceptance or actual broker transaction ordering.
+- Residual source/terminal findings: no independent anti-rollback anchor; valid-tail deletion and whole-file rollback remain undetectable; broker residual-order cancellation event ordering and restart recovery remain terminal-unverified; manual/external close correlation is source-level only; full broker-history reconciliation and independent review remain outstanding.
+- Gate ledger (authoritative here only): G0 PASS; G1 PASS (current tested source/test checkpoint); G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%. No source or CI credit is added to the score.
+- Execution remains disabled in both `main` and the PR source: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. Netting/Exchange remains rejected.
