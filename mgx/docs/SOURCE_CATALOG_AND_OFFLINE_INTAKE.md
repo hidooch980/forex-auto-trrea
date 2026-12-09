@@ -339,3 +339,25 @@ All entries below are **reference URLs only**. A URL/repository lookup does not 
 - Myfxbook Community Outlook displays the platform's user-account sample. Its visible percentages and lots must retain that population scope and must not be generalized to banks or the global market.
 - FTMO rules can differ by product, evaluation phase, account type and order date. The exact current official rules and effective date must be captured per account; never assume one generic set of rules.
 - CFTC TFF and BPR remain aggregate, delayed positioning reports, not named-bank positions, customer flow or real-time spot exposure.
+
+
+### 12.6 Repository licence and reuse triage (checked 2026-12-09)
+
+This is a preliminary repository-level check, not legal advice and not approval to copy, bundle, redistribute, or use any downloaded dataset. GitHub's repository `license.spdx_id` metadata and the repository's top-level licence file may describe code, not the licence of separately hosted market data, model weights, training corpora, dependencies, trademarks, or third-party assets. Recheck the exact pinned release/commit and all bundled components before any adoption.
+
+| Repository | GitHub licence metadata / observed licence file | Triage for MGX |
+|---|---|---|
+| `philipperemy/FX-1-Minute-Data` | Apache-2.0 metadata | Code/repository licence does not establish rights or provenance for the historical data files. Dataset remains research-only; obtain dataset-specific rights and lineage before reuse. |
+| `Leo4815162342/dukascopy-node` | Current `master` LICENSE is a Commercial Use Revenue Share License for v1.52.0+; commercial use requires 30% of attributable revenue, or a written agreement on revenue base where not measurable. The same file says prior MIT grants continue for v1.51.1 and earlier material. | **DO NOT ADOPT current versions** for this zero-cost/commercially sensitive project. Do not treat it as MIT. Older releases require exact version/provenance and notice review; no downloader is enabled. |
+| `TA-Lib/ta-lib-python` | BSD-2-Clause metadata | Candidate code dependency only; verify exact release and native TA-Lib dependency/licences before bundling. |
+| `matplotlib/mplfinance` | GitHub metadata: NOASSERTION; top-level LICENSE file contains a Matplotlib Development Team licence agreement. | **LEGAL REVIEW REQUIRED**. Do not infer a standard SPDX grant from repository metadata; inspect exact package release, notices and dependencies before distribution. |
+| `tradingview/lightweight-charts` | Apache-2.0 metadata | Candidate visualization code only; verify exact release, NOTICE and attribution/trademark requirements before bundling. |
+| `joshyattridge/smart-money-concepts` | MIT metadata | Candidate research code only; verify pinned commit and dependencies; no signal authority or validated edge implied. |
+| `ForexTradingTools/fxtt-mt5-news-calendar` | MIT metadata | Not adopted. Code licence does not grant rights to underlying calendar/news content or authorize an MT5 integration/feed. |
+| `alex9smith/gdelt-doc-api` | MIT metadata | Not adopted; API client code does not change the no-network/no-API restriction or make GDELT a verified publisher. |
+| `mortada/fredapi` | Apache-2.0 metadata | Not adopted; API client only. FRED series retain originating-agency terms and attribution requirements. |
+| `NDelventhal/cot_reports` | MIT metadata | Not adopted; parser/downloader licence does not replace CFTC source provenance or data-use review. |
+| `ranaroussi/yfinance` | Apache-2.0 metadata | Not adopted; API/network client. Yahoo Finance terms and underlying exchange data rights are separate. |
+| `ProsusAI/finBERT` | Apache-2.0 metadata | Candidate offline NLP research only. Separately verify model weights, training-data provenance, dependencies and inference limitations before bundling. |
+
+**Disposition:** no third-party repository is adopted as a runtime dependency by this PR. No package is installed, vendored, copied or executed. Keep the existing source-state rule; licence metadata alone never promotes a source to `REVIEWED` or `CONNECTED`.
