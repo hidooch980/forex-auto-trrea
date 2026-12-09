@@ -11,7 +11,7 @@
 #define MGX_EXECUTION_BUILD_ENABLED false
 
 #include <Trade/Trade.mqh>
-#include <MGX_Order_Lifecycle.mqh>
+#include "MGX_Order_Lifecycle.mqh"
 
 enum ENUM_MGX_LOT_MODE
   {
