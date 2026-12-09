@@ -5,7 +5,7 @@ from pathlib import Path
 
 from mgx.mt5_ohlc_ingest import (
     EXPECTED_FIELDS, LEGACY_V1_FIELDS, load_closed_ohlc_csv,
-    build_reports_from_closed_ohlc_csv, audit_closed_ohlc_csv, audit_closed_ohlc_csv,
+    build_reports_from_closed_ohlc_csv, audit_closed_ohlc_csv,
 )
 
 
