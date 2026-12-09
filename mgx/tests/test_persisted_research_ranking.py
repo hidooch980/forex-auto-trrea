@@ -21,7 +21,7 @@ from mgx.source_health import ObservationOutcome
 from mgx.dq_decision_gate import DQEvidenceContext
 from mgx.data_quality_evidence import (
     CalendarSnapshotEnvelope, CompletenessReview, CoverageManifest,
-    CurrencyCodeType, CurrencyDefinition, CurrencyRegistry, MaintenanceStatus,
+    CurrencyCodeType, CurrencyDefinition, CurrencyRegistry, MaintenanceStatus, MaintenanceWindow,
 )
 from mgx.economic_calendar import import_economic_calendar_csv
 from mgx.instrument_registry import InstrumentContract, InstrumentRegistry, InstrumentStatus
@@ -104,11 +104,14 @@ def make_dq_evidence_context(*, holiday_dates=(), completeness=CompletenessRevie
         effective_until_utc="2027-01-01T00:00:00Z",
         timezone_name="Europe/London", session_definition_version="fixture-v1",
         session_windows=(session,), holiday_dates=tuple(holiday_dates),
-        holiday_evidence_refs=("local:holiday-review",) if holiday_dates else (),
-        maintenance_status=MaintenanceStatus.KNOWN, maintenance_windows=(),
+        holiday_evidence_refs=("local:holiday-calendar-reviewed",),
+        maintenance_status=MaintenanceStatus.KNOWN,
+        maintenance_windows=(MaintenanceWindow("2026-12-06T00:00:00Z", "2026-12-06T01:00:00Z"),),
         expected_bar_cadence_seconds=300, coverage_owner="test-operator",
         declared_at_utc="2026-01-01T00:00:00Z",
         broker_schedule_evidence_refs=("local:broker-schedule-review",),
+        review_status="REVIEWED", reviewed_by="test-reviewer",
+        reviewed_at_utc="2026-12-05T11:59:55Z",
     )
     snapshot = CalendarSnapshotEnvelope(
         snapshot_id="calendar-snapshot-1", source_id="OFFICIAL_A",
