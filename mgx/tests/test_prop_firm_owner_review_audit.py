@@ -1,4 +1,3 @@
-import copy
 import hashlib
 import json
 import tempfile
@@ -98,6 +97,24 @@ class OwnerReviewPackageAuditTests(unittest.TestCase):
             report = audit_owner_review_package(package)
             self.assertIn("source_evidence_not_valid", report["errors"])
             self.assertIn("ledger_not_valid", report["errors"])
+
+
+    def test_malformed_nested_section_fails_without_crashing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = self.make_package(Path(directory))
+            package["rule_snapshot"] = ["malformed"]
+            self.resign(package)
+            report = audit_owner_review_package(package)
+            self.assertEqual(report["audit_status"], "FAIL")
+            self.assertIn("rule_snapshot_fields_invalid", report["errors"])
+
+    def test_boolean_counters_are_not_accepted_as_integers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = self.make_package(Path(directory))
+            package["ledger"]["event_count"] = True
+            self.resign(package)
+            report = audit_owner_review_package(package)
+            self.assertIn("ledger_event_count_invalid", report["errors"])
 
     def test_non_object_package_fails(self):
         report = audit_owner_review_package(["not", "an", "object"])
