@@ -76,3 +76,30 @@ Keep these metrics separate:
 - Offline research-stack progress: last historical figure 83% (2026-12-05); not re-audited by this snapshot.
 - Operational readiness: last historical figure 12% (2026-12-05); not upgraded without terminal evidence.
 - Demo gate progress: 35.7% indicative using the explicit G0–G6 weights above.
+
+
+## Follow-up hardening — 2026-12-09
+
+**Source commit:** `441643f6c7b24c98988965c2220957a9910c6228`  
+**Test commit / PR head before this audit refresh:** `bd9dca7323406e1ac811ef55693acc00ad9d3fc1`
+
+Implemented in the EA:
+- Terminal-local Deal evidence ledger keyed by account, Magic Number and symbol, shared across chart timeframes.
+- Stores Deal ticket, order ticket, `DEAL_POSITION_ID`, entry type, volume, symbol, Magic, comments, resolved intent ID and event time.
+- Exact duplicate Deal notifications are idempotent; conflicting duplicates and malformed/tampered ledger rows fail closed.
+- SHA-256 hash chain with sequence and previous-hash verification, starting from `GENESIS`.
+- Correlation by deal comment with historical order-comment fallback.
+- Unmapped Deal records are retained as evidence but mark runtime state unhealthy; they do not release an unresolved intent.
+
+Latest PR-head CI passed:
+- Python checks: run 48251408330 — PASS.
+- MT5 source validation: run 48251408220 — PASS.
+- Broker intelligence: run 48251408256 — PASS.
+- Registry: run 48251408269 — PASS.
+
+Residual blockers:
+- This is a raw evidence ledger, not complete intent-to-position accounting. Cumulative partial-fill state reconciliation and netting/hedging lifecycle accounting remain open.
+- No automatic `CLOSED` transition is added. A safe close proof must establish that the exact position identifier is absent and that no residual active order or exposure remains; broker history consistency and multi-intent/netting cases still need a separately reviewed implementation and tests.
+- The local SHA-256 chain has no independent monotonic anchor; full-file rollback/replacement remains possible.
+- No MetaEditor compile, EX5 hash, Strategy Tester, broker demo or independent terminal audit evidence exists.
+- Execution remains disabled. G5 remains PARTIAL and demo readiness remains 35.7% (2.5/7); no terminal gate credit is awarded for CI/source changes.
