@@ -340,6 +340,15 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         event = EA[event_start:event_end]
         self.assertIn("mgxOrderLifecycle.RecordFillProgress(lifecycleIntentId,cumulativeFill", event)
 
+    def test_late_deal_after_cancel_confirmation_preserves_fill_progress_and_lock(self):
+        journal = Path("mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8")
+        self.assertIn('if(from=="CANCEL_PENDING")', journal)
+        self.assertIn('to=="PARTIALLY_FILLED" || to=="FILLED"', journal)
+        self.assertIn('if(from=="CANCELLED_PARTIAL")', journal)
+        self.assertIn('to=="CANCELLED_PARTIAL" || to=="FILLED"', journal)
+        self.assertIn('m_items[index].state=="CANCELLED_PARTIAL"', journal)
+        self.assertIn('!IsAllowed(m_items[index].state,event)', journal)
+
     def test_partial_fill_acceptance_and_per_position_risk_mapping(self):
         order_start = EA.index("bool PlaceEntryUnderLock(bool isBuy,double atr)")
         order_end = EA.index("bool PlaceEntry(bool isBuy,double atr)", order_start)
