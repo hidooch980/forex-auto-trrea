@@ -261,7 +261,7 @@ public:
      {
       return(StringFormat("%I64d-%I64u-%s-%d-%I64d-%I64u",
              (long)AccountInfoInteger(ACCOUNT_LOGIN),m_magic,m_symbol,
-             (int)m_period,(long)bar_time,GetTickCount64()));
+             (int)m_period,(long)bar_time,GetMicrosecondCount()));
      }
 
    bool RecordIntent(const string id,const string correlation,
