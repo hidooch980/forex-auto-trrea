@@ -186,7 +186,9 @@ Owner: `modules/news_ai/news_schema.py`. Existing article contract:
 - MQL5 Economic Calendar time semantics: https://www.mql5.com/en/docs/calendar
 - BIS 2025 OTC FX turnover and market fragmentation: https://www.bis.org/statistics/rpfx25_fx.pdf
 - BIS Data Portal / effective exchange rates and terms: https://data.bis.org/
-- New York Fed FX Volume Survey: https://www.newyorkfed.org/fxc/fx-volume-survey\n- IANA Time Zone Database: https://www.iana.org/time-zones\n- CME FX Daily Volume and Open Interest: https://www.cmegroup.com/market-data/browse-data/fx-volume.html
+- New York Fed FX Volume Survey: https://www.newyorkfed.org/fxc/fx-volume-survey
+- IANA Time Zone Database: https://www.iana.org/time-zones
+- CME FX Daily Volume and Open Interest: https://www.cmegroup.com/market-data/browse-data/fx-volume.html
 - FCA Financial Services Register: https://www.fca.org.uk/firms/financial-services-register
 - NFA BASIC: https://www.nfa.futures.org/basicnet/
 - FTMO rules: https://ftmo.com/en/
