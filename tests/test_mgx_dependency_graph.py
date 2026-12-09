@@ -39,7 +39,7 @@ class DependencyGraphTests(unittest.TestCase):
                                 e["target"] == "mt5/common.mqh" and
                                 e["kind"] == "MQL_INCLUDE" for e in local))
             self.assertTrue(any(e["import_name"] == "requests" and
-                                e["resolution"] == "NOT_LOCAL_OR_UNRESOLVED" for e in edges))
+                                e["resolution"] == "EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING" for e in edges))
             self.assertFalse(result["execution_performed"])
             self.assertEqual(result, MODULE.scan(root))
 
