@@ -6,6 +6,7 @@ review disposition (WAIT/NO_TRADE/INSUFFICIENT_DATA), never an order command.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from mgx.data_quality_evidence import (
     CalendarSnapshotEnvelope,
@@ -17,6 +18,18 @@ from mgx.data_quality_evidence import (
 from mgx.economic_calendar import EconomicCalendar
 from mgx.instrument_registry import InstrumentRegistry
 from mgx.mieds import DataVerdict, FinalDecision, OpportunityScore, final_decision
+
+
+def _evaluation_utc(value: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise EvidenceContractError("dq_evaluation_time_required")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise EvidenceContractError("dq_evaluation_time_invalid") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
+        raise EvidenceContractError("dq_evaluation_time_must_be_utc")
+    return parsed.astimezone(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -160,7 +173,14 @@ def final_decision_with_dq_evidence(
         )
 
     try:
+        evaluation_time = _evaluation_utc(as_of_utc)
+        imported_at = _evaluation_utc(calendar.imported_at_utc)
+        if imported_at > evaluation_time:
+            raise EvidenceContractError("calendar_import_after_evaluation_time")
         statuses["DQ04"] = calendar_snapshot.validate_against(calendar)
+        if calendar_snapshot.reviewed_at_utc is not None:
+            if _evaluation_utc(calendar_snapshot.reviewed_at_utc) > evaluation_time:
+                raise EvidenceContractError("calendar_review_after_evaluation_time")
         if statuses["DQ04"] != "MANUALLY_MATCHED_TO_PUBLISHER":
             reasons.append("DQ04:publisher_completeness_not_manually_verified")
             return DQDecisionGateResult(
