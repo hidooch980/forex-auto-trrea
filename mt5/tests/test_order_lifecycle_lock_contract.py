@@ -65,12 +65,13 @@ class OrderLifecycleLockContractTests(unittest.TestCase):
         self.assertIn("DEAL_ENTRY_OUT_BY", EA)
         self.assertIn("DEAL_ENTRY_INOUT", EA)
         self.assertIn("MathAbs(opened-closed)>tolerance", EA)
-        self.assertIn('Transition(lifecycleIntentId,"CLOSED"', EA)
+        self.assertIn('Transition(intentId,"CLOSED"', EA)
         self.assertIn("POSITION_CLOSE_NOT_PROVEN", EA)
 
     def test_deal_evidence_never_claims_close_or_releases_filled_lock(self):
         self.assertIn("This is an evidence ledger, not proof that a position is closed.", EA)
-        self.assertNotIn('mgxOrderLifecycle.Transition(lifecycleIntentId,"CLOSED"', EA)
+        self.assertIn('mgxOrderLifecycle.Transition(intentId,"CLOSED"', EA)
+        self.assertIn("if(ProveIntentPositionsClosed(intentId))", EA)
         start = JOURNAL.index("bool IsTerminal(const string state)")
         end = JOURNAL.index("void RefreshLock(void)", start)
         self.assertNotIn('state=="FILLED"', JOURNAL[start:end])
