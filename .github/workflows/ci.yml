@@ -160,6 +160,10 @@ jobs:
 
       - name: MGX structural inventory scanner tests
         run: python tests/test_mgx_inventory.py
+      - name: MGX dependency graph scanner tests
+        run: python tests/test_mgx_dependency_graph.py
+      - name: Generate MGX static dependency graph artifact
+        run: python scripts/mgx_dependency_graph.py --root . --output build/mgx-dependency-graph.json
       - name: Generate MGX structural inventory artifact
         run: |
           python scripts/mgx_inventory.py --source-commit "$GITHUB_SHA" --json-out build/mgx-inventory.json --markdown-out build/MGX_INVENTORY.md
@@ -170,5 +174,6 @@ jobs:
           path: |
             build/mgx-inventory.json
             build/MGX_INVENTORY.md
+            build/mgx-dependency-graph.json
           if-no-files-found: error
           retention-days: 30
