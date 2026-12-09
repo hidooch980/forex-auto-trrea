@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from mgx.prop_firm_source_evidence import SourceEvidenceError, verify_source_document
+
 from mgx.prop_firm_offline_bridge import (
     RULE_DOCUMENT_SCHEMA,
     OfflineBridgeError,
@@ -59,7 +61,11 @@ def _read_events(path: Path) -> list[dict[str, Any]]:
     return events
 
 
-def verify_ledger(ledger_path: str | Path) -> dict[str, Any]:
+def verify_ledger(
+    ledger_path: str | Path,
+    *,
+    evidence_root: str | Path | None = None,
+) -> dict[str, Any]:
     path = Path(ledger_path)
     events = _read_events(path)
     previous = GENESIS_HASH
@@ -87,6 +93,15 @@ def verify_ledger(ledger_path: str | Path) -> dict[str, Any]:
             _rule_snapshot(snapshot)
         except (OfflineBridgeError, TypeError, ValueError) as exc:
             raise RuleLedgerError(f"snapshot_invalid_at:{expected_sequence}") from exc
+        if evidence_root is not None:
+            try:
+                verify_source_document(
+                    snapshot.get("source_document_ref"),
+                    evidence_root,
+                    snapshot.get("content_sha256"),
+                )
+            except (SourceEvidenceError, TypeError, ValueError) as exc:
+                raise RuleLedgerError(f"source_evidence_invalid_at:{expected_sequence}:{exc}") from exc
         previous = event_hash
     return {
         "valid": True,
@@ -103,6 +118,7 @@ def append_rule_snapshot(
     candidate_snapshot: Any,
     ledger_path: str | Path,
     *,
+    evidence_root: str | Path,
     current_snapshot: Any | None = None,
 ) -> dict[str, Any]:
     """Validate a candidate, then append its audit event; never activate rules."""
@@ -112,9 +128,15 @@ def append_rule_snapshot(
     if assessment["rule_update_status"] == "RULE_UNVERIFIED":
         raise RuleLedgerError(f"candidate_not_eligible_for_ledger:{assessment['reason']}")
     snapshot = dict(candidate_snapshot)
+    try:
+        verify_source_document(
+            snapshot.get("source_document_ref"), evidence_root, snapshot.get("content_sha256"),
+        )
+    except (SourceEvidenceError, TypeError, ValueError) as exc:
+        raise RuleLedgerError(f"candidate_source_evidence_invalid:{exc}") from exc
     snapshot_id = _sha256(_canonical(snapshot))
     path = Path(ledger_path)
-    existing = verify_ledger(path)
+    existing = verify_ledger(path, evidence_root=evidence_root)
     events = _read_events(path)
     if any(event["event_id"] == snapshot_id for event in events):
         return {
@@ -144,7 +166,7 @@ def append_rule_snapshot(
         stream.write(_canonical(event).decode("utf-8") + "\n")
         stream.flush()
         os.fsync(stream.fileno())
-    verified = verify_ledger(path)
+    verified = verify_ledger(path, evidence_root=evidence_root)
     return {
         "appended": True,
         "duplicate": False,
@@ -159,15 +181,17 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     verify = sub.add_parser("verify", help="verify the complete hash chain")
     verify.add_argument("--ledger", required=True)
+    verify.add_argument("--evidence-root", required=True, help="local root used to verify every archived source document")
     append = sub.add_parser("append", help="append one manually imported rule snapshot")
     append.add_argument("--identity", required=True, help="MT5 identity envelope JSON")
     append.add_argument("--candidate", required=True, help="rule snapshot JSON")
     append.add_argument("--current", help="optional current snapshot JSON")
     append.add_argument("--ledger", required=True)
+    append.add_argument("--evidence-root", required=True, help="local root containing the archived source document")
     args = parser.parse_args()
     try:
         if args.command == "verify":
-            result = verify_ledger(args.ledger)
+            result = verify_ledger(args.ledger, evidence_root=args.evidence_root)
         else:
             identity = json.loads(Path(args.identity).read_text(encoding="utf-8"))
             candidate = json.loads(Path(args.candidate).read_text(encoding="utf-8"))
@@ -176,6 +200,7 @@ def main() -> int:
                 if args.current else None
             )
             result = append_rule_snapshot(identity, candidate, args.ledger,
+                                           evidence_root=args.evidence_root,
                                            current_snapshot=current)
     except (OSError, json.JSONDecodeError, RuleLedgerError) as exc:
         parser.error(str(exc))
