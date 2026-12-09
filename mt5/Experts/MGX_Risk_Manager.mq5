@@ -35,6 +35,12 @@ input double             InpFixedLots=0.01;
 input double             InpMaxLots=1.00;
 input double             InpMinFreeMarginPercent=30.0;
 
+input group "02A - Verified pre-trade costs (account currency)"
+input bool               InpCostAssumptionsVerified=false; // Must be confirmed for this broker/symbol/account
+input double             InpRoundTurnCostPerLotAccountCurrency=0.0; // Commission plus broker fees, both sides, per 1 lot
+input double             InpSwapReservePerLotAccountCurrency=0.0; // Conservative overnight reserve per 1 lot
+input int                InpSlippagePointsPerSide=0; // Adverse entry AND stop-exit allowance
+
 input group "03 - Capital protection"
 input double             InpMaxDailyLossPercent=1.0;
 input double             InpMaxEquityDrawdownPercent=5.0;
@@ -1060,6 +1066,57 @@ double NormalizeVolume(double volume)
    return(volume);
   }
 //+------------------------------------------------------------------+
+bool EstimatePreTradeRiskPerLot(const bool isBuy,const double entryPrice,
+                                 const double stopPrice,double &grossStopLoss,
+                                 double &slippageCost,double &totalRisk)
+  {
+   grossStopLoss=0.0;
+   slippageCost=0.0;
+   totalRisk=0.0;
+   if(!InpCostAssumptionsVerified ||
+      !MathIsValidNumber(InpRoundTurnCostPerLotAccountCurrency) ||
+      !MathIsValidNumber(InpSwapReservePerLotAccountCurrency) ||
+      InpRoundTurnCostPerLotAccountCurrency<0.0 ||
+      InpSwapReservePerLotAccountCurrency<0.0 ||
+      InpSlippagePointsPerSide<0 ||
+      !MathIsValidNumber(entryPrice) || entryPrice<=0.0 ||
+      !MathIsValidNumber(stopPrice) || stopPrice<=0.0)
+     {
+      AuditEvent("COST_ASSUMPTIONS_UNVERIFIED",
+                 "Pre-trade cost assumptions are not verified or contain invalid values; entry blocked");
+      return(false);
+     }
+
+   double slipDistance=(double)InpSlippagePointsPerSide*_Point;
+   double adverseEntry=isBuy ? entryPrice+slipDistance : entryPrice-slipDistance;
+   double adverseStop=isBuy ? stopPrice-slipDistance : stopPrice+slipDistance;
+   if(!MathIsValidNumber(adverseEntry) || !MathIsValidNumber(adverseStop) ||
+      adverseEntry<=0.0 || adverseStop<=0.0)
+      return(false);
+
+   ENUM_ORDER_TYPE orderType=isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+   double adverseProfit=0.0;
+   double baseProfit=0.0;
+   if(!OrderCalcProfit(orderType,_Symbol,1.0,adverseEntry,adverseStop,adverseProfit) ||
+      !OrderCalcProfit(orderType,_Symbol,1.0,entryPrice,stopPrice,baseProfit) ||
+      !MathIsValidNumber(adverseProfit) || !MathIsValidNumber(baseProfit))
+     {
+      AuditEvent("PRETRADE_COST_CALCULATION_FAILED",
+                 "Broker P/L conversion failed for adverse entry/exit prices");
+      return(false);
+     }
+   grossStopLoss=MathAbs(baseProfit);
+   slippageCost=MathMax(0.0,MathAbs(adverseProfit)-grossStopLoss);
+   totalRisk=MathAbs(adverseProfit)+
+             InpRoundTurnCostPerLotAccountCurrency+
+             InpSwapReservePerLotAccountCurrency;
+   if(!MathIsValidNumber(grossStopLoss) || grossStopLoss<=0.0 ||
+      !MathIsValidNumber(slippageCost) || !MathIsValidNumber(totalRisk) ||
+      totalRisk<=0.0)
+      return(false);
+   return(true);
+  }
+//+------------------------------------------------------------------+
 double CalculateLots(bool isBuy,double entryPrice,double stopPrice)
   {
    if(InpLotMode==MGX_LOT_FIXED)
@@ -1077,14 +1134,14 @@ double CalculateLots(bool isBuy,double entryPrice,double stopPrice)
    if(!MathIsValidNumber(riskCash) || riskCash<=0.0)
       return(0.0);
 
-   // Use broker-calculated P/L in account currency, not an assumed tick-value
-   // conversion. A failed or non-finite calculation must block the order.
-   ENUM_ORDER_TYPE orderType=isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
-   double lossForOneLot=0.0;
-   if(!OrderCalcProfit(orderType,_Symbol,1.0,entryPrice,stopPrice,lossForOneLot) ||
-      !MathIsValidNumber(lossForOneLot))
+   // Position size includes adverse entry/stop slippage, round-turn commission/fees
+   // and a configured swap reserve. Unknown cost assumptions fail closed.
+   double grossStopLoss=0.0;
+   double slippageCost=0.0;
+   double lossPerLot=0.0;
+   if(!EstimatePreTradeRiskPerLot(isBuy,entryPrice,stopPrice,
+                                  grossStopLoss,slippageCost,lossPerLot))
       return(0.0);
-   double lossPerLot=MathAbs(lossForOneLot);
    if(!MathIsValidNumber(lossPerLot) || lossPerLot<=0.0)
       return(0.0);
    double requestedLots=riskCash/lossPerLot;
@@ -1470,13 +1527,24 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
       return(false);
      }
    ENUM_ORDER_TYPE orderType=isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
-   double projectedProfit=0.0;
-   if(!OrderCalcProfit(orderType,_Symbol,lots,entry,sl,projectedProfit) ||
-      !AggregateOpenRiskAllowed(MathMax(0.0,-projectedProfit)))
+   double grossStopLossPerLot=0.0;
+   double slippageCostPerLot=0.0;
+   double totalRiskPerLot=0.0;
+   if(!EstimatePreTradeRiskPerLot(isBuy,entry,sl,grossStopLossPerLot,
+                                  slippageCostPerLot,totalRiskPerLot))
+      return(false);
+   double projectedRisk=totalRiskPerLot*lots;
+   if(!MathIsValidNumber(projectedRisk) || projectedRisk<=0.0 ||
+      !AggregateOpenRiskAllowed(projectedRisk))
      {
-      AuditEvent("PROJECTED_RISK_BLOCK","New order would exceed aggregate open stop-risk or risk calculation failed");
+      AuditEvent("PROJECTED_RISK_BLOCK","Cost-adjusted stop risk exceeds aggregate limit or is invalid");
       return(false);
      }
+   AuditEvent("PRETRADE_COST_ESTIMATE",StringFormat(
+              "gross_stop=%.2f slippage=%.2f commission_fees=%.2f swap_reserve=%.2f total_risk=%.2f account_currency lots=%.3f",
+              grossStopLossPerLot*lots,slippageCostPerLot*lots,
+              InpRoundTurnCostPerLotAccountCurrency*lots,
+              InpSwapReservePerLotAccountCurrency*lots,projectedRisk,lots));
    if(!FreeMarginAllowed(orderType,lots,entry))
      {
       Print("MGX: free-margin safety gate rejected entry.");
@@ -1820,6 +1888,11 @@ int OnInit()
       !MathIsValidNumber(InpFixedLots) ||
       !MathIsValidNumber(InpMaxLots) ||
       !MathIsValidNumber(InpMinFreeMarginPercent) ||
+      !MathIsValidNumber(InpRoundTurnCostPerLotAccountCurrency) ||
+      !MathIsValidNumber(InpSwapReservePerLotAccountCurrency) ||
+      InpRoundTurnCostPerLotAccountCurrency<0.0 ||
+      InpSwapReservePerLotAccountCurrency<0.0 ||
+      InpSlippagePointsPerSide<0 ||
       !MathIsValidNumber(InpMaxDailyLossPercent) ||
       !MathIsValidNumber(InpMaxEquityDrawdownPercent) ||
       !MathIsValidNumber(InpMaxAggregateOpenRiskPercent) ||
