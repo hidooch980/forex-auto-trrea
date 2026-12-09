@@ -329,7 +329,9 @@ def prove_hedging_intent_closed(
         opened = 0.0
         closed = 0.0
         for row in rows:
-            if row.symbol != symbol or row.magic != magic:
+            # Exit Deals may be manual/external (Magic=0); position identity
+            # and broker history are authoritative for this close reconciliation.
+            if row.symbol != symbol:
                 return False
             if (not isinstance(row.volume, (int, float)) or
                     not math.isfinite(row.volume) or row.volume <= 0):
