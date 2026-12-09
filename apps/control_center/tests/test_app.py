@@ -176,6 +176,8 @@ def _closed_ohlc_report_fixture(generated_at_utc):
             "analysis_state": "RESEARCH_ONLY", "candle_count": 40,
             "trendlines": [{"is_trade_signal": False}],
             "support_resistance_candidates": [{"is_trade_signal": False}],
+            "order_block_candidates": [{"is_trade_signal": False, "as_of_index": 39}],
+            "order_block_candidate_count": 1,
             "candlestick_patterns": [], "candlestick_pattern_count": 0,
             "trade_signal": "NO_TRADE", "execution_allowed": False,
         }],
@@ -202,6 +204,8 @@ def test_ohlc_report_api_returns_only_validated_local_research_evidence(tmp_path
     assert result["trade_signal"] == "NO_TRADE"
     assert result["reports"][0]["trendline_candidate_count"] == 1
     assert result["reports"][0]["support_resistance_candidate_count"] == 1
+    assert result["reports"][0]["order_block_candidate_count"] == 1
+    assert "order_block_candidates" not in result["reports"][0]
     assert "trendlines" not in result["reports"][0]
     assert "support_resistance_candidates" not in result["reports"][0]
     assert "raw_candles" not in result["reports"][0]
