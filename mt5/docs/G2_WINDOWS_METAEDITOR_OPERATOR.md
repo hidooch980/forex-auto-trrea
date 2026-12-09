@@ -4,7 +4,7 @@ This procedure prepares and records the local MetaEditor compile. GitHub CI and 
 
 ## 1. Obtain the exact source
 
-Use PR #200 head `82d1f23739cc6792a371cee9472df562ff15eaf5` (or the newer reviewed PR #200 head after this repair is committed).
+Use the repaired PR #200 head `864daf8976c1d1935326efb93c67b3d487f85688` exactly for this G2 evidence run.
 
 Preferred options:
 
@@ -14,7 +14,7 @@ Preferred options:
 ```powershell
 git -c core.autocrlf=false clone https://github.com/hidooch980/forex-auto-trrea.git
 cd forex-auto-trrea
-git checkout <reviewed-PR-200-commit>
+git checkout 864daf8976c1d1935326efb93c67b3d487f85688
 ```
 
 Line-ending conversion changes file bytes and therefore changes SHA-256 values. Do not normalize or re-save source files before recording hashes.
