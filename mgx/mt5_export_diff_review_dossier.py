@@ -64,7 +64,7 @@ def main() -> int:
         report=json.loads(Path(args.diff_report).read_text(encoding="utf-8"))
         dossier=build_mt5_export_diff_review_dossier(report)
         target=Path(args.output); target.parent.mkdir(parents=True,exist_ok=True)
-        with target.open("x",encoding="utf-8",newline="\\n") as stream: stream.write(json.dumps(dossier,ensure_ascii=False,sort_keys=True,indent=2,allow_nan=False)+"\\n")
+        with target.open("x", encoding="utf-8") as stream: stream.write(json.dumps(dossier, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n")
     except (OSError,json.JSONDecodeError,ExportDiffDossierError) as exc: parser.error(str(exc))
     print(json.dumps({"written":str(target),"dossier_sha256":dossier["dossier_sha256"],"execution_allowed":False},sort_keys=True)); return 0
 if __name__=="__main__": raise SystemExit(main())
