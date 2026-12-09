@@ -30,7 +30,8 @@ jobs:
       - name: Package reviewed source (not a compiled EX5)
         run: |
           mkdir -p dist/package/mt5/Experts dist/package/mt5/Include dist/package/mt5/Scripts dist/package/mt5/docs dist/package/mt5/tests dist/package/mt5/scripts
-          cp mt5/Include/MGX_Order_Lifecycle.mqh dist/package/mt5/Include/\n          cp mt5/Experts/MGX_Risk_Manager.mq5 mt5/Experts/MGX_TITAN_FX_Collector.mq5 dist/package/mt5/Experts/
+          cp mt5/Include/MGX_Order_Lifecycle.mqh dist/package/mt5/Include/
+          cp mt5/Experts/MGX_Risk_Manager.mq5 mt5/Experts/MGX_TITAN_FX_Collector.mq5 dist/package/mt5/Experts/
           cp mt5/Scripts/MGX_Initialize_Risk_State.mq5 mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5 dist/package/mt5/Scripts/
           cp mt5/README.md dist/package/mt5/
           cp mt5/docs/RELEASE_GATES.md mt5/docs/DEMO_FIRST_COMPLETION_TRACKER.md mt5/docs/USER_GUIDE_FA.md docs/MGX_MT5_RISK_STATE_THREAT_MODEL_2026-12-07.md dist/package/mt5/docs/
