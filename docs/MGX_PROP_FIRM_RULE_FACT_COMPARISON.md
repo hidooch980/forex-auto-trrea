@@ -80,7 +80,8 @@ document. Never use this example as a real prop firm's rule.
 - `UNMAPPED_DOCUMENT_CHANGE`: the document version/hash changed but the five
   mapped categories did not capture a difference. Full document review remains
   mandatory; the engine does not infer that the change is harmless.
-- `NO_CHANGE_DETECTED`: both document version/hash and mapped facts match.
+- `SNAPSHOT_METADATA_CHANGED`: the document version/hash and mapped facts match, but the recorded official source URL or effective date changed.
+- `NO_CHANGE_DETECTED`: both document version/hash, relevant snapshot metadata, and mapped facts match.
   This is not a guarantee that the document contains no other changes.
 
 For changed rules, the report shows old and candidate transcribed values and
