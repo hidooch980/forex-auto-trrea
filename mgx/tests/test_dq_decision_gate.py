@@ -42,7 +42,7 @@ def fixtures(*, holiday_dates=(), completeness=CompletenessReview.MATCHED_TO_PUB
         maintenance_status=MaintenanceStatus.KNOWN,
         maintenance_windows=(MaintenanceWindow("2026-12-12T00:00:00Z", "2026-12-12T01:00:00Z"),),
         review_status="REVIEWED", reviewed_by="reviewer-1",
-        reviewed_at_utc="2026-12-09T10:06:00Z",
+        reviewed_at_utc="2026-12-09T09:59:00Z",
         expected_bar_cadence_seconds=300, coverage_owner="operator-1",
         declared_at_utc="2026-01-01T00:00:00Z",
         broker_schedule_evidence_refs=("local:broker-schedule",),
