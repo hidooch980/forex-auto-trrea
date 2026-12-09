@@ -316,8 +316,11 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
         stat = path.stat()
         if not path.is_file() or stat.st_size <= 0 or stat.st_size > MGX_OHLC_REPORT_MAX_BYTES:
             raise ValueError("ohlc_report_file_size_or_type_invalid")
-        with path.open("r", encoding="utf-8") as stream:
-            payload = json.load(stream)
+        with path.open("rb") as stream:
+            raw = stream.read(MGX_OHLC_REPORT_MAX_BYTES + 1)
+        if not raw or len(raw) > MGX_OHLC_REPORT_MAX_BYTES:
+            raise ValueError("ohlc_report_file_size_or_type_invalid")
+        payload = json.loads(raw.decode("utf-8"))
         if not isinstance(payload, dict) or payload.get("report_type") != "MGX_LOCAL_LIVE_CLOSED_OHLC_ANALYSIS":
             raise ValueError("ohlc_report_type_invalid")
         if payload.get("execution_allowed") is not False or payload.get("trade_signal") != "NO_TRADE":
@@ -335,6 +338,15 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
         reports = payload.get("reports")
         if not isinstance(reports, list) or not 1 <= len(reports) <= 5000:
             raise ValueError("ohlc_report_groups_invalid")
+        summary = payload.get("summary")
+        if not isinstance(summary, dict):
+            raise ValueError("ohlc_report_summary_invalid")
+        summary_fields = ("valid_groups", "stale_groups", "gap_candidate_groups", "conflicted_groups")
+        for field in summary_fields:
+            if type(summary.get(field)) is not int or summary[field] < 0:
+                raise ValueError(f"ohlc_report_summary_count_invalid:{field}")
+        if sum(summary[field] for field in summary_fields) != len(reports):
+            raise ValueError("ohlc_report_summary_group_count_mismatch")
         safe_reports = []
         allowed_quality = {"VALID", "STALE", "GAP_CANDIDATE", "CONFLICTED"}
         for item in reports:
@@ -348,6 +360,12 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
                 raise ValueError("ohlc_report_data_quality_invalid")
             if not isinstance(item.get("symbol"), str) or not isinstance(item.get("timeframe"), str):
                 raise ValueError("ohlc_report_instrument_identity_invalid")
+            if not isinstance(item.get("quality_audit"), dict):
+                raise ValueError("ohlc_report_quality_audit_invalid")
+            if type(item.get("candle_count")) is not int or item["candle_count"] < 0:
+                raise ValueError("ohlc_report_candle_count_invalid")
+            if type(item.get("candlestick_pattern_count")) is not int or item["candlestick_pattern_count"] < 0:
+                raise ValueError("ohlc_report_pattern_count_invalid")
             for field in ("trendlines", "support_resistance_candidates", "candlestick_patterns"):
                 if not isinstance(item.get(field), list) or len(item[field]) > 10000:
                     raise ValueError(f"ohlc_report_{field}_invalid")
