@@ -934,8 +934,26 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("48202518361", tracker)
         self.assertIn("NOT RUN — Windows terminal required", tracker)
         self.assertIn("NOT DEMO-VALIDATED", tracker)
-        self.assertIn("not yet a full durable order lifecycle state machine", tracker)
+        self.assertIn("MQL5 now has a local append-only intent/outcome journal", tracker)
         self.assertIn("unkeyed checksum", tracker)
+
+    def test_mql5_order_lifecycle_journal_is_wired_before_submission_and_fails_closed(self):
+        journal = Path("mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8")
+        self.assertIn('#include <MGX_Order_Lifecycle.mqh>', EA)
+        self.assertIn('mgxOrderLifecycle.Open(', EA)
+        self.assertIn('mgxOrderLifecycle.RecordIntent(', EA)
+        self.assertLess(EA.index('mgxOrderLifecycle.RecordIntent('), EA.index('trade.Buy('))
+        self.assertLess(EA.index('mgxOrderLifecycle.RecordIntent('), EA.index('trade.Sell('))
+        self.assertIn('mgxOrderLifecycle.Transition(lifecycleIntentId,"SUBMISSION_UNKNOWN"', EA)
+        self.assertIn('mgxOrderLifecycle.RecordReconciliationEvidence(', EA)
+        self.assertIn('FileFlush(handle)', journal)
+        self.assertIn('FileSeek(handle,0,SEEK_SET)', journal)
+        self.assertIn('accountValue!=m_account || serverValue!=m_server', journal)
+        self.assertIn('m_locked=true', journal)
+        self.assertIn('GetMicrosecondCount()', journal)
+        self.assertIn('#define MGX_EXECUTION_BUILD_ENABLED false', EA)
+        self.assertIn('InpStartEnabled=false', EA)
+        self.assertIn('InpAllowNewEntries=false', EA)
 
 if __name__ == "__main__":
     unittest.main()
