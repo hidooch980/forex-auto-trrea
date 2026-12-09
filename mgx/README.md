@@ -70,6 +70,10 @@ Live order actions are always denied by this foundation, even if a caller suppli
 
 See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.md`, `docs/MGX_DATA_QUALITY_GATES.md`, `docs/MGX_12_DEPARTMENT_OPERATING_MODEL.md`, `docs/MGX_SCALABLE_MARKET_HALLS.md`, `docs/MGX_CENTRAL_BRAIN.md`, `docs/MGX_MEMORY_AND_COUNCILS.md`, `docs/MGX_DECISION_EVIDENCE_REGISTRY.md`, `docs/MGX_AUTHORITY_POLICY.md`, `docs/MGX_TRUSTED_ASSISTANTS_AND_CODE_AUDIT_2026-12-04.md` and `docs/MGX_THINK_TANK_AUDIT_2026-12-04.md`.
 
+
+- `prop_firm_owner_review.py`: deterministic local JSON dossier joining exact identity assessment, product/phase-scoped snapshot, archived source verification and an exact candidate ledger event. Owner dispositions are self-asserted labels only; ACCEPT_FOR_REVIEW never activates rules. CLI: `python -m mgx.prop_firm_owner_review`; see `docs/MGX_PROP_FIRM_OWNER_REVIEW_PACKAGE.md`.
+- Tests: `test_prop_firm_owner_review.py` covers pending/accept/reject, missing or changed source, invalid ledger, identity/scope mismatch, candidate-ledger linkage, deterministic output and omission of raw broker metadata.
+
 ## Prop-firm identity and offline rule review
 
 - `prop_firm_identity.py`: exact owner-reviewed firm alias matching and scoped rule snapshot comparison.
