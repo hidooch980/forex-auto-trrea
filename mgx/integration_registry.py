@@ -156,7 +156,7 @@ INTEGRATION_GAPS = (
         "terminal_validation",
         "MetaEditor and MT5 validation",
         "NOT_AVAILABLE_IN_CI",
-        ("mt5:OnTick",),
+        ("mt5/Experts/MGX_Risk_Manager.mq5:OnTick",),
         "No MetaEditor compile, EX5 artifact, Strategy Tester report or broker forward-test evidence is represented by Python CI.",
     ),
 )
