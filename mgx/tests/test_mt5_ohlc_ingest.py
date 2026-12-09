@@ -294,6 +294,37 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(len(next(iter(result.values()))), 2)
 
+    def test_offset_validity_end_is_exclusive(self):
+        path = self.write([row(offset_valid_until_utc="2026-01-01T00:00:00Z")])
+        with self.assertRaisesRegex(ValueError, "bar_outside_offset_validity"):
+            load_closed_ohlc_csv(path)
+
+    def test_adjacent_offset_windows_allow_exact_transition_boundary(self):
+        first = row(
+            offset_valid_from_utc="2025-12-31T00:00:00Z",
+            offset_valid_until_utc="2026-01-01T01:00:00Z",
+        )
+        second = row(
+            bar_open_utc="2026-01-01T01:00:00Z",
+            captured_at_utc="2026-01-01T02:00:00Z",
+            server_utc_offset_seconds="3600",
+            offset_evidence_ref="broker-docs/dst-transition-v4",
+            offset_valid_from_utc="2026-01-01T01:00:00Z",
+            offset_valid_until_utc="2026-01-03T00:00:00Z",
+        )
+        result = load_closed_ohlc_csv(self.write([first, second]))
+        self.assertEqual(len(next(iter(result.values()))), 2)
+
+    def test_offset_conflict_is_detected_across_symbols(self):
+        first = row(symbol="EURUSD")
+        second = row(
+            symbol="GBPUSD",
+            server_utc_offset_seconds="3600",
+            offset_evidence_ref="broker-docs/contradictory-offset-v2",
+        )
+        with self.assertRaisesRegex(ValueError, "offset_validity_overlap_conflict"):
+            load_closed_ohlc_csv(self.write([first, second]))
+
 
 if __name__ == "__main__":
     unittest.main()
