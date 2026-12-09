@@ -6,6 +6,7 @@ production readiness. Every endpoint is checked against the repository AST.
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -148,7 +149,7 @@ INTEGRATION_GAPS = (
         "full_research_to_ea_runtime",
         "Research engines to MT5 EA",
         "NOT_PROVEN",
-        ("mgx.research_pipeline:evaluate_research_pipeline", "mt5:OnTick"),
+        ("mgx.research_pipeline:evaluate_research_pipeline", "mt5/Experts/MGX_Risk_Manager.mq5:OnTick"),
         "A typed, authenticated and terminal-tested gateway from all research engines to the EA is not established.",
     ),
     IntegrationGap(
@@ -200,10 +201,18 @@ def validate_integration_registry(root: str | Path | None = None) -> tuple[str, 
             errors.append("invalid_reference:" + reference)
             continue
         module, symbol = reference.split(":", 1)
-        if module == "mt5":
-            path = repo_root / "mt5"
-            if not path.exists():
+        if module.startswith("mt5/"):
+            path = repo_root / module
+            if not path.is_file():
                 errors.append("missing_evidence_path:" + reference)
+                continue
+            try:
+                source = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                errors.append("unreadable_evidence_path:" + reference)
+                continue
+            if not re.search(r"\\b" + re.escape(symbol) + r"\\s*\\(", source):
+                errors.append("missing_symbol:" + reference)
             continue
         path = repo_root.joinpath(*module.split(".")).with_suffix(".py")
         if not path.is_file():
