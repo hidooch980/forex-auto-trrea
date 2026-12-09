@@ -59,7 +59,7 @@ class DependencyGraphTests(unittest.TestCase):
                 "    --hash=sha256:abc",
                 "scikit-learn>=1.4",
             ]
-            (root / "requirements-ci.txt").write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+            (root / "requirements-ci.txt").write_text(chr(10).join(lines) + chr(10), encoding="utf-8")
             names, sources = MODULE.declared_requirement_names(root)
             self.assertEqual(names, {"numpy", "scikit-learn"})
             self.assertEqual(sources, ["requirements-ci.txt"])
