@@ -390,12 +390,12 @@ Scope: source-code and test review of the existing OHLC, calendar, news, TFF and
 - BPR tests cover row layout, U.S./non-U.S. aggregate groups, total arithmetic, dates, percentages, position bounds and duplicate bank types.
 - News schema review shows locale/text, URL shape, timezone-aware publication timestamp, category, impact, sentiment and currency container checks.
 
-These tests do not currently cover the specific gaps DQ-01 through DQ-09. No test result in GitHub CI establishes MT5 terminal behaviour, broker identity, server-time/DST correctness, official-source authenticity or source licensing.
+The new OHLC schema-v2 test coverage addresses the parser-side DQ-01/DQ-02 controls and adds interval-gap candidates, stale-data waits and conflict quarantine. DQ-04 through DQ-09 remain outstanding. No test result in GitHub CI establishes MT5 terminal behaviour, broker identity, server-time/DST correctness, official-source authenticity or source licensing.
 
 ### 13.3 Safe implementation order
 
 1. **Resolve DQ-01 and DQ-02 first** with a versioned OHLC schema/exporter/parser migration and explicit legacy quarantine. This is a prerequisite for broker-specific historical research.
-2. Add OHLC completeness/future-time quality reporting (DQ-03), without synthetic candle filling.
+2. DQ-03 parser-side interval-gap candidate, stale and future-time reporting is implemented on the schema-v2 branch; operator-declared coverage windows and market-session calendars remain needed to classify leading/trailing gaps and distinguish closures from missing bars.
 3. Correct event-level calendar freshness and source registry verification (DQ-04/DQ-05).
 4. Add provenance envelope and validation for news (DQ-06/DQ-09).
 5. Add future-date and report-vintage validation to TFF/BPR (DQ-07/DQ-08).
@@ -419,3 +419,16 @@ Important limitations:
 - The exporter uses one configured offset per run/file. DST changes require a separate evidenced configuration/export; it does not infer historical DST.
 - MQL5 compilation and MT5 runtime validation have not been performed by GitHub CI.
 - This is not a feed connection, not broker onboarding, not Strategy Tester evidence and not permission to trade.
+
+
+### 14.1 OHLC historical quality audit extension
+
+The schema-v2 branch now performs a bounded, local quality review after parsing:
+- Adjacent candle open times are compared against the timeframe interval, within each broker/terminal/symbol/timeframe group only.
+- An interval larger than the nominal timeframe is recorded as `UNEXPLAINED_INTERVAL_GAP_CANDIDATE`; it is not asserted to be a missing trading candle because weekends, sessions, holidays and broker maintenance are not modelled.
+- A group with a recent last bar and one or more interval candidates receives `data_quality=GAP_CANDIDATE` and `analysis_state=WAIT_GAP_REVIEW`. Old data receives `STALE` / `WAIT_STALE_OHLC`. A last bar later than the report's as-of time fails closed and the audit classifies it as `FUTURE`.
+- Conflicting duplicate candles are quarantined as `CONFLICTED`; malformed input is `INVALID`.
+- No interpolation, forward-fill, synthetic candle generation or automatic repair occurs. Leading/trailing missing coverage is not inferable without an operator-declared expected coverage window.
+- Every resulting report remains `NO_TRADE` and `execution_allowed=false`.
+
+These checks are parser-side diagnostics, not proof of data completeness or broker history integrity. Market-session calendars and human review are still required before treating any candidate interval as a true data gap.
