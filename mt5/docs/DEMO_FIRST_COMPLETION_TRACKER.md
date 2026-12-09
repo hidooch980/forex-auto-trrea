@@ -1,5 +1,46 @@
 # MGX MT5 Demo-First Completion Tracker
 
+**Current baseline for the four-profile work — 2026-12-09.**
+**Base `main`: `2d110531b7e86c02d0b372c0857632b3c213801c`.**
+**Work branch: `feature/one-ea-four-account-profiles-2026-12-09`.**
+**Status: source/model work only; draft PR, no merge.**
+
+## Four-profile change checkpoint
+
+- The user-provided historical baseline `4935da4` is not the current main head. The actual main head was refreshed to `2d110531b7e86c02d0b372c0857632b3c213801c`; no open PRs existed at task start.
+- One EA core is retained. The single EA has a DEMO-default profile selector and reads `ACCOUNT_TRADE_MODE`; unknown modes, DEMO-on-non-DEMO mismatch, and all non-DEMO profiles block new entries.
+- The Python account-survival model adds explicit DEMO, PROP_CHALLENGE, PROP_FUNDED and PERSONAL_REAL profile metadata. Legacy REAL/PROP behavior remains the default when no new profile ID is set.
+- DEMO is validation-only and never execution-authorized. PROP_CHALLENGE and PROP_FUNDED require distinct phase-bound `PropRuleSet` records and remain blocked. PERSONAL_REAL requires an account-pinned owner `AccountLimitPolicy` and remains blocked.
+- FTMO example percentages/targets/day counts are not used as generic prop defaults. No company/product rule was inferred.
+- Existing retail-hedging-only restriction and EA risk defaults are unchanged. No broker adapter, order, feed, paid API, VPS, account-data egress or strategy change was added.
+- The three execution locks remain false. Python and source-contract CI do not prove MetaEditor compilation or terminal behavior.
+
+## Demo gate ledger — unchanged
+
+| Gate | Current status | Evidence required |
+|---|---|---|
+| G0 — Source freeze/review | PASS for the reviewed source checkpoint | Exact reviewed commit and safety-lock inspection |
+| G1 — Automated source tests | PASS on recorded source CI checkpoints; current PR checks pending | Green PR CI on exact head SHA |
+| G2 — MetaEditor compile | NOT RUN | Windows MetaEditor build/version, exit code 0, compiler logs and EX5 hashes |
+| G3 — Strategy Tester | NOT RUN | Reproducible reports, realistic costs and frozen holdout |
+| G4 — Supervised broker demo | NOT RUN | Multi-day demo logs, broker order/deal reconciliation and fault scenarios |
+| G5 — Order lifecycle/account risk acceptance | PARTIAL / NOT ACCEPTED | Full intent-to-broker lifecycle, account policy and fault-injection proof |
+| G6 — Independent audit/release | NOT RUN | Independent reviewer and source-to-EX5 provenance |
+| G7 — Live enablement | DISABLED / NOT AUTHORIZED | Separate explicit approval after G0–G6 |
+
+**Demo readiness remains 2.5/7 = 35.7%.** Profile model/source changes and Python tests do not increase the score. No MetaEditor compile, Strategy Tester, or broker demo execution is evidenced.
+
+## Execution and cost locks
+
+- `MGX_EXECUTION_BUILD_ENABLED=false`
+- `InpStartEnabled=false`
+- `InpAllowNewEntries=false`
+- No live/demo orders, broker credentials, paid data feed, hosting, VPS, external API polling, or new recurring cost were used.
+- G7 remains disabled and unauthorized.
+
+---
+
+
 **Authoritative checkpoint — 2026-12-09, main at `9e89385477f726992307779f9a9093200bec6bc7`.**
 **Status: NOT DEMO-VALIDATED.** This header supersedes older PR snapshots and baseline statements retained below for historical context.
 
