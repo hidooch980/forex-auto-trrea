@@ -172,3 +172,16 @@ This section supersedes earlier snapshot statements in this file where commit ID
 - G0 PASS (review scope); G1 PASS (current CI); G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%; source changes and CI do not change this score.
 - Execution remains locked: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. Netting/Exchange accounts remain rejected.
 - No Windows MetaEditor/MT5 terminal is available in this work session. Compile, Strategy Tester, supervised broker demo and broker-history reconciliation have not been run.
+
+
+## Current implementation snapshot — after intent-journal integrity change
+
+- Current PR #189 head at this snapshot: `d9b6953c81589e8293e0c0dc42c8df4d651537f7`; `main` remains `328689e34e9f08a0a7cd5634d835623264a082a0`.
+- `mt5/Include/MGX_Order_Lifecycle.mqh` now writes a per-record SHA-256 chain: each record includes the previous hash and calculated hash; startup recomputes and checks the chain, sequence, scope identity, required fields and all persisted CSV columns. This is a source change only and has not been MetaEditor-compiled.
+- Legacy intent-journal files without the two hash columns will fail validation and require explicit manual preservation/reconciliation; the EA must not silently migrate or discard them.
+- The local journal still has no independent monotonic trust anchor. A valid suffix deletion or rollback/replacement of the whole journal with an older valid copy cannot be detected from the journal alone. This is a documented residual limitation; the hash chain is tamper-evident for changed/reordered/interior-deleted records, not anti-rollback proof.
+- Added behavioral tests in `mt5/tests/test_order_lifecycle_behavioral.py` against `mgx/order_lifecycle.py`: incomplete row, changed field, reorder, duplicate row, partial-fill/cancelled-partial lock, unavailable history, and restart recovery. Tail deletion is marked expected-failure to make the no-anchor limitation visible rather than claim protection.
+- One CI run on the earlier source/test snapshot failed because an existing source-contract assertion expected the old literal comparison expression. The assertion was updated to check identity and hash validation semantics. The newer head's CI result is not yet available at this snapshot; do not report the failed run as green or assume the retry passed.
+- Not yet covered behaviorally by the reference model: broker close-by volume reconciliation and true partial-position-close proof. Residual-order cancellation and reliable manual/external close-to-intent mapping are still not complete in the EA.
+- Canonical gate ledger remains: G0 PASS; G1 PASS only when current-head CI is confirmed; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%; source changes do not increase it.
+- Execution flags remain false. Hedging-only restriction remains; Netting/Exchange remains rejected. No Windows MetaEditor/MT5 terminal is available in this work session, so compile, Strategy Tester, broker demo and broker-history reconciliation have not been run.
