@@ -407,6 +407,79 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
         }
         if any(summary[field] != observed_counts[field] for field in summary_fields):
             raise ValueError("ohlc_report_quality_summary_mismatch")
+        mtf_raw = payload.get("multi_timeframe_candle_context")
+        if not isinstance(mtf_raw, list) or len(mtf_raw) > 5000:
+            raise ValueError("ohlc_report_mtf_context_invalid")
+        allowed_mtf_states = {
+            "INCOMPLETE_STALE_DATA_WAIT", "MIXED_TIMEFRAME_CONFLICT",
+            "BULLISH_ALIGNMENT_CANDIDATE", "BEARISH_ALIGNMENT_CANDIDATE",
+            "NO_DIRECTIONAL_PATTERN_EVIDENCE",
+        }
+        allowed_frame_states = {
+            "STALE_OR_INVALID_DATA_WAIT", "INTRA_TIMEFRAME_CONFLICT",
+            "BULLISH_PATTERN_EVIDENCE", "BEARISH_PATTERN_EVIDENCE",
+            "NO_DIRECTIONAL_PATTERN_EVIDENCE",
+        }
+        allowed_timeframes = {"M5", "M15", "M30", "H1", "H4", "D1", "W1"}
+        safe_mtf = []
+        for context in mtf_raw:
+            if not isinstance(context, dict):
+                raise ValueError("ohlc_report_mtf_context_item_invalid")
+            if context.get("trade_signal") != "NO_TRADE" or context.get("execution_allowed") is not False:
+                raise ValueError("ohlc_report_mtf_execution_boundary_invalid")
+            if context.get("probability") is not None:
+                raise ValueError("ohlc_report_mtf_probability_must_be_null")
+            if context.get("context_state") not in allowed_mtf_states:
+                raise ValueError("ohlc_report_mtf_state_invalid")
+            if context.get("analysis_scope") != "CANDLE_PATTERN_DIRECTION_ONLY_NOT_TREND_CONFLUENCE":
+                raise ValueError("ohlc_report_mtf_scope_invalid")
+            if context.get("identity_scope") not in {"LEGACY_UNSCOPED", "OPERATOR_ASSERTED_UNVERIFIED"}:
+                raise ValueError("ohlc_report_mtf_identity_scope_invalid")
+            frames = context.get("timeframes")
+            if not isinstance(frames, list) or not 1 <= len(frames) <= 7:
+                raise ValueError("ohlc_report_mtf_timeframes_invalid")
+            safe_frames = []
+            seen_frames = set()
+            for frame in frames:
+                if not isinstance(frame, dict) or frame.get("timeframe") not in allowed_timeframes:
+                    raise ValueError("ohlc_report_mtf_timeframe_invalid")
+                if frame["timeframe"] in seen_frames or frame.get("state") not in allowed_frame_states:
+                    raise ValueError("ohlc_report_mtf_frame_state_invalid")
+                seen_frames.add(frame["timeframe"])
+                if frame.get("data_quality") not in allowed_quality:
+                    raise ValueError("ohlc_report_mtf_frame_quality_invalid")
+                if type(frame.get("pattern_count")) is not int or frame["pattern_count"] < 0:
+                    raise ValueError("ohlc_report_mtf_pattern_count_invalid")
+                safe_frames.append({
+                    "timeframe": frame["timeframe"],
+                    "state": frame["state"],
+                    "data_quality": frame["data_quality"],
+                    "pattern_count": frame["pattern_count"],
+                })
+            expected_counts = {
+                "timeframe_count": len(frames),
+                "bullish_timeframe_count": sum(x["state"] == "BULLISH_PATTERN_EVIDENCE" for x in frames),
+                "bearish_timeframe_count": sum(x["state"] == "BEARISH_PATTERN_EVIDENCE" for x in frames),
+                "conflicted_timeframe_count": sum(x["state"] == "INTRA_TIMEFRAME_CONFLICT" for x in frames),
+                "stale_or_invalid_timeframe_count": sum(x["state"] == "STALE_OR_INVALID_DATA_WAIT" for x in frames),
+            }
+            if any(type(context.get(key)) is not int or context[key] != value for key, value in expected_counts.items()):
+                raise ValueError("ohlc_report_mtf_counts_mismatch")
+            if not isinstance(context.get("symbol"), str) or not context["symbol"].strip():
+                raise ValueError("ohlc_report_mtf_symbol_invalid")
+            if not isinstance(context.get("broker_server_id"), str) or not isinstance(context.get("terminal_instance_id"), str):
+                raise ValueError("ohlc_report_mtf_identity_invalid")
+            safe_mtf.append({
+                "broker_server_id": context["broker_server_id"],
+                "terminal_instance_id": context["terminal_instance_id"],
+                "identity_scope": context["identity_scope"],
+                "symbol": context["symbol"],
+                **expected_counts,
+                "context_state": context["context_state"],
+                "timeframes": safe_frames,
+                "trade_signal": "NO_TRADE",
+                "execution_allowed": False,
+            })
         fresh = age_seconds <= max_age_seconds
         return {
             "report_type": payload["report_type"],
@@ -423,6 +496,7 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
             },
             "summary": summary,
             "reports": safe_reports,
+            "multi_timeframe_candle_context": safe_mtf,
             "trade_signal": "NO_TRADE",
             "execution_allowed": False,
         }
