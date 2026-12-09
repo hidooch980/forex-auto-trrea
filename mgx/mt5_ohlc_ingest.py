@@ -161,6 +161,8 @@ def _audit_group_bars(
     candles: list[dict[str, Any]], *, timeframe: str, now: datetime,
     max_candle_age_seconds: int,
 ) -> dict[str, Any]:
+    if isinstance(max_candle_age_seconds, bool) or not isinstance(max_candle_age_seconds, int) or not 1 <= max_candle_age_seconds <= 604800:
+        raise ValueError("max_candle_age_seconds_out_of_range")
     timestamps = [_utc(candle["timestamp_utc"], "bar_open_utc") for candle in candles]
     gaps = []
     expected = TIMEFRAME_SECONDS[timeframe]
