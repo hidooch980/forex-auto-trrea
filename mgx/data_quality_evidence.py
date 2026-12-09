@@ -151,6 +151,9 @@ class CoverageManifest:
         if self.validate() != "BROKER_SCHEDULE_AND_HOLIDAYS_REVIEWED":
             return False
         instant = _utc(as_of_utc, "as_of_utc")
+        reviewed_at = _utc(self.reviewed_at_utc or "", "coverage_reviewed_at_utc")
+        if reviewed_at > instant:
+            raise EvidenceContractError("coverage_review_after_evaluation_time")
         if not (_utc(self.effective_from_utc, "effective_from_utc") <= instant
                 < _utc(self.effective_until_utc, "effective_until_utc")):
             return False
