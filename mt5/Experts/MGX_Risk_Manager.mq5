@@ -1630,8 +1630,13 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
                         GlobalVariableGet(dailyLockKey)<0.5;
    bool finalDrawdownClear=GlobalVariableCheck(drawdownLockKey) &&
                            GlobalVariableGet(drawdownLockKey)<0.5;
+   // Recalculate account-wide exposure and margin at the last permission
+   // boundary. Positions or free margin may have changed since sizing.
+   bool finalAggregateRiskClear=AggregateOpenRiskAllowed(projectedRisk);
+   bool finalMarginClear=FreeMarginAllowed(orderType,lots,entry);
    if(!stateHealthy || !dailyStateHealthy || !finalPauseClear ||
       !finalDailyClear || !finalDrawdownClear || equityDrawdownLock ||
+      !finalAggregateRiskClear || !finalMarginClear ||
       !accountProfileAllowsValidation || !runtimeEnabled || !InpStartEnabled ||
       !InpAllowNewEntries || !TerminalInfoInteger(TERMINAL_CONNECTED) ||
       !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||

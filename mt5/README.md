@@ -101,3 +101,5 @@ Development priority is now the MT5 Expert Advisor and its demo validation. No n
 - GitHub MT5 workflow is Ubuntu source-contract validation and source-ZIP packaging only; it is not an MQL5 compiler or MT5 terminal test.
 
 - Fill replay integrity: a repeated cumulative fill is treated as idempotent only when both the broker order ticket and deal ticket match the last persisted fill event. Same cumulative volume with a different broker identifier is conflicting evidence and is rejected, leaving the lifecycle unresolved. Source-contract tests cover this fail-closed guard; actual broker transaction behavior still requires MT5 terminal validation.
+
+- Final pre-submission safety boundary: after the initial sizing and intent preparation, the EA recalculates account-wide open risk including the proposed trade and recalculates required/free margin immediately before the broker submission call. Failure of either check blocks submission. This narrows (but cannot eliminate) races with manual trading or external EAs; MT5 terminal validation is still required.
