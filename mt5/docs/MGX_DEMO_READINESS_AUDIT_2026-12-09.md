@@ -1,0 +1,72 @@
+# MGX Demo Readiness Audit — 2026-12-09
+
+**Status: NOT DEMO-VALIDATED. This is an evidence-based snapshot, not a claim of operational readiness.**
+
+## Audited refs
+
+- Main/base commit for PR #189: `328689e34e9f08a0a7cd5634d835623264a082a0`.
+- PR #189 branch: `mgx/mql5-durable-intent-journal`.
+- Audited PR head: `8500626ffa22f66f0737ac774484edf542b0ca66`.
+- PR #189 remains Draft and unmerged.
+- Four GitHub Actions runs on the audited PR head completed successfully:
+  - Python checks: run 48205999494 — PASS.
+  - MT5 EA source validation: run 48205999629 — PASS.
+  - Broker intelligence tests: run 48205999490 — PASS.
+  - Registry tests: run 48205999474 — PASS.
+- The full Python workflow includes the durable order lifecycle reference tests and the listed research/risk/calendar integration suites. These are CI tests, not MetaEditor or terminal tests.
+
+## Gate accounting
+
+There are eight gates in the tracker, G0 through G7. The demo-readiness score uses G0 through G6 only; G7 is separate live-enablement authorization and is intentionally excluded.
+
+| Gate | State | Credit |
+|---|---|---:|
+| G0 — source freeze/review | PASS for reviewed PR/base scope | 1.0 |
+| G1 — automated tests | PASS on PR head above | 1.0 |
+| G2 — MetaEditor compile | NOT RUN | 0 |
+| G3 — Strategy Tester | NOT RUN | 0 |
+| G4 — supervised broker demo | NOT RUN | 0 |
+| G5 — order lifecycle/account risk | PARTIAL source implementation; no terminal evidence | 0.5 |
+| G6 — independent audit/provenance | NOT RUN | 0 |
+| **Total G0–G6** | **2.5 / 7** | **35.7% indicative** |
+| G7 — live enablement | DISABLED; separate explicit approval required | excluded |
+
+The 35.7% figure is a gate-weighted planning estimate, not a repository-wide completion percentage and not a formal production-readiness score.
+
+## Verified implementation on PR #189
+
+- MQL5 local append-only CSV journal records an intent before the EA's broker submission call.
+- Broker outcomes include filled, partial, accepted/working, definitive rejection and unknown submission.
+- Startup validates sequence and account/server/symbol/timeframe/Magic identity.
+- Unresolved or corrupt journal states fail closed; no automatic retry/unlock is intended.
+- Compile and packaging scripts include the MQL5 header.
+- Execution remains locked: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`.
+
+## Blocking findings
+
+1. **No cryptographic journal chain or anti-rollback anchor.** Sequence numbers and identity checks do not prove record integrity against deliberate rewriting or truncation to an older valid prefix.
+2. **No complete position lifecycle.** Deal-to-position identifier mapping, durable per-deal fill aggregation, duplicate-deal protection and a verified CLOSED event are not complete.
+3. **Terminal behavior is unverified.** File flush/durability, CSV parsing under interrupted writes, broker comment behavior and history availability require target-terminal tests.
+4. **No MQL5 compiler evidence.** The CI source-contract job packages source; it does not compile the EA or include with MetaEditor.
+5. **No Strategy Tester or broker demo evidence.** No profitability or broker compatibility claim is justified.
+6. **Independent review is outstanding.** CI passing is not an independent security/risk audit.
+
+## Required next actions
+
+1. Implement and test a versioned integrity scheme for the journal, including canonical record serialization, SHA-256 chain validation, strict truncation/corruption handling and an independently stored monotonic checkpoint. If a trustworthy anti-rollback anchor cannot be provided locally, document the residual limitation and keep the system fail-closed.
+2. Complete deal-to-position lifecycle: persist every deal ticket and `DEAL_POSITION_ID`, aggregate partial fills, detect duplicate deal tickets, reconcile active positions/orders and only record CLOSED when no residual position or pending order remains for the intent.
+3. Add deterministic tests for interrupted rows, altered fields, removed tail records, reordered/duplicated records, account/server mismatch, partial fills, close-by, partial closes, history unavailable and restart recovery.
+4. Run MetaEditor compile on Windows and preserve compiler logs, warnings, EX5 hashes and source provenance.
+5. Run locked-build Strategy Tester scenarios, then separately approved DEMO-ONLY fault-injection and supervised forward tests.
+6. Obtain independent review. Keep PR #189 Draft until source findings and all available CI checks are addressed; keep all execution flags disabled.
+
+## Environment boundary
+
+GitHub CI can complete source-level checks, tests, packaging and documentation. It cannot provide the user's Windows MetaEditor, local MT5 terminal, broker demo account, terminal logs or broker history. Those evidence gates cannot be truthfully marked complete from GitHub alone.
+
+## Progress reporting policy
+
+Keep these metrics separate:
+- Offline research-stack progress: last historical figure 83% (2026-12-05); not re-audited by this snapshot.
+- Operational readiness: last historical figure 12% (2026-12-05); not upgraded without terminal evidence.
+- Demo gate progress: 35.7% indicative using the explicit G0–G6 weights above.
