@@ -997,5 +997,39 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn('GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())', EA)
         self.assertIn("Never clear the latch automatically", EA)
 
+
+    def test_single_ea_has_four_account_profiles_with_demo_default(self):
+        self.assertIn("enum ENUM_MGX_ACCOUNT_PROFILE", EA)
+        self.assertIn("MGX_PROFILE_DEMO=0", EA)
+        self.assertIn("MGX_PROFILE_PROP_CHALLENGE=1", EA)
+        self.assertIn("MGX_PROFILE_PROP_FUNDED=2", EA)
+        self.assertIn("MGX_PROFILE_PERSONAL_REAL=3", EA)
+        self.assertIn("InpAccountProfile=MGX_PROFILE_DEMO", EA)
+        self.assertEqual(len(re.findall(r"^#property\\s+version", EA, re.MULTILINE)), 1)
+
+    def test_mt5_trade_mode_is_detected_and_unknown_mode_fails_closed(self):
+        self.assertIn("AccountInfoInteger(ACCOUNT_TRADE_MODE)", EA)
+        self.assertIn("ResetLastError()", EA)
+        self.assertIn("GetLastError()", EA)
+        self.assertIn("ACCOUNT_TRADE_MODE_DEMO", EA)
+        self.assertIn("ACCOUNT_TRADE_MODE_CONTEST", EA)
+        self.assertIn("ACCOUNT_TRADE_MODE_REAL", EA)
+        self.assertIn("accountTradeModeError!=0", EA)
+        self.assertIn("ACCOUNT_TRADE_MODE unavailable or unknown", EA)
+
+    def test_non_demo_profiles_and_non_demo_accounts_cannot_enable_entries(self):
+        self.assertIn("InpAccountProfile!=MGX_PROFILE_DEMO", EA)
+        self.assertIn("selected non-DEMO account profile is BLOCKED", EA)
+        self.assertIn("DEMO profile requires ACCOUNT_TRADE_MODE_DEMO", EA)
+        self.assertIn("accountProfileAllowsValidation=false", EA)
+        self.assertIn("!accountProfileAllowsValidation", EA)
+        self.assertIn("accountProfileAllowsValidation && runtimeEnabled", EA)
+
+    def test_retail_hedging_only_and_existing_execution_locks_remain(self):
+        self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
+        self.assertIn("InpStartEnabled=false", EA)
+        self.assertIn("InpAllowNewEntries=false", EA)
+        self.assertIn("marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", EA)
+
 if __name__ == "__main__":
     unittest.main()
