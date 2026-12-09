@@ -141,7 +141,7 @@ def dq_context():
             "all-days", "Europe/London", (0, 1, 2, 3, 4, 5, 6),
             "00:00", "23:59", "fixture-v1",
         ),),
-        holiday_dates=(), holiday_evidence_refs=(),
+        holiday_dates=(), holiday_evidence_refs=("local:holiday-calendar-reviewed",),
         maintenance_status=MaintenanceStatus.KNOWN,
         maintenance_windows=(MaintenanceWindow("2026-12-06T00:00:00Z", "2026-12-06T01:00:00Z"),),
         expected_bar_cadence_seconds=300, coverage_owner="test-operator",
