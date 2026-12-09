@@ -47,12 +47,15 @@ try {
             throw "MetaEditor did not produce a compile log for $baseName."
         }
         $logText = Get-Content -LiteralPath $logPath -Raw
-        $summaryPattern = '(?im)^\s*(?:Result:\s*)?0\s+errors?\s*,\s*(\d+)\s+warnings?\b.*$'
-        $zeroErrorSummary = [regex]::Match($logText, $summaryPattern)
-        if (-not $zeroErrorSummary.Success) {
+        $zeroErrorSummary = '(?im)^\s*(?:Result:\s*)?0\s+errors?\s*,\s*\d+\s+warnings?(?:\b.*)?$'
+        if ($logText -notmatch $zeroErrorSummary) {
             throw "Compile log does not contain an exact zero-error summary for $baseName. Review: $logPath"
         }
-        $warningCount = $zeroErrorSummary.Groups[1].Value
+        $warningMatch = [regex]::Match(
+            $logText,
+            '(?im)^\s*(?:Result:\s*)?0\s+errors?\s*,\s*(\d+)\s+warnings?'
+        )
+        $warningCount = $warningMatch.Groups[1].Value
         $editorVersion = (Get-Item -LiteralPath $editor).VersionInfo
         $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
 
