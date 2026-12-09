@@ -120,3 +120,14 @@ Important source distinction: the Deal evidence ledger has a local SHA-256 chain
 - This improves tamper detection for altered fields, reordered records, malformed/incomplete rows and interior chain breaks. It does **not** detect removal of a valid trailing suffix or whole-file rollback/replacement because no independent monotonic trust anchor is available under the local-only/no-host constraint.
 - The reference-model behavioral test suite includes an expected-failure case for valid-tail deletion, documenting the known gap. Close-by and partial-position-close proof are not yet modeled as behavioral cases. The new MQL5 code remains uncompiled.
 - Tracker remains the sole authoritative G0–G7 score source. Current score remains 2.5/7 = 35.7%; no terminal evidence has been added. Current PR HEAD at addendum time is `b57f75b6af9f86ed01616e22c2c823c039f3350d` (documentation snapshot; do not treat as compiled/tested code).
+
+
+## Supporting audit addendum — cancellation and position-ID correlation
+
+- Source/test checkpoint `6c9288f7c69a37ca8af525cef49ffb1cae3b7cfb` passed four workflows: Python `48270445165`, MT5 source validation `48270444994`, Broker Intelligence `48270444880`, Registry `48270444835`.
+- Python CI ran 1,674 test cases across 33 suites: 1,673 pass, zero unexpected failures, one expected failure (valid-tail deletion with no independent anchor). The dedicated order-journal behavioral module contains 12 tests, including close-by OUT_BY, partial-close reconciliation, unavailable history, pending-order/live-position guards and restart recovery.
+- EA source now retains order tickets, writes CANCEL_PENDING before requesting deletion of a partial-fill residual, and only records CANCELLED_PARTIAL after broker history reports ORDER_STATE_CANCELED. Duplicate cancellation notifications are ignored. This is not yet terminal-validated; missed cancellation events across restart remain locked for manual reconciliation.
+- Manual/external close Deals can be correlated by unique DEAL_POSITION_ID using the validated local Deal ledger. Ambiguous/corrupt/multi-intent mapping fails closed. Hedging-only close proof remains required before CLOSED.
+- No independent monotonic anchor exists. The valid-tail deletion test is an expected failure by design and the limitation remains open.
+- Tracker remains the sole authoritative G0–G7 score source. Demo score remains 2.5/7 = 35.7%. G2 MetaEditor, G3 Strategy Tester, G4 supervised demo and G6 independent audit are still not run. No Windows MT5 terminal evidence is available.
+- Current source/test checkpoint has no MetaEditor compiler evidence; the source-validation workflow is not a compiler. Execution remains disabled and PR #189 remains Draft/unmerged.
