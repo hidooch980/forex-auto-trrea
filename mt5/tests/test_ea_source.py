@@ -1005,7 +1005,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("MGX_PROFILE_PROP_FUNDED=2", EA)
         self.assertIn("MGX_PROFILE_PERSONAL_REAL=3", EA)
         self.assertIn("InpAccountProfile=MGX_PROFILE_DEMO", EA)
-        self.assertEqual(len(re.findall(r"^#property\\s+version", EA, re.MULTILINE)), 1)
+        self.assertEqual(len(re.findall(r"^#property\s+version", EA, re.MULTILINE)), 1)
 
     def test_mt5_trade_mode_is_detected_and_unknown_mode_fails_closed(self):
         self.assertIn("AccountInfoInteger(ACCOUNT_TRADE_MODE)", EA)
