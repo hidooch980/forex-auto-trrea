@@ -117,9 +117,15 @@ class LocalLiveClosedOhlcWatcherTests(unittest.TestCase):
 
     def test_gap_candidate_groups_are_counted_explicitly_not_as_valid(self):
         report = {
+            "broker_server_id": "DemoBroker-Server01",
+            "terminal_instance_id": "terminal-12345678",
+            "identity_status": "OPERATOR_ASSERTED_UNVERIFIED",
+            "symbol": "EURUSD",
+            "timeframe": "M5",
             "data_quality": "GAP_CANDIDATE",
             "trendlines": [],
             "support_resistance_candidates": [],
+            "candlestick_patterns": [],
             "candlestick_pattern_count": 0,
             "trade_signal": "NO_TRADE",
             "execution_allowed": False,
