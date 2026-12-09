@@ -12,7 +12,8 @@ import csv
 import hashlib
 import io
 import re
-from typing import Iterable
+from urllib.parse import urlsplit
+from typing import Iterable, Mapping, Sequence
 
 SCHEMA_VERSION = "MGX_ECONOMIC_CALENDAR_V1"
 SOURCE_ID = "MGX_ECONOMIC_CALENDAR_OPERATOR_IMPORT"
@@ -174,6 +175,36 @@ def _parse_row(row: dict[str, str]) -> EconomicEvent:
         unit=(row.get("unit") or "").strip()[:40],
         revision=(row.get("revision") or "").strip()[:80],
     )
+
+
+def validate_calendar_source_registry(
+    calendar: EconomicCalendar,
+    approved_sources: Mapping[str, Sequence[str]],
+) -> tuple[str, ...]:
+    """Validate manually reviewed source-ID to exact-host mappings.
+
+    This is an operator governance check, not publisher authentication. It
+    never promotes an import beyond UNVERIFIED_IMPORT.
+    """
+    if not isinstance(calendar, EconomicCalendar):
+        raise EconomicCalendarError("calendar_required")
+    if not isinstance(approved_sources, Mapping) or not approved_sources:
+        raise EconomicCalendarError("approved_source_registry_required")
+    failures = []
+    for event in calendar.events:
+        allowed_hosts = approved_sources.get(event.source_id)
+        parsed = urlsplit(event.source_url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if (not allowed_hosts or parsed.scheme.lower() != "https"
+                or not host or parsed.username or parsed.password
+                or parsed.port not in (None, 443)
+                or host not in {str(item).lower().rstrip(".") for item in allowed_hosts}):
+            failures.append(event.event_id)
+    if failures:
+        raise EconomicCalendarError(
+            "calendar_source_registry_mismatch:" + ",".join(sorted(failures))
+        )
+    return tuple(sorted({event.source_id for event in calendar.events}))
 
 
 def import_economic_calendar_csv(
