@@ -1,0 +1,295 @@
+//+------------------------------------------------------------------+
+//| MGX durable local order lifecycle journal                         |
+//| Local terminal only. No broker requests are issued by this file. |
+//+------------------------------------------------------------------+
+#ifndef MGX_ORDER_LIFECYCLE_MQH
+#define MGX_ORDER_LIFECYCLE_MQH
+
+struct MGXOrderJournalItem
+  {
+   string id;
+   string state;
+   string correlation;
+   double requested_volume;
+   double filled_volume;
+  };
+
+class CMGXOrderLifecycle
+  {
+private:
+   int m_sequence;
+   bool m_healthy;
+   bool m_locked;
+   string m_file_name;
+   string m_account;
+   string m_server;
+   string m_symbol;
+   string m_timeframe;
+   ulong m_magic;
+   MGXOrderJournalItem m_items[];
+   ulong m_deals[];
+
+   int FindIntent(const string id)
+     {
+      for(int i=0;i<ArraySize(m_items);i++)
+         if(m_items[i].id==id)
+            return(i);
+      return(-1);
+     }
+
+   bool IsTerminal(const string state)
+     {
+      return(state=="REJECTED_FINAL" || state=="CANCELLED_ZERO" ||
+             state=="CLOSED");
+     }
+
+   bool IsAllowed(const string from,const string to)
+     {
+      if(from=="INTENT_RECORDED")
+         return(to=="ACCEPTED_WORKING" || to=="PARTIALLY_FILLED" ||
+                to=="FILLED" || to=="REJECTED_FINAL" ||
+                to=="SUBMISSION_UNKNOWN" || to=="CONFLICT" ||
+                to=="LOCKED_CORRUPT");
+      if(from=="ACCEPTED_WORKING")
+         return(to=="PARTIALLY_FILLED" || to=="FILLED" ||
+                to=="CANCEL_PENDING" || to=="SUBMISSION_UNKNOWN" ||
+                to=="CONFLICT" || to=="LOCKED_CORRUPT");
+      if(from=="PARTIALLY_FILLED")
+         return(to=="PARTIALLY_FILLED" || to=="FILLED" ||
+                to=="CANCEL_PENDING" || to=="CANCELLED_PARTIAL" ||
+                to=="SUBMISSION_UNKNOWN" || to=="CONFLICT" ||
+                to=="LOCKED_CORRUPT");
+      if(from=="CANCEL_PENDING")
+         return(to=="CANCELLED_ZERO" || to=="CANCELLED_PARTIAL" ||
+                to=="FILLED" || to=="SUBMISSION_UNKNOWN" ||
+                to=="CONFLICT" || to=="LOCKED_CORRUPT");
+      if(from=="SUBMISSION_UNKNOWN")
+         return(to=="RECONCILIATION_MATCHED" || to=="REJECTED_FINAL" ||
+                to=="CONFLICT" || to=="LOCKED_CORRUPT");
+      if(from=="RECONCILIATION_MATCHED" || from=="FILLED" ||
+         from=="CANCELLED_PARTIAL")
+         return(to=="CLOSED" || to=="CONFLICT" || to=="LOCKED_CORRUPT");
+      if(from=="CONFLICT")
+         return(to=="LOCKED_CORRUPT");
+      return(false);
+     }
+
+   bool ApplyLoaded(const string id,const string event,const string correlation,
+                    const double requested,const double filled)
+     {
+      if(event=="INTENT_RECORDED")
+        {
+         if(FindIntent(id)>=0 || requested<=0.0)
+            return(false);
+         int n=ArraySize(m_items);
+         if(ArrayResize(m_items,n+1)!=n+1)
+            return(false);
+         m_items[n].id=id;
+         m_items[n].state=event;
+         m_items[n].correlation=correlation;
+         m_items[n].requested_volume=requested;
+         m_items[n].filled_volume=0.0;
+         return(true);
+        }
+      int index=FindIntent(id);
+      if(index<0)
+         return(false);
+      // Negative/no-history evidence is deliberately non-transitioning.
+      if(event=="RECONCILIATION_NO_MATCH" ||
+         event=="RECONCILIATION_HISTORY_UNAVAILABLE")
+         return(true);
+      if(!IsAllowed(m_items[index].state,event))
+         return(false);
+      m_items[index].state=event;
+      if(filled>=0.0)
+         m_items[index].filled_volume=filled;
+      return(true);
+     }
+
+   bool AppendRecord(const string id,const string event,
+                     const string correlation,const double requested,
+                     const double filled,const ulong order_ticket,
+                     const ulong deal_ticket,const uint retcode)
+     {
+      if(!m_healthy)
+         return(false);
+      int handle=FileOpen(m_file_name,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI,',');
+      if(handle==INVALID_HANDLE)
+        {
+         m_healthy=false;
+         m_locked=true;
+         return(false);
+        }
+      FileSeek(handle,0,SEEK_END);
+      ResetLastError();
+      uint written=FileWrite(handle,
+         (string)(m_sequence+1),id,event,m_account,m_server,m_symbol,
+         m_timeframe,(string)(long)0,(string)m_magic,
+         DoubleToString(requested,8),DoubleToString(filled,8),
+         (string)order_ticket,(string)deal_ticket,(string)retcode,
+         correlation,(string)TimeCurrent());
+      FileFlush(handle);
+      int error=GetLastError();
+      FileClose(handle);
+      if(written==0 || error!=0)
+        {
+         m_healthy=false;
+         m_locked=true;
+         return(false);
+        }
+      if(!ApplyLoaded(id,event,correlation,requested,filled))
+        {
+         m_healthy=false;
+         m_locked=true;
+         return(false);
+        }
+      m_sequence++;
+      return(true);
+     }
+
+public:
+   CMGXOrderLifecycle(void)
+     {
+      m_sequence=0;
+      m_healthy=false;
+      m_locked=true;
+      m_file_name="";
+      m_account="";
+      m_server="";
+      m_symbol="";
+      m_timeframe="";
+      m_magic=0;
+     }
+
+   bool Open(const string account,const string server,const string symbol,
+             const ENUM_TIMEFRAMES timeframe,const ulong magic)
+     {
+      m_account=account;
+      m_server=server;
+      m_symbol=symbol;
+      m_timeframe=EnumToString(timeframe);
+      m_magic=magic;
+      string safeSymbol=symbol;
+      StringReplace(safeSymbol,"/","_");
+      StringReplace(safeSymbol,"\\","_");
+      m_file_name=StringFormat("MGX_ORDER_LIFECYCLE_%I64d_%I64u_%s_%d.csv",
+                               (long)AccountInfoInteger(ACCOUNT_LOGIN),
+                               magic,safeSymbol,(int)timeframe);
+      int handle=FileOpen(m_file_name,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI,',');
+      if(handle==INVALID_HANDLE)
+        {
+         m_healthy=false;
+         m_locked=true;
+         return(false);
+        }
+      if(FileSize(handle)>0)
+        {
+         FileSeek(handle,0,SEEK_SET);
+         while(!FileIsEnding(handle))
+           {
+            string seq=FileReadString(handle);
+            if(FileIsEnding(handle) && seq=="")
+               break;
+            string id=FileReadString(handle);
+            string event=FileReadString(handle);
+            string accountValue=FileReadString(handle);
+            string serverValue=FileReadString(handle);
+            string symbolValue=FileReadString(handle);
+            string timeframeValue=FileReadString(handle);
+            string barValue=FileReadString(handle);
+            string magicValue=FileReadString(handle);
+            string requestedValue=FileReadString(handle);
+            string filledValue=FileReadString(handle);
+            string orderValue=FileReadString(handle);
+            string dealValue=FileReadString(handle);
+            string retcodeValue=FileReadString(handle);
+            string correlation=FileReadString(handle);
+            string timeValue=FileReadString(handle);
+            int expected=m_sequence+1;
+            if((int)StringToInteger(seq)!=expected || id=="" ||
+               accountValue!=m_account || serverValue!=m_server ||
+               symbolValue!=m_symbol || timeframeValue!=m_timeframe ||
+               (ulong)StringToInteger(magicValue)!=m_magic ||
+               !ApplyLoaded(id,event,correlation,
+                            StringToDouble(requestedValue),
+                            StringToDouble(filledValue)))
+              {
+               FileClose(handle);
+               m_healthy=false;
+               m_locked=true;
+               return(false);
+              }
+            m_sequence=expected;
+           }
+        }
+      FileSeek(handle,0,SEEK_END);
+      FileClose(handle);
+      m_healthy=true;
+      m_locked=false;
+      for(int i=0;i<ArraySize(m_items);i++)
+         if(!IsTerminal(m_items[i].state))
+            m_locked=true;
+      return(true);
+     }
+
+   bool Healthy(void) const { return(m_healthy); }
+   bool Locked(void) const { return(m_locked); }
+
+   string CreateIntentId(const datetime bar_time)
+     {
+      // Bar time is only one component; account, Magic, symbol, timeframe and
+      // monotonic terminal tick count prevent timestamp-only correlation.
+      return(StringFormat("%I64d-%I64u-%s-%d-%I64d-%I64u",
+             (long)AccountInfoInteger(ACCOUNT_LOGIN),m_magic,m_symbol,
+             (int)Period(),(long)bar_time,GetTickCount64()));
+     }
+
+   bool RecordIntent(const string id,const string correlation,
+                     const double volume,const double sl,const double tp)
+     {
+      if(id=="" || correlation=="" || volume<=0.0 || sl<=0.0 || tp<=0.0 ||
+         FindIntent(id)>=0 || m_locked)
+         return(false);
+      return(AppendRecord(id,"INTENT_RECORDED",correlation,volume,0.0,0,0,0));
+     }
+
+   bool Transition(const string id,const string event,const ulong order_ticket,
+                   const ulong deal_ticket,const uint retcode)
+     {
+      int index=FindIntent(id);
+      if(index<0 || !IsAllowed(m_items[index].state,event))
+         return(false);
+      return(AppendRecord(id,event,m_items[index].correlation,
+                          m_items[index].requested_volume,
+                          m_items[index].filled_volume,
+                          order_ticket,deal_ticket,retcode));
+     }
+
+   string FindByCorrelation(const string correlation)
+     {
+      for(int i=ArraySize(m_items)-1;i>=0;i--)
+         if(m_items[i].correlation==correlation && !IsTerminal(m_items[i].state))
+            return(m_items[i].id);
+      return("");
+     }
+
+   bool RecordReconciliationEvidence(const string id,const bool history_available,
+                                     const bool matched)
+     {
+      int index=FindIntent(id);
+      if(index<0)
+         return(false);
+      string event=!history_available ? "RECONCILIATION_HISTORY_UNAVAILABLE" :
+                   (matched ? "RECONCILIATION_MATCHED" : "RECONCILIATION_NO_MATCH");
+      if(event=="RECONCILIATION_MATCHED")
+         return(AppendRecord(id,event,m_items[index].correlation,
+                             m_items[index].requested_volume,
+                             m_items[index].filled_volume,0,0,0));
+      // Negative/unavailable evidence is append-only and never unlocks.
+      return(AppendRecord(id,event,m_items[index].correlation,
+                          m_items[index].requested_volume,
+                          m_items[index].filled_volume,0,0,0));
+     }
+  };
+
+#endif
