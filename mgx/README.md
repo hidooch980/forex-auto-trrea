@@ -160,3 +160,6 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - `tests/test_prop_firm_rule_temporal_audit.py`: synthetic temporal, conflict, timezone, scope and missing-evidence cases.
 - Charter: `docs/MGX_PROP_FIRM_RULE_TEMPORAL_AUDIT.md`.
 - This is a temporal consistency screen only. It does not decide legal applicability, authenticate publishers, activate rules or enable execution.
+
+- `prop_firm_temporal_review_dossier.py`: binds the change dossier to the offline temporal assessment and pairwise conflict scan; detected conflicts block progression pending complete source review. No activation/execution. See `docs/MGX_PROP_FIRM_TEMPORAL_REVIEW_DOSSIER.md`.
+- Tests: `test_prop_firm_temporal_review_dossier.py`; synthetic fixtures only.
