@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "mgx_dependency_graph.py"
+SPEC = importlib.util.spec_from_file_location("mgx_dependency_graph", SCRIPT)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+SPEC.loader.exec_module(MODULE)
+
+
+class DependencyGraphTests(unittest.TestCase):
+    def test_resolves_local_python_and_mql_edges_without_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pkg").mkdir()
+            (root / "mt5").mkdir()
+            (root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+            (root / "pkg" / "core.py").write_text("class Engine: pass\n", encoding="utf-8")
+            (root / "pkg" / "feature.py").write_text(
+                "from .core import Engine\nimport pkg.core\nimport requests\n"
+                "raise RuntimeError('must never execute')\n", encoding="utf-8"
+            )
+            (root / "mt5" / "common.mqh").write_text("void helper() {}\n", encoding="utf-8")
+            (root / "mt5" / "main.mq5").write_text(
+                '#include "common.mqh"\n#include <Trade/Trade.mqh>\n', encoding="utf-8"
+            )
+
+            result = MODULE.scan(root)
+            edges = result["edges"]
+            local = [e for e in edges if e["resolution"] == "LOCAL_RESOLVED"]
+            self.assertTrue(any(e["source"] == "pkg/feature.py" and
+                                e["target"] == "pkg/core.py" and
+                                e["kind"] == "PYTHON_IMPORT" for e in local))
+            self.assertTrue(any(e["source"] == "mt5/main.mq5" and
+                                e["target"] == "mt5/common.mqh" and
+                                e["kind"] == "MQL_INCLUDE" for e in local))
+            self.assertTrue(any(e["import_name"] == "requests" and
+                                e["resolution"] == "NOT_LOCAL_OR_UNRESOLVED" for e in edges))
+            self.assertFalse(result["execution_performed"])
+            self.assertEqual(result, MODULE.scan(root))
+
+    def test_relative_import_escape_is_reported_not_resolved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "module.py").write_text("from ..outside import value\n", encoding="utf-8")
+            result = MODULE.scan(root)
+            self.assertEqual(result["counts"]["diagnostics"], 1)
+            self.assertEqual(result["diagnostics"][0]["status"], "RELATIVE_IMPORT_ESCAPES_ROOT")
+
+
+if __name__ == "__main__":
+    unittest.main()
