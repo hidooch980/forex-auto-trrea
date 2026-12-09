@@ -5,14 +5,16 @@
 
 ## Current verified PR #189 snapshot — 2026-12-09 (authoritative)
 
-- PR #189 is OPEN, Draft and unmerged; base `main` is `328689e34e9f08a0a7cd5634d835623264a082a0`; branch `mgx/mql5-durable-intent-journal`. Latest source/test commit: `acb3468dc38fe7f0b6a5edce993bb994dd91dce5`.
+- PR #189 is OPEN, Draft and unmerged; base `main` is `328689e34e9f08a0a7cd5634d835623264a082a0`; branch `mgx/mql5-durable-intent-journal`. Latest source/test commit: `55c4b3e651a5f90cb5df10de81837ee3a1f82c37`.
 - Four GitHub Actions workflows passed on that exact source/test commit:
-  - Python checks: run `48276656598` — PASS.
-  - MT5 EA source validation: run `48276656495` — PASS (static source validation, not MetaEditor).
-  - Broker Intelligence: run `48276656551` — PASS.
-  - Registry: run `48276656519` — PASS.
-- Source correction: a synchronous `TRADE_RETCODE_DONE` response is now recorded as `ACCEPTED_WORKING`, not prematurely as `FILLED`. The EA waits for `DEAL_ADD`, durable Deal-ledger append, and cumulative fill reconciliation before transitioning to `FILLED`. A source-contract test guards this ordering. This is source/CI evidence only.
-- Lifecycle protections still source-only: intent/outcome SHA-256 chain; idempotent Deal ledger; cumulative partial-fill reconstruction; residual-order cancellation with broker-history confirmation; unique `DEAL_POSITION_ID` correlation for manual/external exits; conservative Hedging close proof. Missed cancellation confirmation across restart remains fail-closed/manual reconciliation.
+  - Python checks: run `48277354929` — PASS.
+  - MT5 EA source validation: run `48277354903` — PASS (static source validation, not MetaEditor).
+  - Broker Intelligence: run `48277354911` — PASS.
+  - Registry: run `48277355070` — PASS.
+- Full-fill ordering correction: synchronous `TRADE_RETCODE_DONE` is recorded as `ACCEPTED_WORKING`; the EA waits for durable `DEAL_ADD`, Deal-ledger append and cumulative fill reconciliation before `FILLED`.
+- Late-fill race correction: `CANCEL_PENDING` now accepts additional partial-fill progress. After broker cancellation is confirmed, `CANCELLED_PARTIAL` can accept a late cumulative-fill update or advance to `FILLED` if the final Deal completes requested volume. The state remains unresolved/locked throughout; the late Deal cannot reopen entry permission. Python behavioral and MQL5 source-contract tests cover this ordering.
+- This race handling is motivated by the official [MQL5 OnTradeTransaction documentation](https://www.mql5.com/en/docs/event_handlers/ontradetransaction), which states that the arrival order of trade-transaction notifications is not guaranteed.
+- Other lifecycle protections remain source-only: intent/outcome SHA-256 chain; idempotent Deal ledger; cumulative partial-fill reconstruction; residual-order cancellation with broker-history confirmation; unique `DEAL_POSITION_ID` correlation for manual/external exits; conservative Hedging close proof. Missed cancellation confirmation across restart remains fail-closed/manual reconciliation.
 - Important integrity boundary: local SHA-256 chaining is tamper-evident for changed/interior-reordered records, not anti-rollback proof. Valid suffix deletion and whole-file rollback/replacement remain undetectable without an independent monotonic trust anchor.
 - Gate ledger (sole authoritative score): G0 PASS; G1 PASS on this tested source/test commit; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo readiness remains **2.5/7 = 35.7%**. Source changes and CI do not increase the score.
 - Execution locks remain false: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. Netting/Exchange remains rejected. No demo/live order was submitted.
