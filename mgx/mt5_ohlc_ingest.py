@@ -223,7 +223,7 @@ def audit_closed_ohlc_csv(
         reason = str(exc)
         if "conflicting_duplicate" in reason:
             status = "CONFLICTED"
-        elif "future" in reason:
+        elif "future" in reason or "after_capture" in reason:
             status = "FUTURE"
         else:
             status = "INVALID"
@@ -254,6 +254,7 @@ def audit_closed_ohlc_csv(
         "invalid_groups": 0, "errors": [], "groups": groups,
         "auto_filled_gaps": 0,
         "gap_policy": "No interpolation, forward-fill, synthetic candle or automatic repair.",
+        "coverage_limitations": "Leading/trailing missing history cannot be inferred without an operator-declared expected coverage interval; gap candidates cover only intervals between supplied bars.",
         "identity_status": "OPERATOR_ASSERTED_UNVERIFIED",
         "trade_signal": "NO_TRADE", "execution_allowed": False,
     }
