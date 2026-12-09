@@ -291,6 +291,31 @@ public:
                           order_ticket,deal_ticket,retcode));
      }
 
+   bool RecordFillProgress(const string id,const double cumulative,
+                           const ulong order_ticket,const ulong deal_ticket)
+     {
+      int index=FindIntent(id);
+      if(index<0 || !MathIsValidNumber(cumulative) || cumulative<=0.0 ||
+         order_ticket==0 || deal_ticket==0)
+         return(false);
+      double requested=m_items[index].requested_volume;
+      double previous=m_items[index].filled_volume;
+      double tolerance=0.00000001;
+      if(cumulative+tolerance<previous || cumulative>requested+tolerance)
+         return(false);
+      if(MathAbs(cumulative-previous)<=tolerance)
+         return(true); // Duplicate transaction replay does not append or double count.
+      bool complete=(cumulative>=requested-tolerance);
+      string event=complete ? "FILLED" : "PARTIALLY_FILLED";
+      if(!IsAllowed(m_items[index].state,event))
+         return(false);
+      double persisted=complete ? requested : cumulative;
+      return(AppendRecord(id,event,m_items[index].correlation,
+                          m_items[index].signal_bar,requested,persisted,
+                          m_items[index].stop_loss,m_items[index].take_profit,
+                          order_ticket,deal_ticket,0));
+     }
+
    string UnresolvedCorrelation(void)
      {
       for(int i=ArraySize(m_items)-1;i>=0;i--)
