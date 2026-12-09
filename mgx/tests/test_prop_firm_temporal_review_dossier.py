@@ -69,6 +69,42 @@ class TemporalReviewDossierTests(unittest.TestCase):
         with self.assertRaisesRegex(TemporalReviewDossierError, "empty_conflict_list"):
             self.build(c=conflicts("CONFLICT_DETECTED"))
 
+    def test_rejects_current_snapshot_hash_mismatch(self):
+        t = temporal()
+        t["current_snapshot"]["content_sha256"] = "f" * 64
+        with self.assertRaisesRegex(TemporalReviewDossierError, "temporal_current_hash_mismatch"):
+            self.build(t=t)
+
+    def test_rejects_current_snapshot_version_mismatch(self):
+        t = temporal()
+        t["current_snapshot"]["version"] = "wrong-version"
+        with self.assertRaisesRegex(TemporalReviewDossierError, "temporal_current_version_mismatch"):
+            self.build(t=t)
+
+    def test_rejects_non_string_candidate_hash_without_crashing(self):
+        t = temporal()
+        t["candidate_snapshot"]["content_sha256"] = None
+        with self.assertRaisesRegex(TemporalReviewDossierError, "temporal_candidate_hash_invalid"):
+            self.build(t=t)
+
+    def test_future_effective_candidate_is_blocked(self):
+        result = self.build(t=temporal("NOT_YET_EFFECTIVE"))
+        self.assertEqual(result["dossier_status"], "BLOCKED_PENDING_SOURCE_REVIEW")
+
+    def test_scheduled_successor_is_blocked(self):
+        result = self.build(t=temporal("SCHEDULED_SUCCESSOR_NOT_YET_EFFECTIVE"))
+        self.assertEqual(result["dossier_status"], "BLOCKED_PENDING_SOURCE_REVIEW")
+
+    def test_rejects_naive_assessment_timestamp(self):
+        t = temporal()
+        t["assessment_time_utc"] = "2026-12-09T12:00:00"
+        with self.assertRaisesRegex(TemporalReviewDossierError, "assessment_time_utc_must_be_utc"):
+            self.build(t=t)
+
+    def test_rejects_conflict_list_status_inconsistency(self):
+        with self.assertRaisesRegex(TemporalReviewDossierError, "status_conflicts_with_evidence"):
+            self.build(c=conflicts("NO_PAIRWISE_CONFLICT_DETECTED", [{"conflict_type": "fake"}]))
+
 
 if __name__ == "__main__":
     unittest.main()
