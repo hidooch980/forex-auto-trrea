@@ -14,7 +14,7 @@ from mgx.mtf_candle_context import build_multi_timeframe_candle_context
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--csv", required=True, help="Local MT5 closed_ohlc.csv path")
+    parser.add_argument("--csv", required=True, help="Local MT5 closed_ohlc_v2.csv path")
     parser.add_argument("--output", required=True, help="Local JSON report output path")
     parser.add_argument("--max-age-seconds", type=int, default=7200)
     args = parser.parse_args()
@@ -51,7 +51,10 @@ def main() -> int:
         raise
     print(json.dumps({
         "output": str(target), "reports": len(reports),
-        "groups": [{"symbol": r["symbol"], "timeframe": r["timeframe"],
+        "groups": [{"broker_server_id": r["broker_server_id"],
+                    "terminal_instance_id": r["terminal_instance_id"],
+                    "identity_status": r["identity_status"],
+                    "symbol": r["symbol"], "timeframe": r["timeframe"],
                     "quality": r["data_quality"], "candles": r["candle_count"],
                     "patterns": r["candlestick_pattern_count"],
                     "trade_signal": r["trade_signal"]} for r in reports],
