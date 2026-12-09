@@ -80,7 +80,7 @@ def _validate_facts(payload: Any, snapshot: Any, evidence_root: str | Path) -> d
         if not isinstance(entry, dict) or set(entry) != {"status", "items"}:
             raise RuleFactDiffError(f"category_shape_invalid:{category}")
         status, items = entry["status"], entry["items"]
-        if status not in {"STATED", "NOT_STATED"} or not isinstance(items, list):
+        if not isinstance(status, str) or status not in {"STATED", "NOT_STATED"} or not isinstance(items, list):
             raise RuleFactDiffError(f"category_status_or_items_invalid:{category}")
         if (status == "NOT_STATED" and items) or (status == "STATED" and not items):
             raise RuleFactDiffError(f"category_status_items_inconsistent:{category}")
@@ -111,7 +111,7 @@ def _category_diff(category: str, old: dict[str, Any], new: dict[str, Any]) -> d
     unchanged = []
     for rule_id in sorted(set(old_items) & set(new_items)):
         before, after = old_items[rule_id], new_items[rule_id]
-        if (before["value"], before["unit"]) != (after["value"], after["unit"]):
+        if (before["value"], before["unit"], before["source_locator"]) != (after["value"], after["unit"], after["source_locator"]):
             changed.append({
                 "rule_id": rule_id,
                 "previous": {"value": before["value"], "unit": before["unit"], "source_locator": before["source_locator"]},
@@ -128,7 +128,9 @@ def _category_diff(category: str, old: dict[str, Any], new: dict[str, Any]) -> d
         "previous_status": old["status"],
         "candidate_status": new["status"],
         "added_rule_ids": added,
+        "added_rules": [{"rule_id": key, **new_items[key]} for key in added],
         "removed_rule_ids": removed,
+        "removed_rules": [{"rule_id": key, **old_items[key]} for key in removed],
         "changed_rules": changed,
         "unchanged_rule_ids": unchanged,
     }
@@ -155,10 +157,17 @@ def compare_rule_facts(
         current_snapshot["version"] != candidate_snapshot["version"]
         or current_snapshot["content_sha256"].lower() != candidate_snapshot["content_sha256"].lower()
     )
+    metadata_fields = ("official_source_url", "effective_from_utc")
+    snapshot_metadata_changes = {
+        field: {"previous": current_snapshot[field], "candidate": candidate_snapshot[field]}
+        for field in metadata_fields if current_snapshot[field] != candidate_snapshot[field]
+    }
     if changed_categories:
         result_status = "RULE_FACTS_CHANGED"
     elif document_changed:
         result_status = "UNMAPPED_DOCUMENT_CHANGE"
+    elif snapshot_metadata_changes:
+        result_status = "SNAPSHOT_METADATA_CHANGED"
     else:
         result_status = "NO_CHANGE_DETECTED"
     return {
@@ -173,6 +182,7 @@ def compare_rule_facts(
         "current_document_sha256": current_snapshot["content_sha256"].lower(),
         "candidate_document_sha256": candidate_snapshot["content_sha256"].lower(),
         "document_changed": document_changed,
+        "snapshot_metadata_changes": snapshot_metadata_changes,
         "changed_categories": changed_categories,
         "categories": differences,
         "manual_extraction_warning": (
