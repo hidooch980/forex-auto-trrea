@@ -2533,7 +2533,8 @@ void RequestPartialFillResidualCancel(const string intentId,
                                       const ulong orderTicket,
                                       const ulong lastDealTicket)
   {
-   if(!runtimeEnabled || intentId=="" || orderTicket==0)
+   if(!runtimeEnabled || intentId=="" || orderTicket==0 ||
+      mgxOrderLifecycle.FindByOrderTicket(orderTicket)!=intentId)
       return;
    if(!OrderSelect(orderTicket))
      {
