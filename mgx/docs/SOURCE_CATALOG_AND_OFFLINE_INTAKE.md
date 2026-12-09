@@ -197,3 +197,73 @@ Owner: `modules/news_ai/news_schema.py`. Existing article contract:
 - Root `news_calendar.example.csv` currently has the legacy four-column header `time,currency,impact,title`; it does **not** match `mgx/economic_calendar.py` and must not be supplied to that importer.
 - `apps/control_center/data/economic_calendar.example.csv` contains an illustrative row with an `example.invalid` URL; it is a UI/schema illustration, not a real event or an acceptable source record.
 - The canonical calendar contract remains the required 11-column header in section 2.2. No live or sample event has been inserted by this change.
+
+
+## 11. Field-level crosswalk for every structural area
+
+The following are the existing department input/output contracts from `mgx/departments.py`, followed by GFIMAC's exact `required_evidence` keys from `mgx/gfimac.py`. They are field requirements, not claims that a provider or importer exists.
+
+### 11.1 Department input/output fields
+
+| Department | Data type / required input keys | Existing output keys | Existing route / intake mode |
+|---|---|---|---|
+| D01 | OHLC with point-in-time bar timestamps; `instrument_metadata` | `structure_report`, `zone_candidates` | MT5 closed-bar CSV only; external charts view-only |
+| D02 | `versioned_features`, `frozen_datasets` | `statistical_report`, `sensitivity_report` | Existing research/validation datasets; no new API |
+| D03 | `provider_dataset`, `venue_calendar`, source/time/quality provenance | `validated_data_envelope`, `quality_quarantine` | Existing parsers and GFIMAC; only explicit supported CSV imports |
+| D04 | `timestamped_quotes_and_fills`, `fee_schedule` | `execution_cost_report`, `stratified_comparison` | Local same-broker quote/fill evidence; no public chart substitute |
+| D05 | `dated_primary_sources`, `macro_series` | `macro_scenarios`, `event_risk_map` | Manually referenced official releases/series |
+| D06 | `validated_ohlcv`, `declared_parameters` | `pattern_candidates`, `indicator_report` | MT5 OHLC CSV; calculation libraries offline only |
+| D07 | `licensed_sources`, `official_calendars` | `verified_event_briefs`, `uncertainty_labels` | Manual news article and calendar CSV contracts |
+| D08 | `canonical_asset_registry`, `protocol_sources`, `venue_data` | `asset_dossier`, `protocol_risk_report` | Manually curated evidence; no ticker-only identity |
+| D09 | `legal_entity_identity`, `regulator_evidence`, `fee_and_execution_evidence` | `broker_dossier`, `hard_stop_findings` | Manual official-register evidence; exact entity match required |
+| D10 | `hypothetical_exposures`, `validated_market_data` | `risk_report`, `stress_scenarios`, `no_trade_flags` | Existing local portfolio/risk services; account data stays local |
+| D11 | `frozen_dataset`, `versioned_strategy`, `cost_model` | `validation_report`, `reproducibility_manifest` | Existing replay/walk-forward/holdout contracts |
+| D12 | `action_manifest`, `approval_evidence`, `audit_events` | `governance_findings`, `veto_or_clearance_record` | Existing governance/audit records; independent review only |
+
+### 11.2 GFIMAC exact required-evidence keys
+
+| GFIMAC area | Exact required evidence fields | Intake / limitation |
+|---|---|---|
+| NEWS | `publisher_id`, `published_at_utc`, `received_at_utc`, `verification_state` | Manual news object; no news CSV importer |
+| PRICE | `instrument_id`, `venue_or_broker`, `event_time_utc`, `source_id` | MT5 OHLC/quote only for canonical broker evidence |
+| CURRENCY | `pair_universe`, `base_quote_currency`, `as_of_utc` | Local calculation; incomplete pair coverage must remain visible |
+| LIQUIDITY | `confirmed_pivots`, `timeframe`, `invalidation` | Structural hypotheses from closed bars; no OTC order book |
+| VOLUME | `volume_type`, `venue_scope`, `source_id` | Broker tick vs exchange volume must never be conflated |
+| CROSS_MARKET | `canonical_instrument_ids`, `synchronized_as_of_utc` | Manual mapped series; unlike contracts are not comparable |
+| SESSIONS | `iana_timezone`, `calendar_date`, `session_definition_version`, `as_of_utc` | Operator-defined IANA calendar; DST/holiday ambiguity blocks |
+| BROKER | `legal_entity_id`, `evidence_date`, `source_reference` | Official regulator evidence; exact legal entity |
+| VOLATILITY | `instrument_id`, `window`, `method`, `as_of_utc` | Derived from eligible closed bars; no future observations |
+| CORRELATION | `instrument_pair`, `window`, `sample_count`, `as_of_utc` | Same-time compatible series; insufficient samples remain uncertain |
+| POSITIONING | `report_period`, `publication_time_utc`, `source_id` | CFTC TFF/BPR manual imports; never show as live |
+| OPTIONS | `venue`, `expiry`, `contract_spec`, `source_id` | View-only until an instrument-specific reviewed intake exists |
+| GEOPOLITICAL | `publisher_id`, `event_time_utc`, `verification_state` | Official source/manual verification; rumor is not fact |
+| SENTIMENT | `population_scope`, `sample_time_utc`, `provider_id` | Myfxbook is sample-scoped view-only, not representative |
+| SEASONALITY | `sample_period`, `sample_count`, `out_of_sample_status` | Historical research only; in-sample pattern is not an edge |
+| QUANT | `dataset_hash`, `sample_count`, `cost_model`, `validation_protocol` | Frozen, reproducible datasets; no unsupported probability |
+| PROP | `official_rule_reference`, `retrieved_at_utc`, `effective_from_utc`, `rule_version` | Manual official rule capture; stale/unknown rules block |
+| PORTFOLIO | `account_id`, `base_currency`, `as_of_utc` | Local-only account evidence; do not export account data |
+| EXECUTION | `broker_id`, `fill_or_quote_evidence`, `measurement_window` | Same-broker local evidence only |
+| SECURITY | `actor_ref`, `event_time_utc`, `audit_ref` | Existing local audit chain; no secrets or untrusted actor claims |
+
+### 11.3 MIEDS 15 collector data fields and intake
+
+All MIEDS records additionally require source ID/version, rights basis, canonical instrument and market kind where relevant, event and receive timestamps in UTC, quality verdict, completeness, duplicate identity/payload hash and explicit data semantics. These generic requirements do not create an importer.
+
+| MIEDS collector | Data-specific fields | Existing intake / mode |
+|---|---|---|
+| price | broker_server, symbol, bid, ask, source_time, received_utc, market_kind, contract_spec, rights_basis, quality | Existing local MT5 quote CSV and Phase 3 bridge |
+| OHLC | Exact 14-column contract in section 2.1; OHLC values, bar-open UTC, broker offset, tick volume, closed flag | Canonical MT5 CSV import |
+| ticks | broker_server, symbol, source_time_msc, received_utc, bid/ask, flags, capture_mode | Existing sampled quote collector is not a full tick tape; no full-tick importer claimed |
+| spread | bid, ask, source_time_utc, received_utc, broker_server, symbol, sample/measurement window | Derived locally from same-broker quotes |
+| volume | volume_type, venue_scope, source_id, instrument/contract, event time, amount/unit | MT5 OHLC accepts BROKER_TICK only; no consolidated spot volume |
+| sessions | IANA zone, local calendar date, session definition/version, local open/close, holiday, DST fold, as_of_utc | Operator-supplied local calendar |
+| economic calendar | Exact required/optional fields in section 2.2 | Existing manual CSV importer |
+| central banks | publisher/source ID, official URL, release ID, published_at_utc, effective date, statement/data series, observation period, value, unit, revision | Manual official-release evidence only |
+| fundamentals | source/dataset ID, observation date, publication date, country/currency, value, unit, revision and methodology | Manual official series evidence only |
+| currency strength | complete pair universe, pair IDs, base/quote, same-horizon returns, horizon, as_of_utc, coverage count | Existing MIEDS calculation; manual source-backed pairs |
+| correlation | canonical instrument IDs, compatible market kinds/contracts, return window, sample_count, as_of_utc | Existing MIEDS/portfolio-risk calculation |
+| volatility | canonical instrument, closed-bar series, window, method/version, price units, as_of_utc | Existing OHLC/analysis modules |
+| broker feed | broker_server, symbol, bid, ask, source time, receive time, quote flags, market/contract mapping, rights basis | Existing local MT5 quote intake only |
+| historical data | MT5 schema 14 columns for canonical data; external dataset ID/provider/timezone/license for separate research | Only MT5 CSV canonical; third-party history is not imported as broker candles |
+| news | Exact article fields and localized text contract in section 2.3 | Existing manual article object; no news CSV importer |
+
