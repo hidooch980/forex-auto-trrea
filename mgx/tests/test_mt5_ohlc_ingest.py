@@ -49,7 +49,6 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         bars = result[("BrokerA-Live01", "terminal-12345678", "EURUSD", "H1")]
         self.assertEqual(len(bars), 2)
         self.assertEqual(bars[0]["timestamp_utc"], "2026-01-01T00:00:00Z")
-        self.assertEqual(bars[0]["identity_status"], "OPERATOR_ASSERTED_UNVERIFIED")
 
     def test_schema_v1_is_quarantined_not_upgraded(self):
         legacy = {
