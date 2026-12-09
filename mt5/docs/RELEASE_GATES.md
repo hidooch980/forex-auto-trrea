@@ -140,3 +140,12 @@ No GitHub source workflow or Python test can substitute for these terminal-side 
 - This is a conservative stop-distance risk estimate in account currency. It does not yet include commissions, swap, slippage, gaps, correlated portfolio stress or guaranteed stop execution; those remain separate risk-model limitations.
 - The change does not authorize or unlock broker order execution. Compile-time and default-off entry locks remain unchanged.
 - Python source-contract tests cover the account-wide inclusion and fail-closed cases. MetaEditor, Strategy Tester and broker demo verification remain mandatory and are not implied by CI.
+
+## Ambiguous broker order outcomes — source implementation, runtime reconciliation pending
+
+- Before sending, the EA persists its per-bar request intent. The new account/Magic-scoped ORDER_OUTCOME_UNKNOWN terminal Global Variable is a fail-closed latch.
+- Explicit broker rejection codes are classified as rejected. Unrecognized/ambiguous results are not treated as rejection and are never automatically retried.
+- DONE_PARTIAL and PLACED are treated as accepted-but-unresolved because residual exposure or a live pending order may remain; they latch the same block.
+- The latch is checked at startup and immediately before later order attempts. It survives EA/chart restarts through terminal Global Variables when the terminal retains its global-variable store.
+- **Not yet implemented:** automatic matching of stored intents to active orders, positions and deal/order history. Until that is added and validated, an operator must inspect the broker terminal's active orders, positions and account history before manually clearing the exact ORDER_OUTCOME_UNKNOWN key. Never clear it merely to resume trading.
+- This is source-level defensive handling only. MetaEditor compile, Strategy Tester and broker demo fault-injection remain outstanding. Execution compile-time lock and default-off switches remain unchanged.
