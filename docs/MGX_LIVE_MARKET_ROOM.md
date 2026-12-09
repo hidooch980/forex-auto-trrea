@@ -56,12 +56,13 @@ The room now has a separate authenticated read-only endpoint, `GET /api/mgx/ohlc
 - Quality groups distinguish `VALID`, `STALE`, `GAP_CANDIDATE`, and `CONFLICTED`. Gap candidates are not silently counted as valid. They may reflect normal sessions, weekends or holidays and require review.
 - Reports generated before the watcher snapshot-hash metadata was added are rejected by the new endpoint; restart the updated watcher to produce a fresh report.
 - The UI displays counts of trendline, support/resistance, and Order Block candidates. Order Blocks come from the existing `market_structure.py` confirmed-swing-break research detector; candidate lifecycle is bounded to the latest closed-candle cutoff. These are not confirmed market direction or trading signals.
+- The watcher also composes the existing `mtf_candle_context.py` output. The API validates per-timeframe counts, data-quality states, broker/terminal isolation and research-only flags before returning a minimal MTF summary. The UI labels this strictly as candle-pattern context; it is not trend confluence, a probability, or a trading signal.
 
 ## Remaining stages before a full live analysis room
 
 1. **Local commissioning:** MetaEditor compile of the exporter, Windows MT5 demo-terminal export, comparison of selected bars with the MT5 Data Window, and independent UTC/DST offset verification.
 2. **Market-structure expansion:** BOS/CHoCH/MSS taxonomy, liquidity sweeps and FVG remain separate unimplemented research capabilities; the currently connected Order Block detector is only a confirmed-swing-break candidate model.
-3. **Per-symbol research dossier:** connect existing MTF, GFIMAC and MIEDS evidence with explicit provenance and counter-evidence; conflicts remain WAIT.
+3. **Per-symbol research dossier:** connect GFIMAC and MIEDS evidence with explicit provenance and counter-evidence; conflicts remain WAIT. MTF candle-pattern context is now displayed, but it does not constitute a full research dossier.
 4. **Chart rendering and drilldown:** render only validated OHLC bars and timestamped candidate geometry; add evidence links and audit history.
 5. **News and calendar:** rights-cleared offline import first; any live provider is a separate cost/data-rights decision.
 6. **Verification:** endpoint, watcher, dashboard, security and exact-head CI; local Windows/MT5 tests remain operator-side and are not implied by CI.
