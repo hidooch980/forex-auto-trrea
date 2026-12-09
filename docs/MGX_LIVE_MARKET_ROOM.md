@@ -48,8 +48,10 @@ The room now has a separate authenticated read-only endpoint, `GET /api/mgx/ohlc
   ```
 - The watcher must remain running for refreshes. Stopping it leaves the last report on disk; the API labels it stale after the configured age threshold.
 - The API rejects missing, symlinked, oversized, malformed, future-dated, unrecognized, or execution-authorized reports. It requires exact `execution_allowed=false`, `trade_signal=NO_TRADE`, and the operator-asserted identity label.
+- The watcher records the source CSV snapshot byte count and SHA-256 in its report; the API validates their shape and bounds. This is a local provenance assertion, not a broker signature or proof that the report file itself is unmodified.
 - Only a bounded, allowlisted set of report fields is returned. Raw candle arrays are not exposed by this endpoint.
 - Quality groups distinguish `VALID`, `STALE`, `GAP_CANDIDATE`, and `CONFLICTED`. Gap candidates are not silently counted as valid. They may reflect normal sessions, weekends or holidays and require review.
+- Reports generated before the watcher snapshot-hash metadata was added are rejected by the new endpoint; restart the updated watcher to produce a fresh report.
 - The UI displays counts of trendline and support/resistance candidates. It does not claim that these are confirmed market direction or trading signals.
 
 ## Remaining stages before a full live analysis room
