@@ -11,7 +11,7 @@ def dossier_fixture():
     report = {
         "schema": "mgx.mt5-independent-export-diff.v1",
         "status": "DEAL_SET_DIFFERENCES_FOUND",
-        "earlier_deals": 1, "later_deals": 2, "unchanged_deals": 1,
+        "earlier_deals": 2, "later_deals": 3, "unchanged_deals": 1,
         "added_in_later": ["22"], "removed_from_later": [],
         "changed_deals": [{"deal": "11", "fields": ["profit"]}],
         "completeness": "NOT_VERIFIED", "difference_cause": "NOT_INFERRED",
