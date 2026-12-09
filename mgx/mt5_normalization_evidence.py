@@ -9,7 +9,7 @@ import re
 from typing import Any
 
 from mgx.mt5_export_evidence import (
-    ExportEvidenceError, SCHEMA as RAW_SCHEMA, verify_raw_mt5_export,
+    ExportEvidenceError, verify_raw_mt5_export,
 )
 
 SCHEMA = "mgx.mt5-normalization-evidence.v1"
@@ -113,7 +113,6 @@ def archive_normalized_mt5_export(
         if copied_hash != digest or copied_size != size:
             raise NormalizationEvidenceError("normalized_archive_integrity_mismatch")
         raw_manifest_file = root / raw_manifest
-        raw_manifest_data = json.loads(raw_manifest_file.read_text(encoding="utf-8"))
         manifest = {
             "schema": SCHEMA,
             "normalized_export_ref": f"mt5-normalized-exports/{file_name}",
