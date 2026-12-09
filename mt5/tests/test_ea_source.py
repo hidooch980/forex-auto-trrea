@@ -935,7 +935,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
             "MGX_FINANCIAL_DEALS_%s_%s.csv",
             "savedDeal==dealText", "savedCommission==commissionText",
             "savedProfit==profitText", "savedSwap==swapText",
-            "savedFee==feeText", "FileFlush(handle)", "CRYPT_HASH_SHA256",
+            "savedFee==feeText", "seenDeals", "FileFlush(handle)", "CRYPT_HASH_SHA256",
         ):
             self.assertIn(token, ledger)
         self.assertIn('#include "MGX_Financial_Deal_Ledger.mqh"', EA)
