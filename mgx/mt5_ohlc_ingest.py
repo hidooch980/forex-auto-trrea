@@ -117,7 +117,7 @@ def load_closed_ohlc_csv(
             valid_until = _utc(row["offset_valid_until_utc"], f"line_{line}_offset_valid_until_utc")
             if valid_from >= valid_until:
                 raise ValueError(f"line_{line}_offset_validity_range_invalid")
-            if not valid_from <= stamp <= valid_until:
+            if not valid_from <= stamp < valid_until:
                 raise ValueError(f"line_{line}_bar_outside_offset_validity")
             if verified > captured:
                 raise ValueError(f"line_{line}_offset_verification_after_capture")
@@ -152,10 +152,15 @@ def load_closed_ohlc_csv(
     if not grouped:
         raise ValueError("ohlc_csv_contains_no_candles")
 
-    # A single broker/terminal series cannot claim two different UTC offsets
-    # over overlapping evidence-validity windows.
-    for key, bars in grouped.items():
-        configurations = {provenance for _, provenance in bars.values()}
+    # A broker/terminal has one authoritative offset timeline across every
+    # symbol and timeframe. Validity intervals are half-open: [from, until).
+    # Adjacent DST windows may meet at one instant without overlapping.
+    offset_windows: dict[tuple[str, str], set[tuple[Any, ...]]] = defaultdict(set)
+    for (broker, terminal, _symbol, _timeframe), bars in grouped.items():
+        for _, provenance in bars.values():
+            offset_windows[(broker, terminal)].add(provenance)
+
+    for identity, configurations in offset_windows.items():
         intervals = sorted(
             (
                 _utc(config[3], "offset_valid_from_utc"),
@@ -166,12 +171,12 @@ def load_closed_ohlc_csv(
         )
         for index, (start, end, offset) in enumerate(intervals):
             for other_start, other_end, other_offset in intervals[index + 1:]:
-                if other_start > end:
+                if other_start >= end:
                     break
-                if offset != other_offset and max(start, other_start) <= min(end, other_end):
+                if offset != other_offset and max(start, other_start) < min(end, other_end):
                     raise ValueError(
                         "ohlc_offset_validity_overlap_conflict:"
-                        + ":".join(key)
+                        + ":".join(identity)
                     )
 
     return {
