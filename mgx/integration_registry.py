@@ -211,7 +211,7 @@ def validate_integration_registry(root: str | Path | None = None) -> tuple[str, 
             except (OSError, UnicodeError):
                 errors.append("unreadable_evidence_path:" + reference)
                 continue
-            if not re.search(r"\\b" + re.escape(symbol) + r"\\s*\\(", source):
+            if not re.search(r"\b" + re.escape(symbol) + r"\s*\(", source):
                 errors.append("missing_symbol:" + reference)
             continue
         path = repo_root.joinpath(*module.split(".")).with_suffix(".py")
