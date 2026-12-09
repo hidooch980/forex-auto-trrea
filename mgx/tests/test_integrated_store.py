@@ -765,17 +765,20 @@ class IntegratedStoreTests(unittest.TestCase):
         )
         self.assertTrue(late_ingested.persisted)
 
-        replayed = self.store.load_provider_records(
+        # Reopen the persisted SQLite file before replay: this exercises durable
+        # state recovery rather than only the original in-memory store handle.
+        reopened = MGXIntegratedStore(self.live)
+        replayed = reopened.load_provider_records(
             as_of_utc="2026-12-05T00:00:30Z", page_size=1,
         )
         self.assertEqual(tuple(row.record_id for row in replayed), ("record-early",))
-        fused = self.store.fuse_persisted_gfimac_evidence(
+        fused = reopened.fuse_persisted_gfimac_evidence(
             policies={"spot_quote": FreshnessPolicy("spot_quote", 60)},
             as_of_utc="2026-12-05T00:00:30Z",
         )
         self.assertEqual(fused.accepted_record_ids, ("record-early",))
         self.assertEqual(fused.rejected_record_ids, ())
-        self.assertTrue(self.store.verify())
+        self.assertTrue(reopened.verify())
 
         duplicate_request = request("request-duplicate", "2026-12-05T00:00:30Z")
         duplicate = record(
