@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Test inventory scanner
-        run: python -m unittest tests/test_mgx_inventory.py -v
+        run: python tests/test_mgx_inventory.py -v
       - name: Generate structural inventory
         run: |
           python scripts/mgx_inventory.py --source-commit "$GITHUB_SHA" --json-out build/mgx-inventory.json --markdown-out build/MGX_INVENTORY.md
