@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mgx.order_lifecycle import Intent, LifecycleError, OrderJournal, State
+from mgx.order_lifecycle import (Intent, LifecycleError, OrderJournal, State,\n                                 PositionDealEvidence, prove_hedging_intent_closed)
 
 
 class OrderJournalBehaviorTests(unittest.TestCase):
@@ -88,6 +88,48 @@ class OrderJournalBehaviorTests(unittest.TestCase):
         journal.record_evidence(key, "RECONCILIATION_HISTORY_UNAVAILABLE")
         self.assertEqual(journal.state(key), State.INTENT_RECORDED)
         self.assertFalse(journal.may_submit_new_intent())
+
+
+    def test_close_by_out_by_reconciles_as_closed_volume(self):
+        ledger = [PositionDealEvidence(77, "EURUSD", 63012026, "IN", 0.10,
+                                       self.intent.intent_id)]
+        history = ledger + [PositionDealEvidence(77, "EURUSD", 63012026, "OUT_BY", 0.10)]
+        self.assertTrue(prove_hedging_intent_closed(
+            self.intent.intent_id, ledger, history, live_position_ids=set(),
+            active_orders=[], history_available=True, ledger_valid=True))
+
+    def test_partial_position_close_does_not_close_until_all_volume_is_reconciled(self):
+        ledger = [PositionDealEvidence(77, "EURUSD", 63012026, "IN", 0.10,
+                                       self.intent.intent_id)]
+        partial_history = ledger + [PositionDealEvidence(77, "EURUSD", 63012026, "OUT", 0.04)]
+        self.assertFalse(prove_hedging_intent_closed(
+            self.intent.intent_id, ledger, partial_history, live_position_ids={77},
+            active_orders=[], history_available=True, ledger_valid=True))
+        complete_history = partial_history + [
+            PositionDealEvidence(77, "EURUSD", 63012026, "OUT", 0.06)]
+        self.assertTrue(prove_hedging_intent_closed(
+            self.intent.intent_id, ledger, complete_history, live_position_ids=set(),
+            active_orders=[], history_available=True, ledger_valid=True))
+
+    def test_unavailable_history_or_same_scope_pending_order_blocks_close(self):
+        ledger = [PositionDealEvidence(77, "EURUSD", 63012026, "IN", 0.10,
+                                       self.intent.intent_id)]
+        history = ledger + [PositionDealEvidence(77, "EURUSD", 63012026, "OUT", 0.10)]
+        self.assertFalse(prove_hedging_intent_closed(
+            self.intent.intent_id, ledger, history, live_position_ids=set(),
+            active_orders=[], history_available=False, ledger_valid=True))
+        self.assertFalse(prove_hedging_intent_closed(
+            self.intent.intent_id, ledger, history, live_position_ids=set(),
+            active_orders=[("EURUSD", 63012026)], history_available=True,
+            ledger_valid=True))
+
+    def test_netting_inout_is_rejected_by_hedging_close_proof(self):
+        ledger = [PositionDealEvidence(77, "EURUSD", 63012026, "IN", 0.10,
+                                       self.intent.intent_id)]
+        history = ledger + [PositionDealEvidence(77, "EURUSD", 63012026, "INOUT", 0.10)]
+        self.assertFalse(prove_hedging_intent_closed(
+            self.intent.intent_id, ledger, history, live_position_ids=set(),
+            active_orders=[], history_available=True, ledger_valid=True))
 
     def test_restart_recovers_partial_state_and_hash_head(self):
         journal = self.create_intent()
