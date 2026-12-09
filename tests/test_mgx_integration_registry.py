@@ -24,6 +24,12 @@ class IntegrationRegistryTests(unittest.TestCase):
         self.assertIn("full_research_to_ea_runtime", gap_ids)
         self.assertTrue(all(gap.status not in {"IMPLEMENTED", "READY"} for gap in MODULE.INTEGRATION_GAPS))
 
+    def test_registry_binds_edges_to_exact_existing_test_cases(self):
+        self.assertTrue(all(edge.test_cases for edge in MODULE.INTEGRATION_EDGES))
+        for edge in MODULE.INTEGRATION_EDGES:
+            self.assertTrue(edge.test_paths)
+            self.assertTrue(set(path for path, _ in edge.test_cases).issubset(set(edge.test_paths)))
+
     def test_edges_are_unique_and_execution_is_not_a_registry_status(self):
         ids = [edge.edge_id for edge in MODULE.INTEGRATION_EDGES]
         self.assertEqual(len(ids), len(set(ids)))
