@@ -7,6 +7,8 @@ SCRIPT = Path("mt5/scripts/compile_local.ps1").read_text(encoding="utf-8")
 class LocalMetaEditorCompileScriptTests(unittest.TestCase):
     def test_compiles_both_experts_by_default(self):
         self.assertIn("MGX_Risk_Manager.mq5", SCRIPT)
+        self.assertIn("MGX_Order_Lifecycle.mqh", SCRIPT)
+        self.assertIn("Copy-Item -LiteralPath $resolvedInclude", SCRIPT)
         self.assertIn("MGX_TITAN_FX_Collector.mq5", SCRIPT)
         self.assertIn("foreach ($sourcePath in $SourcePaths)", SCRIPT)
 
