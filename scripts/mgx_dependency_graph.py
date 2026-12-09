@@ -143,7 +143,7 @@ def scan(root: Path) -> dict[str, Any]:
                         "source": source_path, "kind": "PYTHON_IMPORT",
                         "target": path_by_module.get(resolved, target),
                         "import_name": target,
-                        "resolution": "LOCAL_RESOLVED" if resolved else "NOT_LOCAL_OR_UNRESOLVED",
+                        "resolution": "LOCAL_RESOLVED" if resolved else classify_import(target, declared),
                     })
         else:
             try:
@@ -166,7 +166,7 @@ def scan(root: Path) -> dict[str, Any]:
     edges.sort(key=lambda e: (e["source"], e["kind"], e["import_name"], e["target"]))
     diagnostics.sort(key=lambda d: (d["path"], d["status"], d["detail"]))
     resolved = sum(e["resolution"] == "LOCAL_RESOLVED" for e in edges)
-    unresolved = len(edges) - resolved
+    unresolved = sum(e["resolution"] in {"EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING", "NOT_LOCAL_OR_PLATFORM_INCLUDE"} for e in edges)
     return {
         "schema_version": 1,
         "status": "STATIC_DEPENDENCY_GRAPH_ONLY",
@@ -178,7 +178,7 @@ def scan(root: Path) -> dict[str, Any]:
             "python_stdlib_edges": sum(e["resolution"] == "PYTHON_STDLIB" for e in edges),
             "declared_third_party_edges": sum(e["resolution"] == "THIRD_PARTY_DECLARED_IN_REQUIREMENTS" for e in edges),
             "external_or_undeclared_edges": sum(e["resolution"] == "EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING" for e in edges),
-            "not_local_or_unresolved_edges": unresolved,
+            "external_or_unresolved_edges": unresolved,
             "diagnostics": len(diagnostics),
         },
         "resolution_semantics": {
