@@ -277,7 +277,7 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "offset_validity_overlap_conflict"):
             load_closed_ohlc_csv(self.write([first, second]))
 
-    def test_adjacent_offset_evidence_windows_are_allowed(self):
+    def test_non_overlapping_offset_evidence_windows_are_allowed(self):
         first = row(
             offset_valid_from_utc="2025-12-31T00:00:00Z",
             offset_valid_until_utc="2026-01-01T00:59:59Z",
