@@ -64,8 +64,34 @@ class MultiTimeframeCandleContextTests(unittest.TestCase):
         self.assertEqual(result["stale_or_invalid_timeframe_count"], 1)
 
     def test_duplicate_symbol_timeframe_rejected(self):
-        with self.assertRaisesRegex(ValueError, "duplicate_symbol_timeframe"):
+        with self.assertRaisesRegex(ValueError, "duplicate_broker_terminal_symbol_timeframe"):
             build_multi_timeframe_candle_context([report("H1", []), report("H1", ["BULLISH"])])
+
+
+    def test_brokers_are_never_combined_for_same_symbol_and_timeframe(self):
+        broker_a = report("H1", ["BULLISH"])
+        broker_a.update({"broker_server_id": "BrokerA", "terminal_instance_id": "terminal-aaaaaaaa"})
+        broker_b = report("H4", ["BEARISH"])
+        broker_b.update({"broker_server_id": "BrokerB", "terminal_instance_id": "terminal-bbbbbbbb"})
+        result = build_multi_timeframe_candle_context([broker_a, broker_b])
+        self.assertEqual(len(result), 2)
+        self.assertEqual({x["broker_server_id"] for x in result}, {"BrokerA", "BrokerB"})
+        self.assertEqual([x["timeframe_count"] for x in result], [1, 1])
+
+    def test_legacy_unscoped_reports_are_separate_from_asserted_identity(self):
+        legacy = report("H1", ["BULLISH"])
+        identified = report("H4", ["BEARISH"])
+        identified.update({"broker_server_id": "BrokerA", "terminal_instance_id": "terminal-aaaaaaaa"})
+        result = build_multi_timeframe_candle_context([legacy, identified])
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[0]["identity_scope"], "LEGACY_UNSCOPED")
+        self.assertEqual(result[1]["identity_scope"], "OPERATOR_ASSERTED_UNVERIFIED")
+
+    def test_partial_identity_pair_rejected(self):
+        item = report("H1", ["BULLISH"])
+        item["broker_server_id"] = "BrokerA"
+        with self.assertRaisesRegex(ValueError, "identity_pair_incomplete"):
+            build_multi_timeframe_candle_context([item])
 
     def test_non_research_report_rejected(self):
         item = report("H1", ["BULLISH"])
