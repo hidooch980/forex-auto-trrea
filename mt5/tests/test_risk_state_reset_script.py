@@ -26,7 +26,7 @@ class DrawdownLockResetScriptTests(unittest.TestCase):
         self.assertIn("Close all account positions and pending orders", SCRIPT)
 
     def test_accepts_scoped_v2_legacy_or_v3_sha256_snapshot(self):
-        self.assertIn('fields[0]!="MGX_RISK_STATE_V3"', SCRIPT)
+        self.assertIn('fields[0]!="MGX_RISK_STATE_V2"', SCRIPT)
         self.assertIn('fields[0]!="MGX_RISK_STATE_V3"', SCRIPT)
         self.assertIn('fields[0]=="MGX_RISK_STATE_V3"', SCRIPT)
         self.assertIn("LegacyRiskStateChecksum(payload)", SCRIPT)

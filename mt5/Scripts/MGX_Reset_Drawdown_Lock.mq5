@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //| MGX operator-approved lifetime drawdown lock reset                |
-//| Resets only the V2 lifetime DD latch; preserves peak and daily state|
+//| Resets only the lifetime DD latch; preserves peak and daily state|
 //+------------------------------------------------------------------+
 #property strict
 #property script_show_inputs
@@ -94,7 +94,7 @@ void OnStart()
      {
       if(handle!=INVALID_HANDLE) FileClose(handle);
       FileClose(lockHandle);
-      Print("MGX: drawdown reset refused. V2 risk-state file is unavailable.");
+      Print("MGX: drawdown reset refused. V2/V3 risk-state file is unavailable.");
       return;
      }
 
@@ -105,7 +105,7 @@ void OnStart()
    bool exactRecord=FileIsEnding(handle);
    FileClose(handle);
    if(!exactRecord ||
-      (fields[0]!="MGX_RISK_STATE_V3" && fields[0]!="MGX_RISK_STATE_V3") ||
+      (fields[0]!="MGX_RISK_STATE_V2" && fields[0]!="MGX_RISK_STATE_V3") ||
       fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN) ||
       fields[2]!=(string)InpMagicNumber || fields[3]!=RiskScopeHash() ||
       (fields[7]!="0" && fields[7]!="1") || fields[8]!="1")

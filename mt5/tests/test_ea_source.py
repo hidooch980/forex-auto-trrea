@@ -678,7 +678,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("bool WriteRiskSnapshotUnlocked()", start)
         reader = EA[start:end]
         self.assertIn('version=="MGX_RISK_STATE_V1"', reader)
-        self.assertIn('version=="MGX_RISK_STATE_V3"', reader)
+        self.assertIn('version=="MGX_RISK_STATE_V2"', reader)
         self.assertIn('version=="MGX_RISK_STATE_V3"', reader)
         self.assertIn("savedDrawdownLock=savedDailyLock", reader)
         self.assertIn("legacyFormat", reader)
