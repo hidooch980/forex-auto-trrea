@@ -915,5 +915,26 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("no automatic retry", EA)
         self.assertIn("IsDefinitiveOrderRejection(retcode)", EA)
 
+
+    def test_total_position_limit_is_account_wide_but_management_is_magic_scoped(self):
+        self.assertIn("InpMaxTotalPositions=3;          // Account-wide, all Magic Numbers", EA)
+        count_start = EA.index("int CountAccountPositions()")
+        count_end = EA.index("int CountTodayEntries()", count_start)
+        self.assertIn("PositionsTotal()", EA[count_start:count_end])
+        self.assertNotIn("POSITION_MAGIC", EA[count_start:count_end])
+        manage_start = EA.index("void ManagePositions()")
+        manage_end = EA.index("void OnTick()", manage_start)
+        self.assertIn("InpManageOnlyThisMagic", EA[manage_start:manage_end])
+
+    def test_demo_gate_tracker_records_exact_ci_evidence_and_unrun_terminal_gates(self):
+        tracker = Path("mt5/docs/DEMO_FIRST_COMPLETION_TRACKER.md").read_text(encoding="utf-8")
+        self.assertIn("242bc19515758cb0bc933e9d84cc02497174f056", tracker)
+        self.assertIn("48202518309", tracker)
+        self.assertIn("48202518361", tracker)
+        self.assertIn("NOT RUN — Windows terminal required", tracker)
+        self.assertIn("NOT DEMO-VALIDATED", tracker)
+        self.assertIn("complete durable order lifecycle", tracker)
+        self.assertIn("unkeyed checksum", tracker)
+
 if __name__ == "__main__":
     unittest.main()
