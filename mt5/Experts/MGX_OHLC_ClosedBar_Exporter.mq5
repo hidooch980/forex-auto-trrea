@@ -195,7 +195,7 @@ void CaptureSeries(const string symbol,const ENUM_TIMEFRAMES tf)
          rates[i].low>MathMin(rates[i].open,MathMin(rates[i].close,rates[i].high)))
          continue;
       datetime utc_bar=bar_time-InpServerUtcOffsetSeconds;
-      if(utc_bar<g_offset_from || utc_bar>g_offset_until) continue;
+      if(utc_bar<g_offset_from || utc_bar>=g_offset_until) continue;
       uint n=FileWrite(g_file,"2","MT5_TERMINAL",InpBrokerServerId,InpTerminalInstanceId,
          symbol,TimeframeName(tf),UtcTimestamp(utc_bar),(string)InpServerUtcOffsetSeconds,
          InpOffsetEvidenceRef,UtcTimestamp(g_offset_verified),UtcTimestamp(g_offset_from),
