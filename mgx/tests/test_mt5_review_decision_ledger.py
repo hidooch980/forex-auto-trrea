@@ -59,6 +59,19 @@ class MT5ReviewDecisionLedgerTests(unittest.TestCase):
             with self.assertRaisesRegex(ReviewDecisionLedgerError, "already_has_decision"):
                 append_review_decision(dossier, path, **args)
 
+    def test_rejects_rehashed_dossier_that_enables_execution(self):
+        dossier = make_dossier()
+        dossier["execution_allowed"] = True
+        unsigned = {key: value for key, value in dossier.items() if key != "dossier_sha256"}
+        canonical = json.dumps(
+            unsigned, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+        dossier["dossier_sha256"] = hashlib.sha256(canonical).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ReviewDecisionLedgerError, "dossier_safety_invariant_failed:execution_allowed"):
+                verify_review_decision_ledger(Path(tmp) / "ledger.jsonl", dossier)
+
     def test_rejects_dossier_hash_mismatch(self):
         dossier = make_dossier()
         dossier["scope"]["server"] = "tampered"
