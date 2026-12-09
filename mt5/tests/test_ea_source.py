@@ -661,12 +661,12 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("GlobalVariableSet(peakKey,equity)", ensure)
 
 
-    def test_v2_snapshot_persists_separate_lifetime_drawdown_lock(self):
+    def test_v3_snapshot_persists_separate_lifetime_drawdown_lock(self):
         start = EA.index("bool WriteRiskSnapshotUnlocked()")
         end = EA.index("bool LoadOrMigrateRiskSnapshot()", start)
         writer = EA[start:end]
         for token in (
-            "MGX_RISK_STATE_V2",
+            "MGX_RISK_STATE_V3",
             "GlobalVariableCheck(drawdownLockKey)",
             "IsValidDailyLockValue(savedDrawdownLockValue)",
             "savedDrawdownLock ? \"1\" : \"0\"",
@@ -678,7 +678,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         end = EA.index("bool WriteRiskSnapshotUnlocked()", start)
         reader = EA[start:end]
         self.assertIn('version=="MGX_RISK_STATE_V1"', reader)
-        self.assertIn('version=="MGX_RISK_STATE_V2"', reader)
+        self.assertIn('version=="MGX_RISK_STATE_V3"', reader)
         self.assertIn('version=="MGX_RISK_STATE_V3"', reader)
         self.assertIn("savedDrawdownLock=savedDailyLock", reader)
         self.assertIn("legacyFormat", reader)
