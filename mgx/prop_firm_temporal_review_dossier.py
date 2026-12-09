@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +25,32 @@ TIMELINE_STATUSES = {
 
 class TemporalReviewDossierError(ValueError):
     """Invalid or mismatched temporal review evidence."""
+
+
+def _validate_utc(value: Any, field: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise TemporalReviewDossierError(f"{field}_required")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise TemporalReviewDossierError(f"{field}_invalid") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
+        raise TemporalReviewDossierError(f"{field}_must_be_utc")
+
+
+def _validate_snapshot_binding(snapshot: Any, version: str, digest: str, label: str) -> None:
+    if not isinstance(snapshot, dict):
+        raise TemporalReviewDossierError(f"{label}_missing_or_invalid")
+    actual_version = snapshot.get("version")
+    actual_hash = snapshot.get("content_sha256")
+    if not isinstance(actual_version, str) or actual_version != version:
+        raise TemporalReviewDossierError(f"{label}_version_mismatch")
+    if not isinstance(actual_hash, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", actual_hash):
+        raise TemporalReviewDossierError(f"{label}_hash_invalid")
+    if actual_hash.lower() != digest.lower():
+        raise TemporalReviewDossierError(f"{label}_hash_mismatch")
+    _validate_utc(snapshot.get("retrieved_at_utc"), f"{label}_retrieved_at_utc")
+    _validate_utc(snapshot.get("effective_from_utc"), f"{label}_effective_from_utc")
 
 
 def build_temporal_rule_review_dossier(owner_package: Any, diff_report: Any,
@@ -58,14 +86,30 @@ def build_temporal_rule_review_dossier(owner_package: Any, diff_report: Any,
     scope = temporal_assessment["scope"]
     if not isinstance(scope, dict) or scope != base["scope"]:
         raise TemporalReviewDossierError("temporal_scope_mismatch")
-    candidate = temporal_assessment["candidate_snapshot"]
-    if not isinstance(candidate, dict) or candidate.get("version") != base["comparison"]["candidate_version"] or candidate.get("content_sha256", "").lower() != base["comparison"]["candidate_document_sha256"].lower():
-        raise TemporalReviewDossierError("temporal_candidate_binding_mismatch")
+    _validate_utc(temporal_assessment["assessment_time_utc"], "assessment_time_utc")
+    comparison = base["comparison"]
+    _validate_snapshot_binding(
+        temporal_assessment["candidate_snapshot"],
+        comparison["candidate_version"], comparison["candidate_document_sha256"],
+        "temporal_candidate",
+    )
+    _validate_snapshot_binding(
+        temporal_assessment["current_snapshot"],
+        comparison["current_version"], comparison["current_document_sha256"],
+        "temporal_current",
+    )
+    if type(conflict_scan["snapshot_count"]) is not int or conflict_scan["snapshot_count"] < 1:
+        raise TemporalReviewDossierError("conflict_scan_snapshot_count_invalid")
+    if not isinstance(conflict_scan["conflicts"], list):
+        raise TemporalReviewDossierError("conflict_scan_conflicts_must_be_list")
     if conflict_scan["conflict_status"] == "CONFLICT_DETECTED" and not conflict_scan["conflicts"]:
         raise TemporalReviewDossierError("conflict_scan_empty_conflict_list")
+    if conflict_scan["conflict_status"] == "NO_PAIRWISE_CONFLICT_DETECTED" and conflict_scan["conflicts"]:
+        raise TemporalReviewDossierError("conflict_scan_status_conflicts_with_evidence")
     blocked = temporal_assessment["status"] in {
-        "INVALID_FUTURE_RETRIEVAL", "INVALID_FUTURE_CURRENT_RETRIEVAL",
+        "NOT_YET_EFFECTIVE", "INVALID_FUTURE_RETRIEVAL", "INVALID_FUTURE_CURRENT_RETRIEVAL",
         "RETROACTIVE_EFFECTIVE_DATE_CONFLICT", "SAME_EFFECTIVE_DATE_CONFLICT",
+        "SCHEDULED_SUCCESSOR_NOT_YET_EFFECTIVE",
     } or conflict_scan["conflict_status"] == "CONFLICT_DETECTED"
     result = {
         "schema_version": SCHEMA,
