@@ -19,7 +19,16 @@ enum ENUM_MGX_LOT_MODE
    MGX_LOT_FIXED=1
   };
 
+enum ENUM_MGX_ACCOUNT_PROFILE
+  {
+   MGX_PROFILE_DEMO=0,
+   MGX_PROFILE_PROP_CHALLENGE=1,
+   MGX_PROFILE_PROP_FUNDED=2,
+   MGX_PROFILE_PERSONAL_REAL=3
+  };
+
 input group "01 - Trading permissions"
+input ENUM_MGX_ACCOUNT_PROFILE InpAccountProfile=MGX_PROFILE_DEMO; // Non-DEMO profiles remain blocked in this build
 input bool               InpStartEnabled=false;       // Must be explicitly enabled on chart
 input bool               InpEnableAuditLog=true;       // Local CSV event log in MQL5/Files
 input bool               InpAllowNewEntries=false;     // Independent second gate
@@ -89,6 +98,7 @@ int slowHandle=INVALID_HANDLE;
 int rsiHandle=INVALID_HANDLE;
 int atrHandle=INVALID_HANDLE;
 bool runtimeEnabled=false;
+bool accountProfileAllowsValidation=false;
 bool dailyLock=false;
 bool equityDrawdownLock=false;
 bool stateHealthy=true;
@@ -1622,7 +1632,7 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
                            GlobalVariableGet(drawdownLockKey)<0.5;
    if(!stateHealthy || !dailyStateHealthy || !finalPauseClear ||
       !finalDailyClear || !finalDrawdownClear || equityDrawdownLock ||
-      !runtimeEnabled || !InpStartEnabled ||
+      !accountProfileAllowsValidation || !runtimeEnabled || !InpStartEnabled ||
       !InpAllowNewEntries || !TerminalInfoInteger(TERMINAL_CONNECTED) ||
       !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
       !MQLInfoInteger(MQL_TRADE_ALLOWED) ||
@@ -1766,7 +1776,7 @@ bool PlaceEntry(bool isBuy,double atr)
                 sharedDailyUnlocked &&
                 GlobalVariableCheck(drawdownLockKey) &&
                 GlobalVariableGet(drawdownLockKey)<0.5 &&
-                !equityDrawdownLock && runtimeEnabled &&
+                !equityDrawdownLock && accountProfileAllowsValidation && runtimeEnabled &&
                 InpStartEnabled && InpAllowNewEntries &&
                 AggregateOpenRiskAllowed(0.0) &&
                 CountOwnPositions()<InpMaxPositionsPerSymbol &&
@@ -1960,6 +1970,36 @@ int OnInit()
       return(INIT_FAILED);
      }
 
+   // Classify the MT5 trade mode. A valid DEMO value is zero, so inspect the
+   // terminal API error separately instead of treating zero as an API failure.
+   ResetLastError();
+   long accountTradeMode=AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   int accountTradeModeError=GetLastError();
+   accountProfileAllowsValidation=false;
+   if(accountTradeModeError!=0 ||
+      (accountTradeMode!=ACCOUNT_TRADE_MODE_DEMO &&
+       accountTradeMode!=ACCOUNT_TRADE_MODE_CONTEST &&
+       accountTradeMode!=ACCOUNT_TRADE_MODE_REAL))
+     {
+      Print("MGX: ACCOUNT_TRADE_MODE unavailable or unknown; account profile blocked. Error=",
+            accountTradeModeError," mode=",accountTradeMode);
+     }
+   else if(InpAccountProfile!=MGX_PROFILE_DEMO)
+     {
+      Print("MGX: selected non-DEMO account profile is BLOCKED in this build; no new entries allowed. Profile=",
+            EnumToString(InpAccountProfile)," mode=",accountTradeMode);
+     }
+   else if(accountTradeMode!=ACCOUNT_TRADE_MODE_DEMO)
+     {
+      Print("MGX: DEMO profile requires ACCOUNT_TRADE_MODE_DEMO; observed mode mismatch. New entries blocked. mode=",
+            accountTradeMode);
+     }
+   else
+     {
+      accountProfileAllowsValidation=true;
+      Print("MGX: DEMO profile and MT5 demo trade mode detected; validation-only. Execution remains locked.");
+     }
+
    // Reject NaN/Inf and impossible bounds before creating indicators or state.
    // Invalid inputs must never be allowed to flow into lot sizing or stop math.
    if(!MathIsValidNumber(InpRiskPercent) ||
@@ -2035,7 +2075,8 @@ int OnInit()
       stateHealthy=false;
       AuditEvent("ORDER_JOURNAL_UNRESOLVED_RECOVERED","Unresolved durable order lifecycle record found; entries blocked");
      }
-   runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries;
+   runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries &&
+                  accountProfileAllowsValidation;
    LoadRiskState();
    string unknownOrderKey=UnknownOrderOutcomeKey();
    if(mgxOrderLifecycle.Locked() && !GlobalVariableCheck(unknownOrderKey))
@@ -2090,7 +2131,8 @@ void OnTick()
    ManagePositions();
    UpdatePanel();
 
-   if(!stateHealthy || !dailyStateHealthy || !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
+   if(!stateHealthy || !dailyStateHealthy || !accountProfileAllowsValidation ||
+      !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
       !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5 ||
       dailyLock || equityDrawdownLock)
       return;
@@ -2806,7 +2848,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
    if(sparam==buttonToggle)
      {
       runtimeEnabled=!runtimeEnabled;
-      if(!InpStartEnabled || !InpAllowNewEntries)
+      if(!accountProfileAllowsValidation || !InpStartEnabled || !InpAllowNewEntries)
          runtimeEnabled=false;
       GlobalVariableSet(pauseKey,runtimeEnabled ? 0.0 : 1.0);
       AuditEvent("ENTRY_SWITCH",runtimeEnabled ? "Entries enabled by chart control" : "Entries paused by chart control");
