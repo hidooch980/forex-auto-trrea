@@ -147,7 +147,7 @@ No GitHub source workflow or Python test can substitute for these terminal-side 
 - Explicit broker rejection codes are classified as rejected. Unrecognized/ambiguous results are not treated as rejection and are never automatically retried.
 - DONE_PARTIAL and PLACED are treated as accepted-but-unresolved because residual exposure or a live pending order may remain; they latch the same block.
 - The latch is checked at startup and immediately before later order attempts. It survives EA/chart restarts through terminal Global Variables when the terminal retains its global-variable store.
-- **Not yet implemented:** automatic matching of stored intents to active orders, positions and deal/order history. Until that is added and validated, an operator must inspect the broker terminal's active orders, positions and account history before manually clearing the exact ORDER_OUTCOME_UNKNOWN key. Never clear it merely to resume trading.
+- Startup now performs evidence-assisted matching of the persisted correlation token against active orders, positions and deal/order history. This does not authorize automatic latch clearing; the operator must inspect broker-terminal evidence and reconcile the outcome before any manual recovery. Never clear it merely to resume trading.
 - This is source-level defensive handling only. MetaEditor compile, Strategy Tester and broker demo fault-injection remain outstanding. Execution compile-time lock and default-off switches remain unchanged.
 
 
