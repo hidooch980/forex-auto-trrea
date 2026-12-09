@@ -21,8 +21,30 @@ class AccountGuardError(ValueError):
 
 
 class AccountType(str, Enum):
+    DEMO = "DEMO"
     REAL = "REAL"
     PROP = "PROP"
+
+
+class AccountProfileId(str, Enum):
+    DEMO = "DEMO"
+    PROP_CHALLENGE = "PROP_CHALLENGE"
+    PROP_FUNDED = "PROP_FUNDED"
+    PERSONAL_REAL = "PERSONAL_REAL"
+
+
+class AccountPhase(str, Enum):
+    NONE = "none"
+    CHALLENGE = "challenge"
+    VERIFICATION = "verification"
+    FUNDED = "funded"
+
+
+class AccountTradeMode(str, Enum):
+    DEMO = "DEMO"
+    CONTEST = "CONTEST"
+    REAL = "REAL"
+    UNKNOWN = "UNKNOWN"
 
 
 class DrawdownMode(str, Enum):
@@ -88,6 +110,9 @@ class AccountProfile:
     leverage: float
     margin_call_level_pct: float
     ruleset_id: str | None = None
+    profile_id: AccountProfileId | None = None
+    phase: AccountPhase = AccountPhase.NONE
+    expected_trade_mode: AccountTradeMode | None = None
 
     def validate(self) -> None:
         for name in ("account_id", "broker_or_firm", "base_currency", "timezone_name", "daily_reset_local"):
@@ -95,6 +120,33 @@ class AccountProfile:
                 raise AccountGuardError(f"{name}_required")
         if not isinstance(self.account_type, AccountType):
             raise AccountGuardError("account_type_invalid")
+        if self.profile_id is None:
+            if self.phase is not AccountPhase.NONE or self.expected_trade_mode is not None:
+                raise AccountGuardError("legacy_account_profile_cannot_set_profile_phase_or_trade_mode")
+        else:
+            if not isinstance(self.profile_id, AccountProfileId) or not isinstance(self.phase, AccountPhase):
+                raise AccountGuardError("account_profile_identity_or_phase_invalid")
+            if self.expected_trade_mode not in {
+                AccountTradeMode.DEMO, AccountTradeMode.CONTEST, AccountTradeMode.REAL,
+            }:
+                raise AccountGuardError("account_profile_expected_trade_mode_required")
+            if self.profile_id is AccountProfileId.DEMO:
+                if (self.account_type is not AccountType.DEMO
+                        or self.phase is not AccountPhase.NONE
+                        or self.expected_trade_mode is not AccountTradeMode.DEMO):
+                    raise AccountGuardError("demo_profile_configuration_mismatch")
+            elif self.profile_id is AccountProfileId.PROP_CHALLENGE:
+                if (self.account_type is not AccountType.PROP
+                        or self.phase not in {AccountPhase.CHALLENGE, AccountPhase.VERIFICATION}):
+                    raise AccountGuardError("prop_challenge_profile_configuration_mismatch")
+            elif self.profile_id is AccountProfileId.PROP_FUNDED:
+                if self.account_type is not AccountType.PROP or self.phase is not AccountPhase.FUNDED:
+                    raise AccountGuardError("prop_funded_profile_configuration_mismatch")
+            elif self.profile_id is AccountProfileId.PERSONAL_REAL:
+                if (self.account_type is not AccountType.REAL
+                        or self.phase is not AccountPhase.NONE
+                        or self.expected_trade_mode is not AccountTradeMode.REAL):
+                    raise AccountGuardError("personal_real_profile_configuration_mismatch")
         if len(self.base_currency) != 3 or not self.base_currency.isalpha():
             raise AccountGuardError("base_currency_must_be_three_letter_code")
         try:
@@ -162,6 +214,7 @@ class AccountLimitPolicy:
 
 @dataclass(frozen=True)
 class PropRuleSet(AccountLimitPolicy):
+    phase: AccountPhase = AccountPhase.NONE
     payout_minimum_days: int = 0
     payout_minimum_profit: float = 0.0
     payout_consistency_pct: float | None = None
@@ -169,6 +222,8 @@ class PropRuleSet(AccountLimitPolicy):
 
     def validate(self) -> None:
         super().validate()
+        if not isinstance(self.phase, AccountPhase):
+            raise AccountGuardError("prop_ruleset_phase_invalid")
         _number("payout_minimum_profit", self.payout_minimum_profit, minimum=0)
         if isinstance(self.payout_minimum_days, bool) or not isinstance(self.payout_minimum_days, int) or self.payout_minimum_days < 0:
             raise AccountGuardError("payout_minimum_days_invalid")
@@ -178,6 +233,81 @@ class PropRuleSet(AccountLimitPolicy):
             _number("payout_consistency_pct", self.payout_consistency_pct, minimum=0)
             if self.payout_consistency_pct > 100:
                 raise AccountGuardError("payout_consistency_pct_over_100")
+
+
+@dataclass(frozen=True)
+class AccountProfileAssessment:
+    profile_id: AccountProfileId
+    status: PermissionStatus
+    observed_trade_mode: AccountTradeMode
+    validation_eligible: bool
+    execution_allowed: bool
+    reason: str
+
+
+def assess_account_profile(
+    profile: AccountProfile,
+    *,
+    observed_trade_mode: AccountTradeMode,
+    terminal_evidence_verified: bool = False,
+    rules: AccountLimitPolicy | None = None,
+    owner_policy: AccountLimitPolicy | None = None,
+    demo_gates_passed: bool = False,
+    owner_approved: bool = False,
+) -> AccountProfileAssessment:
+    """Offline profile classifier. It never grants execution permission."""
+    profile.validate()
+    if profile.profile_id is None:
+        raise AccountGuardError("explicit_account_profile_id_required")
+    if not isinstance(observed_trade_mode, AccountTradeMode):
+        raise AccountGuardError("observed_account_trade_mode_invalid")
+    for name, value in (
+        ("terminal_evidence_verified", terminal_evidence_verified),
+        ("demo_gates_passed", demo_gates_passed),
+        ("owner_approved", owner_approved),
+    ):
+        if not isinstance(value, bool):
+            raise AccountGuardError(f"{name}_must_be_boolean")
+    def result(status: PermissionStatus, eligible: bool, reason: str) -> AccountProfileAssessment:
+        return AccountProfileAssessment(
+            profile.profile_id, status, observed_trade_mode, eligible, False, reason,
+        )
+    if observed_trade_mode is AccountTradeMode.UNKNOWN:
+        return result(PermissionStatus.BLOCKED, False, "observed_account_trade_mode_unknown")
+    if observed_trade_mode is not profile.expected_trade_mode:
+        return result(PermissionStatus.BLOCKED, False, "observed_account_trade_mode_mismatch")
+    if profile.profile_id is AccountProfileId.DEMO:
+        if not terminal_evidence_verified:
+            return result(PermissionStatus.INSUFFICIENT_DATA, False, "demo_terminal_evidence_missing")
+        return result(PermissionStatus.VALIDATION_ONLY, True, "demo_profile_validation_only_execution_disabled")
+    if profile.profile_id in {AccountProfileId.PROP_CHALLENGE, AccountProfileId.PROP_FUNDED}:
+        if not isinstance(rules, PropRuleSet):
+            return result(PermissionStatus.RULE_UNVERIFIED, False, "prop_ruleset_missing_or_unverified")
+        try:
+            rules.validate()
+        except AccountGuardError:
+            return result(PermissionStatus.RULE_UNVERIFIED, False, "prop_ruleset_validation_failed")
+        if (rules.ruleset_id != profile.ruleset_id
+                or rules.firm.casefold() != profile.broker_or_firm.casefold()
+                or rules.phase is not profile.phase):
+            return result(PermissionStatus.RULE_UNVERIFIED, False, "prop_ruleset_identity_or_phase_mismatch")
+        return result(PermissionStatus.BLOCKED, False,
+                      "non_demo_profile_blocked_until_demo_gates_and_separate_owner_decision")
+    if profile.profile_id is AccountProfileId.PERSONAL_REAL:
+        if not isinstance(owner_policy, AccountLimitPolicy) or isinstance(owner_policy, PropRuleSet):
+            return result(PermissionStatus.BLOCKED, False, "owner_account_limit_policy_missing")
+        try:
+            owner_policy.validate()
+        except AccountGuardError:
+            return result(PermissionStatus.BLOCKED, False, "owner_account_limit_policy_invalid")
+        if (owner_policy.ruleset_id != profile.ruleset_id
+                or owner_policy.firm.casefold() != profile.broker_or_firm.casefold()):
+            return result(PermissionStatus.BLOCKED, False, "owner_account_limit_policy_identity_mismatch")
+        return result(PermissionStatus.BLOCKED, False,
+                      "personal_real_blocked_until_demo_gates_and_separate_owner_decision")
+    return result(PermissionStatus.BLOCKED, False, "account_profile_not_supported")
+
+
 
 @dataclass(frozen=True)
 class AccountSnapshot:
@@ -395,6 +525,11 @@ def evaluate_account(
     snapshot.validate()
     if snapshot.account_id != profile.account_id:
         raise AccountGuardError("account_snapshot_identity_mismatch")
+    if profile.account_type is AccountType.DEMO:
+        return _blocked_twin(profile, snapshot, "demo_profile_is_validation_only_and_never_execution_authorized")
+    if profile.profile_id in {AccountProfileId.PROP_CHALLENGE, AccountProfileId.PROP_FUNDED}:
+        if not isinstance(rules, PropRuleSet) or rules.phase is not profile.phase:
+            return _blocked_twin(profile, snapshot, "prop_rules_unverified_or_phase_mismatch")
     if profile.account_type is AccountType.PROP and not isinstance(rules, PropRuleSet):
         return _blocked_twin(profile, snapshot, "prop_rules_unverified")
     if profile.account_type is AccountType.REAL and rules is None:
@@ -658,6 +793,8 @@ class TradePermissionGateway:
             return finish(PermissionStatus.BLOCKED, 0.0, "account_identity_mismatch")
         if key in self._emergency_locks or profile.account_id.casefold() in self._emergency_locks:
             return finish(PermissionStatus.EMERGENCY_LOCK, 0.0, "account_emergency_lock_active")
+        if profile.profile_id is not None:
+            return finish(PermissionStatus.BLOCKED, 0.0, "account_profile_execution_disabled_in_this_stage")
         if profile.account_type is AccountType.PROP and not isinstance(rules, PropRuleSet):
             return finish(PermissionStatus.RULE_UNVERIFIED, 0.0, "official_prop_rules_not_verified")
         if profile.account_type is AccountType.REAL and not isinstance(rules, AccountLimitPolicy):
