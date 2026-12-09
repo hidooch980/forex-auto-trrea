@@ -19,7 +19,7 @@
 - The user-provided historical baseline `4935da4` is not the current main head. The actual main head was refreshed to `2d110531b7e86c02d0b372c0857632b3c213801c`; no open PRs existed at task start. The implementation is isolated in PR #200, Draft only.
 - One EA core is retained. The single EA has a DEMO-default profile selector and reads `ACCOUNT_TRADE_MODE`; unknown modes, DEMO-on-non-DEMO mismatch, and all non-DEMO profiles block new entries.
 - The Python account-survival model adds explicit DEMO, PROP_CHALLENGE, PROP_FUNDED and PERSONAL_REAL profile metadata. Legacy REAL/PROP behavior remains the default when no new profile ID is set.
-- DEMO is validation-only and never execution-authorized; its offline assessment requires a typed account/mode-matched `TerminalAccountEvidence` reference. PROP_CHALLENGE and PROP_FUNDED require distinct phase-bound `PropRuleSet` records and remain blocked. PERSONAL_REAL requires an account-pinned owner `AccountLimitPolicy` and remains blocked.
+- DEMO assessment returns `status=VALIDATION_ONLY`, `validation_eligible=true` only when typed terminal evidence matches the exact account ID and observed DEMO trade mode. `validation_eligible` means eligible to proceed through validation gates only; it is not permission to run the EA or submit an order. `execution_allowed=false` is unconditional for this profile in this stage. PROP_CHALLENGE and PROP_FUNDED require distinct phase-bound `PropRuleSet` records and remain blocked. PERSONAL_REAL requires an account-pinned owner `AccountLimitPolicy` and remains blocked.
 - FTMO example percentages/targets/day counts are not used as generic prop defaults. No company/product rule was inferred.
 - Existing retail-hedging-only restriction and EA risk defaults are unchanged. No broker adapter, order, feed, paid API, VPS, account-data egress or strategy change was added.
 - The three execution locks remain false. Python and source-contract CI do not prove MetaEditor compilation or terminal behavior.
@@ -29,7 +29,7 @@
 | Gate | Current status | Evidence required |
 |---|---|---|
 | G0 — Source freeze/review | PASS for the reviewed source checkpoint | Exact reviewed commit and safety-lock inspection |
-| G1 — Automated source tests | PASS on recorded source CI checkpoints; current PR checks pending | Green PR CI on exact head SHA |
+| G1 — Automated source tests | PASS on exact PR #200 head `e50fdfa39bbc63681759611d4775d7944a6222f5`: Python `48308165037`, MT5 source validation `48308165016`, registry `48308165133`, broker intelligence `48308165134` — all successful | Exact-head GitHub CI only; no terminal/compiler proof |
 | G2 — MetaEditor compile | NOT RUN | Windows MetaEditor build/version, exit code 0, compiler logs and EX5 hashes |
 | G3 — Strategy Tester | NOT RUN | Reproducible reports, realistic costs and frozen holdout |
 | G4 — Supervised broker demo | NOT RUN | Multi-day demo logs, broker order/deal reconciliation and fault scenarios |
@@ -37,7 +37,16 @@
 | G6 — Independent audit/release | NOT RUN | Independent reviewer and source-to-EX5 provenance |
 | G7 — Live enablement | DISABLED / NOT AUTHORIZED | Separate explicit approval after G0–G6 |
 
-**Demo readiness remains 2.5/7 = 35.7%.** Profile model/source changes and Python tests do not increase the score. No MetaEditor compile, Strategy Tester, or broker demo execution is evidenced.
+**Demo readiness remains 2.5/7 = 35.7% (2.5/7).** Profile model/source changes, exact-head CI and Python tests do not increase the score. No MetaEditor compile, Strategy Tester, or broker demo execution is evidenced.
+
+### Exact PR #200 CI evidence
+
+- Python checks run `48308165037`: 1,116 unittest cases passed; 69 pytest cases passed; no unexpected failures reported in the successful workflow.
+- MT5 source-validation run `48308165016`: 193 tests completed, `OK (expected failures=1)` — 192 ordinary passes and one expected failure; zero unexpected failures.
+- Registry run `48308165133`: successful; the run log includes the 1,116-case suite.
+- Broker-intelligence run `48308165134`: successful; the run log includes the 1,116-case suite.
+- These are GitHub-hosted tests on exact PR head `e50fdfa39bbc63681759611d4775d7944a6222f5`. They do not prove MQL5 compilation or terminal behavior.
+- EA profile behavioral validation is **not available in this CI**: the MQL5 source tests assert source contracts/text. The Python account-profile model does have behavioral tests for valid DEMO evidence, missing/mismatched evidence, `VALIDATION_ONLY` + `validation_eligible=true` + `execution_allowed=false`, and blocking on mode mismatch. Actual EA account detection remains pending G2/G4.
 
 ## Execution and cost locks
 
