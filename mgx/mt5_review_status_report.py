@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 from mgx.mt5_review_decision_ledger import (
     DECISIONS, _canonical, _read, _sha256, _validate_dossier,
-    verify_review_decision_ledger,
+    verify_review_decision_events,
 )
 
 REPORT_SCHEMA = "mgx.mt5-export-review-status-report.v1"
@@ -21,8 +20,9 @@ class ReviewStatusReportError(ValueError):
 
 def build_review_status_report(dossier: Any, ledger_path: str | Path) -> dict[str, Any]:
     dossier_hash, _ = _validate_dossier(dossier)
-    verification = verify_review_decision_ledger(ledger_path, dossier)
+    # Verify and render the same in-memory snapshot to avoid a verify/read TOCTOU gap.
     events = _read(Path(ledger_path))
+    verification = verify_review_decision_events(events, dossier)
     decisions = {event["item_id"]: event for event in events}
     rows = []
     counts = {decision: 0 for decision in sorted(DECISIONS)}
@@ -58,6 +58,9 @@ def build_review_status_report(dossier: Any, ledger_path: str | Path) -> dict[st
     report = {
         "schema": REPORT_SCHEMA,
         "dossier_sha256": dossier_hash,
+        "source_diff_sha256": dossier.get("source_diff_sha256"),
+        "scope": dossier.get("scope"),
+        "evidence": dossier.get("evidence"),
         "dossier_status": dossier.get("dossier_status"),
         "review_status": "ALL_ITEMS_HAVE_RECORDED_DECISIONS" if pending == 0 else "REVIEW_INCOMPLETE",
         "summary": {
