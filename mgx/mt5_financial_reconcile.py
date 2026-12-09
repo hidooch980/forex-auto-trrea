@@ -19,7 +19,7 @@ LEDGER_FIELDS = (
     "comment", "previous_hash", "record_hash",
 )
 BROKER_FIELDS = (
-    "account", "server", "currency", "deal", "order", "position", "symbol", "magic", "deal_type", "entry
+    "account", "server", "currency", "deal", "order", "position", "symbol", "magic", "deal_type", "entry",
     "reason", "volume", "price", "profit", "commission", "swap", "fee",
     "time_msc", "deal_time", "comment",
 )
@@ -72,7 +72,8 @@ def _read_ledger(path: str | Path, account: str, server: str,
     return records, previous
 
 
-def _read_broker_export(path: str | Path, account: str, server: str,\n                        currency: str) -> dict[str, dict[str, str]]:
+def _read_broker_export(path: str | Path, account: str, server: str,
+                        currency: str) -> dict[str, dict[str, str]]:
     try:
         stream = Path(path).open("r", encoding="utf-8-sig", newline="")
     except OSError as exc:
