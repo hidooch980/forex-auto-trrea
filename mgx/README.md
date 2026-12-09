@@ -185,3 +185,9 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - `mt5_review_decision_ledger.py` appends one decision per item from a hash-verified export-difference review dossier to a local JSONL SHA-256 chain. Each event binds the dossier hash, item ID, decision, reviewer label, UTC timestamp, rationale and evidence references.
 - `verify` checks sequence, dossier scope, item membership, event hashes and duplicate decisions. Reviewer labels remain self-asserted and are not authenticated; the chain is tamper-evident, not immutable.
 - Decisions do not alter the financial ledger, activate rules or authorize execution. Single local writer; synthetic tests only. See `docs/MGX_MT5_REVIEW_DECISION_LEDGER.md`.
+
+
+## MT5 export review status report
+
+- `mt5_review_status_report.py` builds a read-only itemized status report from a hash-validated export-difference dossier and its decision JSONL ledger. It distinguishes pending items from recorded decisions and reports decision counts and ledger verification metadata.
+- A fully decided review is not proof of source authenticity or export completeness. Invalid or tampered decision ledgers are rejected. No financial history mutation, rule activation or execution is permitted. See `docs/MGX_MT5_REVIEW_STATUS_REPORT.md`.
