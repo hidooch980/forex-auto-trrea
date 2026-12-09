@@ -1,0 +1,46 @@
+name: mgx-structural-inventory
+on:
+  pull_request:
+    paths:
+      - "scripts/mgx_inventory.py"
+      - "tests/test_mgx_inventory.py"
+      - ".github/workflows/mgx-inventory.yml"
+      - "apps/**"
+      - "mgx/**"
+      - "modules/**"
+      - "mt5/**"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/mgx_inventory.py"
+      - "tests/test_mgx_inventory.py"
+      - ".github/workflows/mgx-inventory.yml"
+      - "apps/**"
+      - "mgx/**"
+      - "modules/**"
+      - "mt5/**"
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test inventory scanner
+        run: python -m unittest tests/test_mgx_inventory.py -v
+      - name: Generate structural inventory
+        run: |
+          python scripts/mgx_inventory.py --source-commit "$GITHUB_SHA" --json-out build/mgx-inventory.json --markdown-out build/MGX_INVENTORY.md
+      - name: Upload inventory artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mgx-structural-inventory
+          path: |
+            build/mgx-inventory.json
+            build/MGX_INVENTORY.md
+          if-no-files-found: error
