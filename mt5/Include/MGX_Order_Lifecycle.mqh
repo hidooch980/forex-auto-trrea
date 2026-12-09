@@ -99,13 +99,16 @@ private:
                 to=="LOCKED_CORRUPT");
       if(from=="CANCEL_PENDING")
          return(to=="CANCELLED_ZERO" || to=="CANCELLED_PARTIAL" ||
-                to=="FILLED" || to=="SUBMISSION_UNKNOWN" ||
-                to=="RECONCILIATION_MATCHED" || to=="CONFLICT" || to=="LOCKED_CORRUPT");
+                to=="PARTIALLY_FILLED" || to=="FILLED" ||
+                to=="SUBMISSION_UNKNOWN" || to=="RECONCILIATION_MATCHED" ||
+                to=="CONFLICT" || to=="LOCKED_CORRUPT");
       if(from=="SUBMISSION_UNKNOWN")
          return(to=="RECONCILIATION_MATCHED" || to=="REJECTED_FINAL" ||
                 to=="CONFLICT" || to=="LOCKED_CORRUPT");
-      if(from=="RECONCILIATION_MATCHED" || from=="FILLED" ||
-         from=="CANCELLED_PARTIAL")
+      if(from=="CANCELLED_PARTIAL")
+         return(to=="CANCELLED_PARTIAL" || to=="FILLED" ||
+                to=="CLOSED" || to=="CONFLICT" || to=="LOCKED_CORRUPT");
+      if(from=="RECONCILIATION_MATCHED" || from=="FILLED")
          return(to=="CLOSED" || to=="CONFLICT" || to=="LOCKED_CORRUPT");
       if(from=="CONFLICT")
          return(to=="LOCKED_CORRUPT");
@@ -375,7 +378,9 @@ public:
       if(MathAbs(cumulative-previous)<=tolerance)
          return(true); // Duplicate transaction replay does not append or double count.
       bool complete=(cumulative>=requested-tolerance);
-      string event=complete ? "FILLED" : "PARTIALLY_FILLED";
+      string event=complete ? "FILLED" :
+                   (m_items[index].state=="CANCELLED_PARTIAL" ?
+                    "CANCELLED_PARTIAL" : "PARTIALLY_FILLED");
       if(!IsAllowed(m_items[index].state,event))
          return(false);
       double persisted=complete ? requested : cumulative;
