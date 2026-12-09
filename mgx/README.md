@@ -142,3 +142,7 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - `tests/test_phase2_services.py`: regression tests for lifecycle safety, gross exposure, scenario arithmetic, execution-cost math, model validation and research provenance.
 - Charter: `docs/MGX_PHASE2_OFFLINE_FINANCIAL_INTELLIGENCE_SERVICES.md`.
 - All services are deterministic and offline. No external market feed, broker, account, hosted database, payment, custody, settlement, order route or live model is enabled. Production persistence, authenticated identities, source adapters and end-to-end UI/API/EA integration remain separate gates.
+
+
+- `prop_firm_owner_review_audit.py`: independent structural audit of a generated local owner-review JSON package; checks checksum, field allowlist, decision/status consistency, evidence summary and false-only authorization flags. It does not re-verify source documents or authenticate the owner. CLI: `python -m mgx.prop_firm_owner_review_audit --package ./local-evidence/owner-review-package.json`.
+- Tests: `test_prop_firm_owner_review_audit.py`; synthetic package tampering and invariant tests only. See `docs/MGX_PROP_FIRM_OWNER_REVIEW_PACKAGE_AUDIT.md`.
