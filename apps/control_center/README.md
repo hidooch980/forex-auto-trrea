@@ -85,3 +85,8 @@ Provider batch pagination uses the canonical Phase 3 journal sequence, including
 ## Authentication database lifecycle
 
 The authentication database is opened in read/write-existing mode during normal startup. A missing, empty, corrupt, or incomplete database is a startup error; it is never silently recreated. For a controlled first-time installation only, set `AUTH_BOOTSTRAP_EMPTY_DB=true` for one startup and provide `ADMIN_USERNAME` and `ADMIN_PASSWORD` (minimum 14 characters). Remove the bootstrap flag after the database is created. Keep `AUTH_DB_PATH` on durable local storage and back it up securely. CI uses an isolated temporary database and the explicit bootstrap flag.
+
+
+## MGX Live Market Room
+
+The authenticated dashboard includes a read-only **تالار تحلیل لحظه‌ای** page. It uses the existing local `/api/mgx/live-report` endpoint; no second data collector or provider is introduced. It displays only journal-backed quote observations and freshness. Technical structure, news and account risk remain unavailable until their own evidence paths are integrated. The page never authorizes or submits orders. See `docs/MGX_LIVE_MARKET_ROOM.md`.

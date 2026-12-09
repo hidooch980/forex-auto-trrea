@@ -139,6 +139,18 @@ def test_dashboard_has_login_and_user_management():
     assert "حالت امن" in html
 
 
+def test_live_market_room_dashboard_is_read_only_and_uses_existing_quote_report():
+    html = app_module.dashboard()
+    assert 'data-page="live-room"' in html
+    assert 'id="page-live-room"' in html
+    assert 'id="live-room-quotes"' in html
+    assert 'id="live-room-signal"' in html
+    assert 'onclick="loadLiveRoom()"' in html
+    assert '"/api/mgx/live-report?max_age_seconds=30"' in html
+    assert "execution_allowed" in html
+    assert "createElement(\"td\")" in html
+    assert "innerHTML" not in html[html.find("async function loadLiveRoom"):html.find("async function loadMgx")]
+
 def test_news_feed_does_not_fabricate_live_news():
     request, _ = make_user("viewer")
     result = app_module.news_feed(request)

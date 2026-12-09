@@ -1273,6 +1273,7 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
   <button class="active" data-page="overview" onclick="goPage('overview',this)"><span class="ico">▦</span>نمای کلی</button>
   <button data-page="signals" onclick="goPage('signals',this)"><span class="ico">⌁</span>سیگنال‌ها</button>
   <button data-page="news" onclick="goPage(&quot;news&quot;,this)"><span class="ico">▤</span>خبرها</button>
+  <button data-page="live-room" onclick="goPage('live-room',this)"><span class="ico">◉</span>تالار تحلیل لحظه‌ای</button>
   <button data-page="performance" onclick="goPage(&quot;performance&quot;,this)"><span class="ico">▥</span>عملکرد و نبض بازار</button>
   <button data-page="mgx" onclick="goPage('mgx',this)"><span class="ico">◈</span>دفتر هوشمندی MGX</button>
   <button data-page="analysis" onclick="goPage('analysis',this)"><span class="ico">◫</span>تحلیل بازار</button>
@@ -1344,6 +1345,33 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
   </article>
  </section>
 
+ <section id="page-live-room" class="page">
+  <div class="card">
+   <div class="section-head"><h3>تالار بورس فارکس · نمای لحظه‌ای</h3><span class="pill" id="live-room-status">در انتظار داده محلی</span></div>
+   <p class="eyebrow">نمای فقط‌خواندنی از آخرین قیمت‌های معتبر ثبت‌شده در ژورنال محلی MT5. تازگی قیمت به معنی کامل‌بودن تیک‌ها یا تأیید جهت بازار نیست.</p>
+   <div class="grid" style="margin-top:0">
+    <article class="card"><div class="metric-top"><span>نمادهای تازه</span><span class="metric-icon">◉</span></div><div class="metric-value" id="live-room-fresh">—</div><div class="metric-foot">در محدوده تازگی انتخاب‌شده</div></article>
+    <article class="card"><div class="metric-top"><span>نمادهای کهنه</span><span class="metric-icon">⌛</span></div><div class="metric-value" id="live-room-stale">—</div><div class="metric-foot">قیمت قابل اتکا برای لحظه فعلی نیست</div></article>
+    <article class="card"><div class="metric-top"><span>رویدادهای ردشده</span><span class="metric-icon">!</span></div><div class="metric-value" id="live-room-rejected">—</div><div class="metric-foot">داده نامعتبر یا ردشده</div></article>
+    <article class="card"><div class="metric-top"><span>آخرین دریافت</span><span class="metric-icon">◷</span></div><div class="metric-value" id="live-room-updated" style="font-size:15px">—</div><div class="metric-foot">زمان UTC</div></article>
+   </div>
+   <div class="actions" style="margin-top:14px"><button class="ghost" onclick="loadLiveRoom()">بازخوانی قیمت‌ها</button><span class="eyebrow">حداکثر عمر قیمت: ۳۰ ثانیه · منبع: ژورنال محلی MT5</span></div>
+   <div class="table-wrap"><table class="data-table"><thead><tr><th>نماد</th><th>سرور</th><th>Bid</th><th>Ask</th><th>Spread</th><th>سن داده (ثانیه)</th><th>وضعیت</th><th>منبع</th></tr></thead><tbody id="live-room-quotes"><tr><td colspan="8">در انتظار دریافت داده معتبر…</td></tr></tbody></table></div>
+  </div>
+  <div class="content-grid" style="margin-top:14px">
+   <article class="card"><div class="section-head"><h3>وضعیت تحلیل بازار</h3><span class="pill">بدون حدس و داده ساختگی</span></div>
+    <div class="signal"><div><b>روند و ساختار</b><small>نیازمند تاریخچه OHLC معتبر</small></div><span class="pill" id="live-room-trend">ارزیابی نشده</span></div>
+    <div class="signal"><div><b>حمایت، مقاومت و خطوط</b><small>نیازمند کندل‌های تأییدشده</small></div><span class="pill" id="live-room-geometry">ارزیابی نشده</span></div>
+    <div class="signal"><div><b>اخبار و تقویم اقتصادی</b><small>نیازمند منبع خبری معتبر</small></div><span class="pill" id="live-room-news">در دسترس نیست</span></div>
+    <div class="signal"><div><b>ریسک حساب</b><small>نیازمند زمینه حساب و موقعیت معتبر</small></div><span class="pill" id="live-room-risk">ارزیابی نشده</span></div>
+   </article>
+   <article class="card"><div class="section-head"><h3>جمع‌بندی ایمنی</h3><span class="pill">Research only</span></div>
+    <div class="metric-value" id="live-room-signal">NO TRADE</div>
+    <p class="eyebrow" id="live-room-reason">تا زمان وجود شواهد کافی، هیچ جهت معاملاتی تأیید نمی‌شود.</p>
+    <div class="notice">اجرای سفارش: غیرفعال · مجوز اجرا: خیر · این تالار فقط داده و شواهد را نمایش می‌دهد.</div>
+   </article>
+  </div>
+ </section>
  <section id="page-mgx" class="page">
   <div class="card">
    <div class="section-head"><h3>دفتر هوشمندی و ممیزی MGX</h3><span class="pill" id="mgx-chain-status">در حال بررسی زنجیره</span></div>
@@ -1415,15 +1443,15 @@ const originalTextNodes=new WeakMap();
 function applyLanguage(locale){activeLocale=["fa","en","ar","tr"].includes(locale)?locale:"fa";const rtl=["fa","ar"].includes(activeLocale);document.documentElement.lang=activeLocale;document.documentElement.dir=rtl?"rtl":"ltr";["language-select","login-language"].forEach(id=>{const select=document.getElementById(id);if(select)select.value=activeLocale;});const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){if(!node.parentElement||["SCRIPT","STYLE"].includes(node.parentElement.tagName))continue;if(!originalTextNodes.has(node))originalTextNodes.set(node,node.nodeValue);const original=originalTextNodes.get(node);const trimmed=original.trim();if(!trimmed)continue;const translated=t(trimmed);node.nodeValue=original.replace(trimmed,translated);}
  document.querySelectorAll("[placeholder],[title],[aria-label]").forEach(el=>{for(const attr of ["placeholder","title","aria-label"]){if(!el.hasAttribute(attr))continue;const key="i18n"+attr[0].toUpperCase()+attr.slice(1);if(!el.dataset[key])el.dataset[key]=el.getAttribute(attr);el.setAttribute(attr,t(el.dataset[key]));}});
  const title=document.getElementById("page-title");if(title&&currentPage)title.textContent=t(pageTitles[currentPage]);const crumb=document.getElementById("crumb");if(crumb&&currentPage)crumb.textContent=t(pageTitles[currentPage]);try{localStorage.setItem("forexai-locale",activeLocale);}catch(e){} }
-function setLanguage(locale){applyLanguage(locale);if(currentUser){document.getElementById("role-label").textContent=t("نقش: ")+t(currentUser.role);refreshStatus();if(currentPage==="news")loadNews();if(currentPage==="performance")loadPerformance();if(currentPage==="mgx")loadMgx();if(currentPage==="users")loadUsers();}}
+function setLanguage(locale){applyLanguage(locale);if(currentUser){document.getElementById("role-label").textContent=t("نقش: ")+t(currentUser.role);refreshStatus();if(currentPage==="news")loadNews();if(currentPage==="performance")loadPerformance();if(currentPage==="live-room")loadLiveRoom();if(currentPage==="mgx")loadMgx();if(currentPage==="users")loadUsers();}}
 let currentPage="overview";
-const pageTitles={performance:"عملکرد و نبض بازار",mgx:"دفتر هوشمندی MGX",news:"اخبار بازار",overview:"داشبورد معاملاتی",signals:"سیگنال‌های معاملاتی",analysis:"تحلیل بازار",simulator:"شبیه‌ساز تصمیم",modules:"ماژول‌های هوش مصنوعی",ftmo:"حساب‌های FTMO",users:"مدیریت کاربران"};
+const pageTitles={performance:"عملکرد و نبض بازار",mgx:"دفتر هوشمندی MGX",news:"اخبار بازار", "live-room":"تالار تحلیل لحظه‌ای",overview:"داشبورد معاملاتی",signals:"سیگنال‌های معاملاتی",analysis:"تحلیل بازار",simulator:"شبیه‌ساز تصمیم",modules:"ماژول‌های هوش مصنوعی",ftmo:"حساب‌های FTMO",users:"مدیریت کاربران"};
 let csrfToken='',currentUser=null;
 async function api(path,options={}){const headers=Object.assign({"X-UI-Language":activeLocale},options.headers||{});if(options.method&&options.method!=='GET')headers['X-CSRF-Token']=csrfToken;return fetch(path,Object.assign({credentials:'same-origin'},options,{headers}));}
 async function login(){const msg=document.getElementById('login-message');try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-UI-Language':activeLocale},body:JSON.stringify({username:document.getElementById('login-user').value,password:document.getElementById('login-pass').value})});const d=await r.json();if(!r.ok)throw Error(t('ورود ناموفق بود')+(d.detail?' · '+d.detail:''));csrfToken=d.csrf_token;document.getElementById('login-pass').value='';showApp(d.user);}catch(e){msg.textContent=e.message;}}
 function showApp(user){currentUser=user;document.getElementById('login-screen').hidden=true;document.getElementById('app-shell').hidden=false;document.getElementById('account-label').textContent=user.username;document.getElementById('role-label').textContent=t('نقش: ')+t(user.role);document.getElementById('avatar').textContent=(user.username||'U').slice(0,1).toUpperCase();document.getElementById('users-nav').hidden=user.role!=='admin';refreshStatus();loadFtmoProducts();loadFtmoAccounts();if(user.role==='admin')loadUsers();}
 async function restoreSession(){try{const r=await fetch('/api/auth/me',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();csrfToken=d.csrf_token;showApp(d.user);}catch(e){}}
-function goPage(name,button){currentPage=name;if(name==='users'&&(!currentUser||currentUser.role!=='admin'))return;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(button)button.classList.add('active');if(name==='news')loadNews();if(name==='performance')loadPerformance();if(name==='mgx')loadMgx();if(name==='ftmo'){loadFtmoProducts();loadFtmoAccounts();}document.getElementById('page-title').textContent=t(pageTitles[name]);document.getElementById('crumb').textContent=t(pageTitles[name]);}
+function goPage(name,button){currentPage=name;if(name==='users'&&(!currentUser||currentUser.role!=='admin'))return;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(button)button.classList.add('active');if(name==='news')loadNews();if(name==='performance')loadPerformance();if(name==='live-room')loadLiveRoom();if(name==='mgx')loadMgx();if(name==='ftmo'){loadFtmoProducts();loadFtmoAccounts();}document.getElementById('page-title').textContent=t(pageTitles[name]);document.getElementById('crumb').textContent=t(pageTitles[name]);}
 function toggleTheme(){document.documentElement.classList.toggle('light');}
 async function logout(){try{await api('/api/auth/logout',{method:'POST'});}finally{csrfToken='';location.reload();}}
 let brokerSearchTimer=null;
@@ -1472,6 +1500,54 @@ async function setUserActive(id,active){try{const r=await api('/api/users/'+id+'
 async function refreshStatus(){const el=document.getElementById('status');try{const r=await fetch('/api/status',{headers:{'X-UI-Language':activeLocale}});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();el.textContent=t('توقف اضطراری: ')+(d.emergency_stop?t('فعال'):t('غیرفعال'))+' · '+t('فیلتر خبر: ')+(d.news_filter_enabled?t('روشن'):t('خاموش'))+' · MT5: '+t('متصل نیست')+' · '+t('اجرای واقعی: غیرفعال');}catch(e){el.textContent=t('وضعیت سرویس دریافت نشد: ')+e.message;}}
 async function activateStop(){const b=document.getElementById('stop'),toastEl=document.getElementById('toast');b.disabled=true;try{const r=await api('/api/emergency-stop',{method:'POST'});if(!r.ok)throw Error('HTTP '+r.status);toastEl.textContent=t('قفل توقف اضطراری فعال شد.');await refreshStatus();}catch(e){toastEl.textContent=t('خطا: ')+e.message;}finally{b.disabled=false;}}
 async function preview(){const s=document.getElementById('symbol').value,el=document.getElementById('preview');try{const r=await fetch('/api/decision-preview?symbol='+encodeURIComponent(s),{headers:{'X-UI-Language':activeLocale}});const d=await r.json();if(!r.ok)throw Error(d.detail||'خطا');el.textContent=s+' · '+t('رژیم: ')+d.regime+' · '+t('استراتژی: ')+d.strategy+' · '+t('مجوز اجرا: خیر')+' · '+d.guard_reason+' · '+t('پیش‌نمایش غیرزنده');}catch(e){el.textContent=t('پیش‌نمایش در دسترس نیست: ')+e.message;}}
+async function loadLiveRoom(){
+ const status=document.getElementById("live-room-status");
+ const body=document.getElementById("live-room-quotes");
+ const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value??"—";};
+ const number=(value)=>value===null||value===undefined?"—":Number(value).toLocaleString(activeLocale,{maximumFractionDigits:8});
+ status.textContent="در حال دریافت ژورنال محلی…";
+ try{
+  const response=await api("/api/mgx/live-report?max_age_seconds=30");
+  const report=await response.json();
+  if(!response.ok)throw Error(report.detail||"گزارش قیمت در دسترس نیست");
+  const summary=report.summary||{};
+  set("live-room-fresh",summary.fresh_symbols??0);
+  set("live-room-stale",summary.stale_symbols??0);
+  set("live-room-rejected",summary.rejected_or_invalid_events??0);
+  set("live-room-updated",report.generated_at_utc||"—");
+  status.textContent=report.status==="LIVE_QUOTES_AVAILABLE"?"قیمت تازه موجود است":"قیمت تازه موجود نیست";
+  body.replaceChildren();
+  const quotes=Array.isArray(report.quotes)?report.quotes:[];
+  if(!quotes.length){
+   const row=document.createElement("tr"),cell=document.createElement("td");
+   cell.colSpan=8;cell.textContent="هیچ قیمت معتبری در ژورنال محلی ثبت نشده است.";
+   row.appendChild(cell);body.appendChild(row);
+  }else{
+   quotes.forEach(quote=>{
+    const row=document.createElement("tr");
+    const values=[quote.symbol,quote.broker_server,number(quote.bid),number(quote.ask),number(quote.spread),number(quote.age_seconds),quote.freshness==="FRESH"?"تازه":"کهنه",quote.source];
+    values.forEach(value=>{const cell=document.createElement("td");cell.textContent=String(value??"—");row.appendChild(cell);});
+    body.appendChild(row);
+   });
+  }
+  const analysis=report.analysis||{};
+  set("live-room-trend",analysis.trend||"NOT_ASSESSED");
+  set("live-room-geometry",analysis.chart_lines||"NOT_ASSESSED");
+  set("live-room-news",analysis.news||"UNAVAILABLE");
+  set("live-room-risk",analysis.risk||"NOT_ASSESSED");
+  set("live-room-signal",analysis.trade_signal||"NO_TRADE");
+  set("live-room-reason",analysis.reason||"No validated analysis evidence.");
+  if(report.execution_allowed!==false)throw Error("گزارش با قفل اجرای سفارش سازگار نیست");
+ }catch(error){
+  status.textContent="گزارش محلی در دسترس نیست";
+  body.replaceChildren();
+  const row=document.createElement("tr"),cell=document.createElement("td");
+  cell.colSpan=8;cell.textContent="خطا: "+error.message;
+  row.appendChild(cell);body.appendChild(row);
+  set("live-room-signal","NO TRADE");
+  set("live-room-reason","داده یا گزارش معتبر در دسترس نیست؛ هیچ اقدامی مجاز نیست.");
+ }
+}
 async function loadMgx(){
  const list=document.getElementById("mgx-event-list");
  const chain=document.getElementById("mgx-chain-status");
