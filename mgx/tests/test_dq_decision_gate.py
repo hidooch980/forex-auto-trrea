@@ -129,6 +129,15 @@ class MIEDSDQDecisionGateTests(unittest.TestCase):
         self.assertEqual(result.decision, FinalDecision.INSUFFICIENT_DATA)
         self.assertTrue(result.reasons[0].startswith("DQ03:"))
 
+    def test_calendar_imported_after_evaluation_cutoff_is_rejected(self):
+        manifest, snapshot, currencies, instruments = fixtures()
+        result = run_gate(
+            manifest, snapshot, currencies, instruments,
+            as_of_utc="2026-12-09T10:02:00Z",
+        )
+        self.assertEqual(result.decision, FinalDecision.INSUFFICIENT_DATA)
+        self.assertTrue(any("calendar_import_after_evaluation_time" in item for item in result.reasons))
+
     def test_risk_veto_still_wins_after_dq_pass(self):
         manifest, snapshot, currencies, instruments = fixtures()
         result = run_gate(manifest, snapshot, currencies, instruments, risk_gate="VETO")
