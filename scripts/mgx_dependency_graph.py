@@ -89,7 +89,10 @@ def classify_import(import_name: str, declared: set[str]) -> str:
     if normalized in declared:
         return "THIRD_PARTY_DECLARED_IN_REQUIREMENTS"
     return "EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING"
-\n\ndef scan(root: Path) -> dict[str, Any]:
+
+
+
+def scan(root: Path) -> dict[str, Any]:
     root = root.resolve()
     files = list(source_files(root))
     py_modules = {module_name(p, root) for p in files if p.suffix.lower() == ".py"}
