@@ -218,6 +218,12 @@ class FourAccountProfileTests(unittest.TestCase):
             self.make_profile(AccountProfileId.PERSONAL_REAL, AccountType.REAL,
                 AccountPhase.NONE, AccountTradeMode.REAL),
         )
+        profiles = profiles + (
+            AccountProfile(
+                "acct-1", AccountType.DEMO, "Example Firm", "USD",
+                "Europe/Berlin", "00:00", 10000, 100, 50,
+            ),
+        )
         for item in profiles:
             twin, guard = evaluate_account(item, base_snapshot, rules=None)
             decision = TradePermissionGateway().evaluate(
