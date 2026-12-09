@@ -1262,11 +1262,50 @@ bool GetSignal(bool &buySignal,bool &sellSignal,double &atrValue)
    return(true);
   }
 //+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
+string UnknownOrderOutcomeKey()
+  {
+   return(StateKey("ORDER_OUTCOME_UNKNOWN"));
+  }
+//+------------------------------------------------------------------+
+bool IsDefinitiveOrderRejection(const uint retcode)
+  {
+   // Only explicit broker rejections are safe to classify as not executed.
+   // Any unrecognized response is ambiguous and must block further entries.
+   switch(retcode)
+     {
+      case TRADE_RETCODE_REQUOTE:
+      case TRADE_RETCODE_REJECT:
+      case TRADE_RETCODE_CANCEL:
+      case TRADE_RETCODE_INVALID:
+      case TRADE_RETCODE_INVALID_VOLUME:
+      case TRADE_RETCODE_INVALID_PRICE:
+      case TRADE_RETCODE_INVALID_STOPS:
+      case TRADE_RETCODE_TRADE_DISABLED:
+      case TRADE_RETCODE_MARKET_CLOSED:
+      case TRADE_RETCODE_NO_MONEY:
+      case TRADE_RETCODE_PRICE_CHANGED:
+      case TRADE_RETCODE_PRICE_OFF:
+      case TRADE_RETCODE_INVALID_FILL:
+      case TRADE_RETCODE_FROZEN:
+         return(true);
+     }
+   return(false);
+  }
+//+------------------------------------------------------------------+
 bool PlaceEntryUnderLock(bool isBuy,double atr)
   {
    if(!MGX_EXECUTION_BUILD_ENABLED)
      {
       AuditEvent("EXECUTION_BUILD_LOCKED","Stage A build cannot submit new broker orders");
+      return(false);
+     }
+   string unknownOrderKey=UnknownOrderOutcomeKey();
+   if(GlobalVariableCheck(unknownOrderKey))
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_OUTCOME_UNKNOWN_BLOCK",
+                 "An earlier order may have reached the broker; reconcile orders, positions and history before any retry");
       return(false);
      }
    MqlTick tick;
@@ -1381,17 +1420,45 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
    else
       ok=trade.Sell(lots,_Symbol,0.0,sl,tp,"MGX EMA-RSI-ATR");
 
-   if(!ok || (trade.ResultRetcode()!=TRADE_RETCODE_DONE &&
-              trade.ResultRetcode()!=TRADE_RETCODE_DONE_PARTIAL &&
-              trade.ResultRetcode()!=TRADE_RETCODE_PLACED))
+   uint retcode=trade.ResultRetcode();
+   if(ok && retcode==TRADE_RETCODE_DONE)
      {
-      AuditEvent("ORDER_REJECTED",StringFormat("retcode=%u %s",
-                 trade.ResultRetcode(),trade.ResultRetcodeDescription()));
-      PrintFormat("MGX: order rejected. retcode=%u %s",
-                  trade.ResultRetcode(),trade.ResultRetcodeDescription());
+      StoreInitialRiskForDeal(trade.ResultDeal());
+     }
+   else if(ok && (retcode==TRADE_RETCODE_DONE_PARTIAL ||
+                  retcode==TRADE_RETCODE_PLACED))
+     {
+      // A partial fill or placed order can leave residual broker-side exposure.
+      // Keep a durable account/Magic lock until an operator reconciles history.
+      if(GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())==0)
+         AuditEvent("ORDER_OUTCOME_UNKNOWN_PERSIST_FAILED",
+                    "Could not persist partial/pending order state; manual terminal review required");
+      stateHealthy=false;
+      AuditEvent("ORDER_OUTCOME_UNKNOWN",StringFormat(
+                 "accepted-but-unresolved retcode=%u order=%I64u deal=%I64u; new entries blocked",
+                 retcode,trade.ResultOrder(),trade.ResultDeal()));
       return(false);
      }
-   StoreInitialRiskForDeal(trade.ResultDeal());
+   else if(!ok && IsDefinitiveOrderRejection(retcode))
+     {
+      AuditEvent("ORDER_REJECTED",StringFormat("retcode=%u %s",
+                 retcode,trade.ResultRetcodeDescription()));
+      PrintFormat("MGX: broker explicitly rejected order. retcode=%u %s",
+                  retcode,trade.ResultRetcodeDescription());
+      return(false);
+     }
+   else
+     {
+      if(GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())==0)
+         AuditEvent("ORDER_OUTCOME_UNKNOWN_PERSIST_FAILED",
+                    "Could not persist ambiguous broker outcome; manual terminal review required");
+      stateHealthy=false;
+      AuditEvent("ORDER_OUTCOME_UNKNOWN",StringFormat(
+                 "sent=%s retcode=%u order=%I64u deal=%I64u %s; no automatic retry",
+                 ok ? "true" : "false",retcode,trade.ResultOrder(),
+                 trade.ResultDeal(),trade.ResultRetcodeDescription()));
+      return(false);
+     }
    AuditEvent("ORDER_ACCEPTED",StringFormat("side=%s lots=%.3f sl=%.*f tp=%.*f",
               isBuy ? "BUY" : "SELL",lots,_Digits,sl,_Digits,tp));
    PrintFormat("MGX: order accepted by terminal. side=%s lots=%.3f SL=%.*f TP=%.*f",
@@ -1696,6 +1763,17 @@ int OnInit()
    trade.SetTypeFillingBySymbol(_Symbol);
    runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries;
    LoadRiskState();
+   string unknownOrderKey=UnknownOrderOutcomeKey();
+   if(GlobalVariableCheck(unknownOrderKey))
+     {
+      double unknownOrderTime=GlobalVariableGet(unknownOrderKey);
+      if(!MathIsValidNumber(unknownOrderTime) || unknownOrderTime<=0.0)
+         stateHealthy=false;
+      else
+         stateHealthy=false; // Never auto-resubmit after an unresolved broker outcome.
+      AuditEvent("ORDER_OUTCOME_UNKNOWN_RECOVERED",
+                 "Persistent unresolved order outcome found; entries remain blocked pending manual reconciliation");
+     }
    CreateButton(buttonToggle,MGX_EXECUTION_BUILD_ENABLED ? (runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES") : "EXECUTION LOCKED",14,clrDarkSlateGray);
    CreateButton(buttonClose,MGX_EXECUTION_BUILD_ENABLED ? "CLOSE MGX POSITIONS" : "POSITION ACTIONS LOCKED",46,clrFireBrick);
    UpdatePanel();
