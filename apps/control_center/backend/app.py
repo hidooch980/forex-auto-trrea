@@ -1699,7 +1699,7 @@ async function loadOhlcRoom(){
   set("live-room-ohlc-stale",count(summary.stale_groups));
   set("live-room-ohlc-gaps",count(summary.gap_candidate_groups));
   set("live-room-ohlc-updated",report.generated_at_utc||"—");
-  status.textContent=report.freshness==="FRESH"?"گزارش کندلی تازه · پژوهشی":"گزارش کهنه · WAIT";
+  status.textContent=report.freshness!=="FRESH"?"گزارش کهنه · WAIT":(report.status==="LIVE_OHLC_ANALYSIS_AVAILABLE"?"گزارش کندلی تازه · پژوهشی":"کیفیت کندل نیازمند بررسی · WAIT");
   body.replaceChildren();
   const groups=Array.isArray(report.reports)?report.reports:[];
   if(!groups.length){
