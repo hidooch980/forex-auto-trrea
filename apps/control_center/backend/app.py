@@ -371,8 +371,6 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
                 raise ValueError("ohlc_report_data_quality_invalid")
             if not isinstance(item.get("symbol"), str) or not isinstance(item.get("timeframe"), str):
                 raise ValueError("ohlc_report_instrument_identity_invalid")
-            if not isinstance(item.get("quality_audit"), dict):
-                raise ValueError("ohlc_report_quality_audit_invalid")
             if type(item.get("candle_count")) is not int or item["candle_count"] < 0:
                 raise ValueError("ohlc_report_candle_count_invalid")
             if type(item.get("candlestick_pattern_count")) is not int or item["candlestick_pattern_count"] < 0:
@@ -383,12 +381,21 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
             safe_reports.append({
                 key: item.get(key) for key in (
                     "broker_server_id", "terminal_instance_id", "identity_status",
-                    "symbol", "timeframe", "data_quality", "quality_audit",
-                    "analysis_state", "candle_count", "trendlines",
-                    "support_resistance_candidates", "candlestick_patterns",
-                    "candlestick_pattern_count", "trade_signal", "execution_allowed",
+                    "symbol", "timeframe", "data_quality", "candle_count", "trendlines",
+                    "support_resistance_candidates", "candlestick_pattern_count",
+                    "trade_signal", "execution_allowed",
                 )
             })
+        if payload.get("report_count") != len(reports):
+            raise ValueError("ohlc_report_declared_count_mismatch")
+        observed_counts = {
+            "valid_groups": sum(item["data_quality"] == "VALID" for item in reports),
+            "stale_groups": sum(item["data_quality"] == "STALE" for item in reports),
+            "gap_candidate_groups": sum(item["data_quality"] == "GAP_CANDIDATE" for item in reports),
+            "conflicted_groups": sum(item["data_quality"] == "CONFLICTED" for item in reports),
+        }
+        if any(summary[field] != observed_counts[field] for field in summary_fields):
+            raise ValueError("ohlc_report_quality_summary_mismatch")
         fresh = age_seconds <= max_age_seconds
         return {
             "report_type": payload["report_type"],
@@ -405,10 +412,8 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
             },
             "summary": summary,
             "reports": safe_reports,
-            "multi_timeframe_candle_context": payload.get("multi_timeframe_candle_context", []),
             "trade_signal": "NO_TRADE",
             "execution_allowed": False,
-            "limitations": payload.get("limitations", []),
         }
     except HTTPException:
         raise
