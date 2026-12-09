@@ -43,7 +43,7 @@
 2. **No MetaEditor compiler evidence.** Static Python tests cannot detect all MQL5 compiler errors or warnings.
 3. **No Strategy Tester or demo evidence.** The embedded EMA/RSI/ATR logic is a baseline only; no profitability claim is justified.
 4. **Costs require operator verification.** Commission/fees, swap reserve and slippage assumptions are manual. If not verified, new entries must remain blocked.
-5. **Account policy is intentionally split.** Aggregate open risk and total position count include all account positions; EA management actions are limited to its own Magic when configured. Daily trade count is Magic-scoped. Validate this behavior on the target account.
+5. **Account policy is intentionally split.** Aggregate open stop-risk includes all account positions. Total-position count, daily trade count and position management are Magic-scoped. Validate this behavior on the target account.
 6. **Risk snapshot integrity has limits.** V3 SHA-256 detects accidental/tampered payload changes when compared with the stored digest, but without a secret key or external monotonic anchor it does not prevent an attacker from replacing both data and digest or rolling back an older valid file.
 7. **Research integration is not execution authorization.** MIEDS, GFIMAC, OMNIBRAIN and Python currency-exposure modules are not runtime gates inside this EA.
 
