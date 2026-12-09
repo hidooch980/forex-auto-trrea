@@ -151,6 +151,153 @@ def test_live_market_room_dashboard_is_read_only_and_uses_existing_quote_report(
     assert "createElement(\"td\")" in html
     assert "innerHTML" not in html[html.find("async function loadLiveRoom"):html.find("async function loadMgx")]
 
+def _closed_ohlc_report_fixture(generated_at_utc):
+    return {
+        "report_type": "MGX_LOCAL_LIVE_CLOSED_OHLC_ANALYSIS",
+        "generated_at_utc": generated_at_utc,
+        "status": "LIVE_OHLC_ANALYSIS_AVAILABLE",
+        "data_source": "LOCAL_MT5_CLOSED_OHLC_CSV",
+        "summary": {
+            "valid_groups": 1, "stale_groups": 0,
+            "gap_candidate_groups": 0, "conflicted_groups": 0,
+        },
+        "reports": [{
+            "broker_server_id": "DemoBroker-Server01",
+            "terminal_instance_id": "terminal-12345678",
+            "identity_status": "OPERATOR_ASSERTED_UNVERIFIED",
+            "symbol": "EURUSD", "timeframe": "M5",
+            "data_quality": "VALID", "quality_audit": {},
+            "analysis_state": "RESEARCH_ONLY", "candle_count": 40,
+            "trendlines": [{"is_trade_signal": False}],
+            "support_resistance_candidates": [{"is_trade_signal": False}],
+            "candlestick_patterns": [], "candlestick_pattern_count": 0,
+            "trade_signal": "NO_TRADE", "execution_allowed": False,
+        }],
+        "multi_timeframe_candle_context": [],
+        "trade_signal": "NO_TRADE", "execution_allowed": False,
+        "limitations": ["local fixture only"],
+    }
+
+
+def test_ohlc_report_api_returns_only_validated_local_research_evidence(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    report_path = tmp_path / "ohlc-report.json"
+    payload = _closed_ohlc_report_fixture(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    report_path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(app_module, "MGX_OHLC_REPORT_PATH", str(report_path))
+    request, _ = make_user("viewer")
+    result = app_module.mgx_ohlc_report(request)
+    assert result["freshness"] == "FRESH"
+    assert result["reports"][0]["symbol"] == "EURUSD"
+    assert result["reports"][0]["identity_status"] == "OPERATOR_ASSERTED_UNVERIFIED"
+    assert result["execution_allowed"] is False
+    assert result["trade_signal"] == "NO_TRADE"
+    assert "raw_candles" not in result["reports"][0]
+
+
+def test_ohlc_report_api_marks_old_report_stale_and_rejects_future_timestamp(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    report_path = tmp_path / "ohlc-report.json"
+    old = datetime.now(timezone.utc) - timedelta(hours=3)
+    payload = _closed_ohlc_report_fixture(old.isoformat().replace("+00:00", "Z"))
+    report_path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(app_module, "MGX_OHLC_REPORT_PATH", str(report_path))
+    request, _ = make_user("analyst")
+    result = app_module.mgx_ohlc_report(request, max_age_seconds=7200)
+    assert result["freshness"] == "STALE"
+    assert result["status"] == "WAIT_STALE_OHLC_REPORT"
+    future = datetime.now(timezone.utc) + timedelta(minutes=1)
+    payload["generated_at_utc"] = future.isoformat().replace("+00:00", "Z")
+    report_path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    try:
+        app_module.mgx_ohlc_report(request)
+        assert False, "future report timestamps must fail closed"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 503
+
+
+def test_ohlc_report_api_rejects_execution_authority_and_invalid_group_data(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    report_path = tmp_path / "ohlc-report.json"
+    payload = _closed_ohlc_report_fixture(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    payload["execution_allowed"] = True
+    report_path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(app_module, "MGX_OHLC_REPORT_PATH", str(report_path))
+    request, _ = make_user("admin")
+    try:
+        app_module.mgx_ohlc_report(request)
+        assert False, "execution-authorized reports must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 503
+    payload["execution_allowed"] = False
+    payload["reports"][0]["data_quality"] = "UNKNOWN"
+    report_path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    try:
+        app_module.mgx_ohlc_report(request)
+        assert False, "unknown data-quality labels must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 503
+
+
+def test_ohlc_report_api_requires_authentication_and_valid_age_limit(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    report_path = tmp_path / "ohlc-report.json"
+    payload = _closed_ohlc_report_fixture(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    report_path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(app_module, "MGX_OHLC_REPORT_PATH", str(report_path))
+    try:
+        app_module.mgx_ohlc_report(make_request("invalid-session"))
+        assert False, "unauthenticated requests must fail"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 401
+    request, _ = make_user("viewer")
+    try:
+        app_module.mgx_ohlc_report(request, max_age_seconds=0)
+        assert False, "invalid age limit must fail"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 422
+
+
+def test_ohlc_report_api_rejects_symlink_and_missing_file(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    actual = tmp_path / "actual.json"
+    payload = _closed_ohlc_report_fixture(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    actual.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    link = tmp_path / "report-link.json"
+    try:
+        link.symlink_to(actual)
+    except (OSError, NotImplementedError):
+        return
+    monkeypatch.setattr(app_module, "MGX_OHLC_REPORT_PATH", str(link))
+    request, _ = make_user("viewer")
+    try:
+        app_module.mgx_ohlc_report(request)
+        assert False, "symlinked report paths must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 503
+    monkeypatch.setattr(app_module, "MGX_OHLC_REPORT_PATH", str(tmp_path / "missing.json"))
+    try:
+        app_module.mgx_ohlc_report(request)
+        assert False, "missing reports must fail closed"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 503
+
+
+def test_live_room_dashboard_includes_closed_ohlc_evidence_panel():
+    html = app_module.dashboard()
+    assert 'id="live-room-ohlc"' in html
+    assert 'id="live-room-ohlc-status"' in html
+    assert '"/api/mgx/ohlc-report?max_age_seconds=7200"' in html
+    assert "loadOhlcRoom" in html
+    assert "NO TRADE" in html
 def test_news_feed_does_not_fabricate_live_news():
     request, _ = make_user("viewer")
     result = app_module.news_feed(request)
