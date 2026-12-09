@@ -47,6 +47,9 @@ class MT5ReviewDecisionLedgerTests(unittest.TestCase):
             verified = verify_review_decision_ledger(path, dossier)
             self.assertFalse(verified["reviewer_identity_authenticated"])
             self.assertFalse(verified["execution_allowed"])
+            self.assertTrue(verified["decision_is_reviewer_assertion"])
+            self.assertFalse(verified["evidence_refs_verified"])
+            self.assertEqual(verified["decision_effect"], "REVIEW_ONLY_NO_FINANCIAL_MUTATION")
 
     def test_duplicate_decision_for_item_rejected(self):
         dossier = make_dossier()
@@ -109,6 +112,27 @@ class MT5ReviewDecisionLedgerTests(unittest.TestCase):
             event["event_hash"] = hashlib.sha256(canonical).hexdigest()
             path.write_text(json.dumps(event, sort_keys=True) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ReviewDecisionLedgerError, "execution_safety_invariant_failed"):
+                verify_review_decision_ledger(path, dossier)
+
+    def test_rejects_rehashed_event_that_claims_evidence_refs_verified(self):
+        dossier = make_dossier()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "decisions.jsonl"
+            append_review_decision(
+                dossier, path, item_id="ADDED:2", decision="CONFIRMED_SOURCE_DIFFERENCE",
+                reviewer_label="operator", rationale="Reviewer assertion only.",
+                evidence_refs=["not-checked.txt"], decided_at_utc="2026-12-09T10:00:00Z",
+            )
+            event = json.loads(path.read_text(encoding="utf-8"))
+            event["evidence_refs_verified"] = True
+            unsigned = {key: value for key, value in event.items() if key != "event_hash"}
+            canonical = json.dumps(
+                unsigned, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+            event["event_hash"] = hashlib.sha256(canonical).hexdigest()
+            path.write_text(json.dumps(event, sort_keys=True) + "\\n", encoding="utf-8")
+            with self.assertRaisesRegex(ReviewDecisionLedgerError, "evidence_reference_verification_claim_invalid"):
                 verify_review_decision_ledger(path, dossier)
 
     def test_detects_tampering(self):
