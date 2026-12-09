@@ -173,6 +173,10 @@ class OrderJournal:
         if not isinstance(intent_id, str) or not intent_id:
             self._fail("missing intent identity")
         event = record.get("event")
+        if event in {"RECONCILIATION_NO_MATCH", "RECONCILIATION_HISTORY_UNAVAILABLE"}:
+            if intent_id not in self._states:
+                self._fail("evidence references unknown intent")
+            return  # Read-only evidence never changes state or unlocks an intent.
         if event == "INTENT_RECORDED":
             if intent_id in self._states:
                 self._fail("duplicate intent ID")
@@ -245,6 +249,16 @@ class OrderJournal:
             if target not in TRANSITIONS[current]:
                 self._fail(f"illegal transition {current.value} -> {target.value}")
             self._append(intent_id, target.value, details)
+
+    def record_evidence(self, intent_id: str, event: str,
+                        *, details: dict[str, Any] | None = None) -> None:
+        """Append read-only reconciliation evidence without changing lifecycle state."""
+        if event not in {"RECONCILIATION_NO_MATCH", "RECONCILIATION_HISTORY_UNAVAILABLE"}:
+            raise ValueError("unsupported read-only evidence event")
+        with self._lock:
+            if intent_id not in self._states:
+                self._fail("unknown intent")
+            self._append(intent_id, event, details)
 
     def state(self, intent_id: str) -> State:
         if not self._healthy:
