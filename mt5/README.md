@@ -103,3 +103,12 @@ Development priority is now the MT5 Expert Advisor and its demo validation. No n
 - Fill replay integrity: a repeated cumulative fill is treated as idempotent only when both the broker order ticket and deal ticket match the last persisted fill event. Same cumulative volume with a different broker identifier is conflicting evidence and is rejected, leaving the lifecycle unresolved. Source-contract tests cover this fail-closed guard; actual broker transaction behavior still requires MT5 terminal validation.
 
 - Final pre-submission safety boundary: after the initial sizing and intent preparation, the EA recalculates account-wide open risk including the proposed trade and recalculates required/free margin immediately before the broker submission call. Failure of either check blocks submission. This narrows (but cannot eliminate) races with manual trading or external EAs; MT5 terminal validation is still required.
+
+
+## Account-scoped financial deal evidence
+
+- `Include/MGX_Financial_Deal_Ledger.mqh` stores every selectable `DEAL_ADD` event delivered to this EA in a local account/server-scoped CSV journal, before chart-symbol and Magic Number filtering.
+- Each record includes deal/order/position identifiers, symbol, Magic Number, deal type/entry/reason, volume, price, account-currency profit, commission, swap, fee, deal timestamps and comment. Order and position identifiers may be zero for account-level balance/charge records.
+- Duplicate deal tickets are accepted only when the complete persisted payload matches; a conflicting replay or broken hash chain fails closed. The file is flushed after append and uses a SHA-256 hash chain. This is tamper-evident local evidence, not immutable storage or publisher-authenticated evidence.
+- This is an event archive, not yet a full reconciliation engine: it does not independently enumerate the complete broker history on startup, prove that no history events were missed, normalize separate cash adjustments into trade P/L, or perform multi-currency conversion. Commission/swap/fee amounts remain in the account currency reported by MT5.
+- No account information leaves the terminal. The account-wide ledger is local to the MT5 terminal Files sandbox; it does not enable execution or broker requests.

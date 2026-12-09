@@ -916,14 +916,34 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("stateHealthy=false", helper)
         self.assertIn('AuditEvent("DEAL_HISTORY_UNAVAILABLE"', helper)
 
-    def test_unavailable_trade_event_history_is_symbol_scoped_and_fail_closed(self):
+    def test_unavailable_trade_event_history_blocks_account_financial_processing(self):
         start = EA.index("void OnTradeTransaction(")
         end = EA.index("void OnChartEvent(", start)
         handler = EA[start:end]
-        self.assertIn("trans.symbol!=_Symbol", handler)
         self.assertIn("!HistoryDealSelect(trans.deal)", handler)
         self.assertIn("stateHealthy=false", handler)
         self.assertIn('AuditEvent("DEAL_HISTORY_UNAVAILABLE"', handler)
+        self.assertLess(handler.index("mgxFinancialDealLedger.PersistSelectedDeal(trans.deal)"),
+                        handler.index("dealSymbol!=_Symbol"))
+
+    def test_account_financial_deal_ledger_persists_all_money_fields_and_exact_replays(self):
+        ledger = Path("mt5/Include/MGX_Financial_Deal_Ledger.mqh").read_text(encoding="utf-8")
+        for token in (
+            "DEAL_PROFIT", "DEAL_COMMISSION", "DEAL_SWAP", "DEAL_FEE",
+            "DEAL_TYPE", "DEAL_ENTRY", "DEAL_REASON", "DEAL_TIME_MSC",
+            "DEAL_POSITION_ID", "DEAL_ORDER", "DEAL_SYMBOL",
+            "MGX_FINANCIAL_DEALS_%s_%s.csv",
+            "savedDeal==dealText", "savedCommission==commissionText",
+            "savedProfit==profitText", "savedSwap==swapText",
+            "savedFee==feeText", "seenDeals", "FileFlush(handle)", "CRYPT_HASH_SHA256",
+        ):
+            self.assertIn(token, ledger)
+        self.assertIn('#include "MGX_Financial_Deal_Ledger.mqh"', EA)
+        self.assertIn("mgxFinancialDealLedger.Open(", EA)
+        self.assertIn("AccountInfoString(ACCOUNT_CURRENCY)", EA)
+        handler = EA[EA.index("void OnTradeTransaction("):EA.index("void OnChartEvent(")]
+        self.assertLess(handler.index("mgxFinancialDealLedger.PersistSelectedDeal(trans.deal)"),
+                        handler.index("if(dealSymbol!=_Symbol)"))
 
 
 
@@ -1048,6 +1068,8 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("InpStartEnabled=false", EA)
         self.assertIn("InpAllowNewEntries=false", EA)
         self.assertIn("marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", EA)
+
+
 
 if __name__ == "__main__":
     unittest.main()

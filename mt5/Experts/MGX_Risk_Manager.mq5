@@ -12,6 +12,7 @@
 
 #include <Trade/Trade.mqh>
 #include "MGX_Order_Lifecycle.mqh"
+#include "MGX_Financial_Deal_Ledger.mqh"
 
 enum ENUM_MGX_LOT_MODE
   {
@@ -93,6 +94,7 @@ input double             InpTrailingATRMultiplier=1.5;
 
 CTrade trade;
 CMGXOrderLifecycle mgxOrderLifecycle;
+CMGXFinancialDealLedger mgxFinancialDealLedger;
 int fastHandle=INVALID_HANDLE;
 int slowHandle=INVALID_HANDLE;
 int rsiHandle=INVALID_HANDLE;
@@ -2079,6 +2081,13 @@ int OnInit()
    trade.SetDeviationInPoints(InpDeviationPoints);
    trade.SetTypeFillingBySymbol(_Symbol);
    string lifecycleAccount=StringFormat("%I64d",(long)AccountInfoInteger(ACCOUNT_LOGIN));
+   if(!mgxFinancialDealLedger.Open(lifecycleAccount,AccountInfoString(ACCOUNT_SERVER),
+                                   AccountInfoString(ACCOUNT_CURRENCY)))
+     {
+      stateHealthy=false;
+      Print("MGX: account financial deal ledger unavailable or corrupt; initialization refused.");
+      return(INIT_FAILED);
+     }
    if(!mgxOrderLifecycle.Open(lifecycleAccount,AccountInfoString(ACCOUNT_SERVER),
                               _Symbol,InpSignalTimeframe,InpMagicNumber))
      {
@@ -2713,19 +2722,25 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
       ProcessResidualOrderDelete(trans.order);
       return;
      }
-   if(trans.type!=TRADE_TRANSACTION_DEAL_ADD || trans.deal==0 ||
-      trans.symbol!=_Symbol)
+   if(trans.type!=TRADE_TRANSACTION_DEAL_ADD || trans.deal==0)
       return;
    if(!HistoryDealSelect(trans.deal))
      {
       stateHealthy=false;
-      AuditEvent("DEAL_HISTORY_UNAVAILABLE","Trade event deal history is not selectable; R-based management remains fail-closed");
+      AuditEvent("DEAL_HISTORY_UNAVAILABLE","Trade event deal history is not selectable; account financial ledger remains fail-closed");
       return;
      }
-   long dealMagic=HistoryDealGetInteger(trans.deal,DEAL_MAGIC);
+   if(!mgxFinancialDealLedger.PersistSelectedDeal(trans.deal))
+     {
+      stateHealthy=false;
+      AuditEvent("FINANCIAL_DEAL_LEDGER_WRITE_FAILED",StringFormat(
+                 "deal=%I64u; duplicate conflict, corrupt chain or durable write failure; account state locked",trans.deal));
+      return;
+     }
    string dealSymbol=HistoryDealGetString(trans.deal,DEAL_SYMBOL);
    if(dealSymbol!=_Symbol)
       return;
+   long dealMagic=HistoryDealGetInteger(trans.deal,DEAL_MAGIC);
 
    long entryType=HistoryDealGetInteger(trans.deal,DEAL_ENTRY);
    double volume=HistoryDealGetDouble(trans.deal,DEAL_VOLUME);
