@@ -32,6 +32,11 @@ try {
         # Compile a staging copy. Never delete or overwrite an EX5 beside the
         # repository source, and give every build uniquely named output files.
         Copy-Item -LiteralPath $source -Destination $stagedSource
+        if ($baseName -eq "MGX_Risk_Manager") {
+            $lifecycleInclude = Join-Path $PSScriptRoot "..\\Include\\MGX_Order_Lifecycle.mqh"
+            $resolvedInclude = (Resolve-Path -LiteralPath $lifecycleInclude).Path
+            Copy-Item -LiteralPath $resolvedInclude -Destination (Join-Path $stagingDir "MGX_Order_Lifecycle.mqh")
+        }
         $arguments = @('/compile:"' + $stagedSource + '"', '/log:"' + $logPath + '"')
         $process = Start-Process -FilePath $editor -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
 
