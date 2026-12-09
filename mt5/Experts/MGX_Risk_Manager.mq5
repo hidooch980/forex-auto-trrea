@@ -1536,10 +1536,11 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
      {
       // A partial fill or placed order can leave residual broker-side exposure.
       // Keep a durable account/Magic lock until an operator reconciles history.
-      if(GlobalVariableSet(unknownOrderKey,(double)TimeCurrent());
-      GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)lastBarTime)==0)
+      bool latchStored=GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())!=0;
+      bool intentStored=GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)lastBarTime)!=0;
+      if(!latchStored || !intentStored)
          AuditEvent("ORDER_OUTCOME_UNKNOWN_PERSIST_FAILED",
-                    "Could not persist partial/pending order state; manual terminal review required");
+                    "Could not persist unresolved order correlation; manual terminal review required");
       stateHealthy=false;
       AuditEvent("ORDER_OUTCOME_UNKNOWN",StringFormat(
                  "accepted-but-unresolved retcode=%u order=%I64u deal=%I64u; new entries blocked",
@@ -1556,10 +1557,11 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
      }
    else
      {
-      if(GlobalVariableSet(unknownOrderKey,(double)TimeCurrent());
-      GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)lastBarTime)==0)
+      bool latchStored=GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())!=0;
+      bool intentStored=GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)lastBarTime)!=0;
+      if(!latchStored || !intentStored)
          AuditEvent("ORDER_OUTCOME_UNKNOWN_PERSIST_FAILED",
-                    "Could not persist ambiguous broker outcome; manual terminal review required");
+                    "Could not persist ambiguous order correlation; manual terminal review required");
       stateHealthy=false;
       AuditEvent("ORDER_OUTCOME_UNKNOWN",StringFormat(
                  "sent=%s retcode=%u order=%I64u deal=%I64u %s; no automatic retry",
