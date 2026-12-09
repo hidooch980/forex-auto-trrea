@@ -157,3 +157,18 @@ See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the a
 - CI is source/static/Python evidence only. It is not MetaEditor compilation, Strategy Tester, broker demo, or independent audit.
 - PR #189 remains Draft and unmerged; `main` remains unchanged; execution remains disabled.
 - Demo readiness remains 2.5/7 = 35.7%. G2, G3, G4 and G6 still have no qualifying terminal evidence.
+
+
+## Canonical audit update — 2026-12-09 12:39 UTC+03:30
+
+This section supersedes earlier snapshot statements in this file where commit IDs, workflow IDs, or source status differ. This tracker is the **single authoritative source for G0–G7 gate status and demo score**; the dated audit document is supporting evidence only and must not publish a separate competing score.
+
+- Verified `main`: `328689e34e9f08a0a7cd5634d835623264a082a0`.
+- Verified PR #189: open, Draft, base `main`, head branch `mgx/mql5-durable-intent-journal`, head `ac0a2ac682a9edac47207502e80d89cdf03e1915`.
+- Five check runs on the current PR head completed successfully: `tests`, `source-validation`, `broker-intelligence-tests`, `registry-tests`, plus the second `tests` run. These are GitHub CI/source evidence only; they are not MetaEditor, Strategy Tester, or broker demo evidence.
+- The current MQL5 Deal evidence CSV has a SHA-256 chain, but `MGX_Order_Lifecycle.mqh` intent/outcome journal still has **no per-record hash chain**. Therefore the Python reference model's journal integrity contract is not yet implemented equivalently in MQL5.
+- The Deal ledger's local hash chain has no independent monotonic trust anchor. It detects changed/reordered interior records and malformed rows when the chain is checked, but cannot prove that a valid suffix was not deleted or that the whole file was not rolled back/replaced with an older valid copy.
+- Partial-fill cumulative volume and a conservative Hedging close proof exist at source level. Full residual pending-order cancellation and reliable manual/external close-to-intent mapping are not complete. Do not mark those findings resolved.
+- G0 PASS (review scope); G1 PASS (current CI); G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%; source changes and CI do not change this score.
+- Execution remains locked: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. Netting/Exchange accounts remain rejected.
+- No Windows MetaEditor/MT5 terminal is available in this work session. Compile, Strategy Tester, supervised broker demo and broker-history reconciliation have not been run.
