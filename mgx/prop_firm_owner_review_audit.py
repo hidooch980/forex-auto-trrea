@@ -113,16 +113,16 @@ def audit_owner_review_package(package: Any) -> dict[str, Any]:
             errors.append("source_evidence_not_valid")
         if not _is_sha256(source.get("sha256")):
             errors.append("source_evidence_sha256_invalid")
-        if source.get("sha256") != (snapshot or {}).get("content_sha256"):
+        if source.get("sha256") != (snapshot if isinstance(snapshot, dict) else {}).get("content_sha256"):
             errors.append("source_evidence_hash_mismatch")
-        if not isinstance(source.get("size_bytes"), int) or source["size_bytes"] < 0:
+        if type(source.get("size_bytes")) is not int or source["size_bytes"] < 0:
             errors.append("source_evidence_size_invalid")
 
     ledger = package.get("ledger")
     if isinstance(ledger, dict) and set(ledger) == SECTION_FIELDS["ledger"]:
         if ledger.get("valid") is not True:
             errors.append("ledger_not_valid")
-        if not isinstance(ledger.get("event_count"), int) or ledger["event_count"] < 1:
+        if type(ledger.get("event_count")) is not int or ledger["event_count"] < 1:
             errors.append("ledger_event_count_invalid")
         for field in ("last_event_hash", "candidate_event_id", "candidate_event_hash"):
             if not _is_sha256(ledger.get(field)):
