@@ -39,7 +39,7 @@
 
 ## Critical limitations still open
 
-1. **Order lifecycle is not yet a full durable order lifecycle state machine.** The current persistent unknown-outcome latch and startup evidence scan are safeguards, but do not implement a full durable journal for every state (intent, submitted, accepted, partial, rejected, unknown, reconciled, closed). Broker comment preservation and history availability remain broker-specific and untested.
+1. **MQL5 now has a local append-only intent/outcome journal.** The EA records a unique intent before a broker submission, then persists accepted, partial, rejected, or unknown outcomes; startup validates sequence and account/server/symbol/timeframe identity and locks unresolved records. This journal currently has no per-record cryptographic hash, no complete deal-to-position close lifecycle, and no independent anti-rollback anchor. Broker comment preservation and history availability remain broker-specific and untested. The Python reference model is separate and does not prove MQL5 runtime behavior.
 2. **No MetaEditor compiler evidence.** Static Python tests cannot detect all MQL5 compiler errors or warnings.
 3. **No Strategy Tester or demo evidence.** The embedded EMA/RSI/ATR logic is a baseline only; no profitability claim is justified.
 4. **Costs require operator verification.** Commission/fees, swap reserve and slippage assumptions are manual. If not verified, new entries must remain blocked.
