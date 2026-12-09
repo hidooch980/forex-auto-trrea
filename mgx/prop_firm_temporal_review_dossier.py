@@ -156,7 +156,7 @@ def main() -> int:
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open("x", encoding="utf-8") as stream:
             json.dump(result, stream, ensure_ascii=False, sort_keys=True, indent=2)
-            stream.write("\\n")
+            stream.write("\n")
     except (OSError, RuleChangeDossierError, RuleTemporalError, TemporalReviewDossierError) as exc:
         parser.error(str(exc))
     print(json.dumps({"written": str(output), "dossier_status": result["dossier_status"],
