@@ -917,11 +917,12 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
 
 
     def test_total_position_limit_is_account_wide_but_management_is_magic_scoped(self):
-        self.assertIn("InpMaxTotalPositions=3;          // Account-wide, all Magic Numbers", EA)
+        self.assertIn("InpMaxTotalPositions=3;          // Across symbols, this EA's Magic Number", EA)
         count_start = EA.index("int CountAccountPositions()")
         count_end = EA.index("int CountTodayEntries()", count_start)
         self.assertIn("PositionsTotal()", EA[count_start:count_end])
-        self.assertNotIn("POSITION_MAGIC", EA[count_start:count_end])
+        self.assertIn("POSITION_MAGIC", EA[count_start:count_end])
+        self.assertIn("!=InpMagicNumber", EA[count_start:count_end])
         manage_start = EA.index("void ManagePositions()")
         manage_end = EA.index("void OnTick()", manage_start)
         self.assertIn("InpManageOnlyThisMagic", EA[manage_start:manage_end])
@@ -933,7 +934,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("48202518361", tracker)
         self.assertIn("NOT RUN — Windows terminal required", tracker)
         self.assertIn("NOT DEMO-VALIDATED", tracker)
-        self.assertIn("complete durable order lifecycle", tracker)
+        self.assertIn("full durable order lifecycle state machine", tracker)
         self.assertIn("unkeyed checksum", tracker)
 
 if __name__ == "__main__":
