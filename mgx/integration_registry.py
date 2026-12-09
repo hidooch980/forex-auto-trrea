@@ -19,6 +19,7 @@ class IntegrationEdge:
     evidence: tuple[str, ...]
     status: str
     boundary: str
+    test_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ INTEGRATION_EDGES = (
          "mgx.phase3_runtime:Phase3Journal.append"),
         "SOURCE_CONNECTED",
         "Caller-supplied normalized batches only; no provider fetch, polling or source-health promotion.",
+        ("mgx/tests/test_integrated_store.py",),
     ),
     IntegrationEdge(
         "phase3_replay_to_gfimac",
@@ -49,6 +51,7 @@ INTEGRATION_EDGES = (
          "mgx.gfimac:fuse_evidence"),
         "SOURCE_CONNECTED",
         "Point-in-time replay requires registered source revision, accepted batch and source-health gates.",
+        ("mgx/tests/test_integrated_store.py", "mgx/tests/test_source_registry_gfimac_e2e.py"),
     ),
     IntegrationEdge(
         "persisted_evidence_to_technical_hypothesis",
@@ -58,6 +61,7 @@ INTEGRATION_EDGES = (
          "mgx.structural_hypothesis:generate_structural_hypotheses_from_snapshot"),
         "SOURCE_CONNECTED",
         "Only persisted, fused OHLC and confirmed structure hypotheses; no entry, stop, target or trade permission.",
+        ("mgx/tests/test_technical_research_pipeline.py",),
     ),
     IntegrationEdge(
         "analyst_hypothesis_to_mieds",
@@ -67,6 +71,7 @@ INTEGRATION_EDGES = (
          "mgx.mieds_opportunity_builder:persist_opportunity_assembly"),
         "SOURCE_CONNECTED_HUMAN_INPUT",
         "Analyst supplies opportunity, price/risk fields, evidence selection, counter-review and trigger confirmation.",
+        ("mgx/tests/test_mieds_opportunity_builder.py",),
     ),
     IntegrationEdge(
         "mieds_to_financial_research_gate",
@@ -76,6 +81,7 @@ INTEGRATION_EDGES = (
          "mgx.pre_trade_council:evaluate_pre_trade_council_envelope"),
         "SOURCE_CONNECTED_FAIL_CLOSED",
         "IntegratedStore requires typed strategy-validation and pre-trade council envelopes; review only, no execution.",
+        ("mgx/tests/test_research_pipeline.py",),
     ),
     IntegrationEdge(
         "account_survival_to_research_gate",
@@ -85,6 +91,7 @@ INTEGRATION_EDGES = (
          "mgx.account_survival:TradePermissionGateway"),
         "SOURCE_CONNECTED_FAIL_CLOSED",
         "Account snapshot, source lineage and applicable rule evidence are mandatory; account veto precedes research disposition.",
+        ("mgx/tests/test_account_research_pipeline.py",),
     ),
     IntegrationEdge(
         "phase2_services_to_phase3_journal",
@@ -94,6 +101,7 @@ INTEGRATION_EDGES = (
          "mgx.phase3_runtime:Phase3Journal.append"),
         "SOURCE_CONNECTED",
         "Local sequential persistence; producer and journal are not a distributed transaction.",
+        ("mgx/tests/test_phase2_orchestrator.py",),
     ),
     IntegrationEdge(
         "omnibrain_research_to_phase3_journal",
@@ -103,6 +111,7 @@ INTEGRATION_EDGES = (
          "mgx.omnibrain_runtime:OmniBrainCoordinator.record_forecast"),
         "SOURCE_CONNECTED_HUMAN_ORCHESTRATED",
         "Routes work and validates provenance; does not run LLMs or autonomous research agents.",
+        ("mgx/tests/test_omnibrain_runtime.py",),
     ),
     IntegrationEdge(
         "persisted_evidence_to_market_board",
@@ -111,6 +120,7 @@ INTEGRATION_EDGES = (
         ("mgx.market_intelligence_board:build_market_board",),
         "SOURCE_CONNECTED",
         "Requires explicit instruments and freshness policies; does not fetch live feeds.",
+        ("mgx/tests/test_market_board_service.py",),
     ),
     IntegrationEdge(
         "local_quote_journal_to_live_report",
@@ -119,6 +129,7 @@ INTEGRATION_EDGES = (
         ("mgx.live_reports:build_live_market_report",),
         "SOURCE_CONNECTED_LIMITED",
         "Latest quote snapshots only; not OHLC history, tick tape, chart geometry, news impact or trade permission.",
+        ("mgx/tests/test_live_reports.py",),
     ),
 )
 
@@ -190,6 +201,21 @@ def validate_integration_registry(root: str | Path | None = None) -> tuple[str, 
             errors.append("duplicate_edge_id:" + edge.edge_id)
         seen.add(edge.edge_id)
         references.extend((edge.producer, edge.consumer, *edge.evidence))
+        for test_path in edge.test_paths:
+            path = repo_root / test_path
+            if not path.is_file():
+                errors.append("missing_test_path:" + test_path)
+                continue
+            try:
+                test_tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            except (OSError, UnicodeError, SyntaxError):
+                errors.append("unreadable_test_path:" + test_path)
+                continue
+            if not any(
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")
+                for node in ast.walk(test_tree)
+            ):
+                errors.append("no_test_functions:" + test_path)
     for gap in INTEGRATION_GAPS:
         if gap.gap_id in seen:
             errors.append("duplicate_registry_id:" + gap.gap_id)
