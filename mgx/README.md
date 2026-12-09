@@ -153,10 +153,3 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 
 - `prop_firm_owner_review_audit.py`: independent structural audit of a generated local owner-review JSON package; checks checksum, field allowlist, decision/status consistency, evidence summary and false-only authorization flags. It does not re-verify source documents or authenticate the owner. CLI: `python -m mgx.prop_firm_owner_review_audit --package ./local-evidence/owner-review-package.json`.
 - Tests: `test_prop_firm_owner_review_audit.py`; synthetic package tampering and invariant tests only. See `docs/MGX_PROP_FIRM_OWNER_REVIEW_PACKAGE_AUDIT.md`.
-
-## Offline Prop-Firm Rule Temporal Audit
-
-- `prop_firm_rule_temporal_audit.py`: checks UTC retrieval/effective dates, scheduled rules, stale candidates, conflicting version/hash assignments, exact firm/product/phase scope and local source-archive hashes.
-- `tests/test_prop_firm_rule_temporal_audit.py`: synthetic temporal, conflict, timezone, scope and missing-evidence cases.
-- Charter: `docs/MGX_PROP_FIRM_RULE_TEMPORAL_AUDIT.md`.
-- This is a temporal consistency screen only. It does not decide legal applicability, authenticate publishers, activate rules or enable execution.
