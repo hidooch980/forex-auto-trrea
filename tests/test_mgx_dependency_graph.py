@@ -43,6 +43,24 @@ class DependencyGraphTests(unittest.TestCase):
             self.assertFalse(result["execution_performed"])
             self.assertEqual(result, MODULE.scan(root))
 
+
+    def test_classifies_stdlib_declared_and_unproven_imports(self):
+        self.assertEqual(MODULE.classify_import("json", set()), "PYTHON_STDLIB")
+        self.assertEqual(MODULE.classify_import("sklearn.model_selection", {"scikit-learn"}),
+                         "THIRD_PARTY_DECLARED_IN_REQUIREMENTS")
+        self.assertEqual(MODULE.classify_import("vendor_sdk.client", set()),
+                         "EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING")
+
+    def test_reads_requirement_names_and_continuations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "requirements-ci.txt").write_text(
+                "numpy==2.0 \\\n    --hash=sha256:abc\\nscikit-learn>=1.4\\n", encoding="utf-8"
+            )
+            names, sources = MODULE.declared_requirement_names(root)
+            self.assertEqual(names, {"numpy", "scikit-learn"})
+            self.assertEqual(sources, ["requirements-ci.txt"])
+
     def test_relative_import_escape_is_reported_not_resolved(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
