@@ -21,6 +21,7 @@ class CMGXOrderLifecycle
   {
 private:
    int m_sequence;
+   string m_head_hash;
    bool m_healthy;
    bool m_locked;
    string m_file_name;
@@ -31,6 +32,24 @@ private:
    ulong m_magic;
    ENUM_TIMEFRAMES m_period;
    MGXOrderJournalItem m_items[];
+
+   string HashJournalPayload(const string payload)
+     {
+      uchar data[];
+      uchar key[];
+      uchar digest[];
+      int copied=StringToCharArray(payload,data,0,WHOLE_ARRAY,CP_UTF8);
+      if(copied<=1 || ArrayResize(data,copied-1)<0)
+         return("");
+      ArrayResize(key,0);
+      int encoded=CryptEncode(CRYPT_HASH_SHA256,data,key,digest);
+      if(encoded!=32 || ArraySize(digest)!=32)
+         return("");
+      string result="";
+      for(int i=0;i<32;i++)
+         result+=StringFormat("%02X",(uint)digest[i]);
+      return(result);
+     }
 
    int FindIntent(const string id)
      {
@@ -141,14 +160,33 @@ private:
          return(false);
         }
       FileSeek(handle,0,SEEK_END);
+      string seq=(string)(m_sequence+1);
+      string bar=(string)(long)signal_bar;
+      string magic=(string)m_magic;
+      string requestedText=DoubleToString(requested,8);
+      string filledText=DoubleToString(filled,8);
+      string slText=DoubleToString(sl,_Digits);
+      string tpText=DoubleToString(tp,_Digits);
+      string orderText=(string)order_ticket;
+      string dealText=(string)deal_ticket;
+      string retcodeText=(string)retcode;
+      string timeText=(string)TimeCurrent();
+      string payload=seq+"|"+id+"|"+event+"|"+m_account+"|"+m_server+"|"+
+         m_symbol+"|"+m_timeframe+"|"+bar+"|"+magic+"|"+requestedText+"|"+
+         filledText+"|"+slText+"|"+tpText+"|"+orderText+"|"+dealText+"|"+
+         retcodeText+"|"+correlation+"|"+timeText+"|"+m_head_hash;
+      string recordHash=HashJournalPayload(payload);
+      if(recordHash=="")
+        {
+         FileClose(handle);
+         m_healthy=false;
+         m_locked=true;
+         return(false);
+        }
       ResetLastError();
-      uint written=FileWrite(handle,
-         (string)(m_sequence+1),id,event,m_account,m_server,m_symbol,
-         m_timeframe,(string)(long)signal_bar,(string)m_magic,
-         DoubleToString(requested,8),DoubleToString(filled,8),
-         DoubleToString(sl,_Digits),DoubleToString(tp,_Digits),
-         (string)order_ticket,(string)deal_ticket,(string)retcode,
-         correlation,(string)TimeCurrent());
+      uint written=FileWrite(handle,seq,id,event,m_account,m_server,m_symbol,
+         m_timeframe,bar,magic,requestedText,filledText,slText,tpText,
+         orderText,dealText,retcodeText,correlation,timeText,m_head_hash,recordHash);
       FileFlush(handle);
       int error=GetLastError();
       FileClose(handle);
@@ -165,6 +203,7 @@ private:
          return(false);
         }
       m_sequence++;
+      m_head_hash=recordHash;
       return(true);
      }
 
@@ -172,6 +211,7 @@ public:
    CMGXOrderLifecycle(void)
      {
       m_sequence=0;
+      m_head_hash="GENESIS";
       m_healthy=false;
       m_locked=true;
       m_file_name="";
@@ -230,11 +270,24 @@ public:
             string retcodeValue=FileReadString(handle);
             string correlation=FileReadString(handle);
             string timeValue=FileReadString(handle);
+            string previousHash=FileReadString(handle);
+            string savedHash=FileReadString(handle);
             int expected=m_sequence+1;
-            if((int)StringToInteger(seq)!=expected || id=="" ||
-               accountValue!=m_account || serverValue!=m_server ||
-               symbolValue!=m_symbol || timeframeValue!=m_timeframe ||
-               (ulong)StringToInteger(magicValue)!=m_magic ||
+            string payload=seq+"|"+id+"|"+event+"|"+accountValue+"|"+serverValue+"|"+
+               symbolValue+"|"+timeframeValue+"|"+barValue+"|"+magicValue+"|"+
+               requestedValue+"|"+filledValue+"|"+slValue+"|"+tpValue+"|"+
+               orderValue+"|"+dealValue+"|"+retcodeValue+"|"+correlation+"|"+
+               timeValue+"|"+previousHash;
+            string calculatedHash=HashJournalPayload(payload);
+            bool fieldsValid=(id!="" && event!="" && accountValue==m_account &&
+               serverValue==m_server && symbolValue==m_symbol &&
+               timeframeValue==m_timeframe && magicValue==(string)m_magic &&
+               barValue!="" && requestedValue!="" && filledValue!="" &&
+               slValue!="" && tpValue!="" && orderValue!="" &&
+               dealValue!="" && retcodeValue!="" && correlation!="" &&
+               timeValue!="" && previousHash==m_head_hash &&
+               savedHash!="" && calculatedHash!="" && calculatedHash==savedHash);
+            if(seq!=(string)expected || !fieldsValid ||
                !ApplyLoaded(id,event,correlation,
                             (datetime)StringToInteger(barValue),
                             StringToDouble(requestedValue),
@@ -247,6 +300,7 @@ public:
                return(false);
               }
             m_sequence=expected;
+            m_head_hash=savedHash;
            }
         }
       FileSeek(handle,0,SEEK_END);
