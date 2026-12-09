@@ -20,6 +20,7 @@ class IntegrationEdge:
     status: str
     boundary: str
     test_paths: tuple[str, ...] = ()
+    test_cases: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,8 @@ INTEGRATION_EDGES = (
          "mgx.phase3_runtime:Phase3Journal.append"),
         "SOURCE_CONNECTED",
         "Caller-supplied normalized batches only; no provider fetch, polling or source-health promotion.",
-        ("mgx/tests/test_integrated_store.py",),
+        ("mgx/tests/test_provider_batch_integrated.py",),
+        (("mgx/tests/test_provider_batch_integrated.py", "test_validated_batch_is_persisted_idempotently_without_claiming_source_health"),),
     ),
     IntegrationEdge(
         "phase3_replay_to_gfimac",
@@ -51,7 +53,9 @@ INTEGRATION_EDGES = (
          "mgx.gfimac:fuse_evidence"),
         "SOURCE_CONNECTED",
         "Point-in-time replay requires registered source revision, accepted batch and source-health gates.",
-        ("mgx/tests/test_integrated_store.py", "mgx/tests/test_source_registry_gfimac_e2e.py"),
+        ("mgx/tests/test_provider_batch_integrated.py", "mgx/tests/test_source_registry_gfimac_e2e.py"),
+        (("mgx/tests/test_provider_batch_integrated.py", "test_persisted_provider_records_replay_through_strict_gfimac_health_gate"),
+         ("mgx/tests/test_source_registry_gfimac_e2e.py", "test_missing_source_health_snapshot_fails_closed")),
     ),
     IntegrationEdge(
         "persisted_evidence_to_technical_hypothesis",
@@ -62,6 +66,7 @@ INTEGRATION_EDGES = (
         "SOURCE_CONNECTED",
         "Only persisted, fused OHLC and confirmed structure hypotheses; no entry, stop, target or trade permission.",
         ("mgx/tests/test_technical_research_pipeline.py",),
+        (("mgx/tests/test_technical_research_pipeline.py", "test_discovery_reads_persisted_store_and_fuses_before_hypothesis_generation"),),
     ),
     IntegrationEdge(
         "analyst_hypothesis_to_mieds",
@@ -72,6 +77,8 @@ INTEGRATION_EDGES = (
         "SOURCE_CONNECTED_HUMAN_INPUT",
         "Analyst supplies opportunity, price/risk fields, evidence selection, counter-review and trigger confirmation.",
         ("mgx/tests/test_mieds_opportunity_builder.py",),
+        (("mgx/tests/test_technical_research_pipeline.py", "test_hypothesis_is_bound_to_persisted_mieds_evidence_and_scanned"),
+         ("mgx/tests/test_mieds_opportunity_builder.py", "test_binds_only_snapshot_records_and_preserves_counter_case")),
     ),
     IntegrationEdge(
         "mieds_to_financial_research_gate",
@@ -82,6 +89,8 @@ INTEGRATION_EDGES = (
         "SOURCE_CONNECTED_FAIL_CLOSED",
         "IntegratedStore requires typed strategy-validation and pre-trade council envelopes; review only, no execution.",
         ("mgx/tests/test_research_pipeline.py",),
+        (("mgx/tests/test_integrated_store.py", "test_integrated_store_blocks_candidate_without_typed_strategy_and_council_reviews"),
+         ("mgx/tests/test_research_pipeline.py", "test_missing_strategy_report_fails_closed_when_required")),
     ),
     IntegrationEdge(
         "account_survival_to_research_gate",
@@ -92,6 +101,8 @@ INTEGRATION_EDGES = (
         "SOURCE_CONNECTED_FAIL_CLOSED",
         "Account snapshot, source lineage and applicable rule evidence are mandatory; account veto precedes research disposition.",
         ("mgx/tests/test_account_research_pipeline.py",),
+        (("mgx/tests/test_account_research_pipeline.py", "test_account_drawdown_veto_precedes_financial_research_gate"),
+         ("mgx/tests/test_account_research_pipeline.py", "test_healthy_verified_account_reaches_human_review_only")),
     ),
     IntegrationEdge(
         "phase2_services_to_phase3_journal",
@@ -102,6 +113,7 @@ INTEGRATION_EDGES = (
         "SOURCE_CONNECTED",
         "Local sequential persistence; producer and journal are not a distributed transaction.",
         ("mgx/tests/test_phase2_orchestrator.py",),
+        (("mgx/tests/test_phase2_orchestrator.py", "test_six_real_phase2_producers_are_journaled"),),
     ),
     IntegrationEdge(
         "omnibrain_research_to_phase3_journal",
@@ -112,6 +124,8 @@ INTEGRATION_EDGES = (
         "SOURCE_CONNECTED_HUMAN_ORCHESTRATED",
         "Routes work and validates provenance; does not run LLMs or autonomous research agents.",
         ("mgx/tests/test_omnibrain_runtime.py",),
+        (("mgx/tests/test_omnibrain_runtime.py", "test_forex_plan_routes_relevant_desks_and_mandatory_controls"),
+         ("mgx/tests/test_omnibrain_runtime.py", "test_plan_is_idempotent")),
     ),
     IntegrationEdge(
         "persisted_evidence_to_market_board",
@@ -121,6 +135,7 @@ INTEGRATION_EDGES = (
         "SOURCE_CONNECTED",
         "Requires explicit instruments and freshness policies; does not fetch live feeds.",
         ("mgx/tests/test_market_board_service.py",),
+        (("mgx/tests/test_market_board_service.py", "test_builds_board_from_real_sqlite_provider_journal"),),
     ),
     IntegrationEdge(
         "local_quote_journal_to_live_report",
@@ -130,6 +145,7 @@ INTEGRATION_EDGES = (
         "SOURCE_CONNECTED_LIMITED",
         "Latest quote snapshots only; not OHLC history, tick tape, chart geometry, news impact or trade permission.",
         ("mgx/tests/test_live_reports.py",),
+        (("mgx/tests/test_live_reports.py", "test_fresh_quotes_reported_with_spread_and_execution_locked"),),
     ),
 )
 
@@ -216,6 +232,22 @@ def validate_integration_registry(root: str | Path | None = None) -> tuple[str, 
                 for node in ast.walk(test_tree)
             ):
                 errors.append("no_test_functions:" + test_path)
+        for test_path, test_name in edge.test_cases:
+            path = repo_root / test_path
+            if not path.is_file():
+                errors.append("missing_test_case_path:" + test_path)
+                continue
+            try:
+                test_tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            except (OSError, UnicodeError, SyntaxError):
+                errors.append("unreadable_test_case_path:" + test_path)
+                continue
+            if not any(
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == test_name
+                for node in ast.walk(test_tree)
+            ):
+                errors.append("missing_test_case:" + test_path + ":" + test_name)
     for gap in INTEGRATION_GAPS:
         if gap.gap_id in seen:
             errors.append("duplicate_registry_id:" + gap.gap_id)
