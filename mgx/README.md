@@ -81,6 +81,9 @@ See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.m
 - `prop_firm_rule_ledger.py`: local JSONL append-only, SHA-256 hash-chained audit history; every new event requires an archived source file whose real bytes match `content_sha256`. Ledger verification checks all archived source files when an evidence root is supplied; CLI verification requires it. Tamper-evident only, single-writer, no signatures or external anchor.
 - Tests: `test_prop_firm_identity.py`, `test_prop_firm_offline_bridge.py`, `test_prop_firm_rule_snapshot_bridge.py`, and `test_prop_firm_rule_ledger.py`.
 - Workflow and limitations: `docs/MGX_PROP_FIRM_OFFLINE_RULE_REVIEW.md` and `docs/MGX_PROP_FIRM_RULE_AUDIT_LEDGER.md`.
+- `prop_firm_review_workflow.py`: ordered offline identity, product/phase, rule-change, and owner-review journal; distinct operator labels and UTC timestamps; acceptance is review-only. See `docs/MGX_PROP_FIRM_MULTISTAGE_REVIEW_WORKFLOW.md`.
+- `prop_firm_rule_fact_diff.py`: compares manually transcribed, source-bound facts across daily loss, total drawdown, news, weekend, and position-size/leverage categories. It verifies archived document bytes but cannot validate extraction accuracy or legal meaning. See `docs/MGX_PROP_FIRM_RULE_FACT_COMPARISON.md`.
+- Tests: `test_prop_firm_review_workflow.py` and `test_prop_firm_rule_fact_diff.py`; synthetic fixtures only.
 
 - `prop_firm_source_evidence.py`: local-only archive of manually imported source documents, byte-level SHA-256 verification, traversal/symlink rejection and no-overwrite semantics. Source files and manifests remain outside GitHub; hashes do not prove publisher authenticity.
 - Tests: `test_prop_firm_source_evidence.py`, `test_prop_firm_rule_ledger.py`. Workflow: `docs/MGX_PROP_FIRM_SOURCE_EVIDENCE_ARCHIVE.md`.
