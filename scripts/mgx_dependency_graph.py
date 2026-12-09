@@ -175,6 +175,9 @@ def scan(root: Path) -> dict[str, Any]:
             "python_modules": len(py_modules),
             "dependency_edges": len(edges),
             "local_resolved_edges": resolved,
+            "python_stdlib_edges": sum(e["resolution"] == "PYTHON_STDLIB" for e in edges),
+            "declared_third_party_edges": sum(e["resolution"] == "THIRD_PARTY_DECLARED_IN_REQUIREMENTS" for e in edges),
+            "external_or_undeclared_edges": sum(e["resolution"] == "EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING" for e in edges),
             "not_local_or_unresolved_edges": unresolved,
             "diagnostics": len(diagnostics),
         },
@@ -183,6 +186,8 @@ def scan(root: Path) -> dict[str, Any]:
             "PYTHON_STDLIB": "Import root is listed by the Python runtime standard-library module set.",\n            "THIRD_PARTY_DECLARED_IN_REQUIREMENTS": "Import root matches a package name in a repository requirements file; scope/installation is not proven.",\n            "EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING": "Not local, standard-library, or matched to scanned requirements; may still be optional, dynamically supplied, or platform-provided.",\n            "NOT_LOCAL_OR_PLATFORM_INCLUDE": "MQL include was not found in the repository; may be supplied by MetaTrader or another build environment.",
         },
         "edges": edges,
+        "requirements_files_scanned": requirement_sources,
+        "declared_requirement_names": sorted(declared),
         "diagnostics": diagnostics,
         "limitations": [
             "Static AST/text analysis only; no source is imported or executed.",
