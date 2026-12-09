@@ -89,9 +89,9 @@ Owner: `modules/news_ai/news_schema.py`. Existing article contract:
 | PRICE & STRUCTURE | MT5 same-broker closed bars; TradingView/Dukascopy/HistData for comparison only | `mgx/mt5_ohlc_ingest.py`, `mgx/market_structure.py`, `mgx/chart_geometry.py` | MT5 CSV import only |
 | CURRENCY STRENGTH | ECB reference rates and BIS effective exchange-rate series for slow macro context; pair basket must be built from complete same-time MT5 returns for intraday relative strength | Existing `calculate_currency_strength` in `mgx/mieds.py` | No direct standardized live source; manual source-backed series only; coverage gaps remain explicit |
 | LIQUIDITY | Same-broker price structure for swing/zone hypotheses; CME order book only for its own listed contracts | `mgx/market_structure.py`, `mgx/chart_geometry.py` | MT5-derived structural evidence; no global OTC stop/order-book feed |
-| VOLUME | CME official futures volume/OI for CME contracts; broker tick-volume for that broker's FX chart | `mgx/market_data_ingest.py` with explicit `volume_kind` | MT5 tick-volume import; exchange volume only if future instrument-specific contract exists |
+| VOLUME | New York Fed FX Committee semiannual volume survey for reported North American OTC activity (aggregate context only); CME official futures volume/OI for CME contracts; broker tick-volume for that broker's FX chart | `mgx/market_data_ingest.py` with explicit `volume_kind` | MT5 tick-volume import; exchange volume only if future instrument-specific contract exists |
 | CROSS-MARKET | Official exchange/central bank series (CME, BIS, ECB, Fed) with explicit instrument and timestamps | Existing MIEDS quote/evidence contracts | No supplied unified cross-market CSV adapter; manual records only |
-| SESSIONS | IANA time-zone database for DST rules; named financial-centre time zones; official exchange holiday calendars where applicable | `mgx/session_calendar.py` | Manually defined IANA session calendar; not a live session feed. Existing DST/holiday limitations remain |
+| SESSIONS | IANA Time Zone Database (https://www.iana.org/time-zones) for DST rules; named financial-centre time zones; official exchange holiday calendars where applicable | `mgx/session_calendar.py` | Manually defined IANA session calendar; not a live session feed. Existing DST/holiday limitations remain |
 | BROKER | FCA Register, NFA BASIC and home regulator registers; official broker legal disclosures | `mgx/brokers.py`, `modules/broker_directory` | Manual evidence dossier; no broker ranking based on marketing pages |
 | VOLATILITY | Same-broker MT5 closed OHLC; official exchange volatility/derivative references where applicable | `mgx/analysis_units.py`, existing technical research | MT5 OHLC-derived calculation; external VIX etc. only for its own underlying |
 | CORRELATION | Same-time canonical MT5 pair returns; official cross-asset series with market-kind/contract mapping | Portfolio risk services and MIEDS | Derived locally from manually imported valid series; no fill-forward of missing pairs |
@@ -114,7 +114,7 @@ Owner: `modules/news_ai/news_schema.py`. Existing article contract:
 | OHLC | MT5 closed-bar exporter only | `mgx/mt5_ohlc_ingest.py` exact CSV | Yes, canonical CSV |
 | ticks | MT5 terminal observations; do not describe timer samples as complete tick tape | Existing quote collector is sampled, not full tick tape | Limited local quote evidence; no tick-tape importer asserted |
 | spread | Same broker MT5 bid/ask snapshots | Existing local MT5 quote ingest | Local evidence; no external site substitution |
-| volume | MT5 broker tick-volume; CME exchange volume only for CME contracts | OHLC parser accepts only `BROKER_TICK`; quote contract preserves market semantics | Yes for broker tick-volume inside OHLC CSV; no global spot volume |
+| volume | MT5 broker tick-volume; New York Fed FX Committee survey for historical North American OTC aggregate context; CME exchange volume only for CME contracts | OHLC parser accepts only `BROKER_TICK`; quote contract preserves market semantics | Yes for broker tick-volume inside OHLC CSV; no global spot volume |
 | sessions | IANA time-zone rules plus explicitly versioned session definitions and official exchange holidays | `mgx/session_calendar.py` | Yes, operator-supplied calendar definitions; no automated calendar feed |
 | economic calendar | MQL5 calendar viewed in terminal; official central-bank/statistical release calendars first | `mgx/economic_calendar.py` | Yes, existing calendar CSV |
 | central banks | Fed, ECB, BoE, BoJ, SNB, BoC, RBA, RBNZ, PBoC official sites | Existing GFIMAC source/evidence envelope | Manual evidence only; no bank API integration |
@@ -168,7 +168,7 @@ Owner: `modules/news_ai/news_schema.py`. Existing article contract:
 
 1. **Currency strength:** there is a local calculation primitive, but no complete verified multi-pair feed or universal standard index for intraday FX. ECB/BIS series are slower macro context; local intraday measure requires complete same-horizon MT5 broker pairs and explicit coverage.
 2. **Sessions:** a DST-aware local calendar exists, but definitions and holidays still require explicit versioned operator input. IANA supplies timezone rules, not an authoritative global FX session timetable.
-3. **Spot FX volume:** no consolidated centralized spot-FX tape exists. MT5 `BROKER_TICK` is broker-specific tick activity; CME volume is exchange futures/options. Never combine or relabel them.
+3. **Spot FX volume:** no consolidated centralized spot-FX tape exists. The New York Fed FX Committee publishes periodic North American survey aggregates, not a global intraday tape; BIS publishes periodic global turnover surveys. MT5 `BROKER_TICK` is broker-specific tick activity; CME volume is exchange futures/options. Never combine or relabel them.
 4. **Options:** official exchange products can describe their own listed currency derivatives; no complete OTC FX option surface/chain is currently available through the existing project intake contract.
 5. **Sentiment:** Myfxbook is a bounded community sample; FinBERT is a text classifier, not a sentiment feed. No representative, reviewed sentiment provider is contracted.
 
@@ -186,7 +186,14 @@ Owner: `modules/news_ai/news_schema.py`. Existing article contract:
 - MQL5 Economic Calendar time semantics: https://www.mql5.com/en/docs/calendar
 - BIS 2025 OTC FX turnover and market fragmentation: https://www.bis.org/statistics/rpfx25_fx.pdf
 - BIS Data Portal / effective exchange rates and terms: https://data.bis.org/
-- CME FX Daily Volume and Open Interest: https://www.cmegroup.com/market-data/browse-data/fx-volume.html
+- New York Fed FX Volume Survey: https://www.newyorkfed.org/fxc/fx-volume-survey\n- IANA Time Zone Database: https://www.iana.org/time-zones\n- CME FX Daily Volume and Open Interest: https://www.cmegroup.com/market-data/browse-data/fx-volume.html
 - FCA Financial Services Register: https://www.fca.org.uk/firms/financial-services-register
 - NFA BASIC: https://www.nfa.futures.org/basicnet/
 - FTMO rules: https://ftmo.com/en/
+
+
+## 10. Legacy example-file warning
+
+- Root `news_calendar.example.csv` currently has the legacy four-column header `time,currency,impact,title`; it does **not** match `mgx/economic_calendar.py` and must not be supplied to that importer.
+- `apps/control_center/data/economic_calendar.example.csv` contains an illustrative row with an `example.invalid` URL; it is a UI/schema illustration, not a real event or an acceptable source record.
+- The canonical calendar contract remains the required 11-column header in section 2.2. No live or sample event has been inserted by this change.
