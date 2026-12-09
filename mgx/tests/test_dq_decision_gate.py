@@ -78,7 +78,7 @@ def fixtures(*, holiday_dates=(), completeness=CompletenessReview.MATCHED_TO_PUB
 
 def run_gate(manifest, snapshot, currencies, instruments, **kwargs):
     values = dict(
-        as_of_utc="2026-12-09T10:00:00Z",
+        as_of_utc="2026-12-09T10:10:00Z",
         coverage_manifest=manifest, calendar_snapshot=snapshot,
         calendar=CALENDAR, instrument_registry=instruments,
         currency_registry=currencies, venue_id="Broker-Demo",
