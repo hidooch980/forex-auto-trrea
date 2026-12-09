@@ -115,6 +115,16 @@ class MT5RawExportEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ExportEvidenceError, "safe_relative"):
             verify_raw_mt5_export(self.evidence, manifest_rel)
 
+    def test_malformed_normalization_manifest_fails_closed(self):
+        result = archive_raw_mt5_export(self.source, self.evidence, metadata())
+        manifest = Path(result["manifest_path"])
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["normalization"] = None
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        manifest_rel = manifest.relative_to(self.evidence)
+        with self.assertRaisesRegex(ExportEvidenceError, "normalization_state"):
+            verify_raw_mt5_export(self.evidence, manifest_rel)
+
 
 if __name__ == "__main__":
     unittest.main()
