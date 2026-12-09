@@ -1722,8 +1722,8 @@ async function loadOhlcRoom(){
     const row=document.createElement("tr");
     const values=[
      item.symbol,item.timeframe,item.data_quality,count(item.candle_count),
-     count(Array.isArray(item.trendlines)?item.trendlines.length:null),
-     count(Array.isArray(item.support_resistance_candidates)?item.support_resistance_candidates.length:null),
+     count(item.trendline_candidate_count),
+     count(item.support_resistance_candidate_count),
      count(item.candlestick_pattern_count)
     ];
     values.forEach(value=>{const cell=document.createElement("td");cell.textContent=String(value??"—");row.appendChild(cell);});
@@ -1731,8 +1731,8 @@ async function loadOhlcRoom(){
    });
   }
   set("live-room-trend",groups.length?"OHLC evidence loaded · no directional conclusion":"NOT_ASSESSED");
-  const lineCount=groups.reduce((sum,item)=>sum+(Array.isArray(item.trendlines)?item.trendlines.length:0),0);
-  const levelCount=groups.reduce((sum,item)=>sum+(Array.isArray(item.support_resistance_candidates)?item.support_resistance_candidates.length:0),0);
+  const lineCount=groups.reduce((sum,item)=>sum+(Number.isInteger(item.trendline_candidate_count)?item.trendline_candidate_count:0),0);
+  const levelCount=groups.reduce((sum,item)=>sum+(Number.isInteger(item.support_resistance_candidate_count)?item.support_resistance_candidate_count:0),0);
   set("live-room-geometry",lineCount+" trendline candidates · "+levelCount+" S/R candidates");
   set("live-room-signal","NO TRADE");
   set("live-room-reason","کندل‌های بسته‌شده و نامزدهای هندسی فقط شواهد پژوهشی هستند؛ هیچ‌کدام به‌تنهایی مجوز معامله نیستند.");
