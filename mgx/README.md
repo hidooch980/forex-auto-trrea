@@ -178,3 +178,10 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - `mt5_export_diff_review_dossier.py` converts a validated independent-export diff into one pending human-review item per added, removed, or changed Deal ticket. It binds the diff hash, declared account/server/currency/period scope, both raw and normalized evidence hashes, manifest references and mapping versions.
 - Identical exports still require scope acknowledgement. Completeness, publisher authenticity and difference cause remain unverified/not inferred. Reviewer identity and decisions are not authenticated or persisted.
 - The dossier is offline and read-only; it cannot mutate the financial ledger, activate rules or authorize execution. Tests use synthetic fixtures only. See `docs/MGX_MT5_EXPORT_DIFF_REVIEW_DOSSIER.md`.
+
+
+## MT5 export review decision ledger
+
+- `mt5_review_decision_ledger.py` appends one decision per item from a hash-verified export-difference review dossier to a local JSONL SHA-256 chain. Each event binds the dossier hash, item ID, decision, reviewer label, UTC timestamp, rationale and evidence references.
+- `verify` checks sequence, dossier scope, item membership, event hashes and duplicate decisions. Reviewer labels remain self-asserted and are not authenticated; the chain is tamper-evident, not immutable.
+- Decisions do not alter the financial ledger, activate rules or authorize execution. Single local writer; synthetic tests only. See `docs/MGX_MT5_REVIEW_DECISION_LEDGER.md`.
