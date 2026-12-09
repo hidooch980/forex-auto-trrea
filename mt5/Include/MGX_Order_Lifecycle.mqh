@@ -43,7 +43,7 @@ private:
    bool IsTerminal(const string state)
      {
       return(state=="REJECTED_FINAL" || state=="CANCELLED_ZERO" ||
-             state=="CLOSED");
+             state=="FILLED" || state=="CLOSED");
      }
 
    void RefreshLock(void)
@@ -287,6 +287,14 @@ public:
                           m_items[index].filled_volume,
                           m_items[index].stop_loss,m_items[index].take_profit,
                           order_ticket,deal_ticket,retcode));
+     }
+
+   string UnresolvedCorrelation(void)
+     {
+      for(int i=ArraySize(m_items)-1;i>=0;i--)
+         if(!IsTerminal(m_items[i].state))
+            return(m_items[i].correlation);
+      return("");
      }
 
    string FindByCorrelation(const string correlation)
