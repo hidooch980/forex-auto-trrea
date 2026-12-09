@@ -70,6 +70,10 @@ class MT5ReviewStatusReportTests(unittest.TestCase):
         self.assertEqual(report["source_diff_sha256"], dossier["source_diff_sha256"])
         self.assertFalse(report["execution_allowed"])
         self.assertFalse(report["financial_ledger_mutation_allowed"])
+        self.assertTrue(report["decision_is_reviewer_assertion"])
+        self.assertFalse(report["evidence_refs_verified"])
+        self.assertEqual(report["decision_effect"], "REVIEW_ONLY_NO_FINANCIAL_MUTATION")
+        self.assertFalse(report["items"][0]["evidence_refs_verified"])
 
     def test_tampered_ledger_blocks_report(self):
         dossier = dossier_fixture()
