@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from enum import Enum
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import threading
@@ -330,7 +331,8 @@ def prove_hedging_intent_closed(
         for row in rows:
             if row.symbol != symbol or row.magic != magic:
                 return False
-            if not isinstance(row.volume, (int, float)) or row.volume <= 0:
+            if (not isinstance(row.volume, (int, float)) or
+                    not math.isfinite(row.volume) or row.volume <= 0):
                 return False
             if row.entry == "IN":
                 opened += row.volume
