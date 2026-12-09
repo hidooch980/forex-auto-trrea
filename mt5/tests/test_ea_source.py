@@ -840,5 +840,20 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn('AuditEvent("DEAL_HISTORY_UNAVAILABLE"', handler)
 
 
+
+    def test_ambiguous_order_outcomes_persist_lock_and_block_retries(self):
+        self.assertIn('return(StateKey("ORDER_OUTCOME_UNKNOWN"));', EA)
+        self.assertIn("bool IsDefinitiveOrderRejection(const uint retcode)", EA)
+        self.assertIn("TRADE_RETCODE_REQUOTE", EA)
+        self.assertIn("TRADE_RETCODE_PRICE_CHANGED", EA)
+        self.assertIn("TRADE_RETCODE_DONE_PARTIAL", EA)
+        self.assertIn("TRADE_RETCODE_PLACED", EA)
+        self.assertIn("ORDER_OUTCOME_UNKNOWN_RECOVERED", EA)
+        self.assertIn("ORDER_OUTCOME_UNKNOWN_BLOCK", EA)
+        self.assertIn("ORDER_OUTCOME_UNKNOWN", EA)
+        self.assertIn("GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())", EA)
+        self.assertIn("no automatic retry", EA)
+        self.assertIn("IsDefinitiveOrderRejection(retcode)", EA)
+
 if __name__ == "__main__":
     unittest.main()
