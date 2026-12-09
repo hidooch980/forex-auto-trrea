@@ -100,6 +100,38 @@ def _validate_dossier(dossier: Any) -> tuple[str, set[str]]:
         not isinstance(value, str) or not value.strip() for value in scope.values()
     ):
         raise ReviewDecisionLedgerError("dossier_scope_invalid")
+    try:
+        period_start = datetime.fromisoformat(scope["period_start"].replace("Z", "+00:00"))
+        period_end = datetime.fromisoformat(scope["period_end"].replace("Z", "+00:00"))
+    except (TypeError, ValueError) as exc:
+        raise ReviewDecisionLedgerError("dossier_period_timestamp_invalid") from exc
+    if period_start.tzinfo is None or period_end.tzinfo is None:
+        raise ReviewDecisionLedgerError("dossier_period_must_be_timezone_aware")
+    if period_start >= period_end:
+        raise ReviewDecisionLedgerError("dossier_period_order_invalid")
+    source_diff_hash = dossier.get("source_diff_sha256")
+    if not isinstance(source_diff_hash, str) or len(source_diff_hash) != 64 or any(
+        ch not in "0123456789abcdef" for ch in source_diff_hash
+    ):
+        raise ReviewDecisionLedgerError("dossier_source_diff_hash_invalid")
+    if dossier.get("dossier_status") not in {
+        "READY_FOR_HUMAN_REVIEW", "IDENTICAL_EXPORTS_REQUIRE_SCOPE_ACK"
+    }:
+        raise ReviewDecisionLedgerError("dossier_status_invalid")
+    summary = dossier.get("comparison_summary")
+    summary_fields = {
+        "status", "earlier_deals", "later_deals", "unchanged_deals",
+        "added_count", "removed_count", "changed_count",
+    }
+    if not isinstance(summary, dict) or set(summary) != summary_fields:
+        raise ReviewDecisionLedgerError("dossier_comparison_summary_invalid")
+    for field in ("earlier_deals", "later_deals", "unchanged_deals", "added_count", "removed_count", "changed_count"):
+        if type(summary[field]) is not int or summary[field] < 0:
+            raise ReviewDecisionLedgerError(f"dossier_comparison_count_invalid:{field}")
+    if summary["status"] not in {"IDENTICAL_DEAL_SETS", "DEAL_SET_DIFFERENCES_FOUND"}:
+        raise ReviewDecisionLedgerError("dossier_comparison_status_invalid")
+    if (dossier["dossier_status"] == "IDENTICAL_EXPORTS_REQUIRE_SCOPE_ACK") != (summary["status"] == "IDENTICAL_DEAL_SETS"):
+        raise ReviewDecisionLedgerError("dossier_status_summary_conflict")
     evidence = dossier.get("evidence")
     if not isinstance(evidence, dict) or set(evidence) != {"earlier", "later"}:
         raise ReviewDecisionLedgerError("dossier_evidence_invalid")
