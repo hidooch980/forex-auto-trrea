@@ -93,7 +93,7 @@ class MT5ReviewDecisionLedgerTests(unittest.TestCase):
                 separators=(",", ":"), allow_nan=False,
             ).encode("utf-8")
             event["event_hash"] = hashlib.sha256(canonical).hexdigest()
-            path.write_text(json.dumps(event, sort_keys=True) + "\\n", encoding="utf-8")
+            path.write_text(json.dumps(event, sort_keys=True) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ReviewDecisionLedgerError, "execution_safety_invariant_failed"):
                 verify_review_decision_ledger(path, dossier)
 
