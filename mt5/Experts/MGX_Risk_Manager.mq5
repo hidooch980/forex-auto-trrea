@@ -11,6 +11,7 @@
 #define MGX_EXECUTION_BUILD_ENABLED false
 
 #include <Trade/Trade.mqh>
+#include <MGX_Order_Lifecycle.mqh>
 
 enum ENUM_MGX_LOT_MODE
   {
@@ -82,6 +83,7 @@ input double             InpTrailingStartR=1.5;
 input double             InpTrailingATRMultiplier=1.5;
 
 CTrade trade;
+CMGXOrderLifecycle mgxOrderLifecycle;
 int fastHandle=INVALID_HANDLE;
 int slowHandle=INVALID_HANDLE;
 int rsiHandle=INVALID_HANDLE;
@@ -1410,6 +1412,13 @@ bool ReconcileUnknownOrderEvidence()
       return(false);
      }
    string token=BuildOrderIntentComment((datetime)intentBarValue);
+   string lifecycleIntentId=mgxOrderLifecycle.FindByCorrelation(token);
+   if(lifecycleIntentId=="")
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_JOURNAL_INTENT_MISSING","Unknown outcome latch has no matching durable lifecycle intent; manual review required");
+      return(false);
+     }
    int activeOrderMatches=0;
    int positionMatches=0;
    int historyOrderMatches=0;
@@ -1441,6 +1450,7 @@ bool ReconcileUnknownOrderEvidence()
    datetime toTime=TimeCurrent()+60;
    if(!HistorySelect(fromTime,toTime))
      {
+      mgxOrderLifecycle.RecordReconciliationEvidence(lifecycleIntentId,false,false);
       stateHealthy=false;
       AuditEvent("ORDER_RECONCILIATION_HISTORY_UNAVAILABLE",
                  "Broker history query failed; unknown-outcome latch retained");
@@ -1470,6 +1480,12 @@ bool ReconcileUnknownOrderEvidence()
      }
 
    int totalMatches=activeOrderMatches+positionMatches+historyOrderMatches+dealMatches;
+   if(!mgxOrderLifecycle.RecordReconciliationEvidence(lifecycleIntentId,true,totalMatches>0))
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_JOURNAL_RECONCILIATION_WRITE_FAILED","Could not append reconciliation evidence; latch retained");
+      return(false);
+     }
    if(totalMatches>0)
       AuditEvent("ORDER_RECONCILIATION_EVIDENCE",StringFormat(
                  "token=%s active_orders=%d positions=%d history_orders=%d deals=%d; latch retained for operator review",
@@ -1617,6 +1633,13 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
       return(false);
      }
 
+   string lifecycleIntentId=mgxOrderLifecycle.CreateIntentId(lastBarTime);
+   if(!mgxOrderLifecycle.RecordIntent(lifecycleIntentId,intentComment,lastBarTime,lots,sl,tp))
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_JOURNAL_WRITE_FAILED","Could not durably record unique order intent; broker submission refused");
+      return(false);
+     }
    bool ok=false;
    if(isBuy)
       ok=trade.Buy(lots,_Symbol,0.0,sl,tp,intentComment);
@@ -1626,11 +1649,19 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
    uint retcode=trade.ResultRetcode();
    if(ok && retcode==TRADE_RETCODE_DONE)
      {
+      if(!mgxOrderLifecycle.Transition(lifecycleIntentId,"FILLED",trade.ResultOrder(),trade.ResultDeal(),retcode))
+        {
+         stateHealthy=false;
+         AuditEvent("ORDER_JOURNAL_TRANSITION_FAILED","Broker reports DONE but FILLED state could not be persisted");
+        }
       StoreInitialRiskForDeal(trade.ResultDeal());
      }
    else if(ok && (retcode==TRADE_RETCODE_DONE_PARTIAL ||
                   retcode==TRADE_RETCODE_PLACED))
      {
+      string lifecycleState=(retcode==TRADE_RETCODE_DONE_PARTIAL ? "PARTIALLY_FILLED" : "ACCEPTED_WORKING");
+      if(!mgxOrderLifecycle.Transition(lifecycleIntentId,lifecycleState,trade.ResultOrder(),trade.ResultDeal(),retcode))
+         stateHealthy=false;
       // A partial fill or placed order can leave residual broker-side exposure.
       // Keep a durable account/Magic lock until an operator reconciles history.
       bool latchStored=GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())!=0;
@@ -1646,6 +1677,11 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
      }
    else if(!ok && IsDefinitiveOrderRejection(retcode))
      {
+      if(!mgxOrderLifecycle.Transition(lifecycleIntentId,"REJECTED_FINAL",trade.ResultOrder(),trade.ResultDeal(),retcode))
+        {
+         stateHealthy=false;
+         AuditEvent("ORDER_JOURNAL_TRANSITION_FAILED","Definitive rejection could not be persisted");
+        }
       AuditEvent("ORDER_REJECTED",StringFormat("retcode=%u %s",
                  retcode,trade.ResultRetcodeDescription()));
       PrintFormat("MGX: broker explicitly rejected order. retcode=%u %s",
@@ -1654,6 +1690,8 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
      }
    else
      {
+      if(!mgxOrderLifecycle.Transition(lifecycleIntentId,"SUBMISSION_UNKNOWN",trade.ResultOrder(),trade.ResultDeal(),retcode))
+         stateHealthy=false;
       bool latchStored=GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())!=0;
       bool intentStored=GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)lastBarTime)!=0;
       if(!latchStored || !intentStored)
@@ -1973,6 +2011,19 @@ int OnInit()
    trade.SetExpertMagicNumber(InpMagicNumber);
    trade.SetDeviationInPoints(InpDeviationPoints);
    trade.SetTypeFillingBySymbol(_Symbol);
+   string lifecycleAccount=StringFormat("%I64d",(long)AccountInfoInteger(ACCOUNT_LOGIN));
+   if(!mgxOrderLifecycle.Open(lifecycleAccount,AccountInfoString(ACCOUNT_SERVER),
+                              _Symbol,InpSignalTimeframe,InpMagicNumber))
+     {
+      stateHealthy=false;
+      Print("MGX: durable order lifecycle journal unavailable or corrupt; initialization refused.");
+      return(INIT_FAILED);
+     }
+   if(mgxOrderLifecycle.Locked())
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_JOURNAL_UNRESOLVED_RECOVERED","Unresolved durable order lifecycle record found; entries blocked");
+     }
    runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries;
    LoadRiskState();
    string unknownOrderKey=UnknownOrderOutcomeKey();
