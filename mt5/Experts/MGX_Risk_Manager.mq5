@@ -1634,6 +1634,12 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
      }
 
    string lifecycleIntentId=mgxOrderLifecycle.CreateIntentId(lastBarTime);
+   if(GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)lastBarTime)==0)
+     {
+      stateHealthy=false;
+      AuditEvent("ORDER_JOURNAL_CORRELATION_WRITE_FAILED","Could not persist recovery correlation; broker submission refused");
+      return(false);
+     }
    if(!mgxOrderLifecycle.RecordIntent(lifecycleIntentId,intentComment,lastBarTime,lots,sl,tp))
      {
       stateHealthy=false;
@@ -2027,6 +2033,18 @@ int OnInit()
    runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries;
    LoadRiskState();
    string unknownOrderKey=UnknownOrderOutcomeKey();
+   if(mgxOrderLifecycle.Locked() && !GlobalVariableCheck(unknownOrderKey))
+     {
+      string recoveredCorrelation=mgxOrderLifecycle.UnresolvedCorrelation();
+      datetime recoveredBar=(datetime)StringToInteger(StringSubstr(recoveredCorrelation,3));
+      if(StringFind(recoveredCorrelation,"MGX")!=0 || recoveredBar<=0 ||
+         GlobalVariableSet(StateKey("UNKNOWN_INTENT_BAR"),(double)recoveredBar)==0 ||
+         GlobalVariableSet(unknownOrderKey,(double)TimeCurrent())==0)
+        {
+         stateHealthy=false;
+         AuditEvent("ORDER_JOURNAL_RECOVERY_LOCK_FAILED","Unresolved journal record could not be correlated; manual review required");
+        }
+     }
    if(GlobalVariableCheck(unknownOrderKey))
      {
       double unknownOrderTime=GlobalVariableGet(unknownOrderKey);
