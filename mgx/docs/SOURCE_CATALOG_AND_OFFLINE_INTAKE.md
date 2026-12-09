@@ -428,6 +428,7 @@ The schema-v2 branch now performs a bounded, local quality review after parsing:
 - An interval larger than the nominal timeframe is recorded as `UNEXPLAINED_INTERVAL_GAP_CANDIDATE`; it is not asserted to be a missing trading candle because weekends, sessions, holidays and broker maintenance are not modelled.
 - A group with a recent last bar and one or more interval candidates receives `data_quality=GAP_CANDIDATE` and `analysis_state=WAIT_GAP_REVIEW`. Old data receives `STALE` / `WAIT_STALE_OHLC`. A last bar later than the report's as-of time fails closed and the audit classifies it as `FUTURE`.
 - Conflicting duplicate candles are quarantined as `CONFLICTED`; malformed input is `INVALID`.
+- For a single broker/terminal/symbol/timeframe series, overlapping UTC-offset evidence validity windows that assert different offsets are rejected. Non-overlapping offset segments may coexist in one manually assembled history only when each candle falls within its own evidence-backed validity interval.
 - No interpolation, forward-fill, synthetic candle generation or automatic repair occurs. Leading/trailing missing coverage is not inferable without an operator-declared expected coverage window.
 - Every resulting report remains `NO_TRADE` and `execution_allowed=false`.
 
