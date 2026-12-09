@@ -155,8 +155,8 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         audit = audit_closed_ohlc_csv(
             path, as_of_utc="2026-01-01T05:00:00Z", max_candle_age_seconds=7200
         )
-        self.assertEqual(audit["status"], "GAP")
-        self.assertEqual(audit["gap_groups"], 1)
+        self.assertEqual(audit["status"], "GAP_CANDIDATE")
+        self.assertEqual(audit["gap_candidate_groups"], 1)
         self.assertEqual(audit["groups"][0]["gap_count"], 1)
         self.assertEqual(audit["auto_filled_gaps"], 0)
 
@@ -186,16 +186,16 @@ class ClosedOhlcIngestTests(unittest.TestCase):
 
     def test_report_quality_is_gap_and_analysis_waits(self):
         rows = [
-            row(bar_open_utc="2026-01-01T00:00:00Z"),
-            row(bar_open_utc="2026-01-01T03:00:00Z",
-                captured_at_utc="2026-01-01T04:00:00Z"),
+            row(bar_open_utc=f"2026-01-01T0{i}:00:00Z",
+                captured_at_utc=f"2026-01-01T0{i+1}:00:00Z")
+            for i in (0, 1, 3, 4, 5)
         ]
         path = self.write(rows)
         report = build_reports_from_closed_ohlc_csv(
-            path, as_of_utc="2026-01-01T05:00:00Z",
+            path, as_of_utc="2026-01-01T07:00:00Z",
             max_candle_age_seconds=7200,
         )[0]
-        self.assertEqual(report["data_quality"], "GAP")
+        self.assertEqual(report["data_quality"], "GAP_CANDIDATE")
         self.assertEqual(report["analysis_state"], "WAIT_GAP_REVIEW")
         self.assertEqual(report["trade_signal"], "NO_TRADE")
         self.assertFalse(report["execution_allowed"])
