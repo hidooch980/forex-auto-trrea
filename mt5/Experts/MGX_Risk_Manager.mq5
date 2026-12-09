@@ -1655,10 +1655,15 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
    uint retcode=trade.ResultRetcode();
    if(ok && retcode==TRADE_RETCODE_DONE)
      {
-      if(!mgxOrderLifecycle.Transition(lifecycleIntentId,"FILLED",trade.ResultOrder(),trade.ResultDeal(),retcode))
+      // DONE is the broker's synchronous request result, not a substitute for
+      // the durable DEAL_ADD evidence callback. Keep the intent unresolved until
+      // the Deal ledger is appended and cumulative fill volume is reconciled.
+      if(!mgxOrderLifecycle.Transition(lifecycleIntentId,"ACCEPTED_WORKING",
+                                       trade.ResultOrder(),trade.ResultDeal(),retcode))
         {
          stateHealthy=false;
-         AuditEvent("ORDER_JOURNAL_TRANSITION_FAILED","Broker reports DONE but FILLED state could not be persisted");
+         AuditEvent("ORDER_JOURNAL_TRANSITION_FAILED",
+                    "Broker reports DONE but awaiting durable Deal evidence could not be persisted");
         }
       StoreInitialRiskForDeal(trade.ResultDeal());
      }
