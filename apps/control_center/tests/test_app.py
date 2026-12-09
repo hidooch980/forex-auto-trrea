@@ -181,7 +181,30 @@ def _closed_ohlc_report_fixture(generated_at_utc):
             "candlestick_patterns": [], "candlestick_pattern_count": 0,
             "trade_signal": "NO_TRADE", "execution_allowed": False,
         }],
-        "multi_timeframe_candle_context": [],
+        "multi_timeframe_candle_context": [{
+            "broker_server_id": "DemoBroker-Server01",
+            "terminal_instance_id": "terminal-12345678",
+            "identity_scope": "OPERATOR_ASSERTED_UNVERIFIED",
+            "symbol": "EURUSD",
+            "timeframes": [{
+                "timeframe": "H1",
+                "state": "BULLISH_PATTERN_EVIDENCE",
+                "directional_evidence": ["BULLISH"],
+                "pattern_count": 1,
+                "pattern_names": ["ENGULFING"],
+                "data_quality": "VALID",
+            }],
+            "timeframe_count": 1,
+            "bullish_timeframe_count": 1,
+            "bearish_timeframe_count": 0,
+            "conflicted_timeframe_count": 0,
+            "stale_or_invalid_timeframe_count": 0,
+            "context_state": "BULLISH_ALIGNMENT_CANDIDATE",
+            "analysis_scope": "CANDLE_PATTERN_DIRECTION_ONLY_NOT_TREND_CONFLUENCE",
+            "probability": None,
+            "trade_signal": "NO_TRADE",
+            "execution_allowed": False,
+        }],
         "trade_signal": "NO_TRADE", "execution_allowed": False,
         "limitations": ["local fixture only"],
     }
@@ -205,6 +228,9 @@ def test_ohlc_report_api_returns_only_validated_local_research_evidence(tmp_path
     assert result["reports"][0]["trendline_candidate_count"] == 1
     assert result["reports"][0]["support_resistance_candidate_count"] == 1
     assert result["reports"][0]["order_block_candidate_count"] == 1
+    assert result["multi_timeframe_candle_context"][0]["context_state"] == "BULLISH_ALIGNMENT_CANDIDATE"
+    assert result["multi_timeframe_candle_context"][0]["trade_signal"] == "NO_TRADE"
+    assert "pattern_names" not in result["multi_timeframe_candle_context"][0]["timeframes"][0]
     assert "order_block_candidates" not in result["reports"][0]
     assert "trendlines" not in result["reports"][0]
     assert "support_resistance_candidates" not in result["reports"][0]
@@ -270,6 +296,23 @@ def test_ohlc_report_api_rejects_execution_authority_and_invalid_group_data(tmp_
     try:
         app_module.mgx_ohlc_report(request)
         assert False, "unknown data-quality labels must be rejected"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 503
+
+
+def test_ohlc_report_api_rejects_mtf_count_mismatch(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    report_path = tmp_path / "ohlc-report.json"
+    payload = _closed_ohlc_report_fixture(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    payload["multi_timeframe_candle_context"][0]["bullish_timeframe_count"] = 0
+    report_path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(app_module, "MGX_OHLC_REPORT_PATH", str(report_path))
+    request, _ = make_user("viewer")
+    try:
+        app_module.mgx_ohlc_report(request)
+        assert False, "MTF counters must match timeframe states"
     except app_module.HTTPException as exc:
         assert exc.status_code == 503
 
