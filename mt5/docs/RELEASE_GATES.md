@@ -158,3 +158,13 @@ No GitHub source workflow or Python test can substitute for these terminal-side 
 - Positive matches are audit evidence only. A missing match is explicitly inconclusive because broker comments may be rewritten and history may be delayed or incomplete.
 - The EA never automatically clears the unresolved-outcome latch or resubmits the request. The account remains blocked for operator reconciliation.
 - This is not a full broker-independent reconciliation guarantee. Validate comment preservation and history availability with the target broker in Strategy Tester and demo; MetaEditor compilation remains mandatory.
+
+
+## Pre-trade cost-adjusted risk — source-level implementation
+
+- Position sizing and aggregate account-risk admission now use broker-calculated account-currency loss at adverse entry and adverse stop prices.
+- The model adds explicitly configured round-turn commission plus broker fees per lot and a conservative per-lot swap reserve.
+- Cost assumptions are **unverified by default**. The EA blocks new entries until the operator verifies and sets assumptions for the exact broker account and symbol. A verified zero is allowed only when it is genuinely applicable.
+- Slippage is modeled as adverse points on both entry and stop exit. Commission/fees and swap reserve are configured in account currency per 1.0 lot; they are not automatically discovered from broker schedules.
+- This is a conservative configured estimate, not a guarantee of realized costs. Gaps, variable commissions, financing changes and execution slippage can exceed assumptions.
+- MetaEditor compile, Strategy Tester cost scenarios and broker-demo reconciliation remain mandatory. Compile-time execution lock and default-off switches remain unchanged.
