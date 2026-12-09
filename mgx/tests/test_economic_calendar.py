@@ -78,6 +78,21 @@ class EconomicCalendarTests(unittest.TestCase):
         self.assertEqual(report.disposition, "WAIT_CALENDAR_STALE")
         self.assertTrue(report.high_impact_active)
 
+    def test_recent_import_with_stale_event_observation_fails_closed(self):
+        stale_observation = CSV.replace(
+            "2026-12-08T09:55:00Z,2.7",
+            "2026-12-01T09:55:00Z,2.7",
+            1,
+        )
+        calendar = import_economic_calendar_csv(
+            stale_observation, imported_at_utc=IMPORTED,
+        )
+        report = evaluate_event_risk(
+            calendar, as_of_utc="2026-12-08T10:30:00Z", currencies=("USD",),
+        )
+        self.assertEqual(report.disposition, "WAIT_EVENT_STATUS_STALE")
+        self.assertEqual(report.event_risks[0].reasons, ("event_observation_is_stale",))
+
     def test_past_scheduled_event_is_stale_not_silently_ignored(self):
         report = evaluate_event_risk(
             self.calendar, as_of_utc="2026-12-08T12:00:00Z", currencies=("USD",),
