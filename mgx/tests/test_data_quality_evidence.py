@@ -67,6 +67,17 @@ class DQ03CoverageManifestTests(unittest.TestCase):
     def test_valid_manifest_remains_operator_declared_unverified(self):
         self.assertEqual(manifest().validate(), "OPERATOR_DECLARED_UNVERIFIED")
 
+    def test_unverified_manifest_never_counts_as_covered(self):
+        self.assertFalse(manifest().is_covered("2026-12-09T10:00:00Z"))
+
+    def test_reviewed_schedule_and_holiday_evidence_can_establish_coverage(self):
+        item = manifest(
+            review_status="REVIEWED", reviewed_by="reviewer-1",
+            reviewed_at_utc="2026-12-09T10:06:00Z",
+        )
+        self.assertEqual(item.validate(), "BROKER_SCHEDULE_AND_HOLIDAYS_REVIEWED")
+        self.assertTrue(item.is_covered("2026-12-09T10:00:00Z"))
+
     def test_unknown_maintenance_is_not_silently_treated_as_closed_or_open(self):
         item = manifest(maintenance_status=MaintenanceStatus.UNKNOWN, maintenance_windows=())
         self.assertEqual(item.validate(), "OPERATOR_DECLARED_UNVERIFIED")
