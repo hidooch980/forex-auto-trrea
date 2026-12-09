@@ -94,3 +94,15 @@ For each scenario record setup, exact source commit/build ID, demo account type,
 ## Completion rule
 
 MGX may be called **demo-validated** only after G2, G3 and G4 pass with reproducible evidence and G5/G6 findings are resolved or formally accepted for demo-only scope. GitHub CI, source inspection and source ZIPs cannot establish MQL5 compiler correctness, broker compatibility, demo validation or profitability. G7 remains disabled unless separately approved by the owner.
+
+
+## Latest evidence snapshot — 2026-12-09
+
+See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the audited PR head, exact CI run IDs, gate-by-gate evidence, blockers and next actions.
+
+- PR #189 head `8500626ffa22f66f0737ac774484edf542b0ca66`: four CI workflows PASS (Python, MT5 source validation, broker intelligence, registry).
+- PR #189 remains Draft and unmerged.
+- Correct gate count: G0–G7 is eight gates. Demo-readiness scoring covers G0–G6 (seven gates); G7 is separate live authorization.
+- Indicative demo-gate score: 2.5 / 7 = 35.7%. This is not a formal repository-wide progress percentage.
+- No MetaEditor, Strategy Tester or broker demo evidence has been supplied. Operational readiness remains at the last historical estimate of 12% until terminal evidence is independently recorded.
+- Execution flags remain disabled.
