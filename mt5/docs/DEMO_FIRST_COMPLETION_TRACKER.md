@@ -130,6 +130,17 @@ See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the a
 - New static contract tests cover Deal-position evidence, idempotent replay, hash-chain validation, order-ticket fallback and the continued execution lock.
 - Latest PR-head CI: Python 48251408330 PASS; MT5 source validation 48251408220 PASS; broker intelligence 48251408256 PASS; registry 48251408269 PASS.
 - **New source-level partial-fill handling:** after a unique Deal is durably recorded, the EA rebuilds cumulative `DEAL_ENTRY_IN` volume for that intent from the hash-chain-validated ledger and persists monotonic `PARTIALLY_FILLED` / `FILLED` progress in the lifecycle journal. Duplicate Deal callbacks do not add volume twice; volume regression or overfill fails closed. `DEAL_ENTRY_INOUT` is explicitly excluded because a netting reversal needs separate position reconciliation. This is static-source logic only; no MetaEditor or broker test has validated it.
-- **Still not implemented/verified:** complete netting/hedging position lifecycle, proof-based CLOSED transition after all residual orders and position exposure are absent, terminal compilation, Strategy Tester, broker demo, and independent anti-rollback anchoring.
+- **New source-level Hedging close proof:** the EA now attempts `CLOSED` only for a correlated exit/close-by Deal after validating the entire Deal-ledger hash chain, collecting all position identifiers linked to the intent, selecting each position's history with `HistorySelectByPosition`, reconciling opening volume against `OUT`/`OUT_BY` volume, confirming no live position remains for each identifier, and conservatively blocking while any pending order for this symbol/Magic exists. Netting `INOUT` remains blocked, and this EA still rejects non-Hedging account modes at initialization. Uncorrelated/manual close events cannot release the intent automatically. This remains source-level logic pending terminal validation.
+- **Still not implemented/verified:** full close/cancel residual-order lifecycle for partial fills, reliable correlation of manual/externally submitted close operations, terminal compilation, Strategy Tester, broker demo, and independent anti-rollback anchoring.
 - The Deal evidence ledger is not proof of position closure. FILLED remains non-terminal and the unresolved lock is not released automatically.
 - G5 remains PARTIAL. Demo readiness remains 2.5/7 = 35.7%; source changes and CI do not earn terminal gate credit.
+
+
+## Latest position-close proof source update — 2026-12-09
+
+- Added a conservative Hedging-only proof function. It rejects missing/corrupt Deal evidence, invalid hash chain, missing position IDs, failed position-history selection, invalid volume data, non-zero residual volume, any live matching position, or any active pending order for the same symbol/Magic.
+- It reconciles `DEAL_ENTRY_IN` against `DEAL_ENTRY_OUT` and `DEAL_ENTRY_OUT_BY`; `DEAL_ENTRY_INOUT` is a hard failure. It does not infer closure from a single closing Deal.
+- `CLOSED` is appended only after proof and only if the journal state machine accepts the transition. A failed proof leaves the intent unresolved and locked.
+- The build continues to reject Netting/Exchange accounts at initialization. This is not a general Netting implementation.
+- Static contract tests were added. Latest PR-head workflow run IDs: Python 48258482114; MT5 source validation 48258482025; Broker Intelligence 48258482019; Registry 48258482208. Results pending at the time of this tracker update.
+- No MetaEditor compile, Strategy Tester, supervised broker demo, or independent anti-rollback anchor has been produced. Demo readiness remains 2.5/7 = 35.7% until independent gate evidence exists.
