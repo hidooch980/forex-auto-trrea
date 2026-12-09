@@ -157,6 +157,11 @@ def _closed_ohlc_report_fixture(generated_at_utc):
         "generated_at_utc": generated_at_utc,
         "status": "LIVE_OHLC_ANALYSIS_AVAILABLE",
         "data_source": "LOCAL_MT5_CLOSED_OHLC_CSV",
+        "watcher": {
+            "mode": "LOCAL_POLLING",
+            "source_snapshot_bytes": 2048,
+            "source_snapshot_sha256": "a" * 64,
+        },
         "summary": {
             "valid_groups": 1, "stale_groups": 0,
             "gap_candidate_groups": 0, "conflicted_groups": 0,
@@ -214,6 +219,23 @@ def test_ohlc_report_api_marks_old_report_stale_and_rejects_future_timestamp(tmp
     try:
         app_module.mgx_ohlc_report(request)
         assert False, "future report timestamps must fail closed"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 503
+
+
+def test_ohlc_report_api_rejects_missing_or_malformed_snapshot_provenance(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    report_path = tmp_path / "ohlc-report.json"
+    payload = _closed_ohlc_report_fixture(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    payload["watcher"]["source_snapshot_sha256"] = "not-a-hash"
+    report_path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(app_module, "MGX_OHLC_REPORT_PATH", str(report_path))
+    request, _ = make_user("viewer")
+    try:
+        app_module.mgx_ohlc_report(request)
+        assert False, "malformed source snapshot hash must fail closed"
     except app_module.HTTPException as exc:
         assert exc.status_code == 503
 
