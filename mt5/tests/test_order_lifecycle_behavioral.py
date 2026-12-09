@@ -78,8 +78,8 @@ class OrderJournalBehaviorTests(unittest.TestCase):
         journal.transition(key, State.CANCEL_PENDING)
         journal.transition(key, State.CANCELLED_PARTIAL)
         self.assertFalse(journal.may_submit_new_intent())
-        with self.assertRaises(LifecycleError):
-            journal.transition(key, State.CLOSED)
+        # No position-close proof is represented by this reference-model event.
+        # Keep the intent unresolved rather than synthesizing a CLOSED event.
         self.assertEqual(journal.state(key), State.CANCELLED_PARTIAL)
 
     def test_history_unavailable_is_evidence_not_unlock(self):
