@@ -124,12 +124,32 @@ string RiskStateLockName()
           (string)InpMagicNumber+"_"+RiskScopeHash()+".lock");
   }
 //+------------------------------------------------------------------+
-ulong RiskStateChecksum(const string payload)
+ulong LegacyRiskStateChecksum(const string payload)
   {
    ulong hash=2166136261;
    for(int i=0;i<StringLen(payload);i++)
       hash=(hash*16777619+(ulong)StringGetCharacter(payload,i))%4294967291;
    return(hash);
+  }
+//+------------------------------------------------------------------+
+string RiskStateChecksum(const string payload)
+  {
+   uchar data[];
+   uchar key[];
+   uchar digest[];
+   int copied=StringToCharArray(payload,data,0,WHOLE_ARRAY,CP_UTF8);
+   if(copied<=1)
+      return("");
+   if(ArrayResize(data,copied-1)<0)
+      return("");
+   ArrayResize(key,0);
+   int encoded=CryptEncode(CRYPT_HASH_SHA256,data,key,digest);
+   if(encoded!=32 || ArraySize(digest)!=32)
+      return("");
+   string checksum="";
+   for(int i=0;i<32;i++)
+      checksum+=StringFormat("%02X",(uint)digest[i]);
+   return(checksum);
   }
 //+------------------------------------------------------------------+
 bool ReadRiskSnapshotUnlocked(int &savedDay,double &savedDayEquity,
@@ -152,7 +172,7 @@ bool ReadRiskSnapshotUnlocked(int &savedDay,double &savedDayEquity,
    int fieldCount=0;
    if(version=="MGX_RISK_STATE_V1")
       fieldCount=9;
-   else if(version=="MGX_RISK_STATE_V2")
+   else if(version=="MGX_RISK_STATE_V2" || version=="MGX_RISK_STATE_V3")
       fieldCount=10;
    else
      {
@@ -181,7 +201,13 @@ bool ReadRiskSnapshotUnlocked(int &savedDay,double &savedDayEquity,
       payload=payload+"|"+fields[8];
       checksumIndex=9;
      }
-   if(StringToInteger(fields[checksumIndex])!=(long)RiskStateChecksum(payload))
+   if(version=="MGX_RISK_STATE_V3")
+     {
+      string expectedChecksum=RiskStateChecksum(payload);
+      if(expectedChecksum=="" || fields[checksumIndex]!=expectedChecksum)
+         return(false);
+     }
+   else if(StringToInteger(fields[checksumIndex])!=(long)LegacyRiskStateChecksum(payload))
       return(false);
 
    double savedDayValue=StringToDouble(fields[4]);
@@ -232,24 +258,27 @@ bool WriteRiskSnapshotUnlocked()
    bool savedDailyLock=(savedLockValue==1.0);
    bool savedDrawdownLock=(savedDrawdownLockValue==1.0);
 
-   string payload="MGX_RISK_STATE_V2|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
+   string payload="MGX_RISK_STATE_V3|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
                   "|"+(string)InpMagicNumber+"|"+RiskScopeHash()+"|"+(string)savedDay+
                   "|"+DoubleToString(savedDayEquity,8)+"|"+
                   DoubleToString(savedPeak,8)+"|"+(savedDailyLock ? "1" : "0")+
                   "|"+(savedDrawdownLock ? "1" : "0");
+   string checksum=RiskStateChecksum(payload);
+   if(checksum=="")
+      return(false);
    string tempName=RiskStateFileName()+".tmp";
    FileDelete(tempName,FILE_COMMON);
    int handle=FileOpen(tempName,FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
    if(handle==INVALID_HANDLE)
       return(false);
-   uint written=FileWrite(handle,"MGX_RISK_STATE_V2",
+   uint written=FileWrite(handle,"MGX_RISK_STATE_V3",
                           (string)AccountInfoInteger(ACCOUNT_LOGIN),
                           (string)InpMagicNumber,RiskScopeHash(),(string)savedDay,
                           DoubleToString(savedDayEquity,8),
                           DoubleToString(savedPeak,8),
                           savedDailyLock ? "1" : "0",
                           savedDrawdownLock ? "1" : "0",
-                          (string)RiskStateChecksum(payload));
+                          checksum);
    FileFlush(handle);
    FileClose(handle);
    if(written==0)
