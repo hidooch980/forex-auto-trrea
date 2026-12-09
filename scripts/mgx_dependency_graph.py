@@ -6,6 +6,7 @@ import argparse
 import ast
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +38,58 @@ def resolve_python_import(name: str, modules: set[str]) -> str | None:
     return None
 
 
-def scan(root: Path) -> dict[str, Any]:
+
+PACKAGE_IMPORT_ALIASES = {
+    "PIL": "pillow",
+    "cv2": "opencv-python",
+    "sklearn": "scikit-learn",
+    "yaml": "pyyaml",
+}
+REQUIREMENT_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def declared_requirement_names(root: Path) -> tuple[set[str], list[str]]:
+    names: set[str] = set()
+    sources: list[str] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.name.lower() not in {"requirements.txt", "requirements-ci.txt", "requirements-dev.txt"}:
+            continue
+        if set(path.relative_to(root).parts) & EXCLUDED:
+            continue
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        sources.append(path.relative_to(root).as_posix())
+        continuation = ""
+        for raw in content.splitlines():
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            continuation += " " + line.rstrip("\\\\").strip()
+            if line.endswith("\\\\"):
+                continue
+            match = REQUIREMENT_NAME.match(continuation)
+            if match:
+                names.add(re.sub(r"[-_.]+", "-", match.group(1)).lower())
+            continuation = ""
+        if continuation:
+            match = REQUIREMENT_NAME.match(continuation)
+            if match:
+                names.add(re.sub(r"[-_.]+", "-", match.group(1)).lower())
+    return names, sources
+
+
+def classify_import(import_name: str, declared: set[str]) -> str:
+    top = import_name.split(".", 1)[0]
+    if top in sys.stdlib_module_names:
+        return "PYTHON_STDLIB"
+    package = PACKAGE_IMPORT_ALIASES.get(top, top)
+    normalized = re.sub(r"[-_.]+", "-", package).lower()
+    if normalized in declared:
+        return "THIRD_PARTY_DECLARED_IN_REQUIREMENTS"
+    return "EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING"
+\n\ndef scan(root: Path) -> dict[str, Any]:
     root = root.resolve()
     files = list(source_files(root))
     py_modules = {module_name(p, root) for p in files if p.suffix.lower() == ".py"}
@@ -125,7 +177,7 @@ def scan(root: Path) -> dict[str, Any]:
         },
         "resolution_semantics": {
             "LOCAL_RESOLVED": "A repository-local Python module or MQL include was found.",
-            "NOT_LOCAL_OR_UNRESOLVED": "May be standard library, third-party, platform include, or unresolved; not classified further.",
+            "PYTHON_STDLIB": "Import root is listed by the Python runtime standard-library module set.",\n            "THIRD_PARTY_DECLARED_IN_REQUIREMENTS": "Import root matches a package name in a repository requirements file; scope/installation is not proven.",\n            "EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING": "Not local, standard-library, or matched to scanned requirements; may still be optional, dynamically supplied, or platform-provided.",\n            "NOT_LOCAL_OR_PLATFORM_INCLUDE": "MQL include was not found in the repository; may be supplied by MetaTrader or another build environment.",
         },
         "edges": edges,
         "diagnostics": diagnostics,
@@ -133,7 +185,7 @@ def scan(root: Path) -> dict[str, Any]:
             "Static AST/text analysis only; no source is imported or executed.",
             "Dynamic imports, runtime path mutation, plugin loading and generated modules are not resolved.",
             "A local import edge does not prove that the dependency is used correctly or that integration works.",
-            "Unresolved/non-local edges are deliberately not labelled as missing dependencies.",
+            "Imports not matched to local modules, stdlib, or requirements are not labelled as missing dependencies.",\n            "Requirements declarations are not mapped to per-module installation scopes or extras.",
             "MQL5 angle-bracket platform includes may be external to this repository.",
         ],
     }
