@@ -1,9 +1,66 @@
 # MGX MT5 Demo-First Completion Tracker
 
+**Authoritative checkpoint — 2026-12-09, main at `9e89385477f726992307779f9a9093200bec6bc7`.**
+**Status: NOT DEMO-VALIDATED.** This header supersedes older PR snapshots and baseline statements retained below for historical context.
+
+## Current repository and evidence status
+
+- PRs #190, #192, #193, #194, #195, #196, #197 and #198 are merged. PRs #189 and #191 were superseded and closed without merging; their replacement changes were preserved in #192 and #193.
+- Latest main commit: `9e89385477f726992307779f9a9093200bec6bc7` (PR #198 merge).
+- PR #198 checks recorded on the PR head: Python tests and MT5 source validation PASS. This is GitHub CI/static-source evidence only; do not infer Windows MetaEditor or terminal execution.
+- PR #199 branch `fix/mandatory-dq-ranking-integration-2026-12-09` is in progress and not merged. It makes DQ-03/04/06 evidence mandatory at the persisted ranking boundary, adds typed DQ evidence contexts, and closes the unverified-coverage acceptance gap. Wait for all PR checks before merge.
+- The latest mainline has a DQ-to-MIEDS helper, but before PR #199 the helper was not wired into the central `MGXIntegratedStore.rank_and_persist_research_opportunities` ranking boundary. That integration gap is the subject of PR #199.
+- The earlier tracker statements below that PR #189 is still open, main is at `328689e`, or that PR #192/#193 have not merged are historical snapshots, not current repository state.
+
+## Demo gate ledger (unchanged)
+
+| Gate | Current status | Evidence required |
+|---|---|---|
+| G0 — Source freeze/review | PASS for the reviewed mainline checkpoint | Exact reviewed commit and safety-lock inspection |
+| G1 — Automated source tests | PASS on recorded merged PR checkpoints; PR #199 pending | Green PR CI on exact head SHA |
+| G2 — MetaEditor compile | NOT RUN | Windows MetaEditor build/version, exit code 0, compiler logs and EX5 hashes |
+| G3 — Strategy Tester | NOT RUN | Reproducible reports, realistic costs and frozen holdout |
+| G4 — Supervised broker demo | NOT RUN | Multi-day demo logs, broker order/deal reconciliation and fault scenarios |
+| G5 — Order lifecycle/account risk acceptance | PARTIAL / NOT ACCEPTED | Full intent-to-broker lifecycle, account policy and fault-injection proof |
+| G6 — Independent audit/release | NOT RUN | Independent reviewer and source-to-EX5 provenance |
+| G7 — Live enablement | DISABLED / NOT AUTHORIZED | Separate explicit approval after G0–G6 |
+
+**Demo readiness remains 2.5/7 = 35.7%.** PR merges, Python tests, static MQL5 validation, and DQ research gates do not increase the score. No MetaEditor compile, Strategy Tester, or broker demo execution has been evidenced.
+
+## Execution and cost locks
+
+- `MGX_EXECUTION_BUILD_ENABLED=false`
+- `InpStartEnabled=false`
+- `InpAllowNewEntries=false`
+- No live/demo orders, broker credentials, paid data feed, hosting, VPS, external API polling, or new recurring cost were used by the GitHub-only work.
+- No source may claim a broker is connected, a publisher calendar is complete, or a schedule is verified solely because a URL, source ID, local hash, or operator-entered manifest exists.
+
+## PR #199 DQ integration boundaries
+
+- DQ-03 now requires explicit review metadata for broker schedule and holiday evidence. An unreviewed manifest remains `COVERAGE_UNKNOWN` / `INSUFFICIENT_DATA`; only a reviewed schedule that is currently closed yields `NO_TRADE`.
+- DQ-04 requires a manually matched publisher snapshot. The hash proves exact imported-byte identity, not publisher authenticity or completeness.
+- DQ-06 requires an exact venue/market/broker-symbol match to an ACTIVE canonical instrument and reviewed currencies. No suffix/prefix guessing is permitted.
+- The persisted ranking boundary requires one DQ evidence context per opportunity and persists the exact evidence inputs and statuses in the audit event.
+- Test fixtures are synthetic test data only. They are not broker/publisher evidence and do not close operational DQ gates.
+- PR #199 must not be merged unless all required Python, registry, broker-intelligence and MT5 source-validation checks pass.
+
+## External Windows/MT5 work still required
+
+1. Checkout the exact reviewed main commit on the Windows machine.
+2. Keep compile-time and default entry locks false for the baseline safety build.
+3. Compile using `mt5/scripts/compile_local.ps1`; preserve MetaEditor version/build, logs, exit codes, warnings, EX5 outputs and SHA-256 manifests.
+4. Run Strategy Tester with explicit symbol specifications, spreads, commissions, swap, slippage and frozen holdout periods.
+5. Conduct supervised demo-only testing for accepted/rejected/partial/late fills, timeouts, restarts, disconnects, cancellations, rollovers, manual positions and emergency pause.
+6. Reconcile every terminal CSV event against broker order/deal history. Any unexplained mismatch is a failure.
+7. Obtain an independent review before considering any separate authorization decision.
+
+---
+
+
 **Current status: NOT DEMO-VALIDATED — Windows MetaTrader evidence is still missing.**  
 **Scope freeze:** No new research engines, strategy features, hosted services, paid APIs, VPS, or account-data transfer until the EA passes the local compile, Strategy Tester, and supervised demo gates.
 
-## Current verified PR #189 snapshot — 2026-12-09 (authoritative)
+## Historical baseline — PR #189 source snapshot (superseded)
 
 - PR #189 is OPEN, Draft and unmerged; base `main` is `328689e34e9f08a0a7cd5634d835623264a082a0`; branch `mgx/mql5-durable-intent-journal`. Latest source/test commit: `55c4b3e651a5f90cb5df10de81837ee3a1f82c37`.
 - Four GitHub Actions workflows passed on that exact source/test commit:
