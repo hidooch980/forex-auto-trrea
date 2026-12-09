@@ -61,7 +61,7 @@ def load_closed_ohlc_csv(
     V1 files raise a dedicated legacy-quarantine error and must be reviewed
     outside broker-specific validation; identity is never inferred.
     """
-    grouped: dict[tuple[str, str, str, str], dict[str, dict[str, Any]]] = defaultdict(dict)
+    grouped: dict[tuple[str, str, str, str], dict[str, tuple[dict[str, Any], tuple[Any, ...]]]] = defaultdict(dict)
     with Path(path).open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
         header = tuple(reader.fieldnames or ())
@@ -127,13 +127,12 @@ def load_closed_ohlc_csv(
                 "close": _price(row, "close", line),
                 "volume": tick_volume,
                 "volume_kind": "BROKER_TICK",
-                "broker_server_id": broker,
-                "terminal_instance_id": terminal,
-                "offset_evidence_ref": evidence,
-                "offset_verified_at_utc": verified.isoformat().replace("+00:00", "Z"),
-                "server_utc_offset_seconds": offset,
-                "identity_status": "OPERATOR_ASSERTED_UNVERIFIED",
             }
+            provenance = (
+                offset, evidence, verified.isoformat().replace("+00:00", "Z"),
+                valid_from.isoformat().replace("+00:00", "Z"),
+                valid_until.isoformat().replace("+00:00", "Z"),
+            )
             if candle["high"] < max(candle["open"], candle["close"], candle["low"]):
                 raise ValueError(f"line_{line}_ohlc_high_invalid")
             if candle["low"] > min(candle["open"], candle["close"], candle["high"]):
@@ -141,14 +140,14 @@ def load_closed_ohlc_csv(
             key = (broker, terminal, symbol, timeframe)
             identity = candle["timestamp_utc"]
             prior = grouped[key].get(identity)
-            if prior is not None and prior != candle:
+            if prior is not None and prior != (candle, provenance):
                 raise ValueError(f"line_{line}_conflicting_duplicate_bar")
-            grouped[key][identity] = candle
+            grouped[key][identity] = (candle, provenance)
 
     if not grouped:
         raise ValueError("ohlc_csv_contains_no_candles")
     return {
-        key: [bars[t] for t in sorted(bars)]
+        key: [bars[t][0] for t in sorted(bars)]
         for key, bars in sorted(grouped.items())
     }
 
