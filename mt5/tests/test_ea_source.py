@@ -344,8 +344,11 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("if(!GlobalVariableCheck(riskKey))", event)
         self.assertIn("GlobalVariableSet(riskKey,initialRisk)", event)
         self.assertIn("GlobalVariableSet(riskKey,-1.0)", event)
-        self.assertNotIn("DEAL_ENTRY_OUT", event)
-        self.assertNotIn("DEAL_ENTRY_OUT_BY", event)
+        self.assertIn("isExitDeal", event)
+        risk_section_start = event.index("// Only an opening/in-out deal may establish a missing initial-risk baseline.")
+        risk_event = event[risk_section_start:]
+        self.assertNotIn("DEAL_ENTRY_OUT", risk_event)
+        self.assertNotIn("DEAL_ENTRY_OUT_BY", risk_event)
 
     def test_cross_chart_entry_mutex_is_fail_closed_and_compare_and_swap_owned(self):
         start = EA.index("bool PlaceEntry(bool isBuy,double atr)")
