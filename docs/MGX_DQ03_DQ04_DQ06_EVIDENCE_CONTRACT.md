@@ -167,3 +167,14 @@ Until the corresponding evidence exists:
 | DQ-06 | Versioned currency/instrument registry, alias validator and tests | Authoritative registry snapshot and MT5 broker symbol specifications |
 
 A gate may be marked PASS only when both the code checks and its required evidence are present. Documentation, CI, or a syntactically valid sample alone is not sufficient.
+
+
+## Runtime enforcement amendment — PR #199 (2026-12-09)
+
+- `CoverageManifest` now has an explicit `review_status` plus reviewer and review timestamp. A manifest defaults to `UNVERIFIED`; its `is_covered()` method returns false unless broker schedule, holiday evidence and maintenance state are explicitly reviewed.
+- A reviewed coverage manifest requires a reviewer, UTC review timestamp, broker schedule evidence and holiday-calendar evidence. An empty holiday list must still have evidence that the holiday calendar was checked; empty no longer means verified no-holiday coverage.
+- The persisted opportunity-ranking path now requires a typed `DQEvidenceContext` for every opportunity. Missing or invalid DQ evidence is rejected or routed to WAIT/INSUFFICIENT_DATA. A reviewed holiday or maintenance closure becomes NO_TRADE.
+- The ranking audit event stores the exact coverage manifest, calendar snapshot and imported calendar bytes metadata, instrument registry snapshot/hash, currency registry entries, DQ status and exact broker identity for replay and review.
+- The technical Account Survival → ranking path now requires the same DQ context; it cannot call persisted ranking without it.
+- DQ-03/04/06 are still **not globally PASS**. Test fixtures prove software behavior only. Real broker schedule, holiday review, publisher comparison and exact broker symbol specifications still need operator-supplied evidence.
+- PR #199 remains pending CI; no merge or demo readiness increase is claimed.
