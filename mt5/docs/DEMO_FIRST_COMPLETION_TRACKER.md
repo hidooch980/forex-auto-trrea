@@ -251,3 +251,12 @@ Historical snapshot — superseded by the **Current verified PR #189 snapshot** 
 - PR #197 is not merged until all required checks pass. These code contracts do not establish that any broker schedule, publisher snapshot, holiday set, ISO subset or broker symbol mapping has actually been supplied or independently verified.
 - Demo gate score remains **2.5/7 = 35.7%**. G2 MetaEditor, G3 Strategy Tester, G4 supervised demo, G5 acceptance and G6 independent audit still require external evidence. CI is not a substitute.
 - Execution remains disabled: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. No feed, credentials, hosting, paid service or broker order was used.
+
+
+## DQ-to-MIEDS decision gate follow-up — PR #198
+
+- PR #197 merged as `0e414420d0e13b3644faa32893d0eba66b21c24e`; its Python, broker-intelligence, registry and source-validation checks passed.
+- PR #198 adds `mgx/dq_decision_gate.py`, which requires DQ-03 coverage, DQ-04 manually reviewed calendar completeness, and DQ-06 exact reviewed canonical instrument mapping before delegating to the existing MIEDS final review function.
+- Fail-closed outcomes: uncovered session/holiday/maintenance/effective interval => `NO_TRADE`; unknown or unreviewed calendar/instrument evidence => `INSUFFICIENT_DATA`. A successful DQ gate still delegates to MIEDS, whose disposition remains `WAIT` or another review state; it does not produce an order instruction.
+- PR #198 is pending CI and is not merged at this checkpoint.
+- Demo gate score remains **2.5/7 = 35.7%**. No external Windows/MT5 or broker evidence has been added.
