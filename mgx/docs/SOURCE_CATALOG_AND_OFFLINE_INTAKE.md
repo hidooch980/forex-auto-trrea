@@ -267,3 +267,73 @@ All MIEDS records additionally require source ID/version, rights basis, canonica
 | historical data | MT5 schema 14 columns for canonical data; external dataset ID/provider/timezone/license for separate research | Only MT5 CSV canonical; third-party history is not imported as broker candles |
 | news | Exact article fields and localized text contract in section 2.3 | Existing manual article object; no news CSV importer |
 
+
+
+## 12. Direct source locator register (URL presence is not review or connection)
+
+All entries below are **reference URLs only**. A URL/repository lookup does not verify licence to reuse underlying data, methodology, completeness, timeliness, independence, or fitness for a specific instrument. Keep all source records `REGISTERED_UNVERIFIED`. Repository metadata existence was checked against GitHub on 2026-12-09 for the repositories in this table; this is not a code, security, dependency, licence-compliance or output-quality audit.
+
+### 12.1 Price, charting and technical code
+
+| Reference | Direct URL | Intended use | Allowed mode |
+|---|---|---|---|
+| TradingView chart | https://www.tradingview.com/chart/ | Visual comparison | View only |
+| Dukascopy historical data | https://www.dukascopy.com/swiss/english/fx-market-tools/historical-data/ | Separate historical research | View/download for separately labelled research only; never canonical MT5 candles |
+| HistData | https://www.histdata.com/download-free-forex-historical-data/ | Separate historical research | View/download for separately labelled research only; never canonical MT5 candles |
+| Investing.com Forex charts | https://www.investing.com/charts/forex-charts | Visual comparison | View only |
+| FX-1-Minute-Data | https://github.com/philipperemy/FX-1-Minute-Data | Third-party historical files | Research-only; provenance, timezone, symbol mapping, rights and gaps unverified |
+| dukascopy-node | https://github.com/Leo4815162342/dukascopy-node | Historical/real-time downloader code | Not adopted; network downloader outside this offline scope |
+| TA-Lib Python | https://github.com/TA-Lib/ta-lib-python | Offline indicator/pattern calculations | Code reference only; not a data source or edge validation |
+| mplfinance | https://github.com/matplotlib/mplfinance | Offline chart visualization | Code reference only |
+| Lightweight Charts | https://github.com/tradingview/lightweight-charts | Chart UI visualization | Code reference only |
+| smart-money-concepts | https://github.com/joshyattridge/smart-money-concepts | SMC/ICT research calculations | Code reference only; independent point-in-time validation required |
+
+### 12.2 News and economic calendar
+
+| Reference | Direct URL | Intended use | Allowed mode |
+|---|---|---|---|
+| Forex Factory calendar | https://www.forexfactory.com/calendar | Visual event cross-check | View only; no scraper, no bypass, no republishing |
+| Investing.com calendar | https://www.investing.com/economic-calendar/ | Visual event cross-check | View only; no scraper |
+| FXStreet calendar | https://www.fxstreet.com/economic-calendar | Visual event cross-check | View only; no API use or paid access |
+| MQL5 calendar reference | https://www.mql5.com/en/economic-calendar/ | Platform calendar visual reference | View only; documented server-time semantics apply |
+| TradingView economic calendar | https://www.tradingview.com/economic-calendar/ | Visual event cross-check | View only |
+| fxtt MT5 news calendar | https://github.com/ForexTradingTools/fxtt-mt5-news-calendar | Third-party indicator code | Not adopted; existing MQL5 calendar/API integration is not authorized by this source map |
+| GDELT project | https://www.gdeltproject.org/ | News/event discovery context | View/research only; discovery is not publisher verification |
+| gdelt-doc-api | https://github.com/alex9smith/gdelt-doc-api | GDELT API client | Not adopted; programmatic network client |
+| FinBERT | https://github.com/ProsusAI/finBERT | Offline text-classification research | Model/code reference only; not a factual verifier or directional signal |
+
+### 12.3 Macro, central banks and reference rates
+
+| Reference | Direct URL | Intended use | Allowed mode |
+|---|---|---|---|
+| Federal Reserve | https://www.federalreserve.gov/ | Official policy and statistical publications | View/manual evidence |
+| FRED | https://fred.stlouisfed.org/ | Macro series distribution and discovery | View/manual download; originating agency remains primary where identifiable |
+| ECB | https://www.ecb.europa.eu/ | Official central-bank publications and reference rates | View/manual evidence |
+| Federal Reserve H.10 | https://www.federalreserve.gov/releases/h10/ | Published daily bilateral FX rates, released weekly | View/manual research; not executable intraday quotes |
+| BIS Data Portal | https://data.bis.org/ | Effective exchange rates, turnover and global banking/statistical series | View/manual research; preserve observation period and methodology |
+| fredapi | https://github.com/mortada/fredapi | FRED API client | Not adopted; would add programmatic retrieval |
+
+### 12.4 Positioning, related markets, sentiment, broker and prop
+
+| Reference | Direct URL | Intended use | Allowed mode |
+|---|---|---|---|
+| CFTC COT index | https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm | Official COT reports and explanations | View/manual evidence |
+| CFTC TFF dataset | https://publicreporting.cftc.gov/Commitments-of-Traders/TFF-Futures-Only/gpe5-46if | Weekly TFF Futures-Only data | Existing manual CSV importer |
+| cot_reports | https://github.com/NDelventhal/cot_reports | Third-party COT downloader/parser | Not adopted; official CFTC export and existing importer take precedence |
+| Kitco gold chart | https://www.kitco.com/charts/gold | Secondary gold-price context | View only; not broker CFD price/fill evidence |
+| Yahoo Finance | https://finance.yahoo.com/ | Secondary cross-check | View only; not canonical FX broker history |
+| yfinance | https://github.com/ranaroussi/yfinance | Yahoo Finance downloader | Not adopted; network client |
+| Cboe | https://www.cboe.com/ | Listed products and market education | View only until exact instrument, contract, data scope and rights are reviewed |
+| Myfxbook Community Outlook | https://www.myfxbook.com/community/outlook | Platform-user positioning/sentiment sample | View only; sample is self-selected and not market-wide |
+| NFA BASIC | https://www.nfa.futures.org/basicnet/ | US regulator registration/background checks | Manual exact-entity verification |
+| FCA Financial Services Register | https://www.fca.org.uk/firms/financial-services-register | UK regulator register and clone warnings | Manual exact-entity verification |
+| FTMO | https://ftmo.com/en/ | FTMO official product/rule reference | Manual rule capture only; check current product/phase/version |
+
+### 12.5 Fresh source-specific cautions
+
+- New York Fed FX Committee's survey is semiannual and based on a one-month reporting period (April/October); its published coverage is North American and includes OTC spot, forwards, swaps and options. The latest page describes 20 participating reporting institutions for the April 2026 survey. It is a useful periodic aggregate, not a continuous global tape, order book or broker feed.
+- CME's daily FX report describes its listed FX futures/options and OTC FX transaction reporting. Keep product categories and venue scope separate; do not label a mixed or aggregate report as consolidated spot FX volume.
+- Fed H.10 publishes daily bilateral exchange rates and dollar indexes for the previous business week, with the regular release on Monday (or next business day after a holiday). It is not a live executable quote.
+- Myfxbook Community Outlook displays the platform's user-account sample. Its visible percentages and lots must retain that population scope and must not be generalized to banks or the global market.
+- FTMO rules can differ by product, evaluation phase, account type and order date. The exact current official rules and effective date must be captured per account; never assume one generic set of rules.
+- CFTC TFF and BPR remain aggregate, delayed positioning reports, not named-bank positions, customer flow or real-time spot exposure.
