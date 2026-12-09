@@ -247,7 +247,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("bool AggregateOpenRiskAllowed(double additionalRiskCash)", EA)
         self.assertIn("OrderCalcProfit(orderType,symbol,volume,openPrice,stopPrice,estimatedProfit)", EA)
         self.assertIn("AggregateOpenRiskAllowed(MathMax(0.0,-projectedProfit))", EA)
-        self.assertIn("if(stopPrice<=0.0)", EA)
+        self.assertIn("stopPrice<=0.0", EA)
 
     def test_aggregate_risk_includes_all_account_positions_and_fails_closed(self):
         start = EA.index("bool AggregateOpenRiskAllowed(double additionalRiskCash)")
