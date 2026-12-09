@@ -46,7 +46,7 @@ input double             InpMaxDailyLossPercent=1.0;
 input double             InpMaxEquityDrawdownPercent=5.0;
 input double             InpMaxAggregateOpenRiskPercent=1.5; // Sum of open SL risk, account currency
 input int                InpMaxPositionsPerSymbol=1;
-input int                InpMaxTotalPositions=3;          // Account-wide, same Magic Number
+input int                InpMaxTotalPositions=3;          // Across symbols, this EA's Magic Number
 input int                InpMaxTradesPerDay=3;            // Account-wide, same Magic Number
 
 input bool               InpStopAfterDailyLoss=true;

@@ -5,7 +5,7 @@
 ## Durable account-risk state
 
 The EA now maintains an account-and-Magic-scoped snapshot in the MT5 common Files folder:
-`MGX_RiskState_<account-login>_<magic>_<broker-scope-hash>.csv`. It stores the broker-day key, day-start equity, all-time peak equity, the daily-loss latch and a separate lifetime equity-drawdown circuit-breaker latch in schema V2. V1 snapshots are read and migrated; an active V1 lock is conservatively migrated as a lifetime drawdown lock. The record includes a schema identifier and checksum; updates use a temporary file followed by a same-folder move. A separate lock file is opened without shared-access flags so simultaneous charts cannot write the snapshot concurrently. Terminal Global Variables remain a fast shared cache only; they are restored from the durable snapshot after their four-week inactivity expiry.
+`MGX_RiskState_<account-login>_<magic>_<broker-scope-hash>.csv`. It stores the broker-day key, day-start equity, all-time peak equity, the daily-loss latch and a separate lifetime equity-drawdown circuit-breaker latch in schema V3. V1 and V2 snapshots are read and migrated; V3 uses an unkeyed SHA-256 checksum (not a signature or anti-rollback anchor); an active V1 lock is conservatively migrated as a lifetime drawdown lock. The record includes a schema identifier and checksum; updates use a temporary file followed by a same-folder move. A separate lock file is opened without shared-access flags so simultaneous charts cannot write the snapshot concurrently. Terminal Global Variables remain a fast shared cache only; they are restored from the durable snapshot after their four-week inactivity expiry.
 
 Risk state is scoped to account login, Magic Number and broker-server identity; broker identity is hashed into both the terminal-global-variable namespace and the local snapshot filename. Unscoped legacy Global Variables are never imported automatically because they cannot prove which broker account they belonged to. A missing, corrupt, incomplete or identity-mismatched snapshot blocks new entries. For a genuinely new installation or a reviewed migration, run `Scripts/MGX_Initialize_Risk_State.mq5` manually once. The initializer requires a confirmation toggle, an exact account/Magic/broker-specific approval phrase and a manually supplied historical peak equity; it refuses to overwrite an existing state file. The separate `Scripts/MGX_Reset_Drawdown_Lock.mq5` utility can clear only the lifetime drawdown latch after explicit confirmation, exact account/Magic/broker phrase and operator attestation that all MGX EAs are detached; it creates a pre-reset backup and preserves the historical peak and daily-loss latch. Its initial daily-loss lock defaults to ON; clearing that lock requires an explicit operator setting. Set the peak to current equity only for a genuinely new risk history. If historical peak evidence is unavailable, do not reinitialize until the account history has been reviewed.
 
@@ -25,11 +25,12 @@ The snapshot is local terminal storage, not an independent external backup or an
 
 - Risk-percent sizing uses `OrderCalcProfit` in account currency; failed or invalid calculations block entry.
 - Volume normalization follows broker volume min/max/step.
-- Aggregate open stop-risk is checked before sending an order; a position without a valid SL or a failed risk calculation blocks new entries.
+- Aggregate open stop-risk is checked across all account positions before any new entry; a position without a valid SL or a failed risk calculation blocks new entries. The total-position count and daily-trade count are Magic-scoped, not full-account limits. EA position management remains Magic-scoped when `InpManageOnlyThisMagic=true`.
 - Quote validity and spread are rechecked at the order-send boundary, not only earlier in the tick flow.
 - The cross-chart entry lock uses compare-and-swap and owner-checked release.
+- Pre-trade sizing includes manually verified commission/fees, swap reserve and adverse slippage assumptions; entries are blocked until cost assumptions are explicitly verified. No automatic broker fee discovery exists.
 - The original R baseline is associated with the exact deal's position identifier. Missing baselines are never reconstructed from a tightened stop; exit/partial-close deals cannot overwrite the missing-baseline sentinel.
-- Daily-loss lock, equity peak and a separate lifetime drawdown lock are persisted in a local account/Magic/broker-scoped V2 snapshot; terminal Global Variables are only a cache. Daily rollover may clear the daily-loss latch, but never clears the lifetime drawdown lock.
+- Daily-loss lock, equity peak and a separate lifetime drawdown lock are persisted in a local account/Magic/broker-scoped V3 snapshot with an unkeyed SHA-256 checksum; terminal Global Variables are only a cache. This is not a tamper-proof signature or anti-rollback anchor. Daily rollover may clear the daily-loss latch, but never clears the lifetime drawdown lock.
 - Order, modify and close events are logged locally; accepted broker retcodes are distinguished from confirmed fills/changes.
 - This is not a full connection to all MGX research engines. The EA's embedded signal remains a baseline strategy; MGX research modules remain separately governed until their typed data and review gates are connected and tested.
 
@@ -66,15 +67,17 @@ powershell -ExecutionPolicy Bypass -File mt5/scripts/compile_local.ps1 -MetaEdit
 No EA guarantees returns. Static Python tests do not prove compiler correctness, broker compatibility or profitability.
 
 
-## Current repository verification — 2026-12-08
+## Current verified status — 2026-12-09
 
-- Mainline revision checked: `5f56521daf8e80d42b1c769e1563fcfad8843234`.
-- Mainline Python CI run `47946623326` completed successfully.
-- This confirms Python/source-contract tests only. It does not compile any MQL5 file or produce EX5 binaries.
-- The four-file MetaEditor build, Strategy Tester, demo forward, restart/recovery and independent risk/security acceptance remain unverified and mandatory.
-- Keep `InpStartEnabled=false` and `InpAllowNewEntries=false`; no live order permission is granted by this CI result.
-- The historical artifact hash above belongs to an older source revision. Download only an artifact associated with the exact current reviewed commit.
-
+- Main commit audited: `242bc19515758cb0bc933e9d84cc02497174f056`.
+- Python CI run [48202518309](https://github.com/hidooch980/forex-auto-trrea/actions/runs/48202518309) and MT5 source validation run [48202518361](https://github.com/hidooch980/forex-auto-trrea/actions/runs/48202518361) completed successfully on that exact commit.
+- These are Python/static source tests on Ubuntu. They do not run MetaEditor, compile MQL5, produce EX5 binaries, run Strategy Tester or verify broker behavior.
+- No MetaEditor log/EX5 manifest, Strategy Tester report or demo forward-test evidence is currently recorded.
+- Current canonical gate tracker: [Demo-First Completion Tracker](docs/DEMO_FIRST_COMPLETION_TRACKER.md).
+- Current status: **NOT DEMO-VALIDATED**. Keep `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false` and `InpAllowNewEntries=false`.
+- Aggregate open stop-risk includes all account positions. Total-position count, daily trade count and position management are Magic-scoped; the count limits are not full-account limits.
+- Unknown order outcomes persist a fail-closed latch and are checked against broker orders, positions and history on restart. The latch requires operator review; this is not yet a complete durable order lifecycle journal.
+- MIEDS/GFIMAC/OMNIBRAIN and currency exposure modules are not EA execution authorization gates. Do not claim otherwise.
 
 ## Local closed OHLC research exporter
 
