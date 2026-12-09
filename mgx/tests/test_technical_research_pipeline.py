@@ -12,7 +12,7 @@ from mgx.session_calendar import SessionDefinition
 from mgx.dq_decision_gate import DQEvidenceContext
 from mgx.data_quality_evidence import (
     CalendarSnapshotEnvelope, CompletenessReview, CoverageManifest,
-    CurrencyCodeType, CurrencyDefinition, CurrencyRegistry, MaintenanceStatus,
+    CurrencyCodeType, CurrencyDefinition, CurrencyRegistry, MaintenanceStatus, MaintenanceWindow,
 )
 from mgx.economic_calendar import import_economic_calendar_csv
 from mgx.instrument_registry import InstrumentContract, InstrumentRegistry, InstrumentStatus
@@ -142,10 +142,13 @@ def dq_context():
             "00:00", "23:59", "fixture-v1",
         ),),
         holiday_dates=(), holiday_evidence_refs=(),
-        maintenance_status=MaintenanceStatus.KNOWN, maintenance_windows=(),
+        maintenance_status=MaintenanceStatus.KNOWN,
+        maintenance_windows=(MaintenanceWindow("2026-12-06T00:00:00Z", "2026-12-06T01:00:00Z"),),
         expected_bar_cadence_seconds=300, coverage_owner="test-operator",
         declared_at_utc="2026-01-01T00:00:00Z",
         broker_schedule_evidence_refs=("local:broker-schedule",),
+        review_status="REVIEWED", reviewed_by="test-reviewer",
+        reviewed_at_utc="2026-12-05T10:39:55Z",
     )
     snapshot = CalendarSnapshotEnvelope(
         snapshot_id="technical-calendar-snapshot", source_id="OFFICIAL_A",
