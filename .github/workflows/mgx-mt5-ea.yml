@@ -29,8 +29,8 @@ jobs:
         run: python -m unittest discover -s mt5/tests -v
       - name: Package reviewed source (not a compiled EX5)
         run: |
-          mkdir -p dist/package/mt5/Experts dist/package/mt5/Include dist/package/mt5/Scripts dist/package/mt5/docs dist/package/mt5/tests dist/package/mt5/scripts
-          cp mt5/Include/MGX_Order_Lifecycle.mqh dist/package/mt5/Include/
+          mkdir -p dist/package/mt5/Experts dist/package/mt5/Scripts dist/package/mt5/docs dist/package/mt5/tests dist/package/mt5/scripts
+          cp mt5/Include/MGX_Order_Lifecycle.mqh dist/package/mt5/Experts/
           cp mt5/Experts/MGX_Risk_Manager.mq5 mt5/Experts/MGX_TITAN_FX_Collector.mq5 dist/package/mt5/Experts/
           cp mt5/Scripts/MGX_Initialize_Risk_State.mq5 mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5 dist/package/mt5/Scripts/
           cp mt5/README.md dist/package/mt5/
