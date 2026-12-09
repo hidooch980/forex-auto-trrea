@@ -2136,14 +2136,18 @@ bool PersistDealEvidence(const ulong dealTicket,const ulong orderTicket,
    int handle=FileOpen(fileName,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI,',');
    if(handle==INVALID_HANDLE)
       return(false);
+
+   int sequence=0;
+   string previousHash="GENESIS";
    if(FileSize(handle)>0)
      {
       FileSeek(handle,0,SEEK_SET);
       while(!FileIsEnding(handle))
         {
-         string savedDeal=FileReadString(handle);
-         if(savedDeal=="")
+         string savedSequence=FileReadString(handle);
+         if(savedSequence=="")
             break;
+         string savedDeal=FileReadString(handle);
          string savedOrder=FileReadString(handle);
          string savedPosition=FileReadString(handle);
          string savedEntry=FileReadString(handle);
@@ -2153,12 +2157,25 @@ bool PersistDealEvidence(const ulong dealTicket,const ulong orderTicket,
          string savedComment=FileReadString(handle);
          string savedIntent=FileReadString(handle);
          string savedTime=FileReadString(handle);
-         if(savedOrder=="" || savedPosition=="" || savedEntry=="" ||
-            savedVolume=="" || savedSymbol=="" || savedMagic=="")
+         string savedPreviousHash=FileReadString(handle);
+         string savedHash=FileReadString(handle);
+         int expectedSequence=sequence+1;
+         string payload=savedSequence+"|"+savedDeal+"|"+savedOrder+"|"+
+            savedPosition+"|"+savedEntry+"|"+savedVolume+"|"+savedSymbol+"|"+
+            savedMagic+"|"+savedComment+"|"+savedIntent+"|"+savedTime+"|"+
+            savedPreviousHash;
+         string calculatedHash=RiskStateChecksum(payload);
+         if((int)StringToInteger(savedSequence)!=expectedSequence ||
+            savedDeal=="" || savedOrder=="" || savedPosition=="" ||
+            savedEntry=="" || savedVolume=="" || savedSymbol=="" ||
+            savedMagic=="" || savedPreviousHash!=previousHash ||
+            calculatedHash=="" || calculatedHash!=savedHash)
            {
             FileClose(handle);
-            return(false); // Partial/corrupt record: fail closed.
+            return(false); // Broken sequence, chain or partial/corrupt record.
            }
+         sequence=expectedSequence;
+         previousHash=savedHash;
          if((ulong)StringToInteger(savedDeal)==dealTicket)
            {
             bool identical=(ulong)StringToInteger(savedOrder)==orderTicket &&
@@ -2173,11 +2190,30 @@ bool PersistDealEvidence(const ulong dealTicket,const ulong orderTicket,
            }
         }
      }
+
+   int nextSequence=sequence+1;
+   string sequenceText=(string)nextSequence;
+   string dealText=(string)dealTicket;
+   string orderText=(string)orderTicket;
+   string positionText=(string)positionIdentifier;
+   string entryText=(string)entryType;
+   string volumeText=DoubleToString(volume,8);
+   string magicText=(string)InpMagicNumber;
+   string timeText=(string)TimeCurrent();
+   string payload=sequenceText+"|"+dealText+"|"+orderText+"|"+
+      positionText+"|"+entryText+"|"+volumeText+"|"+symbol+"|"+
+      magicText+"|"+dealComment+"|"+intentId+"|"+timeText+"|"+previousHash;
+   string recordHash=RiskStateChecksum(payload);
+   if(recordHash=="")
+     {
+      FileClose(handle);
+      return(false);
+     }
    FileSeek(handle,0,SEEK_END);
    ResetLastError();
-   uint written=FileWrite(handle,(string)dealTicket,(string)orderTicket,
-      (string)positionIdentifier,(string)entryType,DoubleToString(volume,8),
-      symbol,(string)InpMagicNumber,dealComment,intentId,(string)TimeCurrent());
+   uint written=FileWrite(handle,sequenceText,dealText,orderText,positionText,
+      entryText,volumeText,symbol,magicText,dealComment,intentId,timeText,
+      previousHash,recordHash);
    FileFlush(handle);
    int error=GetLastError();
    FileClose(handle);
@@ -2209,6 +2245,15 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    ulong positionIdentifier=(ulong)HistoryDealGetInteger(trans.deal,DEAL_POSITION_ID);
    string dealComment=HistoryDealGetString(trans.deal,DEAL_COMMENT);
    string lifecycleIntentId=mgxOrderLifecycle.FindByCorrelation(dealComment);
+   if(lifecycleIntentId=="" && trans.order>0 && HistoryOrderSelect(trans.order))
+     {
+      string orderComment=HistoryOrderGetString(trans.order,ORDER_COMMENT);
+      lifecycleIntentId=mgxOrderLifecycle.FindByCorrelation(orderComment);
+      if(lifecycleIntentId!="")
+         AuditEvent("DEAL_CORRELATED_BY_ORDER",
+                    StringFormat("deal=%I64u order=%I64u; resolved using historical order comment",
+                                 trans.deal,trans.order));
+     }
    if(!PersistDealEvidence(trans.deal,trans.order,positionIdentifier,entryType,
                            volume,dealSymbol,dealComment,lifecycleIntentId))
      {
