@@ -9,11 +9,11 @@
 - EA under test: `mt5/Experts/MGX_Risk_Manager.mq5`.
 - Compile-time execution lock: `MGX_EXECUTION_BUILD_ENABLED=false`.
 - Defaults: `InpStartEnabled=false`, `InpAllowNewEntries=false`.
-- Latest PR #189 head `df052a4e06283302eb90d4adc0083e68c102120f`; all four PR workflows completed successfully:
-  - Python checks run `48207996191`: PASS (push run `48207990427` also PASS).
-  - MT5 source validation run `48207996205`: PASS.
-  - Broker intelligence tests run `48207996242`: PASS.
-  - Registry tests run `48207996281`: PASS.
+- Latest PR #189 head `f5a779f5c381958921cd405e34208c1d3db41c45`; all four PR workflows completed successfully:
+  - Python checks run `48208540029`: PASS.
+  - MT5 source validation run `48208540165`: PASS.
+  - Broker intelligence tests run `48208540206`: PASS.
+  - Registry tests run `48208540007`: PASS.
 - These Ubuntu workflows run Python/static source-contract tests and package source. They do not execute MetaEditor, produce a compiled EX5, run Strategy Tester, or connect to a broker.
 - No verified MetaEditor build log, EX5 SHA-256 manifest, Strategy Tester report, or broker demo forward-test evidence is recorded.
 
@@ -30,8 +30,8 @@
 
 | Gate | Required evidence | Current status |
 |---|---|---|
-| G0 — Source freeze/review | Exact main commit, clean reviewed diff, execution lock unchanged | PASS for audited main commit |
-| G1 — Automated source tests | Exact-main Python checks and MT5 source-contract workflow | PASS on commit above |
+| G0 — Source freeze/review | Exact base commit and reviewed PR diff, execution lock unchanged | PASS for reviewed PR scope |
+| G1 — Automated source tests | PR-head Python checks and MT5 source-contract workflow | PASS on PR head above |
 | G2 — MetaEditor compile | Windows MetaEditor version/build, exit code 0, zero errors, reviewed warnings, four EX5 outputs and SHA-256 manifests | NOT RUN — Windows terminal required |
 | G3 — Strategy Tester | Reproducible multi-symbol/timeframe reports, realistic spread/commission/swap/slippage, fixed in-sample and frozen out-of-sample periods | NOT RUN |
 | G4 — Supervised demo forward | Multiple trading days, terminal logs and broker history; restart/disconnect/partial-fill/requote/rejection/rollover/pause scenarios | NOT RUN |
@@ -89,8 +89,8 @@ For each scenario record setup, exact source commit/build ID, demo account type,
 
 | Date UTC | Commit | Gate/scenario | Evidence | Result |
 |---|---|---|---|---|
-| 2026-12-09 | `242bc19515758cb0bc933e9d84cc02497174f056` | Python checks, run 48202518309 | [GitHub Actions](https://github.com/hidooch980/forex-auto-trrea/actions/runs/48202518309) | PASS |
-| 2026-12-09 | `242bc19515758cb0bc933e9d84cc02497174f056` | MT5 source validation, run 48202518361 | [GitHub Actions](https://github.com/hidooch980/forex-auto-trrea/actions/runs/48202518361) | PASS |
+| 2026-12-09 | `f5a779f5c381958921cd405e34208c1d3db41c45` | Python checks, run 48208540029 | [GitHub Actions](https://github.com/hidooch980/forex-auto-trrea/actions/runs/48208540029) | PASS |
+| 2026-12-09 | `f5a779f5c381958921cd405e34208c1d3db41c45` | MT5 source validation, run 48208540165 | [GitHub Actions](https://github.com/hidooch980/forex-auto-trrea/actions/runs/48208540165) | PASS |
 | — | — | MetaEditor / Strategy Tester / broker demo | No terminal evidence supplied | NOT RUN |
 
 ## Completion rule
@@ -102,7 +102,7 @@ MGX may be called **demo-validated** only after G2, G3 and G4 pass with reproduc
 
 See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the audited PR head, exact CI run IDs, gate-by-gate evidence, blockers and next actions.
 
-- PR #189 head `df052a4e06283302eb90d4adc0083e68c102120f`: four CI workflows PASS (Python, MT5 source validation, broker intelligence, registry).
+- PR #189 head `f5a779f5c381958921cd405e34208c1d3db41c45`: four CI workflows PASS (Python, MT5 source validation, broker intelligence, registry).
 - PR #189 remains Draft and unmerged.
 - Correct gate count: G0–G7 is eight gates. Demo-readiness scoring covers G0–G6 (seven gates); G7 is separate live authorization.
 - Indicative demo-gate score: 2.5 / 7 = 35.7%. This is not a formal repository-wide progress percentage.
@@ -112,8 +112,8 @@ See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the a
 
 ## Latest PR #189 evidence — 2026-12-09
 
-- Latest head: `df052a4e06283302eb90d4adc0083e68c102120f`.
-- All four GitHub workflows passed on this head (run IDs recorded above in the audit document).
+- Latest head: `f5a779f5c381958921cd405e34208c1d3db41c45`.
+- All four GitHub workflows passed on this head: Python `48208540029`, MT5 source validation `48208540165`, broker intelligence `48208540206`, registry `48208540007`.
 - The new lifecycle lock-contract tests passed; the previous CI failure was a test selector expecting the wrong `RefreshLock` signature, fixed in `df052a4`.
 - `FILLED` is now non-terminal in the MQL5 journal state model. This prevents a filled order from releasing the unresolved lock while a position may still be open.
 - This correction does **not** implement deal-to-position mapping, deal-ticket deduplication, cumulative partial-fill reconciliation, or proof-based `CLOSED` transitions. G5 remains PARTIAL and the demo score remains 35.7% (2.5/7).
