@@ -930,9 +930,9 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         ledger = Path("mt5/Include/MGX_Financial_Deal_Ledger.mqh").read_text(encoding="utf-8")
         for token in (
             "DEAL_PROFIT", "DEAL_COMMISSION", "DEAL_SWAP", "DEAL_FEE",
-            "DEAL_TYPE", "DEAL_ENTRY", "DEAL_REASON", "DEAL_TIME_MSC",
+            "FILE_UTF8", "DEAL_TYPE", "DEAL_ENTRY", "DEAL_REASON", "DEAL_TIME_MSC",
             "DEAL_POSITION_ID", "DEAL_ORDER", "DEAL_SYMBOL",
-            "MGX_FINANCIAL_DEALS_%s_%s.csv",
+            "MGX_FINANCIAL_DEALS_UTF8_%s_%s.csv",
             "savedDeal==dealText", "savedCommission==commissionText",
             "savedProfit==profitText", "savedSwap==swapText",
             "savedFee==feeText", "seenDeals", "FileFlush(handle)", "CRYPT_HASH_SHA256",
