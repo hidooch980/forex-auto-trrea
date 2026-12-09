@@ -5,8 +5,8 @@ This local, read-only MT5 Expert Advisor exports explicitly closed OHLC bars. Th
 
 ## Files
 - `mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5`: local schema-v2 closed-bar exporter.
-- `mgx/mt5_ohlc_ingest.py`: strict v2 CSV parser, legacy quarantine, deduplication and research report adapter.
-- `mgx/tests/test_mt5_ohlc_ingest.py`: schema, identity isolation, legacy quarantine, offset evidence, closure and conflict tests.
+- `mgx/mt5_ohlc_ingest.py`: strict v2 CSV parser, legacy quarantine, deduplication, historical interval-gap candidate audit and research report adapter.
+- `mgx/tests/test_mt5_ohlc_ingest.py`: schema, identity isolation, legacy quarantine, offset evidence, closure, conflict, stale-data and gap-candidate tests.
 
 ## Exact schema v2
 ```csv
@@ -41,11 +41,13 @@ The old 14-column v1 header has no broker or terminal identity. The v2 importer 
    ```powershell
    python -m mgx.mt5_ohlc_report_cli --csv "C:\PATH\TO\MQL5\Files\MGX\market_data\closed_ohlc_v2.csv" --output "$HOME\.mgx\closed-ohlc-reports.json" --max-age-seconds 7200
    ```
-   Confirm the CLI accepts the new four-part group key before local use; Python CI is expected to validate integration.
+   The CLI emits a separate report per broker/terminal/symbol/timeframe group. Review each report's `data_quality`, `quality_audit.gap_candidates`, and `analysis_state`; do not treat a gap candidate as a confirmed missing market candle.
 8. Compare selected bars against MT5 chart Data Window and verify offset/DST evidence independently.
 
 ## Safety and acceptance
 - No external network, provider, broker API, cloud runtime, paid service or order operation.
 - Schema is exact-match; v1 is quarantined; missing identity/evidence, invalid UTC fields, bars outside offset validity, unclosed bars, malformed OHLC, invalid volume semantics and conflicting duplicate candles fail closed.
+- Historical interval gaps are reported as `GAP_CANDIDATE`, not definitive gaps: session closures, weekends, holidays and broker maintenance are not inferred. Stale data is `STALE`; a last bar later than the report time fails closed as `FUTURE`. Conflicting duplicates are `CONFLICTED` in the audit summary; malformed inputs are `INVALID`.
+- No interpolation, forward-fill, synthetic candle generation or automatic repair is performed. Leading/trailing missing coverage cannot be inferred unless an operator supplies an expected coverage interval.
 - Python CI validates parser/report logic only. It cannot compile MQL5 or prove the broker's identity, UTC offset, MT5 runtime, historical completeness or profitability.
 - Still required on the operator's Windows workstation: MetaEditor compile with zero errors, demo-terminal export test, comparison of selected OHLC bars against MT5 chart Data Window, DST/offset verification, and Strategy Tester/out-of-sample review.
