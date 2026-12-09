@@ -3,15 +3,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mgx.mt5_ohlc_ingest import EXPECTED_FIELDS, load_closed_ohlc_csv, build_reports_from_closed_ohlc_csv
+from mgx.mt5_ohlc_ingest import (
+    EXPECTED_FIELDS, LEGACY_V1_FIELDS, load_closed_ohlc_csv,
+    build_reports_from_closed_ohlc_csv,
+)
 
 
 def row(**overrides):
     data = {
-        "schema_version": "1", "source": "MT5_TERMINAL", "symbol": "EURUSD",
-        "timeframe": "H1", "bar_open_utc": "2026-01-01T00:00:00Z",
-        "server_utc_offset_seconds": "0", "open": "1.1000", "high": "1.1020",
-        "low": "1.0990", "close": "1.1010", "tick_volume": "120",
+        "schema_version": "2", "source": "MT5_TERMINAL",
+        "broker_server_id": "BrokerA-Live01",
+        "terminal_instance_id": "terminal-12345678",
+        "symbol": "EURUSD", "timeframe": "H1",
+        "bar_open_utc": "2026-01-01T00:00:00Z",
+        "server_utc_offset_seconds": "0",
+        "offset_evidence_ref": "broker-docs/server-time-policy-v3",
+        "offset_verified_at_utc": "2025-12-31T12:00:00Z",
+        "offset_valid_from_utc": "2025-01-01T00:00:00Z",
+        "offset_valid_until_utc": "2027-01-01T00:00:00Z",
+        "open": "1.1000", "high": "1.1020", "low": "1.0990",
+        "close": "1.1010", "tick_volume": "120",
         "volume_kind": "BROKER_TICK", "bar_closed": "true",
         "captured_at_utc": "2026-01-01T01:00:00Z",
     }
@@ -29,19 +40,47 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         tmp.close()
         return tmp.name
 
-    def test_valid_rows_grouped_and_sorted(self):
+    def test_valid_rows_grouped_by_broker_terminal_symbol_timeframe_and_sorted(self):
         older = row()
         newer = row(bar_open_utc="2026-01-01T01:00:00Z",
                      captured_at_utc="2026-01-01T02:00:00Z")
         path = self.write([newer, older])
         result = load_closed_ohlc_csv(path)
-        bars = result[("EURUSD", "H1")]
+        bars = result[("BrokerA-Live01", "terminal-12345678", "EURUSD", "H1")]
         self.assertEqual(len(bars), 2)
         self.assertEqual(bars[0]["timestamp_utc"], "2026-01-01T00:00:00Z")
+        self.assertEqual(bars[0]["identity_status"], "OPERATOR_ASSERTED_UNVERIFIED")
+
+    def test_schema_v1_is_quarantined_not_upgraded(self):
+        legacy = {
+            "schema_version": "1", "source": "MT5_TERMINAL", "symbol": "EURUSD",
+            "timeframe": "H1", "bar_open_utc": "2026-01-01T00:00:00Z",
+            "server_utc_offset_seconds": "0", "open": "1.1", "high": "1.2",
+            "low": "1.0", "close": "1.1", "tick_volume": "10",
+            "volume_kind": "BROKER_TICK", "bar_closed": "true",
+            "captured_at_utc": "2026-01-01T01:00:00Z",
+        }
+        path = self.write([legacy], header=LEGACY_V1_FIELDS)
+        with self.assertRaisesRegex(ValueError, "schema_v1_legacy_unverified_quarantined"):
+            load_closed_ohlc_csv(path)
+
+    def test_brokers_are_never_combined(self):
+        second = row(broker_server_id="BrokerB-Live01")
+        path = self.write([row(), second])
+        result = load_closed_ohlc_csv(path)
+        self.assertEqual(len(result), 2)
+        self.assertIn(("BrokerA-Live01", "terminal-12345678", "EURUSD", "H1"), result)
+        self.assertIn(("BrokerB-Live01", "terminal-12345678", "EURUSD", "H1"), result)
+
+    def test_terminals_are_never_combined(self):
+        second = row(terminal_instance_id="terminal-87654321")
+        path = self.write([row(), second])
+        self.assertEqual(len(load_closed_ohlc_csv(path)), 2)
 
     def test_exact_duplicates_are_idempotent(self):
         path = self.write([row(), row()])
-        self.assertEqual(len(load_closed_ohlc_csv(path)[("EURUSD", "H1")]), 1)
+        self.assertEqual(len(load_closed_ohlc_csv(path)[
+            ("BrokerA-Live01", "terminal-12345678", "EURUSD", "H1")]), 1)
 
     def test_conflicting_duplicate_rejected(self):
         path = self.write([row(), row(close="1.0995")])
@@ -55,10 +94,10 @@ class ClosedOhlcIngestTests(unittest.TestCase):
 
     def test_unknown_or_reordered_header_rejected(self):
         path = self.write([row()], header=tuple(reversed(EXPECTED_FIELDS)))
-        with self.assertRaisesRegex(ValueError, "exact_schema"):
+        with self.assertRaisesRegex(ValueError, "exact_v2_schema"):
             load_closed_ohlc_csv(path)
 
-    def test_future_or_naive_timestamp_rejected(self):
+    def test_naive_timestamp_rejected(self):
         path = self.write([row(bar_open_utc="2026-01-02T00:00:00")])
         with self.assertRaisesRegex(ValueError, "must_be_utc"):
             load_closed_ohlc_csv(path)
@@ -68,7 +107,27 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ohlc_high_invalid"):
             load_closed_ohlc_csv(path)
 
-    def test_report_adapter_is_research_only(self):
+    def test_missing_identity_or_offset_evidence_rejected(self):
+        for overrides, code in [
+            ({"broker_server_id": ""}, "broker_server_id_invalid"),
+            ({"terminal_instance_id": ""}, "terminal_instance_id_invalid"),
+            ({"offset_evidence_ref": ""}, "offset_evidence_ref_required"),
+        ]:
+            with self.subTest(code=code):
+                with self.assertRaisesRegex(ValueError, code):
+                    load_closed_ohlc_csv(self.write([row(**overrides)]))
+
+    def test_bar_outside_offset_validity_rejected(self):
+        path = self.write([row(offset_valid_until_utc="2025-12-31T23:59:59Z")])
+        with self.assertRaisesRegex(ValueError, "bar_outside_offset_validity"):
+            load_closed_ohlc_csv(path)
+
+    def test_offset_verification_after_capture_rejected(self):
+        path = self.write([row(offset_verified_at_utc="2026-01-01T02:00:00Z")])
+        with self.assertRaisesRegex(ValueError, "offset_verification_after_capture"):
+            load_closed_ohlc_csv(path)
+
+    def test_report_adapter_is_research_only_and_identity_labelled(self):
         rows = []
         for i in range(5):
             rows.append(row(
@@ -81,9 +140,10 @@ class ClosedOhlcIngestTests(unittest.TestCase):
             max_candle_age_seconds=7200,
         )
         self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]["broker_server_id"], "BrokerA-Live01")
+        self.assertEqual(reports[0]["identity_status"], "OPERATOR_ASSERTED_UNVERIFIED")
         self.assertEqual(reports[0]["trade_signal"], "NO_TRADE")
         self.assertFalse(reports[0]["execution_allowed"])
-
 
     def test_volume_semantics_not_inferred(self):
         path = self.write([row(volume_kind="REAL_EXCHANGE_VOLUME")])
