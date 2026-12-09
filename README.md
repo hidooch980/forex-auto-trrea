@@ -155,3 +155,12 @@ Run the dedicated tests with:
 ```bash
 python -m unittest mgx.tests.test_pre_trade_council -v
 ```
+
+
+## MGX Live Market Room
+
+- [Live Market Room scope and roadmap](docs/MGX_LIVE_MARKET_ROOM.md).
+- The local Control Center adds a read-only **تالار تحلیل لحظه‌ای** page using the existing authenticated `GET /api/mgx/live-report` route and Phase 3 MT5 quote journal.
+- Displays only observed symbols, Bid/Ask, spread, source, receive time, freshness and rejected-event counts.
+- Trend, chart geometry, news and account risk remain explicitly unassessed/unavailable until their own validated evidence is integrated. The page never derives BUY/SELL from a quote snapshot.
+- The room adds no collector, external feed, scheduler, broker adapter, order route or new paid dependency. Execution remains disabled and `NO_TRADE` is the safe default.
