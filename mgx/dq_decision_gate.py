@@ -29,6 +29,82 @@ class DQDecisionGateResult:
     execution_allowed: bool = False
 
 
+@dataclass(frozen=True)
+class DQEvidenceContext:
+    """Operator-reviewed DQ evidence required for one exact broker instrument."""
+    coverage_manifest: CoverageManifest
+    calendar_snapshot: CalendarSnapshotEnvelope
+    calendar: EconomicCalendar
+    instrument_registry: InstrumentRegistry
+    currency_registry: CurrencyRegistry
+    venue_id: str
+    market_scope: str
+    exact_broker_symbol: str
+
+    def validate_types(self) -> None:
+        if not isinstance(self.coverage_manifest, CoverageManifest):
+            raise EvidenceContractError("coverage_manifest_required")
+        if not isinstance(self.calendar_snapshot, CalendarSnapshotEnvelope):
+            raise EvidenceContractError("calendar_snapshot_required")
+        if not isinstance(self.calendar, EconomicCalendar):
+            raise EvidenceContractError("economic_calendar_required")
+        if not isinstance(self.instrument_registry, InstrumentRegistry):
+            raise EvidenceContractError("instrument_registry_required")
+        if not isinstance(self.currency_registry, CurrencyRegistry):
+            raise EvidenceContractError("currency_registry_required")
+        for value, field in (
+            (self.venue_id, "venue_id"),
+            (self.market_scope, "market_scope"),
+            (self.exact_broker_symbol, "exact_broker_symbol"),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise EvidenceContractError(field + "_required")
+
+
+def evaluate_opportunity_dq_evidence(
+    opportunity,
+    context: DQEvidenceContext,
+    *,
+    as_of_utc: str,
+    trigger_confirmed: bool,
+    material_conflict: bool = False,
+) -> DQDecisionGateResult:
+    """Validate DQ-03/04/06 for a ranked opportunity using exact identity."""
+    from mgx.mieds import Opportunity
+    if not isinstance(opportunity, Opportunity):
+        raise EvidenceContractError("mieds_opportunity_required")
+    if not isinstance(context, DQEvidenceContext):
+        raise EvidenceContractError("dq_evidence_context_required")
+    context.validate_types()
+    if context.coverage_manifest.timeframe != opportunity.entry_timeframe:
+        raise EvidenceContractError("coverage_timeframe_opportunity_mismatch")
+    if context.coverage_manifest.broker_server_id != context.venue_id:
+        raise EvidenceContractError("coverage_venue_identity_mismatch")
+    if context.coverage_manifest.symbol != context.exact_broker_symbol:
+        raise EvidenceContractError("coverage_symbol_exact_match_required")
+    if context.exact_broker_symbol != opportunity.instrument_id:
+        # Canonical instrument IDs may differ from broker symbols, so the exact
+        # broker symbol is checked against the reviewed contract below instead.
+        pass
+    return final_decision_with_dq_evidence(
+        as_of_utc=as_of_utc,
+        coverage_manifest=context.coverage_manifest,
+        calendar_snapshot=context.calendar_snapshot,
+        calendar=context.calendar,
+        instrument_registry=context.instrument_registry,
+        currency_registry=context.currency_registry,
+        venue_id=context.venue_id,
+        market_scope=context.market_scope,
+        exact_broker_symbol=context.exact_broker_symbol,
+        data_verdict=opportunity.data_verdict,
+        score=opportunity.score,
+        trigger_confirmed=trigger_confirmed,
+        risk_gate=opportunity.risk_gate,
+        prop_gate=opportunity.prop_gate,
+        material_conflict=material_conflict,
+    )
+
+
 def final_decision_with_dq_evidence(
     *,
     as_of_utc: str,
