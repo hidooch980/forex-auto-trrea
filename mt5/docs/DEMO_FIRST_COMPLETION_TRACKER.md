@@ -3,6 +3,22 @@
 **Current status: NOT DEMO-VALIDATED — Windows MetaTrader evidence is still missing.**  
 **Scope freeze:** No new research engines, strategy features, hosted services, paid APIs, VPS, or account-data transfer until the EA passes the local compile, Strategy Tester, and supervised demo gates.
 
+## Current verified PR #189 snapshot — 2026-12-09 (authoritative)
+
+- PR #189 is OPEN, Draft and unmerged; base `main` is `328689e34e9f08a0a7cd5634d835623264a082a0`; branch `mgx/mql5-durable-intent-journal`; current PR HEAD `28e6440f5e4076d7ad13239bc01240e5afc0b85c`.
+- Four GitHub Actions workflows on this exact HEAD completed successfully:
+  - Python checks: run `48271162598` — PASS.
+  - MT5 EA source validation: run `48271162227` — PASS (static source validation, not MetaEditor).
+  - Broker Intelligence: run `48271162665` — PASS.
+  - Registry: run `48271162408` — PASS.
+- Python test report: 33 suites / 1,674 cases; 1,673 passed, 0 unexpected failures, 1 expected failure documenting that valid-tail deletion cannot be detected without an independent monotonic anchor.
+- Current source-level lifecycle state: durable intent/outcome hash chain; idempotent Deal ledger; cumulative partial-fill reconstruction; residual-order cancellation via durable `CANCEL_PENDING` and broker-history-confirmed `CANCELLED_PARTIAL`; unique `DEAL_POSITION_ID` correlation for manual/external exits; conservative Hedging close proof. All remain source-level until terminal validation.
+- Important recovery boundary: a missed cancellation confirmation across restart remains fail-closed and requires manual reconciliation; no claim of automatic broker-state recovery is made.
+- Local SHA-256 chaining is tamper-evident for changed/interior-reordered records, but is not anti-rollback protection. Valid suffix deletion and whole-file rollback/replacement remain undetectable without an independent monotonic trust anchor.
+- Gate ledger (sole authoritative score): G0 PASS; G1 PASS; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo readiness remains **2.5/7 = 35.7%**. Source changes and CI do not increase the score.
+- Execution locks remain false: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. Netting/Exchange remains rejected. No demo/live order was submitted.
+- G2 MetaEditor compile, G3 Strategy Tester, G4 supervised broker demo/reconciliation and G6 independent audit still require external Windows/MT5/broker/reviewer evidence. PR must remain Draft and unmerged.
+
 ## Exact repository baseline
 
 - Main commit audited: `328689e34e9f08a0a7cd5634d835623264a082a0` (2026-12-09).
@@ -131,7 +147,7 @@ See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the a
 - Latest PR-head CI: Python 48251408330 PASS; MT5 source validation 48251408220 PASS; broker intelligence 48251408256 PASS; registry 48251408269 PASS.
 - **New source-level partial-fill handling:** after a unique Deal is durably recorded, the EA rebuilds cumulative `DEAL_ENTRY_IN` volume for that intent from the hash-chain-validated ledger and persists monotonic `PARTIALLY_FILLED` / `FILLED` progress in the lifecycle journal. Duplicate Deal callbacks do not add volume twice; volume regression or overfill fails closed. `DEAL_ENTRY_INOUT` is explicitly excluded because a netting reversal needs separate position reconciliation. This is static-source logic only; no MetaEditor or broker test has validated it.
 - **New source-level Hedging close proof:** the EA now attempts `CLOSED` only for a correlated exit/close-by Deal after validating the entire Deal-ledger hash chain, collecting all position identifiers linked to the intent, selecting each position's history with `HistorySelectByPosition`, reconciling opening volume against `OUT`/`OUT_BY` volume, confirming no live position remains for each identifier, and conservatively blocking while any pending order for this symbol/Magic exists. Netting `INOUT` remains blocked, and this EA still rejects non-Hedging account modes at initialization. Uncorrelated/manual close events cannot release the intent automatically. This remains source-level logic pending terminal validation.
-- **Still not implemented/verified:** full close/cancel residual-order lifecycle for partial fills, reliable correlation of manual/externally submitted close operations, terminal compilation, Strategy Tester, broker demo, and independent anti-rollback anchoring.
+- **Historical snapshot — superseded by the later lifecycle-hardening section below:** residual-order cancellation and unique manual/external close correlation were subsequently added at source level. They remain unverified in a live MT5 terminal; cancellation-event recovery across restart remains fail-closed/manual-reconciliation territory. No independent anti-rollback anchor exists.
 - The Deal evidence ledger is not proof of position closure. FILLED remains non-terminal and the unresolved lock is not released automatically.
 - G5 remains PARTIAL. Demo readiness remains 2.5/7 = 35.7%; source changes and CI do not earn terminal gate credit.
 
@@ -168,7 +184,7 @@ This section supersedes earlier snapshot statements in this file where commit ID
 - Five check runs on the current PR head completed successfully: `tests`, `source-validation`, `broker-intelligence-tests`, `registry-tests`, plus the second `tests` run. These are GitHub CI/source evidence only; they are not MetaEditor, Strategy Tester, or broker demo evidence.
 - The current MQL5 Deal evidence CSV has a SHA-256 chain, but `MGX_Order_Lifecycle.mqh` intent/outcome journal still has **no per-record hash chain**. Therefore the Python reference model's journal integrity contract is not yet implemented equivalently in MQL5.
 - The Deal ledger's local hash chain has no independent monotonic trust anchor. It detects changed/reordered interior records and malformed rows when the chain is checked, but cannot prove that a valid suffix was not deleted or that the whole file was not rolled back/replaced with an older valid copy.
-- Partial-fill cumulative volume and a conservative Hedging close proof exist at source level. Full residual pending-order cancellation and reliable manual/external close-to-intent mapping are not complete. Do not mark those findings resolved.
+- Partial-fill cumulative volume, residual-order cancellation requests with broker-history confirmation, unique position-ID mapping for manual/external exits, and conservative Hedging close proof exist at source level. These are not terminal-validated; missed cancellation events across restart remain fail-closed for manual reconciliation. Do not interpret source implementation as broker-verified.
 - G0 PASS (review scope); G1 PASS (current CI); G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%; source changes and CI do not change this score.
 - Execution remains locked: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. Netting/Exchange accounts remain rejected.
 - No Windows MetaEditor/MT5 terminal is available in this work session. Compile, Strategy Tester, supervised broker demo and broker-history reconciliation have not been run.
@@ -182,7 +198,7 @@ This section supersedes earlier snapshot statements in this file where commit ID
 - The local journal still has no independent monotonic trust anchor. A valid suffix deletion or rollback/replacement of the whole journal with an older valid copy cannot be detected from the journal alone. This is a documented residual limitation; the hash chain is tamper-evident for changed/reordered/interior-deleted records, not anti-rollback proof.
 - Added behavioral tests in `mt5/tests/test_order_lifecycle_behavioral.py` against `mgx/order_lifecycle.py`: incomplete row, changed field, reorder, duplicate row, partial-fill/cancelled-partial lock, unavailable history, and restart recovery. Tail deletion is marked expected-failure to make the no-anchor limitation visible rather than claim protection.
 - One CI run on the earlier source/test snapshot failed because an existing source-contract assertion expected the old literal comparison expression. The assertion was updated to check identity and hash validation semantics. The newer head's CI result is not yet available at this snapshot; do not report the failed run as green or assume the retry passed.
-- Not yet covered behaviorally by the reference model: broker close-by volume reconciliation and true partial-position-close proof. Residual-order cancellation and reliable manual/external close-to-intent mapping are still not complete in the EA.
+- Historical snapshot — superseded by the later 12-case lifecycle behavioral checkpoint: close-by (`OUT_BY`), partial-close reconciliation, unavailable history, pending/live-position guards and restart recovery are represented in the reference-model tests. EA residual-order cancellation and manual/external close correlation are source-level implementations, not MT5 runtime-verified behavior.
 - Canonical gate ledger remains: G0 PASS; G1 PASS only when current-head CI is confirmed; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo score remains 2.5/7 = 35.7%; source changes do not increase it.
 - Execution flags remain false. Hedging-only restriction remains; Netting/Exchange remains rejected. No Windows MetaEditor/MT5 terminal is available in this work session, so compile, Strategy Tester, broker demo and broker-history reconciliation have not been run.
 
