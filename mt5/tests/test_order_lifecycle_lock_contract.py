@@ -45,6 +45,15 @@ class OrderLifecycleLockContractTests(unittest.TestCase):
         self.assertIn("DEAL_INTENT_UNMAPPED", callback)
         self.assertIn("stateHealthy=false", callback)
 
+    def test_final_order_permission_boundary_rechecks_risk_and_margin(self):
+        start = EA.index("bool finalPauseClear=")
+        end = EA.index("string lifecycleIntentId=", start)
+        final_gate = EA[start:end]
+        self.assertIn("AggregateOpenRiskAllowed(projectedRisk)", final_gate)
+        self.assertIn("FreeMarginAllowed(orderType,lots,entry)", final_gate)
+        self.assertIn("!finalAggregateRiskClear", final_gate)
+        self.assertIn("!finalMarginClear", final_gate)
+
     def test_partial_fill_uses_unique_deal_ledger_and_cumulative_volume(self):
         self.assertIn("bool ReadCumulativeIntentFill(", EA)
         self.assertIn("savedIntent==intentId", EA)
