@@ -42,6 +42,7 @@ These are the existing MGX EA demo baseline values, not verified limits for any 
 ## MT5 detection and fail-closed behavior
 
 - Input `InpAccountProfile` defaults to `DEMO`.
+- The offline DEMO assessment requires a typed, account- and mode-matched `TerminalAccountEvidence`; absent or mismatched evidence returns `INSUFFICIENT_DATA`.
 - On initialization, the single EA reads `ACCOUNT_TRADE_MODE`, checks the API error and accepts only known DEMO/CONTEST/REAL enum values.
 - Unknown/unreadable mode blocks the profile. DEMO selected on a non-DEMO account blocks entries. Any of the three non-DEMO profiles blocks entries in this stage, even when the observed mode is otherwise valid.
 - A profile-mode mismatch is logged. The existing retail-hedging-only check remains in force.
