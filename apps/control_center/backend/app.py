@@ -1582,6 +1582,9 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
    </div>
    <div class="actions"><button class="ghost" onclick="loadOhlcRoom()">بازخوانی تحلیل کندلی</button><span class="eyebrow">حداکثر عمر گزارش: ۲ ساعت · فقط‌خواندنی</span></div>
    <div class="table-wrap"><table class="data-table"><thead><tr><th>نماد</th><th>تایم‌فریم</th><th>کیفیت</th><th>تعداد کندل</th><th>خطوط روند</th><th>سطوح حمایت/مقاومت</th><th>Order Block</th><th>الگوهای کندلی</th></tr></thead><tbody id="live-room-ohlc"><tr><td colspan="8">در انتظار گزارش معتبر OHLC…</td></tr></tbody></table></div>
+   <div class="section-head" style="margin-top:16px"><h3>زمینه چندتایم‌فریم الگوهای کندلی</h3><span class="pill">Pattern context only · NO TRADE</span></div>
+   <p class="eyebrow">این بخش فقط جهت الگوهای کندلی را مقایسه می‌کند؛ هم‌ترازی آن معادل روند بازار، احتمال موفقیت یا سیگنال ورود نیست.</p>
+   <div class="table-wrap"><table class="data-table"><thead><tr><th>نماد</th><th>سرور</th><th>تایم‌فریم‌ها</th><th>وضعیت زمینه</th><th>صعودی</th><th>نزولی</th><th>تعارض</th><th>داده ناقص</th></tr></thead><tbody id="live-room-mtf"><tr><td colspan="8">در انتظار زمینه چندتایم‌فریم…</td></tr></tbody></table></div>
   </div>
   <div class="content-grid" style="margin-top:14px">
    <article class="card"><div class="section-head"><h3>وضعیت تحلیل بازار</h3><span class="pill">بدون حدس و داده ساختگی</span></div>
@@ -1810,6 +1813,27 @@ async function loadOhlcRoom(){
     body.appendChild(row);
    });
   }
+  const mtfBody=document.getElementById("live-room-mtf");
+  mtfBody.replaceChildren();
+  const mtf=Array.isArray(report.multi_timeframe_candle_context)?report.multi_timeframe_candle_context:[];
+  if(!mtf.length){
+   const row=document.createElement("tr"),cell=document.createElement("td");
+   cell.colSpan=8;cell.textContent="زمینه چندتایم‌فریم موجود نیست.";
+   row.appendChild(cell);mtfBody.appendChild(row);
+  }else{
+   mtf.forEach(item=>{
+    const row=document.createElement("tr");
+    const values=[
+     item.symbol,item.broker_server_id,
+     Array.isArray(item.timeframes)?item.timeframes.map(x=>x.timeframe).join(", "):"—",
+     item.context_state,count(item.bullish_timeframe_count),
+     count(item.bearish_timeframe_count),count(item.conflicted_timeframe_count),
+     count(item.stale_or_invalid_timeframe_count)
+    ];
+    values.forEach(value=>{const cell=document.createElement("td");cell.textContent=String(value??"—");row.appendChild(cell);});
+    mtfBody.appendChild(row);
+   });
+  }
   set("live-room-trend",groups.length?"OHLC evidence loaded · no directional conclusion":"NOT_ASSESSED");
   const lineCount=groups.reduce((sum,item)=>sum+(Number.isInteger(item.trendline_candidate_count)?item.trendline_candidate_count:0),0);
   const levelCount=groups.reduce((sum,item)=>sum+(Number.isInteger(item.support_resistance_candidate_count)?item.support_resistance_candidate_count:0),0);
@@ -1823,6 +1847,8 @@ async function loadOhlcRoom(){
   const row=document.createElement("tr"),cell=document.createElement("td");
   cell.colSpan=8;cell.textContent="خطا: "+error.message;
   row.appendChild(cell);body.appendChild(row);
+  const mtfBody=document.getElementById("live-room-mtf");
+  if(mtfBody){mtfBody.replaceChildren();const mtfRow=document.createElement("tr"),mtfCell=document.createElement("td");mtfCell.colSpan=8;mtfCell.textContent="زمینه چندتایم‌فریم در دسترس نیست.";mtfRow.appendChild(mtfCell);mtfBody.appendChild(mtfRow);}
   set("live-room-ohlc-valid","—");
   set("live-room-ohlc-stale","—");
   set("live-room-ohlc-gaps","—");
