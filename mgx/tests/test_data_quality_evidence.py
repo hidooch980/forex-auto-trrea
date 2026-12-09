@@ -78,6 +78,14 @@ class DQ03CoverageManifestTests(unittest.TestCase):
         self.assertEqual(item.validate(), "BROKER_SCHEDULE_AND_HOLIDAYS_REVIEWED")
         self.assertTrue(item.is_covered("2026-12-09T10:00:00Z"))
 
+    def test_future_dated_coverage_review_is_rejected_at_cutoff(self):
+        item = manifest(
+            review_status="REVIEWED", reviewed_by="reviewer-1",
+            reviewed_at_utc="2026-12-10T10:00:00Z",
+        )
+        with self.assertRaisesRegex(EvidenceContractError, "review_after_evaluation_time"):
+            item.is_covered("2026-12-09T10:00:00Z")
+
     def test_unknown_maintenance_is_not_silently_treated_as_closed_or_open(self):
         item = manifest(maintenance_status=MaintenanceStatus.UNKNOWN, maintenance_windows=())
         self.assertEqual(item.validate(), "OPERATOR_DECLARED_UNVERIFIED")
