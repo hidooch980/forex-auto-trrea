@@ -5,7 +5,10 @@ module deliberately does not machine-translate financial claims.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+import hashlib
+import json
 from typing import Any
 
 SUPPORTED_LOCALES = ("fa", "en", "ar", "tr")
@@ -35,8 +38,8 @@ def validate_news_article(article: dict[str, Any]) -> dict[str, Any]:
     article_id = str(article.get("id", "")).strip()
     source = str(article.get("source", "")).strip()
     url = str(article.get("url", "")).strip()
-    if not article_id or not source or not url.startswith(("https://", "http://")):
-        raise ValueError("article requires id, source and an http(s) url")
+    if not article_id or not source or not url.startswith("https://"):
+        raise ValueError("article requires id, source and an https url")
     published_at = article.get("published_at")
     if not isinstance(published_at, datetime) or published_at.tzinfo is None or published_at.utcoffset() is None:
         raise ValueError("published_at must be a timezone-aware datetime")
@@ -69,6 +72,70 @@ def validate_news_article(article: dict[str, Any]) -> dict[str, Any]:
         "currencies": normalized_currencies,
         "localized": localized,
         "available_locales": available,
+    }
+
+
+def build_news_provenance_envelope(
+    normalized_article: dict[str, Any], *,
+    publisher_id: str,
+    observed_at: datetime,
+    classification_method: str,
+    reviewer_ref: str | None = None,
+    model_version: str | None = None,
+    classification_confidence: str | int | float | None = None,
+) -> dict[str, Any]:
+    """Build auditable provenance for article content and its classifications.
+
+    Sentiment/impact remain contextual metadata, never a trade signal.
+    """
+    if not isinstance(normalized_article, dict) or not normalized_article.get("id"):
+        raise ValueError("normalized_article_required")
+    publisher = str(publisher_id).strip()
+    if not publisher:
+        raise ValueError("publisher_id_required")
+    if not isinstance(observed_at, datetime) or observed_at.tzinfo is None or observed_at.utcoffset() is None:
+        raise ValueError("observed_at_must_be_timezone_aware")
+    published = normalized_article.get("published_at")
+    if not isinstance(published, datetime) or published.tzinfo is None or published.utcoffset() is None:
+        raise ValueError("published_at_must_be_timezone_aware")
+    observed_utc = observed_at.astimezone(timezone.utc)
+    published_utc = published.astimezone(timezone.utc)
+    if observed_utc < published_utc:
+        raise ValueError("observed_at_before_published_at")
+    method = str(classification_method).strip().upper()
+    if method not in {"PUBLISHER", "EDITOR", "MODEL"}:
+        raise ValueError("classification_method_invalid")
+    reviewer = str(reviewer_ref or "").strip() or None
+    model = str(model_version or "").strip() or None
+    if method == "EDITOR" and not reviewer:
+        raise ValueError("editor_classification_requires_reviewer_ref")
+    if method == "MODEL" and not model:
+        raise ValueError("model_classification_requires_version")
+    confidence = None
+    if classification_confidence is not None:
+        try:
+            confidence_value = Decimal(str(classification_confidence))
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError("classification_confidence_invalid") from exc
+        if not confidence_value.is_finite() or confidence_value < 0 or confidence_value > 1:
+            raise ValueError("classification_confidence_out_of_range")
+        confidence = format(confidence_value, "f")
+    payload = json.dumps(
+        normalized_article, sort_keys=True, ensure_ascii=False,
+        separators=(",", ":"), default=lambda value: value.isoformat() if isinstance(value, datetime) else str(value),
+    ).encode("utf-8")
+    return {
+        "publisher_id": publisher,
+        "observed_at_utc": observed_utc.isoformat().replace("+00:00", "Z"),
+        "published_at_utc": published_utc.isoformat().replace("+00:00", "Z"),
+        "content_sha256": hashlib.sha256(payload).hexdigest(),
+        "classification_method": method,
+        "reviewer_ref": reviewer,
+        "model_version": model,
+        "classification_confidence": confidence,
+        "sentiment_role": "CONTEXT_ONLY",
+        "trade_signal": "NO_TRADE",
+        "execution_allowed": False,
     }
 
 
