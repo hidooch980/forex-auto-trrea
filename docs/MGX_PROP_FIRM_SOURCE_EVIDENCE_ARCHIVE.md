@@ -23,7 +23,7 @@ python -m mgx.prop_firm_source_evidence verify --source-ref "archive/<sha256>_of
 ## Safety and integrity
 
 - Source files must be regular files outside the evidence root; symlink sources and symlink path components are rejected.
-- Archive paths are generated internally from the SHA-256 and a sanitized basename. Existing destinations are never overwritten.
+- Archive paths are generated internally from the SHA-256 and a sanitized basename. Existing destinations and pre-existing manifests are never overwritten or removed.
 - The archive copy is re-hashed after writing and flushed to disk. A per-file JSON manifest records only schema, relative path, hash, byte size, UTC import time and the disabled execution invariant.
 - Verification rejects absolute paths, traversal, missing files, symlink escapes, non-regular files and hash mismatches.
 - A missing or changed document fails closed. Re-importing identical bytes is rejected as a duplicate rather than overwriting evidence.
