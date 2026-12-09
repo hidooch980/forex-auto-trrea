@@ -70,6 +70,7 @@ class PermissionStatus(str, Enum):
     RULE_UNVERIFIED = "RULE_UNVERIFIED"
     INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
     EMERGENCY_LOCK = "EMERGENCY_LOCK"
+    VALIDATION_ONLY = "VALIDATION_ONLY"
 
 
 def _number(name: str, value: float, *, minimum: float = 0.0, positive: bool = False) -> float:
