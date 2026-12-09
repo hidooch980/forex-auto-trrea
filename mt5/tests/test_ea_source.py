@@ -340,6 +340,18 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         event = EA[event_start:event_end]
         self.assertIn("mgxOrderLifecycle.RecordFillProgress(lifecycleIntentId,cumulativeFill", event)
 
+    def test_duplicate_fill_replay_requires_same_order_and_deal_identity(self):
+        journal = Path("mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8")
+        start = journal.index("bool RecordFillProgress(")
+        end = journal.index("double RequestedVolume(", start)
+        method = journal[start:end]
+        duplicate = method.index("if(MathAbs(cumulative-previous)<=tolerance)")
+        guard = method[duplicate:]
+        self.assertIn("order_ticket!=m_items[index].order_ticket", guard)
+        self.assertIn("deal_ticket!=m_items[index].deal_ticket", guard)
+        self.assertIn("return(false)", guard)
+        self.assertIn("return(true)", guard)
+
     def test_late_deal_after_cancel_confirmation_preserves_fill_progress_and_lock(self):
         journal = Path("mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8")
         self.assertIn('if(from=="CANCEL_PENDING")', journal)
