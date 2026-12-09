@@ -30,6 +30,7 @@ LEGACY_V1_FIELDS = (
     "tick_volume", "volume_kind", "bar_closed", "captured_at_utc",
 )
 TIMEFRAMES = {"M5", "M15", "M30", "H1", "H4", "D1", "W1"}
+TIMEFRAME_SECONDS = {"M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "D1": 86400, "W1": 604800}
 
 
 def _utc(value: str, field: str) -> datetime:
@@ -158,7 +159,31 @@ def build_reports_from_closed_ohlc_csv(
     """Build research-only reports, isolated by asserted broker and terminal identity."""
     groups = load_closed_ohlc_csv(path)
     reports = []
+    now = _utc(as_of_utc, "as_of_utc")
     for (broker, terminal, symbol, timeframe), candles in groups.items():
+        timestamps = [_utc(candle["timestamp_utc"], "bar_open_utc") for candle in candles]
+        gaps = []
+        expected = TIMEFRAME_SECONDS[timeframe]
+        for prior, current in zip(timestamps, timestamps[1:]):
+            delta = (current - prior).total_seconds()
+            if delta > expected:
+                gaps.append({
+                    "from_bar_utc": prior.isoformat().replace("+00:00", "Z"),
+                    "to_bar_utc": current.isoformat().replace("+00:00", "Z"),
+                    "elapsed_seconds": int(delta),
+                    "missing_interval_estimate": max(0, int(delta // expected) - 1),
+                    "classification": "UNEXPLAINED_INTERVAL_GAP_CANDIDATE",
+                })
+        last_time = timestamps[-1]
+        age = (now - last_time).total_seconds()
+        if age < 0:
+            quality = "FUTURE"
+        elif gaps:
+            quality = "GAP"
+        elif age > max_candle_age_seconds:
+            quality = "STALE"
+        else:
+            quality = "VALID"
         report = build_live_technical_report(
             symbol=symbol, timeframe=timeframe, candles=candles,
             as_of_utc=as_of_utc,
@@ -168,7 +193,67 @@ def build_reports_from_closed_ohlc_csv(
         report["broker_server_id"] = broker
         report["terminal_instance_id"] = terminal
         report["identity_status"] = "OPERATOR_ASSERTED_UNVERIFIED"
+        report["data_quality"] = quality
+        report["quality_audit"] = {
+            "status": quality, "gap_count": len(gaps), "gap_candidates": gaps,
+            "gap_semantics": "Calendar/session closures are not inferred; each interval is a candidate requiring session/holiday review.",
+        }
+        if quality != "VALID":
+            report["analysis_state"] = {
+                "FUTURE": "WAIT_FUTURE_OHLC",
+                "GAP": "WAIT_GAP_REVIEW",
+                "STALE": "WAIT_STALE_OHLC",
+            }[quality]
         report["trade_signal"] = "NO_TRADE"
         report["execution_allowed"] = False
         reports.append(report)
     return reports
+
+
+def audit_closed_ohlc_csv(
+    path: str | Path, *, as_of_utc: str, max_candle_age_seconds: int = 7200,
+) -> dict[str, Any]:
+    """Return a fail-closed quality summary; no gaps are auto-filled or silently ignored."""
+    try:
+        reports = build_reports_from_closed_ohlc_csv(
+            path, as_of_utc=as_of_utc,
+            max_candle_age_seconds=max_candle_age_seconds,
+        )
+    except ValueError as exc:
+        reason = str(exc)
+        if "conflicting_duplicate" in reason:
+            status = "CONFLICTED"
+        elif "future" in reason:
+            status = "FUTURE"
+        else:
+            status = "INVALID"
+        return {
+            "status": status, "group_count": 0, "valid_groups": 0,
+            "stale_groups": 0, "gap_groups": 0,
+            "future_groups": 1 if status == "FUTURE" else 0,
+            "conflicted_groups": 1 if status == "CONFLICTED" else 0,
+            "invalid_groups": 1 if status == "INVALID" else 0,
+            "errors": [reason], "groups": [], "auto_filled_gaps": 0,
+        }
+    groups = [{
+        "broker_server_id": r["broker_server_id"],
+        "terminal_instance_id": r["terminal_instance_id"],
+        "symbol": r["symbol"], "timeframe": r["timeframe"],
+        "status": r["data_quality"], "candle_count": r["candle_count"],
+        "gap_count": r["quality_audit"]["gap_count"],
+        "last_closed_candle_utc": r["last_closed_candle_utc"],
+        "last_candle_age_seconds": r["last_candle_age_seconds"],
+    } for r in reports]
+    counts = {name.lower() + "_groups": sum(g["status"] == name for g in groups)
+              for name in ("VALID", "STALE", "GAP", "FUTURE", "CONFLICTED")}
+    statuses = {g["status"] for g in groups}
+    overall = next((s for s in ("CONFLICTED", "FUTURE", "GAP", "STALE")
+                    if s in statuses), "VALID")
+    return {
+        "status": overall, "group_count": len(groups), **counts,
+        "invalid_groups": 0, "errors": [], "groups": groups,
+        "auto_filled_gaps": 0,
+        "gap_policy": "No interpolation, forward-fill, synthetic candle or automatic repair.",
+        "identity_status": "OPERATOR_ASSERTED_UNVERIFIED",
+        "trade_signal": "NO_TRADE", "execution_allowed": False,
+    }
