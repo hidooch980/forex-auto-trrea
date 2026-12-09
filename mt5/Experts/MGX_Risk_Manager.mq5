@@ -1960,6 +1960,17 @@ int OnInit()
       return(INIT_FAILED);
      }
 
+   // Read only local MT5 broker metadata. ACCOUNT_COMPANY/ACCOUNT_SERVER
+   // do not prove the identity of a prop-firm brand or the account phase.
+   string terminalCompany=AccountInfoString(ACCOUNT_COMPANY);
+   string terminalServer=AccountInfoString(ACCOUNT_SERVER);
+   if(StringLen(terminalCompany)>0)
+      Print("MGX: MT5 broker metadata only (not verified prop-firm identity). company=",
+            terminalCompany," server=",terminalServer);
+   else
+      Print("MGX: broker company metadata unavailable; prop-firm identity remains unverified. server=",
+            terminalServer);
+
    // Netting accounts merge exposure for a symbol and cannot reliably isolate
    // manual trades or other EAs by Magic Number. Until a separately audited
    // netting ownership/reconciliation model exists, allow hedging accounts only.
