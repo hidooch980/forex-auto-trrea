@@ -154,6 +154,8 @@ def import_tff_futures_only_csv(
         if not market or len(market) > 256:
             raise CFTCImportError("market_name_missing_or_too_long")
         report_date = _parse_date(row.get(columns["report_date"]) or "")
+        if date.fromisoformat(report_date) > imported.date():
+            raise CFTCImportError("report_date_after_import_date")
         open_interest = _count(row.get(columns["open_interest"]) or "", "open_interest")
         for category, long_key, short_key, spread_key in category_fields:
             if category not in COT_FINANCIAL_CATEGORIES:
