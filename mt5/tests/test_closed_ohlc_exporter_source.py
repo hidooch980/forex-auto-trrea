@@ -27,6 +27,7 @@ class ClosedOhlcExporterSourceTests(unittest.TestCase):
         self.assertIn("InpOffsetEvidenceRef", self.source)
         self.assertIn("InpOffsetValidFromUtc", self.source)
         self.assertIn("InpOffsetValidUntilUtc", self.source)
+        self.assertIn("utc_bar<g_offset_from || utc_bar>=g_offset_until", self.source)
         self.assertIn("InpBrokerServerId", self.source)
         self.assertIn("InpTerminalInstanceId", self.source)
 
