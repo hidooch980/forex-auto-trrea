@@ -90,6 +90,15 @@ class OrderJournalTests(unittest.TestCase):
         with self.assertRaises(LifecycleError):
             OrderJournal(self.path, account="demo-123", server="Broker-Demo")
 
+    def test_history_unavailable_evidence_keeps_intent_locked(self):
+        journal = OrderJournal(self.path, account="demo-123", server="Broker-Demo")
+        key = journal.record_intent(self.intent)
+        journal.transition(key, State.SUBMISSION_UNKNOWN)
+        journal.record_evidence(key, "RECONCILIATION_HISTORY_UNAVAILABLE")
+        restored = OrderJournal(self.path, account="demo-123", server="Broker-Demo")
+        self.assertEqual(restored.state(key), State.SUBMISSION_UNKNOWN)
+        self.assertFalse(restored.may_submit_new_intent())
+
     def test_truncated_tail_fails_closed(self):
         journal = OrderJournal(self.path, account="demo-123", server="Broker-Demo")
         journal.record_intent(self.intent)
@@ -102,9 +111,10 @@ class OrderJournalTests(unittest.TestCase):
         journal = OrderJournal(self.path, account="demo-123", server="Broker-Demo")
         key = journal.record_intent(self.intent)
         journal.transition(key, State.SUBMISSION_UNKNOWN)
-        # Read-only no-match is represented as an evidence event, not unlock.
-        journal.transition(key, State.RECONCILIATION_MATCHED,
-                           details={"evidence": "manual-review-pending"})
+        # Negative read-only evidence is not a broker rejection and cannot unlock.
+        journal.record_evidence(key, "RECONCILIATION_NO_MATCH",
+                                details={"history": "queried", "matches": 0})
+        self.assertEqual(journal.state(key), State.SUBMISSION_UNKNOWN)
         self.assertFalse(journal.may_submit_new_intent())
 
 
