@@ -68,6 +68,26 @@ class OrderLifecycleLockContractTests(unittest.TestCase):
         self.assertIn('Transition(intentId,"CLOSED"', EA)
         self.assertIn("POSITION_CLOSE_NOT_PROVEN", EA)
 
+
+    def test_partial_fill_residual_order_cancellation_is_journaled_and_confirmed(self):
+        self.assertIn("void RequestPartialFillResidualCancel(", EA)
+        self.assertIn('Transition(intentId,"CANCEL_PENDING"', EA)
+        self.assertIn("trade.OrderDelete(orderTicket)", EA)
+        self.assertIn("TRADE_TRANSACTION_ORDER_DELETE", EA)
+        self.assertIn("ORDER_STATE_CANCELED", EA)
+        self.assertIn('Transition(intentId,"CANCELLED_PARTIAL"', EA)
+        self.assertIn("FindByOrderTicket", JOURNAL)
+        self.assertIn("RequestedVolume", JOURNAL)
+        self.assertIn("if(!runtimeEnabled", EA)
+
+    def test_manual_close_can_only_map_through_unique_validated_position_id(self):
+        self.assertIn("string FindIntentByPositionIdentifier(", EA)
+        self.assertIn("savedPreviousHash!=previousHash", EA)
+        self.assertIn("calculatedHash!=savedHash", EA)
+        self.assertIn("candidate!=savedIntent", EA)
+        self.assertIn("DEAL_CORRELATED_BY_POSITION", EA)
+        self.assertIn("DEAL_POSITION_CORRELATION_AMBIGUOUS", EA)
+
     def test_deal_evidence_never_claims_close_or_releases_filled_lock(self):
         self.assertIn("This is an evidence ledger, not proof that a position is closed.", EA)
         self.assertIn('mgxOrderLifecycle.Transition(intentId,"CLOSED"', EA)
