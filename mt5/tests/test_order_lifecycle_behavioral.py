@@ -85,6 +85,21 @@ class OrderJournalBehaviorTests(unittest.TestCase):
         # Keep the intent unresolved rather than synthesizing a CLOSED event.
         self.assertEqual(journal.state(key), State.CANCELLED_PARTIAL)
 
+    def test_late_fill_after_cancel_confirmation_keeps_intent_locked(self):
+        journal = self.create_intent()
+        key = self.intent.intent_id
+        journal.transition(key, State.PARTIALLY_FILLED, details={"filled": 0.04})
+        journal.transition(key, State.CANCEL_PENDING)
+        journal.transition(key, State.CANCELLED_PARTIAL)
+        # Broker may deliver a final partial Deal after the order-delete event.
+        journal.transition(key, State.CANCELLED_PARTIAL, details={"filled": 0.06})
+        self.assertEqual(journal.state(key), State.CANCELLED_PARTIAL)
+        self.assertFalse(journal.may_submit_new_intent())
+        # If the late Deal completes the requested volume, retain the lock as FILLED.
+        journal.transition(key, State.FILLED, details={"filled": 0.10})
+        self.assertEqual(journal.state(key), State.FILLED)
+        self.assertFalse(journal.may_submit_new_intent())
+
     def test_history_unavailable_is_evidence_not_unlock(self):
         journal = self.create_intent()
         key = self.intent.intent_id
