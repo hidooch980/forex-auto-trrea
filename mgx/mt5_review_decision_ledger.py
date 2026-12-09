@@ -275,8 +275,9 @@ def append_review_decision(
         raise ReviewDecisionLedgerError("evidence_refs_invalid")
     timestamp = _utc(decided_at_utc)
     path = Path(ledger_path)
-    existing = verify_review_decision_ledger(path, dossier)
+    # Validate and inspect the same in-memory snapshot; do not verify then re-read.
     events = _read(path)
+    existing = verify_review_decision_events(events, dossier)
     if any(event["item_id"] == item_id for event in events):
         raise ReviewDecisionLedgerError("item_already_has_decision")
     event = {
