@@ -61,20 +61,11 @@ def declared_requirement_names(root: Path) -> tuple[set[str], list[str]]:
         except (OSError, UnicodeError):
             continue
         sources.append(path.relative_to(root).as_posix())
-        continuation = ""
         for raw in content.splitlines():
             line = raw.split("#", 1)[0].strip()
-            if not line:
+            if not line or line.startswith("-"):
                 continue
-            continuation += " " + line.rstrip(chr(92)).strip()
-            if line.endswith(chr(92)):
-                continue
-            match = REQUIREMENT_NAME.match(continuation)
-            if match:
-                names.add(re.sub(r"[-_.]+", "-", match.group(1)).lower())
-            continuation = ""
-        if continuation:
-            match = REQUIREMENT_NAME.match(continuation)
+            match = REQUIREMENT_NAME.match(line)
             if match:
                 names.add(re.sub(r"[-_.]+", "-", match.group(1)).lower())
     return names, sources
@@ -98,6 +89,7 @@ def scan(root: Path) -> dict[str, Any]:
     py_modules = {module_name(p, root) for p in files if p.suffix.lower() == ".py"}
     path_by_module = {module_name(p, root): p.relative_to(root).as_posix()
                       for p in files if p.suffix.lower() == ".py"}
+    declared, requirement_sources = declared_requirement_names(root)
     edges: list[dict[str, str]] = []
     diagnostics: list[dict[str, str]] = []
 
