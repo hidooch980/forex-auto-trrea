@@ -128,7 +128,7 @@ change either input file, or send orders.
 
 Normalized broker CSV header (exact order):
 
-`deal,order,position,symbol,magic,deal_type,entry,reason,volume,price,profit,commission,swap,fee,time_msc,deal_time,comment`
+`account,server,currency,deal,order,position,symbol,magic,deal_type,entry,reason,volume,price,profit,commission,swap,fee,time_msc,deal_time,comment`
 
 All columns are required. Preserve source values and deal identifiers; the
 account, exact server name and account currency are supplied separately.
