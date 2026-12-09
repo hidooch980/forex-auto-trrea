@@ -74,6 +74,45 @@ def _validate_dossier(dossier: Any) -> tuple[str, set[str]]:
     calculated = _sha256(_canonical(unsigned))
     if not isinstance(supplied, str) or supplied != calculated:
         raise ReviewDecisionLedgerError("dossier_hash_mismatch")
+    safety_flags = (
+        "reviewer_identity_authenticated",
+        "reviewer_decisions_persisted",
+        "financial_ledger_mutation_allowed",
+        "rules_activated",
+        "execution_allowed",
+        "network_access_used",
+    )
+    for flag in safety_flags:
+        if dossier.get(flag) is not False:
+            raise ReviewDecisionLedgerError(f"dossier_safety_invariant_failed:{flag}")
+    fixed_claims = {
+        "source_authenticity": "NOT_VERIFIED",
+        "source_completeness": "NOT_VERIFIED",
+        "difference_cause": "NOT_INFERRED",
+        "overall_disposition": "PENDING",
+    }
+    for field, expected in fixed_claims.items():
+        if dossier.get(field) != expected:
+            raise ReviewDecisionLedgerError(f"dossier_claim_invariant_failed:{field}")
+    scope = dossier.get("scope")
+    scope_fields = {"account", "server", "currency", "period_start", "period_end", "timezone"}
+    if not isinstance(scope, dict) or set(scope) != scope_fields or any(
+        not isinstance(value, str) or not value.strip() for value in scope.values()
+    ):
+        raise ReviewDecisionLedgerError("dossier_scope_invalid")
+    evidence = dossier.get("evidence")
+    if not isinstance(evidence, dict) or set(evidence) != {"earlier", "later"}:
+        raise ReviewDecisionLedgerError("dossier_evidence_invalid")
+    for side in ("earlier", "later"):
+        package = evidence[side]
+        if not isinstance(package, dict) or not isinstance(package.get("manifest_ref"), str) or not package["manifest_ref"].strip():
+            raise ReviewDecisionLedgerError(f"dossier_{side}_manifest_ref_invalid")
+        if not isinstance(package.get("mapping_version"), str) or not package["mapping_version"].strip():
+            raise ReviewDecisionLedgerError(f"dossier_{side}_mapping_version_invalid")
+        for field in ("raw_sha256", "normalized_sha256"):
+            value = package.get(field)
+            if not isinstance(value, str) or len(value) != 64 or any(ch not in "0123456789abcdef" for ch in value):
+                raise ReviewDecisionLedgerError(f"dossier_{side}_{field}_invalid")
     items = dossier.get("review_items")
     if not isinstance(items, list):
         raise ReviewDecisionLedgerError("dossier_review_items_invalid")
