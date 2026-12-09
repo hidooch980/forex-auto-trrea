@@ -67,16 +67,16 @@ private:
       if(from=="ACCEPTED_WORKING")
          return(to=="PARTIALLY_FILLED" || to=="FILLED" ||
                 to=="CANCEL_PENDING" || to=="SUBMISSION_UNKNOWN" ||
-                to=="CONFLICT" || to=="LOCKED_CORRUPT");
+                to=="RECONCILIATION_MATCHED" || to=="CONFLICT" || to=="LOCKED_CORRUPT");
       if(from=="PARTIALLY_FILLED")
          return(to=="PARTIALLY_FILLED" || to=="FILLED" ||
                 to=="CANCEL_PENDING" || to=="CANCELLED_PARTIAL" ||
-                to=="SUBMISSION_UNKNOWN" || to=="CONFLICT" ||
+                to=="SUBMISSION_UNKNOWN" || to=="RECONCILIATION_MATCHED" || to=="CONFLICT" ||
                 to=="LOCKED_CORRUPT");
       if(from=="CANCEL_PENDING")
          return(to=="CANCELLED_ZERO" || to=="CANCELLED_PARTIAL" ||
                 to=="FILLED" || to=="SUBMISSION_UNKNOWN" ||
-                to=="CONFLICT" || to=="LOCKED_CORRUPT");
+                to=="RECONCILIATION_MATCHED" || to=="CONFLICT" || to=="LOCKED_CORRUPT");
       if(from=="SUBMISSION_UNKNOWN")
          return(to=="RECONCILIATION_MATCHED" || to=="REJECTED_FINAL" ||
                 to=="CONFLICT" || to=="LOCKED_CORRUPT");
