@@ -25,6 +25,10 @@ class LiveTechnicalReportTests(unittest.TestCase):
         self.assertFalse(r["is_trade_signal"])
         self.assertIsInstance(r["candlestick_patterns"], list)
         self.assertEqual(r["candlestick_pattern_count"], len(r["candlestick_patterns"]))
+        self.assertIsInstance(r["order_block_candidates"], list)
+        self.assertEqual(r["order_block_candidate_count"], len(r["order_block_candidates"]))
+        self.assertTrue(all(item["is_trade_signal"] is False for item in r["order_block_candidates"]))
+        self.assertTrue(all(item["as_of_index"] == r["candle_count"] - 1 for item in r["order_block_candidates"]))
     def test_stale_data_waits(self):
         r=self.build(max_candle_age_seconds=60)
         self.assertEqual(r["analysis_state"],"WAIT_STALE_OHLC")
