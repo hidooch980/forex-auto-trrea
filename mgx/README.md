@@ -162,3 +162,12 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - `mt5_export_evidence.py`: archives the exact original MT5 export bytes locally with SHA-256, byte size, account/server/currency, operator-supplied date range/timezone/export time, operator label and normalization mapping version. No overwrite, normalization, broker contact or authenticity/completeness claim.
 - `tests/test_mt5_export_evidence.py`: synthetic tests for exact-byte preservation, manifest scope, tampering, traversal, metadata validation and no-overwrite.
 - Workflow and limitations: `docs/MT5_RAW_EXPORT_EVIDENCE_INTAKE.md`. Raw account evidence and manifests remain local; do not commit them to GitHub.
+
+
+## MT5 normalized-export provenance
+
+- `mt5_normalization_evidence.py`: archives the normalized CSV separately, links it to a verified raw-export manifest, and records the normalized SHA-256/size, raw manifest/hash, account scope, period, timezone, mapping version, transformation description, operator label and transformation time.
+- `verify_normalized_mt5_export` verifies both raw and normalized bytes, manifest linkage and scope consistency. It deliberately leaves broker authenticity, source completeness and mapping accuracy unverified.
+- `mt5_financial_reconcile.py` accepts optional `--normalization-evidence-root` and `--normalization-manifest`; when supplied, it rejects a broker CSV that differs from the archived normalized bytes and includes the raw-to-normalized provenance in the report.
+- Tests: `python -m unittest mgx.tests.test_mt5_normalization_evidence mgx.tests.test_mt5_financial_reconcile -v`.
+- Full operator workflow: `docs/MT5_RAW_EXPORT_EVIDENCE_INTAKE.md`. Evidence files remain local; do not commit account exports or manifests.
