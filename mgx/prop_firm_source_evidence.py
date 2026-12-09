@@ -140,6 +140,8 @@ def archive_source_document(
             stream.flush()
             os.fsync(stream.fileno())
     except FileExistsError as exc:
+        if created_destination:
+            destination.unlink(missing_ok=True)
         raise SourceEvidenceError("archive_destination_already_exists_no_overwrite") from exc
     except Exception:
         if created_destination:
