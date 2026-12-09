@@ -2221,6 +2221,82 @@ bool PersistDealEvidence(const ulong dealTicket,const ulong orderTicket,
   }
 //+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
+//| Rebuild cumulative opening fill volume from the validated ledger.|
+//| INOUT is deliberately ambiguous (netting reversal) and fails closed.|
+//+------------------------------------------------------------------+
+bool ReadCumulativeIntentFill(const string intentId,double &cumulative)
+  {
+   cumulative=0.0;
+   if(intentId=="")
+      return(false);
+   string safeSymbol=_Symbol;
+   StringReplace(safeSymbol,"/","_");
+   StringReplace(safeSymbol,"\\","_");
+   string fileName=StringFormat("MGX_DEAL_EVIDENCE_%I64d_%I64u_%s.csv",
+      (long)AccountInfoInteger(ACCOUNT_LOGIN),InpMagicNumber,safeSymbol);
+   int handle=FileOpen(fileName,FILE_READ|FILE_CSV|FILE_ANSI,',');
+   if(handle==INVALID_HANDLE)
+      return(false);
+   int sequence=0;
+   string previousHash="GENESIS";
+   bool found=false;
+   while(!FileIsEnding(handle))
+     {
+      string savedSequence=FileReadString(handle);
+      if(savedSequence=="")
+         break;
+      string savedDeal=FileReadString(handle);
+      string savedOrder=FileReadString(handle);
+      string savedPosition=FileReadString(handle);
+      string savedEntry=FileReadString(handle);
+      string savedVolume=FileReadString(handle);
+      string savedSymbol=FileReadString(handle);
+      string savedMagic=FileReadString(handle);
+      string savedComment=FileReadString(handle);
+      string savedIntent=FileReadString(handle);
+      string savedTime=FileReadString(handle);
+      string savedPreviousHash=FileReadString(handle);
+      string savedHash=FileReadString(handle);
+      int expected=sequence+1;
+      string payload=savedSequence+"|"+savedDeal+"|"+savedOrder+"|"+
+         savedPosition+"|"+savedEntry+"|"+savedVolume+"|"+savedSymbol+"|"+
+         savedMagic+"|"+savedComment+"|"+savedIntent+"|"+savedTime+"|"+
+         savedPreviousHash;
+      string calculatedHash=RiskStateChecksum(payload);
+      double dealVolume=StringToDouble(savedVolume);
+      long entry=(long)StringToInteger(savedEntry);
+      if((int)StringToInteger(savedSequence)!=expected || savedDeal=="" ||
+         savedOrder=="" || savedPosition=="" || savedEntry=="" ||
+         !MathIsValidNumber(dealVolume) || dealVolume<=0.0 ||
+         savedSymbol!=_Symbol || savedMagic!=(string)InpMagicNumber ||
+         savedPreviousHash!=previousHash || calculatedHash=="" ||
+         calculatedHash!=savedHash)
+        {
+         FileClose(handle);
+         return(false);
+        }
+      if(savedIntent==intentId)
+        {
+         if(entry==(long)DEAL_ENTRY_IN)
+           {
+            cumulative+=dealVolume;
+            found=true;
+           }
+         else if(entry==(long)DEAL_ENTRY_INOUT)
+           {
+            FileClose(handle);
+            return(false); // A reversal cannot be treated as a plain opening fill.
+           }
+        }
+      sequence=expected;
+      previousHash=savedHash;
+     }
+   FileClose(handle);
+   return(found && MathIsValidNumber(cumulative) && cumulative>0.0);
+  }
+//+------------------------------------------------------------------+
+
 void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result)
@@ -2270,7 +2346,29 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                  StringFormat("deal=%I64u order=%I64u position_id=%I64u; comment did not resolve to an open intent; no automatic close/release",
                               trans.deal,trans.order,positionIdentifier));
      }
-   double price=HistoryDealGetDouble(trans.deal,DEAL_PRICE);
+       else if(entryType==(long)DEAL_ENTRY_IN)
+      {
+       double cumulativeFill=0.0;
+       if(!ReadCumulativeIntentFill(lifecycleIntentId,cumulativeFill) ||
+          !mgxOrderLifecycle.RecordFillProgress(lifecycleIntentId,cumulativeFill,
+                                                 trans.order,trans.deal))
+         {
+          stateHealthy=false;
+          AuditEvent("CUMULATIVE_FILL_RECONCILIATION_FAILED",
+                     StringFormat("intent=%s deal=%I64u order=%I64u; fill ledger could not be reconciled; lock retained",
+                                  lifecycleIntentId,trans.deal,trans.order));
+          return;
+         }
+      }
+    else if(entryType==(long)DEAL_ENTRY_INOUT)
+      {
+       stateHealthy=false;
+       AuditEvent("DEAL_ENTRY_INOUT_REQUIRES_RECONCILIATION",
+                  StringFormat("intent=%s deal=%I64u order=%I64u; netting reversal is not aggregated as an opening fill",
+                               lifecycleIntentId,trans.deal,trans.order));
+       return;
+      }
+double price=HistoryDealGetDouble(trans.deal,DEAL_PRICE);
    double commission=HistoryDealGetDouble(trans.deal,DEAL_COMMISSION);
    double swap=HistoryDealGetDouble(trans.deal,DEAL_SWAP);
    double profit=HistoryDealGetDouble(trans.deal,DEAL_PROFIT);
