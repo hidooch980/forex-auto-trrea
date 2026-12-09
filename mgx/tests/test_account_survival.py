@@ -140,6 +140,32 @@ class FourAccountProfileTests(unittest.TestCase):
         self.assertEqual(result.status, PermissionStatus.RULE_UNVERIFIED)
         self.assertFalse(result.execution_allowed)
 
+    def test_verified_challenge_rules_still_do_not_unlock_non_demo_profile(self):
+        from dataclasses import replace
+        item = self.make_profile(
+            AccountProfileId.PROP_CHALLENGE, AccountType.PROP,
+            AccountPhase.CHALLENGE, AccountTradeMode.DEMO,
+        )
+        verified_challenge_rules = replace(
+            rules(), ruleset_id="profile-rules-v1", firm="Example Firm",
+            phase=AccountPhase.CHALLENGE,
+        )
+        waiting = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+            rules=verified_challenge_rules,
+        )
+        self.assertEqual(waiting.status, PermissionStatus.BLOCKED)
+        self.assertEqual(waiting.reason, "demo_gates_not_passed")
+        owner_approved_but_still_out_of_scope = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+            rules=verified_challenge_rules, demo_gates_passed=True,
+            owner_approved=True,
+        )
+        self.assertEqual(
+            owner_approved_but_still_out_of_scope.status, PermissionStatus.BLOCKED,
+        )
+        self.assertFalse(owner_approved_but_still_out_of_scope.execution_allowed)
+
     def test_prop_funded_does_not_reuse_challenge_rules(self):
         from dataclasses import replace
         item = self.make_profile(
