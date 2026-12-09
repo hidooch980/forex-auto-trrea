@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _function_calls(path: str, owner: str | None, function: str) -> set[str]:
+def _function_calls(path: str, owner: str | None, function: str) -> tuple[str, ...]:
     tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
     scope = tree.body
     if owner:
@@ -22,16 +22,16 @@ def _function_calls(path: str, owner: str | None, function: str) -> set[str]:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         and node.name == function
     )
-    calls = set()
+    calls = []
     for node in ast.walk(target):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
         if isinstance(func, ast.Name):
-            calls.add(func.id)
+            calls.append((node.lineno, node.col_offset, func.id))
         elif isinstance(func, ast.Attribute):
-            calls.add(func.attr)
-    return calls
+            calls.append((node.lineno, node.col_offset, func.attr))
+    return tuple(name for _, _, name in sorted(calls))
 
 
 class MGXCrossModuleCallPathTests(unittest.TestCase):
@@ -39,16 +39,14 @@ class MGXCrossModuleCallPathTests(unittest.TestCase):
 
     def test_provider_batch_is_validated_before_phase3_append(self):
         calls = _function_calls("mgx/integrated_store.py", "MGXIntegratedStore", "ingest_provider_batch")
-        self.assertIn("validate_provider_batch", calls)
-        self.assertIn("append", calls)
+        self.assertLess(calls.index("validate_provider_batch"), calls.index("append"))
 
     def test_persisted_records_are_loaded_before_gfimac_fusion(self):
         calls = _function_calls(
             "mgx/integrated_store.py", "MGXIntegratedStore",
             "fuse_persisted_gfimac_evidence",
         )
-        self.assertIn("load_provider_records", calls)
-        self.assertIn("fuse_evidence", calls)
+        self.assertLess(calls.index("load_provider_records"), calls.index("fuse_evidence"))
 
     def test_technical_intake_uses_persisted_snapshot_and_hypothesis_generators(self):
         calls = _function_calls(
