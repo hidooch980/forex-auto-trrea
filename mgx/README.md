@@ -70,6 +70,14 @@ Live order actions are always denied by this foundation, even if a caller suppli
 
 See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.md`, `docs/MGX_DATA_QUALITY_GATES.md`, `docs/MGX_12_DEPARTMENT_OPERATING_MODEL.md`, `docs/MGX_SCALABLE_MARKET_HALLS.md`, `docs/MGX_CENTRAL_BRAIN.md`, `docs/MGX_MEMORY_AND_COUNCILS.md`, `docs/MGX_DECISION_EVIDENCE_REGISTRY.md`, `docs/MGX_AUTHORITY_POLICY.md`, `docs/MGX_TRUSTED_ASSISTANTS_AND_CODE_AUDIT_2026-12-04.md` and `docs/MGX_THINK_TANK_AUDIT_2026-12-04.md`.
 
+## Prop-firm identity and offline rule review
+
+- `prop_firm_identity.py`: exact owner-reviewed firm alias matching and scoped rule snapshot comparison.
+- `prop_firm_offline_bridge.py`: offline MT5 metadata and manually imported rule snapshot assessment; no network or activation.
+- `prop_firm_rule_ledger.py`: local JSONL append-only, SHA-256 hash-chained audit history; tamper-evident only, single-writer, no signatures or external anchor.
+- Tests: `test_prop_firm_identity.py`, `test_prop_firm_offline_bridge.py`, `test_prop_firm_rule_snapshot_bridge.py`, and `test_prop_firm_rule_ledger.py`.
+- Workflow and limitations: `docs/MGX_PROP_FIRM_OFFLINE_RULE_REVIEW.md` and `docs/MGX_PROP_FIRM_RULE_AUDIT_LEDGER.md`.
+
 ## Run tests
 
 From repository root:
