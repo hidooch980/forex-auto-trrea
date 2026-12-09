@@ -14,9 +14,11 @@ from mgx import mt5_ohlc_live_watch
 
 
 FIELDS = [
-    "schema_version", "source", "symbol", "timeframe", "bar_open_utc",
-    "server_utc_offset_seconds", "open", "high", "low", "close",
-    "tick_volume", "volume_kind", "bar_closed", "captured_at_utc",
+    "schema_version", "source", "broker_server_id", "terminal_instance_id",
+    "symbol", "timeframe", "bar_open_utc", "server_utc_offset_seconds",
+    "offset_evidence_ref", "offset_verified_at_utc", "offset_valid_from_utc",
+    "offset_valid_until_utc", "open", "high", "low", "close", "tick_volume",
+    "volume_kind", "bar_closed", "captured_at_utc",
 ]
 
 
@@ -42,12 +44,18 @@ class LocalLiveClosedOhlcWatcherTests(unittest.TestCase):
                 open_price = base
                 close_price = base + (0.00015 if index % 2 else -0.00005)
                 rows.append({
-                    "schema_version": "1",
+                    "schema_version": "2",
                     "source": "MT5_TERMINAL",
+                    "broker_server_id": "DemoBroker-Server01",
+                    "terminal_instance_id": "terminal-12345678",
                     "symbol": symbol,
                     "timeframe": timeframe,
                     "bar_open_utc": stamp.isoformat().replace("+00:00", "Z"),
                     "server_utc_offset_seconds": "0",
+                    "offset_evidence_ref": "demo-broker-server-time-docs",
+                    "offset_verified_at_utc": (now - timedelta(days=1)).isoformat().replace("+00:00", "Z"),
+                    "offset_valid_from_utc": (now - timedelta(days=1)).isoformat().replace("+00:00", "Z"),
+                    "offset_valid_until_utc": (now + timedelta(days=1)).isoformat().replace("+00:00", "Z"),
                     "open": str(open_price),
                     "high": str(max(open_price, close_price) + 0.0002),
                     "low": str(min(open_price, close_price) - 0.0002),
@@ -98,6 +106,8 @@ class LocalLiveClosedOhlcWatcherTests(unittest.TestCase):
         self.assertEqual(report["status"], "LIVE_OHLC_ANALYSIS_AVAILABLE")
         self.assertEqual(report["report_count"], 3)
         self.assertEqual(report["summary"]["fresh_groups"], 3)
+        self.assertTrue(all(x["broker_server_id"] == "DemoBroker-Server01" for x in report["reports"]))
+        self.assertTrue(all(x["identity_status"] == "OPERATOR_ASSERTED_UNVERIFIED" for x in report["reports"]))
         self.assertTrue(report["multi_timeframe_candle_context"])
         self.assertIn("trendlines", report["reports"][0])
         self.assertIn("support_resistance_candidates", report["reports"][0])
