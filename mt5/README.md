@@ -25,7 +25,7 @@ The snapshot is local terminal storage, not an independent external backup or an
 
 - Risk-percent sizing uses `OrderCalcProfit` in account currency; failed or invalid calculations block entry.
 - Volume normalization follows broker volume min/max/step.
-- Aggregate open stop-risk is checked across all account positions before any new entry; a position without a valid SL or a failed risk calculation blocks new entries. EA position management remains Magic-scoped when `InpManageOnlyThisMagic=true`.
+- Aggregate open stop-risk is checked across all account positions before any new entry; a position without a valid SL or a failed risk calculation blocks new entries. The total-position count and daily-trade count are Magic-scoped, not full-account limits. EA position management remains Magic-scoped when `InpManageOnlyThisMagic=true`.
 - Quote validity and spread are rechecked at the order-send boundary, not only earlier in the tick flow.
 - The cross-chart entry lock uses compare-and-swap and owner-checked release.
 - Pre-trade sizing includes manually verified commission/fees, swap reserve and adverse slippage assumptions; entries are blocked until cost assumptions are explicitly verified. No automatic broker fee discovery exists.
@@ -75,7 +75,7 @@ No EA guarantees returns. Static Python tests do not prove compiler correctness,
 - No MetaEditor log/EX5 manifest, Strategy Tester report or demo forward-test evidence is currently recorded.
 - Current canonical gate tracker: [Demo-First Completion Tracker](docs/DEMO_FIRST_COMPLETION_TRACKER.md).
 - Current status: **NOT DEMO-VALIDATED**. Keep `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false` and `InpAllowNewEntries=false`.
-- Aggregate open risk and total open-position count include all account positions. Position management remains limited to this EA's Magic Number when configured; daily trade count is Magic-scoped.
+- Aggregate open stop-risk includes all account positions. Total-position count, daily trade count and position management are Magic-scoped; the count limits are not full-account limits.
 - Unknown order outcomes persist a fail-closed latch and are checked against broker orders, positions and history on restart. The latch requires operator review; this is not yet a complete durable order lifecycle journal.
 - MIEDS/GFIMAC/OMNIBRAIN and currency exposure modules are not EA execution authorization gates. Do not claim otherwise.
 
