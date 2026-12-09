@@ -84,7 +84,7 @@ def make_context(*, spread=0.1):
 
 
 def make_dq_evidence_context(*, holiday_dates=(), completeness=CompletenessReview.MATCHED_TO_PUBLISHER,
-                             symbol="EURUSD.a"):
+                             symbol="EURUSD.a", coverage_review_status="REVIEWED"):
     source_url = "https://example.test/economic-calendar"
     csv_text = (
         "event_id,source_id,source_name,source_url,country,currency,event_name,impact,release_at_utc,status,observed_at_utc\n"
@@ -110,8 +110,9 @@ def make_dq_evidence_context(*, holiday_dates=(), completeness=CompletenessRevie
         expected_bar_cadence_seconds=300, coverage_owner="test-operator",
         declared_at_utc="2026-01-01T00:00:00Z",
         broker_schedule_evidence_refs=("local:broker-schedule-review",),
-        review_status="REVIEWED", reviewed_by="test-reviewer",
-        reviewed_at_utc="2026-12-05T11:59:55Z",
+        review_status=coverage_review_status,
+        reviewed_by="test-reviewer" if coverage_review_status == "REVIEWED" else None,
+        reviewed_at_utc="2026-12-05T11:59:55Z" if coverage_review_status == "REVIEWED" else None,
     )
     snapshot = CalendarSnapshotEnvelope(
         snapshot_id="calendar-snapshot-1", source_id="OFFICIAL_A",
@@ -242,6 +243,19 @@ class PersistedResearchRankingTests(unittest.TestCase):
         self.assertFalse(result.event.payload["actor_ref_is_authenticated"])
         self.assertTrue(self.store.verify())
 
+
+    def test_unreviewed_broker_schedule_is_insufficient_data_not_market_closed(self):
+        context = make_dq_evidence_context(coverage_review_status="UNVERIFIED")
+        result = self.evaluate(dq_context=context)
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertEqual(
+            result.report.scan.waiting_for_confirmation[0].reason,
+            "DQ03:coverage_schedule_or_holidays_unreviewed",
+        )
+        self.assertEqual(
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["dq03"],
+            "COVERAGE_UNKNOWN",
+        )
 
     def test_unreviewed_calendar_completeness_is_waited_and_persisted(self):
         context = make_dq_evidence_context(completeness=CompletenessReview.NOT_REVIEWED)
