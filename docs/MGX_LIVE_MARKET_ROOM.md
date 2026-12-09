@@ -41,8 +41,11 @@ The page has a manual refresh action. It does not create another collector, prov
 
 The room now has a separate authenticated read-only endpoint, `GET /api/mgx/ohlc-report`, which reads the JSON report emitted by the existing local `mgx.mt5_ohlc_live_watch` process. It does not read the CSV, start the watcher, or add a scheduler.
 
-- Configure `MGX_OHLC_REPORT_PATH` for the local Control Center process. Default: `~/.mgx/live-closed-ohlc-analysis.json`.
-- Start the existing watcher manually on the same workstation as MT5 and the Control Center:
+- Configure `MGX_OHLC_REPORT_PATH` for the local Control Center process. Default: `~/.mgx/live-closed-ohlc-analysis.json`. In PowerShell, set the same value in the terminal used to start the Control Center:
+  ```powershell
+  $env:MGX_OHLC_REPORT_PATH = "$HOME\.mgx\live-closed-ohlc-analysis.json"
+  ```
+- Start the existing watcher manually on the same workstation as MT5 and the Control Center. In its terminal, use the matching `--output` path:
   ```powershell
   python -m mgx.mt5_ohlc_live_watch --csv "C:\PATH\TO\MQL5\Files\MGX\market_data\closed_ohlc_v2.csv" --output "$HOME\.mgx\live-closed-ohlc-analysis.json" --poll-seconds 5 --max-age-seconds 7200
   ```
