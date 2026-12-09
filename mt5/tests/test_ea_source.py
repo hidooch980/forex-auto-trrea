@@ -841,6 +841,22 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
 
 
 
+    def test_unknown_order_restart_reconciliation_uses_correlation_and_never_auto_clears(self):
+        self.assertIn('string BuildOrderIntentComment(const datetime intentBar)', EA)
+        self.assertIn('return("MGX"+(string)((long)intentBar));', EA)
+        self.assertIn('ReconcileUnknownOrderEvidence()', EA)
+        self.assertIn('ORDER_RECONCILIATION_EVIDENCE', EA)
+        self.assertIn('ORDER_RECONCILIATION_NO_MATCH', EA)
+        self.assertIn('ORDER_RECONCILIATION_HISTORY_UNAVAILABLE', EA)
+        self.assertIn('HistorySelect(fromTime,toTime)', EA)
+        self.assertIn('HistoryOrderGetString(ticket,ORDER_COMMENT)==token', EA)
+        self.assertIn('HistoryDealGetString(ticket,DEAL_COMMENT)==token', EA)
+        self.assertIn('PositionGetString(POSITION_COMMENT)==token', EA)
+        self.assertIn('OrderGetString(ORDER_COMMENT)==token', EA)
+        self.assertIn('latch retained', EA)
+        self.assertIn('stateHealthy=false;', EA)
+        self.assertIn('intentComment);', EA)
+
     def test_ambiguous_order_outcomes_persist_lock_and_block_retries(self):
         self.assertIn('return(StateKey("ORDER_OUTCOME_UNKNOWN"));', EA)
         self.assertIn("bool IsDefinitiveOrderRejection(const uint retcode)", EA)
