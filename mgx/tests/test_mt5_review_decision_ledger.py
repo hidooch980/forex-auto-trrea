@@ -76,6 +76,27 @@ class MT5ReviewDecisionLedgerTests(unittest.TestCase):
                     decided_at_utc="2026-12-09T10:00:00+02:00",
                 )
 
+    def test_rejects_rehashed_event_that_enables_execution(self):
+        dossier = make_dossier()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "decisions.jsonl"
+            append_review_decision(
+                dossier, path, item_id="ADDED:2", decision="UNABLE_TO_DETERMINE",
+                reviewer_label="operator", rationale="Insufficient source material.",
+                evidence_refs=[], decided_at_utc="2026-12-09T10:00:00Z",
+            )
+            event = json.loads(path.read_text(encoding="utf-8"))
+            event["execution_allowed"] = True
+            unsigned = {key: value for key, value in event.items() if key != "event_hash"}
+            canonical = json.dumps(
+                unsigned, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+            event["event_hash"] = hashlib.sha256(canonical).hexdigest()
+            path.write_text(json.dumps(event, sort_keys=True) + "\\n", encoding="utf-8")
+            with self.assertRaisesRegex(ReviewDecisionLedgerError, "execution_safety_invariant_failed"):
+                verify_review_decision_ledger(path, dossier)
+
     def test_detects_tampering(self):
         dossier = make_dossier()
         with tempfile.TemporaryDirectory() as tmp:
