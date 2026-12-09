@@ -77,7 +77,7 @@ public:
       StringReplace(safeServer,":","_");
       StringReplace(safeServer," ","_");
       m_file_name=StringFormat("MGX_FINANCIAL_DEALS_%s_%s.csv",account,safeServer);
-      int handle=FileOpen(m_file_name,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI,',');
+      int handle=FileOpen(m_file_name,FILE_READ|FILE_WRITE|FILE_CSV|FILE_UTF8,',');
       if(handle==INVALID_HANDLE)
          return(false);
       if(FileSize(handle)>0)
@@ -197,7 +197,7 @@ public:
       string timeMscText=(string)timeMscValue;
       string timeText=(string)timeValue;
 
-      int handle=FileOpen(m_file_name,FILE_READ|FILE_WRITE|FILE_CSV|FILE_ANSI,',');
+      int handle=FileOpen(m_file_name,FILE_READ|FILE_WRITE|FILE_CSV|FILE_UTF8,',');
       if(handle==INVALID_HANDLE)
          return(false);
       int sequence=0;
