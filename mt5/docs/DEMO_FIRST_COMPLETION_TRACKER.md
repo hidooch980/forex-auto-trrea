@@ -9,7 +9,7 @@
 - EA under test: `mt5/Experts/MGX_Risk_Manager.mq5`.
 - Compile-time execution lock: `MGX_EXECUTION_BUILD_ENABLED=false`.
 - Defaults: `InpStartEnabled=false`, `InpAllowNewEntries=false`.
-- Latest MQL5 source-code commit: `df052a4e06283302eb90d4adc0083e68c102120f`. Later PR commits in this audit window only refreshed evidence documentation and its assertions; they do not change the EA source.
+- Latest MQL5 source-code commit: `441643f6c7b24c98988965c2220957a9910c6228` (idempotent, hash-chained Deal evidence ledger and historical-order comment fallback). Latest test commit: `bd9dca7323406e1ac811ef55693acc00ad9d3fc1`.
   - Python checks run `48208540029`: PASS.
   - MT5 source validation run `48208540165`: PASS.
   - Broker intelligence tests run `48208540206`: PASS.
@@ -102,7 +102,7 @@ MGX may be called **demo-validated** only after G2, G3 and G4 pass with reproduc
 
 See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the audited PR head, exact CI run IDs, gate-by-gate evidence, blockers and next actions.
 
-- Latest fully green evidence snapshot: commit `330b5725c8727ef8c987bd869ec3bfffcc0c1079`; Python `48209207405`, MT5 source validation `48209207441`, broker intelligence `48209207324`, registry `48209207321` — all PASS.
+- Latest fully green PR evidence snapshot: commit `bd9dca7323406e1ac811ef55693acc00ad9d3fc1`; Python `48251408330`, MT5 source validation `48251408220`, broker intelligence `48251408256`, registry `48251408269` — all PASS.
 - PR #189 remains Draft and unmerged.
 - Correct gate count: G0–G7 is eight gates. Demo-readiness scoring covers G0–G6 (seven gates); G7 is separate live authorization.
 - Indicative demo-gate score: 2.5 / 7 = 35.7%. This is not a formal repository-wide progress percentage.
@@ -118,3 +118,17 @@ See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the a
 - `FILLED` is now non-terminal in the MQL5 journal state model. This prevents a filled order from releasing the unresolved lock while a position may still be open.
 - This correction does **not** implement deal-to-position mapping, deal-ticket deduplication, cumulative partial-fill reconciliation, or proof-based `CLOSED` transitions. G5 remains PARTIAL and the demo score remains 35.7% (2.5/7).
 - PR #189 remains Draft and unmerged; execution flags remain disabled. No MetaEditor, Strategy Tester, or broker-demo evidence has been produced.
+
+
+## Latest lifecycle hardening — 2026-12-09
+
+- Added a terminal-local Deal evidence CSV, scoped by account, Magic Number and symbol (not timeframe, so charts on different timeframes share the same deduplication ledger).
+- Each Deal record includes deal ticket, order ticket, DEAL_POSITION_ID, entry type, volume, symbol, Magic, deal comment, resolved intent ID and event time.
+- The ledger is append-only and idempotent by deal ticket. Exact replays are accepted; conflicting replays, partial/corrupt rows, broken sequence numbers or SHA-256 chain mismatches fail closed.
+- The hash chain starts at GENESIS and uses the existing SHA-256 helper. It detects local record alteration/sequence breaks, but it has no independent monotonic anchor and therefore does not prevent replacement of the entire ledger with a recomputed chain or rollback to an older copy.
+- OnTradeTransaction first resolves the intent using the deal comment, then falls back to the historical order comment via trans.order. Unmapped Deal evidence is recorded with an empty intent ID, emits DEAL_INTENT_UNMAPPED, and marks the EA state unhealthy.
+- New static contract tests cover Deal-position evidence, idempotent replay, hash-chain validation, order-ticket fallback and the continued execution lock.
+- Latest PR-head CI: Python 48251408330 PASS; MT5 source validation 48251408220 PASS; broker intelligence 48251408256 PASS; registry 48251408269 PASS.
+- **Still not implemented/verified:** cumulative partial-fill reconciliation into intent state, complete netting/hedging position lifecycle, proof-based CLOSED transition after all residual orders and position exposure are absent, terminal compilation, Strategy Tester, broker demo, and independent anti-rollback anchoring.
+- The Deal evidence ledger is not proof of position closure. FILLED remains non-terminal and the unresolved lock is not released automatically.
+- G5 remains PARTIAL. Demo readiness remains 2.5/7 = 35.7%; source changes and CI do not earn terminal gate credit.
