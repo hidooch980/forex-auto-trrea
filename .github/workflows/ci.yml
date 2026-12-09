@@ -160,6 +160,8 @@ jobs:
 
       - name: MGX structural inventory scanner tests
         run: python tests/test_mgx_inventory.py
+      - name: MGX cross-module integration registry tests
+        run: python tests/test_mgx_integration_registry.py -v
       - name: MGX dependency graph scanner tests
         run: python tests/test_mgx_dependency_graph.py
       - name: Generate MGX static dependency graph artifact
