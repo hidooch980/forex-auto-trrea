@@ -1505,7 +1505,7 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
     <article class="card"><div class="metric-top"><span>زمان ساخت گزارش (UTC)</span></div><div class="metric-value" id="live-room-ohlc-updated" style="font-size:14px">—</div></article>
    </div>
    <div class="actions"><button class="ghost" onclick="loadOhlcRoom()">بازخوانی تحلیل کندلی</button><span class="eyebrow">حداکثر عمر گزارش: ۲ ساعت · فقط‌خواندنی</span></div>
-   <div class="table-wrap"><table class="data-table"><thead><tr><th>نماد</th><th>تایم‌فریم</th><th>کیفیت</th><th>تعداد کندل</th><th>خطوط روند</th><th>سطوح حمایت/مقاومت</th><th>الگوهای کندلی</th></tr></thead><tbody id="live-room-ohlc"><tr><td colspan="7">در انتظار گزارش معتبر OHLC…</td></tr></tbody></table></div>
+   <div class="table-wrap"><table class="data-table"><thead><tr><th>نماد</th><th>تایم‌فریم</th><th>کیفیت</th><th>تعداد کندل</th><th>خطوط روند</th><th>سطوح حمایت/مقاومت</th><th>Order Block</th><th>الگوهای کندلی</th></tr></thead><tbody id="live-room-ohlc"><tr><td colspan="8">در انتظار گزارش معتبر OHLC…</td></tr></tbody></table></div>
   </div>
   <div class="content-grid" style="margin-top:14px">
    <article class="card"><div class="section-head"><h3>وضعیت تحلیل بازار</h3><span class="pill">بدون حدس و داده ساختگی</span></div>
@@ -1718,7 +1718,7 @@ async function loadOhlcRoom(){
   const groups=Array.isArray(report.reports)?report.reports:[];
   if(!groups.length){
    const row=document.createElement("tr"),cell=document.createElement("td");
-   cell.colSpan=7;cell.textContent="گروه کندلی در گزارش وجود ندارد.";
+   cell.colSpan=8;cell.textContent="گروه کندلی در گزارش وجود ندارد.";
    row.appendChild(cell);body.appendChild(row);
   }else{
    groups.forEach(item=>{
@@ -1727,6 +1727,7 @@ async function loadOhlcRoom(){
      item.symbol,item.timeframe,item.data_quality,count(item.candle_count),
      count(item.trendline_candidate_count),
      count(item.support_resistance_candidate_count),
+     count(item.order_block_candidate_count),
      count(item.candlestick_pattern_count)
     ];
     values.forEach(value=>{const cell=document.createElement("td");cell.textContent=String(value??"—");row.appendChild(cell);});
@@ -1736,14 +1737,15 @@ async function loadOhlcRoom(){
   set("live-room-trend",groups.length?"OHLC evidence loaded · no directional conclusion":"NOT_ASSESSED");
   const lineCount=groups.reduce((sum,item)=>sum+(Number.isInteger(item.trendline_candidate_count)?item.trendline_candidate_count:0),0);
   const levelCount=groups.reduce((sum,item)=>sum+(Number.isInteger(item.support_resistance_candidate_count)?item.support_resistance_candidate_count:0),0);
-  set("live-room-geometry",lineCount+" trendline candidates · "+levelCount+" S/R candidates");
+  const orderBlockCount=groups.reduce((sum,item)=>sum+(Number.isInteger(item.order_block_candidate_count)?item.order_block_candidate_count:0),0);
+  set("live-room-geometry",lineCount+" trendline · "+levelCount+" S/R · "+orderBlockCount+" OB candidates");
   set("live-room-signal","NO TRADE");
   set("live-room-reason","کندل‌های بسته‌شده و نامزدهای هندسی فقط شواهد پژوهشی هستند؛ هیچ‌کدام به‌تنهایی مجوز معامله نیستند.");
  }catch(error){
   status.textContent="گزارش OHLC موجود یا معتبر نیست";
   body.replaceChildren();
   const row=document.createElement("tr"),cell=document.createElement("td");
-  cell.colSpan=7;cell.textContent="خطا: "+error.message;
+  cell.colSpan=8;cell.textContent="خطا: "+error.message;
   row.appendChild(cell);body.appendChild(row);
   set("live-room-ohlc-valid","—");
   set("live-room-ohlc-stale","—");
