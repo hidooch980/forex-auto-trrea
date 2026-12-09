@@ -1,5 +1,6 @@
 import unittest
-from mgx.live_technical_reports import build_live_technical_report\nfrom mgx.market_structure import Candle, detect_structure_breaks
+from mgx.live_technical_reports import build_live_technical_report
+from mgx.market_structure import Candle, detect_structure_breaks
 
 def sample_candles(n=30):
     rows=[]
