@@ -185,8 +185,8 @@ def main() -> int:
     parser.add_argument("--current-rules", help="optional current rule snapshot JSON")
     parser.add_argument("--candidate-rules", help="manually imported candidate rule snapshot JSON")
     args = parser.parse_args()
-    if bool(args.current_rules) != bool(args.candidate_rules):
-        parser.error("--current-rules and --candidate-rules must be supplied together")
+    if args.current_rules and not args.candidate_rules:
+        parser.error("--current-rules requires --candidate-rules")
     try:
         if args.candidate_rules:
             metadata = json.loads(Path(args.metadata).read_text(encoding="utf-8"))
