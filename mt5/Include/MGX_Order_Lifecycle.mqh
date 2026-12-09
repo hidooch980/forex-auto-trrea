@@ -398,7 +398,9 @@ public:
       if(order_ticket==0)
          return("");
       for(int i=ArraySize(m_items)-1;i>=0;i--)
-         if(m_items[i].order_ticket==order_ticket && !IsTerminal(m_items[i].state))
+         if(m_items[i].order_ticket==order_ticket &&
+            !IsTerminal(m_items[i].state) &&
+            m_items[i].state!="CANCELLED_PARTIAL")
             return(m_items[i].id);
       return("");
      }
