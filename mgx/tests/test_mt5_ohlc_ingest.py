@@ -248,7 +248,12 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         self.assertEqual(result["auto_filled_gaps"], 0)
 
     def test_stale_group_is_explicitly_waiting(self):
-        path = self.write([row()])
+        rows = [
+            row(bar_open_utc=f"2026-01-01T0{i}:00:00Z",
+                captured_at_utc=f"2026-01-01T0{i+1}:00:00Z")
+            for i in range(5)
+        ]
+        path = self.write(rows)
         reports = build_reports_from_closed_ohlc_csv(
             path, as_of_utc="2026-01-02T12:00:00Z",
             max_candle_age_seconds=7200,
