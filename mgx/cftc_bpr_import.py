@@ -9,7 +9,7 @@ outside this first intake contract.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
 import re
@@ -122,6 +122,8 @@ def import_bpr_table_text(
         raise BPRImportError("text_empty_or_size_limit_exceeded")
     as_of = _date(report_date)
     imported = _utc_timestamp(imported_at_utc)
+    if date.fromisoformat(as_of) > datetime.fromisoformat(imported.replace("Z", "+00:00")).date():
+        raise BPRImportError("report_date_after_import_date")
     rows = [line.strip() for line in decoded.splitlines() if "|" in line]
     if not rows:
         raise BPRImportError("pipe_delimited_table_rows_missing")
