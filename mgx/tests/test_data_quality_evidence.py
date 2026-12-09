@@ -226,7 +226,10 @@ if __name__ == "__main__":
 
 class DQEvidenceRuntimeIntegrationTests(unittest.TestCase):
     def test_coverage_manifest_evaluates_session_and_maintenance(self):
-        item = manifest()
+        item = manifest(
+            review_status="REVIEWED", reviewed_by="reviewer-1",
+            reviewed_at_utc="2026-12-09T10:06:00Z",
+        )
         self.assertTrue(item.is_covered("2026-12-09T10:00:00Z"))
         self.assertFalse(item.is_covered("2026-12-12T00:30:00Z"))
 
