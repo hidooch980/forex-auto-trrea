@@ -2,8 +2,10 @@ name: mgx-structural-inventory
 on:
   pull_request:
     paths:
-      - "scripts/mgx_inventory.py"\n      - "scripts/mgx_dependency_graph.py"
-      - "tests/test_mgx_inventory.py"\n      - "tests/test_mgx_dependency_graph.py"
+      - "scripts/mgx_inventory.py"
+      - "scripts/mgx_dependency_graph.py"
+      - "tests/test_mgx_inventory.py"
+      - "tests/test_mgx_dependency_graph.py"
       - ".github/workflows/mgx-inventory.yml"
       - "apps/**"
       - "mgx/**"
@@ -13,7 +15,9 @@ on:
     branches: [main]
     paths:
       - "scripts/mgx_inventory.py"
+      - "scripts/mgx_dependency_graph.py"
       - "tests/test_mgx_inventory.py"
+      - "tests/test_mgx_dependency_graph.py"
       - ".github/workflows/mgx-inventory.yml"
       - "apps/**"
       - "mgx/**"
@@ -34,14 +38,19 @@ jobs:
           python-version: "3.11"
       - name: Test inventory scanner
         run: python tests/test_mgx_inventory.py -v
-      - name: Test dependency graph scanner\n        run: python tests/test_mgx_dependency_graph.py -v\n      - name: Generate structural inventory
+      - name: Test dependency graph scanner
+        run: python tests/test_mgx_dependency_graph.py -v
+      - name: Generate structural inventory
         run: |
           python scripts/mgx_inventory.py --source-commit "$GITHUB_SHA" --json-out build/mgx-inventory.json --markdown-out build/MGX_INVENTORY.md
-      - name: Generate dependency graph\n        run: python scripts/mgx_dependency_graph.py --root . --output build/mgx-dependency-graph.json\n      - name: Upload inventory artifact
+      - name: Generate dependency graph
+        run: python scripts/mgx_dependency_graph.py --root . --output build/mgx-dependency-graph.json
+      - name: Upload inventory artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mgx-structural-inventory
           path: |
             build/mgx-inventory.json
-            build/MGX_INVENTORY.md\n            build/mgx-dependency-graph.json
+            build/MGX_INVENTORY.md
+            build/mgx-dependency-graph.json
           if-no-files-found: error
