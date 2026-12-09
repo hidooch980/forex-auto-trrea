@@ -12,7 +12,8 @@ import csv
 import hashlib
 import io
 import re
-from typing import Iterable
+from urllib.parse import urlsplit
+from typing import Iterable, Mapping, Sequence
 
 SCHEMA_VERSION = "MGX_ECONOMIC_CALENDAR_V1"
 SOURCE_ID = "MGX_ECONOMIC_CALENDAR_OPERATOR_IMPORT"
@@ -176,6 +177,36 @@ def _parse_row(row: dict[str, str]) -> EconomicEvent:
     )
 
 
+def validate_calendar_source_registry(
+    calendar: EconomicCalendar,
+    approved_sources: Mapping[str, Sequence[str]],
+) -> tuple[str, ...]:
+    """Validate manually reviewed source-ID to exact-host mappings.
+
+    This is an operator governance check, not publisher authentication. It
+    never promotes an import beyond UNVERIFIED_IMPORT.
+    """
+    if not isinstance(calendar, EconomicCalendar):
+        raise EconomicCalendarError("calendar_required")
+    if not isinstance(approved_sources, Mapping) or not approved_sources:
+        raise EconomicCalendarError("approved_source_registry_required")
+    failures = []
+    for event in calendar.events:
+        allowed_hosts = approved_sources.get(event.source_id)
+        parsed = urlsplit(event.source_url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if (not allowed_hosts or parsed.scheme.lower() != "https"
+                or not host or parsed.username or parsed.password
+                or parsed.port not in (None, 443)
+                or host not in {str(item).lower().rstrip(".") for item in allowed_hosts}):
+            failures.append(event.event_id)
+    if failures:
+        raise EconomicCalendarError(
+            "calendar_source_registry_mismatch:" + ",".join(sorted(failures))
+        )
+    return tuple(sorted({event.source_id for event in calendar.events}))
+
+
 def import_economic_calendar_csv(
     content: str | bytes, *, imported_at_utc: str,
 ) -> EconomicCalendar:
@@ -235,6 +266,7 @@ def evaluate_event_risk(
     medium_impact_minutes_before: int = 15,
     medium_impact_minutes_after: int = 10,
     max_calendar_age_hours: int = 72,
+    max_event_age_hours: int = 72,
 ) -> CalendarRiskReport:
     """Evaluate explicit event windows; this is a conservative research veto only."""
     if not isinstance(calendar, EconomicCalendar):
@@ -262,6 +294,9 @@ def evaluate_event_risk(
             event_risks=(), high_impact_active=True,
             disposition="WAIT_CALENDAR_STALE",
         )
+    if (isinstance(max_event_age_hours, bool) or not isinstance(max_event_age_hours, int)
+            or max_event_age_hours <= 0 or max_event_age_hours > 24 * 365):
+        raise EconomicCalendarError("max_event_age_hours_invalid")
     requested = {str(item).strip().upper() for item in currencies}
     if any(re.fullmatch(r"[A-Z0-9]{3,8}", item) is None for item in requested):
         raise EconomicCalendarError("requested_currency_invalid")
@@ -275,6 +310,19 @@ def evaluate_event_risk(
             continue
         release = _utc(event.release_at_utc, "release_at_utc")
         delta = (release - instant).total_seconds() / 60.0
+        if event.status in {"SCHEDULED", "RESCHEDULED"}:
+            observed = _utc(event.observed_at_utc, "observed_at_utc")
+            if instant - observed > timedelta(hours=max_event_age_hours):
+                risks.append(EventRisk(
+                    event_id=event.event_id, event_name=event.event_name,
+                    impact=event.impact, release_at_utc=event.release_at_utc,
+                    minutes_to_release=delta,
+                    affected_currencies=event.currencies,
+                    disposition="WAIT_EVENT_STATUS_STALE",
+                    reasons=("event_observation_is_stale",),
+                ))
+                high_active = True
+                continue
         if event.impact in {"HIGH", "CRITICAL"}:
             before, after = high_impact_minutes_before, high_impact_minutes_after
         elif event.impact == "MEDIUM":
