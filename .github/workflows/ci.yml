@@ -157,3 +157,18 @@ jobs:
           AUTH_BOOTSTRAP_EMPTY_DB: "true"
           AUTH_DB_PATH: ${{ runner.temp }}/mgx-control-center-auth.sqlite3
         run: PYTHONPATH=. python -m pytest -q tests
+
+      - name: MGX structural inventory scanner tests
+        run: python tests/test_mgx_inventory.py
+      - name: Generate MGX structural inventory artifact
+        run: |
+          python scripts/mgx_inventory.py --source-commit "$GITHUB_SHA" --json-out build/mgx-inventory.json --markdown-out build/MGX_INVENTORY.md
+      - name: Upload MGX structural inventory
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MGX-Structural-Inventory
+          path: |
+            build/mgx-inventory.json
+            build/MGX_INVENTORY.md
+          if-no-files-found: error
+          retention-days: 30
