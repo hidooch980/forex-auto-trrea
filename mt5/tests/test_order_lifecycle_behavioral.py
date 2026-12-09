@@ -96,7 +96,7 @@ class OrderJournalBehaviorTests(unittest.TestCase):
     def test_close_by_out_by_reconciles_as_closed_volume(self):
         ledger = [PositionDealEvidence(77, "EURUSD", 63012026, "IN", 0.10,
                                        self.intent.intent_id)]
-        history = ledger + [PositionDealEvidence(77, "EURUSD", 63012026, "OUT_BY", 0.10)]
+        history = ledger + [PositionDealEvidence(77, "EURUSD", 0, "OUT_BY", 0.10)]
         self.assertTrue(prove_hedging_intent_closed(
             self.intent.intent_id, ledger, history, live_position_ids=set(),
             active_orders=[], history_available=True, ledger_valid=True))
@@ -104,12 +104,12 @@ class OrderJournalBehaviorTests(unittest.TestCase):
     def test_partial_position_close_does_not_close_until_all_volume_is_reconciled(self):
         ledger = [PositionDealEvidence(77, "EURUSD", 63012026, "IN", 0.10,
                                        self.intent.intent_id)]
-        partial_history = ledger + [PositionDealEvidence(77, "EURUSD", 63012026, "OUT", 0.04)]
+        partial_history = ledger + [PositionDealEvidence(77, "EURUSD", 0, "OUT", 0.04)]
         self.assertFalse(prove_hedging_intent_closed(
             self.intent.intent_id, ledger, partial_history, live_position_ids={77},
             active_orders=[], history_available=True, ledger_valid=True))
         complete_history = partial_history + [
-            PositionDealEvidence(77, "EURUSD", 63012026, "OUT", 0.06)]
+            PositionDealEvidence(77, "EURUSD", 0, "OUT", 0.06)]
         self.assertTrue(prove_hedging_intent_closed(
             self.intent.intent_id, ledger, complete_history, live_position_ids=set(),
             active_orders=[], history_available=True, ledger_valid=True))
@@ -117,7 +117,7 @@ class OrderJournalBehaviorTests(unittest.TestCase):
     def test_unavailable_history_or_same_scope_pending_order_blocks_close(self):
         ledger = [PositionDealEvidence(77, "EURUSD", 63012026, "IN", 0.10,
                                        self.intent.intent_id)]
-        history = ledger + [PositionDealEvidence(77, "EURUSD", 63012026, "OUT", 0.10)]
+        history = ledger + [PositionDealEvidence(77, "EURUSD", 0, "OUT", 0.10)]
         self.assertFalse(prove_hedging_intent_closed(
             self.intent.intent_id, ledger, history, live_position_ids=set(),
             active_orders=[], history_available=False, ledger_valid=True))
