@@ -83,6 +83,7 @@ public:
       if(FileSize(handle)>0)
         {
          FileSeek(handle,0,SEEK_SET);
+         string seenDeals[];
          while(!FileIsEnding(handle))
            {
             string sequence=FileReadString(handle);
@@ -110,6 +111,21 @@ public:
             string comment=FileReadString(handle);
             string previousHash=FileReadString(handle);
             string savedHash=FileReadString(handle);
+            for(int seen=0;seen<ArraySize(seenDeals);seen++)
+               if(seenDeals[seen]==deal)
+                 {
+                  FileClose(handle);
+                  m_healthy=false;
+                  return(false);
+                 }
+            int seenCount=ArraySize(seenDeals);
+            if(ArrayResize(seenDeals,seenCount+1)!=seenCount+1)
+              {
+               FileClose(handle);
+               m_healthy=false;
+               return(false);
+              }
+            seenDeals[seenCount]=deal;
             int expected=m_sequence+1;
             string payload=DealPayload(sequence,savedAccount,savedServer,
                savedCurrency,deal,order,position,symbol,magic,dealType,entry,
@@ -188,6 +204,7 @@ public:
       string previousHash="GENESIS";
       bool found=false;
       bool identical=false;
+      string seenDeals[];
       if(FileSize(handle)>0)
         {
          FileSeek(handle,0,SEEK_SET);
@@ -218,6 +235,21 @@ public:
             string savedComment=FileReadString(handle);
             string savedPrevious=FileReadString(handle);
             string savedHash=FileReadString(handle);
+            for(int seen=0;seen<ArraySize(seenDeals);seen++)
+               if(seenDeals[seen]==savedDeal)
+                 {
+                  FileClose(handle);
+                  m_healthy=false;
+                  return(false);
+                 }
+            int seenCount=ArraySize(seenDeals);
+            if(ArrayResize(seenDeals,seenCount+1)!=seenCount+1)
+              {
+               FileClose(handle);
+               m_healthy=false;
+               return(false);
+              }
+            seenDeals[seenCount]=savedDeal;
             int expected=sequence+1;
             string payload=DealPayload(savedSequence,savedAccount,savedServer,
                savedCurrency,savedDeal,savedOrder,savedPosition,savedSymbol,
