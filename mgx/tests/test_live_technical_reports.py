@@ -1,5 +1,6 @@
 import unittest
 from mgx.live_technical_reports import build_live_technical_report
+from mgx.market_structure import Candle, detect_structure_breaks
 
 def sample_candles(n=30):
     rows=[]
@@ -27,6 +28,8 @@ class LiveTechnicalReportTests(unittest.TestCase):
         self.assertEqual(r["candlestick_pattern_count"], len(r["candlestick_patterns"]))
         self.assertIsInstance(r["order_block_candidates"], list)
         self.assertEqual(r["order_block_candidate_count"], len(r["order_block_candidates"]))
+        self.assertEqual(r["structure_break_event_count"], len(r["structure_break_events"]))
+        self.assertTrue(all(item["is_trade_signal"] is False for item in r["structure_break_events"]))
         self.assertTrue(all(item["is_trade_signal"] is False for item in r["order_block_candidates"]))
         self.assertTrue(all(item["as_of_index"] == r["candle_count"] - 1 for item in r["order_block_candidates"]))
     def test_confirmed_swing_break_is_included_as_research_only_order_block(self):
@@ -53,6 +56,22 @@ class LiveTechnicalReportTests(unittest.TestCase):
         self.assertFalse(candidate["is_trade_signal"])
         self.assertEqual(report["trade_signal"], "NO_TRADE")
         self.assertFalse(report["execution_allowed"])
+
+    def test_structure_breaks_are_close_confirmed_and_point_in_time(self):
+        highs = [10, 12, 15, 13, 12, 13, 17, 15, 14, 13]
+        lows = [8, 9, 10, 9, 8, 9, 13, 10, 9, 8]
+        opens = [9, 11, 12, 12, 11, 10, 14, 15, 14, 13]
+        closes = [9.5, 11.5, 14, 11, 9, 10.5, 16, 14.5, 13.5, 12.5]
+        rows = tuple(Candle(f"2026-01-01T{i:02d}:00:00Z", opens[i], highs[i], lows[i], closes[i]) for i in range(10))
+        events = detect_structure_breaks(rows, as_of_index=6)
+        self.assertTrue(any(e["direction"] == "BULLISH" and e["event"] == "STRUCTURE_SHIFT" and e["break_index"] == 6 for e in events))
+        self.assertTrue(all(e["pivot_confirmed_index"] < e["break_index"] <= 6 for e in events))
+        self.assertTrue(all(e["as_of_index"] == 6 and e["is_trade_signal"] is False for e in events))
+
+    def test_structure_breaks_reject_invalid_cutoff(self):
+        rows = tuple(Candle(f"2026-01-01T{i:02d}:00:00Z", 10, 11, 9, 10) for i in range(10))
+        with self.assertRaisesRegex(ValueError, "as_of_index must select"):
+            detect_structure_breaks(rows, as_of_index=3)
 
     def test_stale_data_waits(self):
         r=self.build(max_candle_age_seconds=60)

@@ -166,3 +166,52 @@ def detect_trendlines(candles: Iterable[Candle], *, left: int = 2, right: int = 
             "tolerance_fraction": tolerance_fraction, "is_trade_signal": False,
         })
     return tuple(output)
+
+
+def detect_structure_breaks(candles: Iterable[Candle], *, pivot_left: int = 2,
+                            pivot_right: int = 2,
+                            as_of_index: int | None = None) -> tuple[dict, ...]:
+    """Return close-confirmed BOS/CHoCH research events without look-ahead.
+
+    A swing is eligible only after its right-hand confirmation candles have
+    closed. A swing level can be broken once. The first break is STRUCTURE_SHIFT;
+    subsequent breaks in the current bias are BOS and opposite breaks are CHOCH.
+    """
+    all_rows = validate_candles(candles)
+    if isinstance(as_of_index, bool) or (as_of_index is not None and not isinstance(as_of_index, int)):
+        raise MarketStructureError("as_of_index must be an integer candle index")
+    cutoff = len(all_rows) - 1 if as_of_index is None else as_of_index
+    if cutoff < 4 or cutoff >= len(all_rows):
+        raise MarketStructureError("as_of_index must select at least five available candles")
+    rows = all_rows[:cutoff + 1]
+    pivots = confirmed_pivots(rows, left=pivot_left, right=pivot_right)
+    bias: str | None = None
+    broken: set[tuple[str, int]] = set()
+    events: list[dict] = []
+    for i, candle in enumerate(rows):
+        eligible = [p for p in pivots if p.confirmed_index < i]
+        candidates = (
+            ("BULLISH", "high", [p for p in eligible if p.kind == "high" and ("high", p.index) not in broken and rows[i-1].close <= p.price < candle.close] if i else []),
+            ("BEARISH", "low", [p for p in eligible if p.kind == "low" and ("low", p.index) not in broken and rows[i-1].close >= p.price > candle.close] if i else []),
+        )
+        for direction, pivot_kind, crossed in candidates:
+            if not crossed:
+                continue
+            pivot = max(crossed, key=lambda p: p.price) if direction == "BULLISH" else min(crossed, key=lambda p: p.price)
+            if direction == "BULLISH" and candle.close <= candle.open:
+                continue
+            if direction == "BEARISH" and candle.close >= candle.open:
+                continue
+            event = "STRUCTURE_SHIFT" if bias is None else ("BOS" if bias == direction else "CHOCH")
+            events.append({
+                "event": event, "direction": direction,
+                "pivot_kind": pivot_kind, "pivot_index": pivot.index,
+                "pivot_confirmed_index": pivot.confirmed_index,
+                "break_index": i, "break_timestamp_utc": candle.timestamp_utc,
+                "level_price": pivot.price, "close_price": candle.close,
+                "confirmation": "CLOSED_CANDLE_BODY_AND_CLOSE_CROSS",
+                "as_of_index": cutoff, "is_trade_signal": False,
+            })
+            broken.add((pivot_kind, pivot.index))
+            bias = direction
+    return tuple(events)
