@@ -2741,9 +2741,6 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    if(dealSymbol!=_Symbol)
       return;
    long dealMagic=HistoryDealGetInteger(trans.deal,DEAL_MAGIC);
-   string dealSymbol=HistoryDealGetString(trans.deal,DEAL_SYMBOL);
-   if(dealSymbol!=_Symbol)
-      return;
 
    long entryType=HistoryDealGetInteger(trans.deal,DEAL_ENTRY);
    double volume=HistoryDealGetDouble(trans.deal,DEAL_VOLUME);
