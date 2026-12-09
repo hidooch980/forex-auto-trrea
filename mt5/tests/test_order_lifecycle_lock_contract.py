@@ -57,6 +57,17 @@ class OrderLifecycleLockContractTests(unittest.TestCase):
         self.assertIn("cumulative>requested+tolerance", JOURNAL)
         self.assertIn("Duplicate transaction replay does not append or double count", JOURNAL)
 
+    def test_closed_requires_hedging_position_history_and_zero_live_exposure(self):
+        self.assertIn("bool ProveIntentPositionsClosed(const string intentId)", EA)
+        self.assertIn("HistorySelectByPosition(positionId)", EA)
+        self.assertIn("POSITION_IDENTIFIER)==positionId", EA)
+        self.assertIn("ORDER_MAGIC)==InpMagicNumber", EA)
+        self.assertIn("DEAL_ENTRY_OUT_BY", EA)
+        self.assertIn("DEAL_ENTRY_INOUT", EA)
+        self.assertIn("MathAbs(opened-closed)>tolerance", EA)
+        self.assertIn('Transition(lifecycleIntentId,"CLOSED"', EA)
+        self.assertIn("POSITION_CLOSE_NOT_PROVEN", EA)
+
     def test_deal_evidence_never_claims_close_or_releases_filled_lock(self):
         self.assertIn("This is an evidence ledger, not proof that a position is closed.", EA)
         self.assertNotIn('mgxOrderLifecycle.Transition(lifecycleIntentId,"CLOSED"', EA)
