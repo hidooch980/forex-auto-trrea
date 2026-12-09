@@ -84,8 +84,8 @@ class MultiTimeframeCandleContextTests(unittest.TestCase):
         identified.update({"broker_server_id": "BrokerA", "terminal_instance_id": "terminal-aaaaaaaa"})
         result = build_multi_timeframe_candle_context([legacy, identified])
         self.assertEqual(len(result), 2)
-        self.assertEqual(result[0]["identity_scope"], "LEGACY_UNSCOPED")
-        self.assertEqual(result[1]["identity_scope"], "OPERATOR_ASSERTED_UNVERIFIED")
+        self.assertEqual(next(x for x in result if x["broker_server_id"] == "UNSCOPED_LEGACY")["identity_scope"], "LEGACY_UNSCOPED")
+        self.assertEqual(next(x for x in result if x["broker_server_id"] == "BrokerA")["identity_scope"], "OPERATOR_ASSERTED_UNVERIFIED")
 
     def test_partial_identity_pair_rejected(self):
         item = report("H1", ["BULLISH"])
