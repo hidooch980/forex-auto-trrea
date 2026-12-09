@@ -103,3 +103,12 @@ Residual blockers:
 - The local SHA-256 chain has no independent monotonic anchor; full-file rollback/replacement remains possible.
 - No MetaEditor compile, EX5 hash, Strategy Tester, broker demo or independent terminal audit evidence exists.
 - Execution remains disabled. G5 remains PARTIAL and demo readiness remains 35.7% (2.5/7); no terminal gate credit is awarded for CI/source changes.
+
+
+## Evidence snapshot correction — 2026-12-09
+
+The gate ledger and demo percentage are maintained only in `mt5/docs/DEMO_FIRST_COMPLETION_TRACKER.md`. This audit is supporting evidence, not a second source of gate scoring. Earlier commit/run snapshots above are historical and must not be interpreted as the current PR head.
+
+At this audit refresh, `main` is `328689e34e9f08a0a7cd5634d835623264a082a0`; PR #189 is open and Draft on `mgx/mql5-durable-intent-journal`, head `ac0a2ac682a9edac47207502e80d89cdf03e1915`. Five current-head GitHub check runs completed successfully (tests, source-validation, broker-intelligence-tests, registry-tests, tests). They do not prove MetaEditor compilation, Strategy Tester behavior, or broker demo execution.
+
+Important source distinction: the Deal evidence ledger has a local SHA-256 chain; the intent/outcome journal in `mt5/Include/MGX_Order_Lifecycle.mqh` does **not** yet have per-record cryptographic chaining. The Python reference model is therefore ahead of the MQL5 implementation on journal integrity. Neither local chain has an independent anti-rollback anchor. The current MQL5 partial-fill and Hedging close-proof code remains source-only; residual-order cancellation and reliable manual/external close correlation remain unresolved. No terminal compile, Strategy Tester, broker demo, or independent audit evidence exists in this snapshot.
