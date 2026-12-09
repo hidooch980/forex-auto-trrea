@@ -62,8 +62,8 @@ private:
       if(from=="INTENT_RECORDED")
          return(to=="ACCEPTED_WORKING" || to=="PARTIALLY_FILLED" ||
                 to=="FILLED" || to=="REJECTED_FINAL" ||
-                to=="SUBMISSION_UNKNOWN" || to=="CONFLICT" ||
-                to=="LOCKED_CORRUPT");
+                to=="SUBMISSION_UNKNOWN" || to=="RECONCILIATION_MATCHED" ||
+                to=="CONFLICT" || to=="LOCKED_CORRUPT");
       if(from=="ACCEPTED_WORKING")
          return(to=="PARTIALLY_FILLED" || to=="FILLED" ||
                 to=="CANCEL_PENDING" || to=="SUBMISSION_UNKNOWN" ||
