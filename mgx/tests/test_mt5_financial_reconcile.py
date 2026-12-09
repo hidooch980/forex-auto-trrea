@@ -49,7 +49,7 @@ class FinancialReconciliationTests(unittest.TestCase):
         with broker_path.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=BROKER_FIELDS)
             writer.writeheader()
-            writer.writerows(broker_rows)
+            writer.writerows([{**SCOPE, **row} for row in broker_rows])
         return ledger_path, broker_path
 
     def reconcile(self, ledger_rows, broker_rows, **kwargs):
