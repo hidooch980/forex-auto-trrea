@@ -18,6 +18,15 @@ from mgx.research_opportunity_ranker import (
     REQUIRED_COST_COMPONENTS, ResearchRankingContext,
 )
 from mgx.source_health import ObservationOutcome
+from mgx.dq_decision_gate import DQEvidenceContext
+from mgx.data_quality_evidence import (
+    BrokerSymbolAlias, CalendarSnapshotEnvelope, CompletenessReview,
+    CoverageManifest, CurrencyCodeType, CurrencyDefinition, CurrencyRegistry,
+    InstrumentIdentity, InstrumentIdentityRegistry, MaintenanceStatus,
+)
+from mgx.economic_calendar import import_economic_calendar_csv
+from mgx.instrument_registry import InstrumentContract, InstrumentRegistry, InstrumentStatus
+from mgx.session_calendar import SessionDefinition
 
 
 NOW = "2026-12-05T12:00:00Z"
@@ -75,6 +84,72 @@ def make_context(*, spread=0.1):
     )
 
 
+def make_dq_evidence_context(*, holiday_dates=(), completeness=CompletenessReview.MATCHED_TO_PUBLISHER,
+                             symbol="EURUSD.a"):
+    source_url = "https://example.test/economic-calendar"
+    csv_text = (
+        "event_id,source_id,source_name,source_url,country,currency,event_name,impact,release_at_utc,status,observed_at_utc\\n"
+        f"event-1,OFFICIAL_A,Publisher,{source_url},US,USD,CPI,HIGH,2026-12-06T13:30:00Z,SCHEDULED,2026-12-05T11:59:40Z\\n"
+    )
+    calendar = import_economic_calendar_csv(
+        csv_text, imported_at_utc="2026-12-05T11:59:50Z",
+    )
+    session = SessionDefinition(
+        "fixture-all-days", "Europe/London", (0, 1, 2, 3, 4, 5, 6),
+        "00:00", "23:59", "fixture-v1",
+    )
+    coverage = CoverageManifest(
+        manifest_id="coverage-fixture-1", broker_server_id="Broker-Demo",
+        symbol=symbol, timeframe="M5",
+        effective_from_utc="2026-01-01T00:00:00Z",
+        effective_until_utc="2027-01-01T00:00:00Z",
+        timezone_name="Europe/London", session_definition_version="fixture-v1",
+        session_windows=(session,), holiday_dates=tuple(holiday_dates),
+        holiday_evidence_refs=("local:holiday-review",) if holiday_dates else (),
+        maintenance_status=MaintenanceStatus.KNOWN, maintenance_windows=(),
+        expected_bar_cadence_seconds=300, coverage_owner="test-operator",
+        declared_at_utc="2026-01-01T00:00:00Z",
+        broker_schedule_evidence_refs=("local:broker-schedule-review",),
+    )
+    snapshot = CalendarSnapshotEnvelope(
+        snapshot_id="calendar-snapshot-1", source_id="OFFICIAL_A",
+        publisher_name="Publisher", publisher_snapshot_version="fixture-v1",
+        publisher_published_at_utc="2026-12-05T11:59:30Z",
+        captured_at_utc="2026-12-05T11:59:45Z",
+        source_url=source_url, raw_sha256=calendar.raw_sha256,
+        reported_period_start_utc="2026-12-05T00:00:00Z",
+        reported_period_end_utc="2026-12-31T23:59:59Z",
+        expected_event_count=1, imported_event_count=1,
+        pagination_or_page_count="1", revision_reference="NONE",
+        capture_method="MANUAL_DOWNLOAD", operator_id="test-operator",
+        completeness_review=completeness,
+        review_evidence_ref="local:publisher-comparison" if completeness == CompletenessReview.MATCHED_TO_PUBLISHER else None,
+        reviewed_by="test-reviewer" if completeness == CompletenessReview.MATCHED_TO_PUBLISHER else None,
+        reviewed_at_utc="2026-12-05T11:59:55Z" if completeness == CompletenessReview.MATCHED_TO_PUBLISHER else None,
+    )
+    currencies = CurrencyRegistry("iso-fixture-v1", (
+        CurrencyDefinition("EUR", CurrencyCodeType.ISO4217_CURRENCY, "Euro",
+                           "https://www.iso.org/iso-4217-currency-codes.html", "REVIEWED"),
+        CurrencyDefinition("USD", CurrencyCodeType.ISO4217_CURRENCY, "US Dollar",
+                           "https://www.iso.org/iso-4217-currency-codes.html", "REVIEWED"),
+    ))
+    contract = InstrumentContract(
+        instrument_id="EURUSD", asset_class="FX", instrument_type="SPOT",
+        venue_id="Broker-Demo", market_scope="SPOT_FX", broker_symbol=symbol,
+        base_currency="EUR", quote_currency="USD", price_increment="0.00001",
+        pip_size="0.0001", contract_size="100000", lot_minimum="0.01",
+        lot_maximum="100", lot_step="0.01", quote_unit="USD per EUR",
+        venue_timezone="Europe/London", session_calendar_id="FX_FIXTURE_V1",
+        contract_version="1", status=InstrumentStatus.ACTIVE,
+    )
+    return DQEvidenceContext(
+        coverage_manifest=coverage, calendar_snapshot=snapshot,
+        calendar=calendar, instrument_registry=InstrumentRegistry((contract,)),
+        currency_registry=currencies, venue_id="Broker-Demo",
+        market_scope="SPOT_FX", exact_broker_symbol=symbol,
+    )
+
+
 class PersistedResearchRankingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -117,6 +192,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
             return self.store.rank_and_persist_research_opportunities(
                 (opportunity or make_opportunity(),),
                 contexts_by_opportunity={"opp-1": context or make_context()},
+                dq_evidence_by_opportunity={"opp-1": make_dq_evidence_context()},
                 now_utc=NOW,
                 trigger_confirmations={"opp-1": True},
                 actor_ref="local-reviewer-reference",
@@ -129,6 +205,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
         result = self.store.rank_and_persist_research_opportunities(
             (make_opportunity(),),
             contexts_by_opportunity={"opp-1": make_context()},
+            dq_evidence_by_opportunity={"opp-1": make_dq_evidence_context()},
             now_utc=NOW,
             trigger_confirmations={"opp-1": True},
             actor_ref="local-reviewer-reference",
@@ -302,6 +379,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
                     "opp-1": make_context(),
                     "not-in-run": make_context(),
                 },
+                dq_evidence_by_opportunity={"opp-1": make_dq_evidence_context()},
                 now_utc=NOW,
                 trigger_confirmations={"opp-1": True},
                 actor_ref="reviewer",
