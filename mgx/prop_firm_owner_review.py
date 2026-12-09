@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +49,8 @@ def _validate_decision(decision: str, actor: str | None, decided_at_utc: str | N
         raise OwnerReviewPackageError("decision_timestamp_invalid_iso8601") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise OwnerReviewPackageError("decision_timestamp_must_include_timezone")
+    if parsed.utcoffset() != timezone.utc.utcoffset(parsed):
+        raise OwnerReviewPackageError("decision_timestamp_must_be_utc")
 
 
 def build_owner_review_package(
@@ -89,9 +91,14 @@ def build_owner_review_package(
     if event.get("snapshot") != candidate_snapshot:
         raise OwnerReviewPackageError("ledger_snapshot_does_not_match_candidate")
 
+    package_status = {
+        "PENDING": "READY_FOR_OWNER_REVIEW",
+        "ACCEPT_FOR_REVIEW": "ACCEPTED_FOR_LATER_REVIEW",
+        "REJECT": "REJECTED_BY_RECORDED_OPERATOR",
+    }[owner_decision]
     package = {
         "schema_version": PACKAGE_SCHEMA,
-        "package_status": "READY_FOR_OWNER_REVIEW",
+        "package_status": package_status,
         "identity": {
             "identity_status": assessment.get("identity_status"),
             "firm_id": assessment.get("firm_id"),
