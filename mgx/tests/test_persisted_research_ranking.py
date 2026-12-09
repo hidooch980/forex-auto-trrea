@@ -174,7 +174,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def evaluate(self, *, context=None, opportunity=None, **options):
+    def evaluate(self, *, context=None, opportunity=None, dq_context=None, **options):
         from mgx.research_opportunity_ranker import rank_research_opportunities as real_rank
 
         def rank_with_prevalidated_test_surveillance(*args, **kwargs):
@@ -191,7 +191,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
             return self.store.rank_and_persist_research_opportunities(
                 (opportunity or make_opportunity(),),
                 contexts_by_opportunity={"opp-1": context or make_context()},
-                dq_evidence_by_opportunity={"opp-1": make_dq_evidence_context()},
+                dq_evidence_by_opportunity={"opp-1": dq_context or make_dq_evidence_context()},
                 now_utc=NOW,
                 trigger_confirmations={"opp-1": True},
                 actor_ref="local-reviewer-reference",
@@ -238,6 +238,44 @@ class PersistedResearchRankingTests(unittest.TestCase):
         self.assertFalse(result.event.payload["execution_allowed"])
         self.assertFalse(result.event.payload["actor_ref_is_authenticated"])
         self.assertTrue(self.store.verify())
+
+
+    def test_unreviewed_calendar_completeness_is_waited_and_persisted(self):
+        context = make_dq_evidence_context(completeness=CompletenessReview.NOT_REVIEWED)
+        result = self.evaluate(dq_context=context)
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertEqual(
+            result.report.scan.waiting_for_confirmation[0].reason,
+            "DQ04:publisher_completeness_not_manually_verified",
+        )
+        self.assertEqual(
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["dq04"],
+            "CALENDAR_COMPLETENESS_UNKNOWN",
+        )
+
+    def test_declared_holiday_for_exact_broker_symbol_is_no_trade(self):
+        context = make_dq_evidence_context(holiday_dates=("2026-12-05",))
+        result = self.evaluate(dq_context=context)
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertEqual(result.report.scan.no_trade_candidates[0].disposition, "NO_TRADE")
+        self.assertEqual(
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["dq03"],
+            "NOT_COVERED",
+        )
+
+    def test_unreviewed_currency_or_instrument_identity_never_reaches_ranker(self):
+        context = make_dq_evidence_context()
+        context.currency_registry._entries["USD"] = CurrencyDefinition(
+            "USD", CurrencyCodeType.ISO4217_CURRENCY, "US Dollar",
+            "https://www.iso.org/iso-4217-currency-codes.html", "UNVERIFIED",
+        )
+        result = self.evaluate(dq_context=context)
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertTrue(result.report.scan.waiting_for_confirmation)
+        self.assertEqual(
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["dq06"],
+            "INSTRUMENT_MAPPING_UNKNOWN",
+        )
 
     def test_end_to_end_ranked_opportunity_links_to_final_gate_audit(self):
         ranking = self.evaluate()
