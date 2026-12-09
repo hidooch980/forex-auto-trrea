@@ -9,6 +9,13 @@ from mgx.mieds import (
     OpportunityScanItem, OpportunityScanReport, build_entry_map,
 )
 from mgx.session_calendar import SessionDefinition
+from mgx.dq_decision_gate import DQEvidenceContext
+from mgx.data_quality_evidence import (
+    CalendarSnapshotEnvelope, CompletenessReview, CoverageManifest,
+    CurrencyCodeType, CurrencyDefinition, CurrencyRegistry, MaintenanceStatus, MaintenanceWindow,
+)
+from mgx.economic_calendar import import_economic_calendar_csv
+from mgx.instrument_registry import InstrumentContract, InstrumentRegistry, InstrumentStatus
 from mgx.technical_hypothesis_generator import StructureHypothesis
 from mgx.technical_research_pipeline import (
     TechnicalResearchPipelineError,
@@ -114,6 +121,70 @@ def analyst_draft(hypothesis, *, direction=None, opportunity_id=None, timeframe=
         higher_timeframe_bias="UNVERIFIED", entry_timeframe=timeframe or hypothesis.timeframe,
         news_risk="UNVERIFIED", execution_quality="UNVERIFIED",
         risk_gate="WAIT", prop_gate="RULE_UNVERIFIED",
+    )
+
+
+def dq_context():
+    source_url = "https://example.test/economic-calendar"
+    csv_text = (
+        "event_id,source_id,source_name,source_url,country,currency,event_name,impact,release_at_utc,status,observed_at_utc\n"
+        f"event-1,OFFICIAL_A,Publisher,{source_url},US,USD,CPI,HIGH,2026-12-06T13:30:00Z,SCHEDULED,2026-12-05T10:39:40Z\n"
+    )
+    calendar = import_economic_calendar_csv(csv_text, imported_at_utc="2026-12-05T10:39:50Z")
+    coverage = CoverageManifest(
+        manifest_id="technical-coverage-1", broker_server_id="Example Broker",
+        symbol="EURUSD.a", timeframe="M5",
+        effective_from_utc="2026-01-01T00:00:00Z",
+        effective_until_utc="2027-01-01T00:00:00Z",
+        timezone_name="Europe/London", session_definition_version="fixture-v1",
+        session_windows=(SessionDefinition(
+            "all-days", "Europe/London", (0, 1, 2, 3, 4, 5, 6),
+            "00:00", "23:59", "fixture-v1",
+        ),),
+        holiday_dates=(), holiday_evidence_refs=("local:holiday-calendar-reviewed",),
+        maintenance_status=MaintenanceStatus.KNOWN,
+        maintenance_windows=(MaintenanceWindow("2026-12-06T00:00:00Z", "2026-12-06T01:00:00Z"),),
+        expected_bar_cadence_seconds=300, coverage_owner="test-operator",
+        declared_at_utc="2026-01-01T00:00:00Z",
+        broker_schedule_evidence_refs=("local:broker-schedule",),
+        review_status="REVIEWED", reviewed_by="test-reviewer",
+        reviewed_at_utc="2026-12-05T10:39:55Z",
+    )
+    snapshot = CalendarSnapshotEnvelope(
+        snapshot_id="technical-calendar-snapshot", source_id="OFFICIAL_A",
+        publisher_name="Publisher", publisher_snapshot_version="fixture-v1",
+        publisher_published_at_utc="2026-12-05T10:39:30Z",
+        captured_at_utc="2026-12-05T10:39:45Z",
+        source_url=source_url, raw_sha256=calendar.raw_sha256,
+        reported_period_start_utc="2026-12-05T00:00:00Z",
+        reported_period_end_utc="2026-12-31T23:59:59Z",
+        expected_event_count=1, imported_event_count=1,
+        pagination_or_page_count="1", revision_reference="NONE",
+        capture_method="MANUAL_DOWNLOAD", operator_id="test-operator",
+        completeness_review=CompletenessReview.MATCHED_TO_PUBLISHER,
+        review_evidence_ref="local:publisher-review", reviewed_by="reviewer:1",
+        reviewed_at_utc="2026-12-05T10:39:55Z",
+    )
+    currencies = CurrencyRegistry("iso-fixture-v1", (
+        CurrencyDefinition("EUR", CurrencyCodeType.ISO4217_CURRENCY, "Euro",
+                           "https://www.iso.org/iso-4217-currency-codes.html", "REVIEWED"),
+        CurrencyDefinition("USD", CurrencyCodeType.ISO4217_CURRENCY, "US Dollar",
+                           "https://www.iso.org/iso-4217-currency-codes.html", "REVIEWED"),
+    ))
+    contract = InstrumentContract(
+        instrument_id="EURUSD", asset_class="FX", instrument_type="SPOT",
+        venue_id="Example Broker", market_scope="SPOT_FX", broker_symbol="EURUSD.a",
+        base_currency="EUR", quote_currency="USD", price_increment="0.00001",
+        pip_size="0.0001", contract_size="100000", lot_minimum="0.01",
+        lot_maximum="100", lot_step="0.01", quote_unit="USD per EUR",
+        venue_timezone="Europe/London", session_calendar_id="FX_FIXTURE_V1",
+        contract_version="1", status=InstrumentStatus.ACTIVE,
+    )
+    return DQEvidenceContext(
+        coverage_manifest=coverage, calendar_snapshot=snapshot,
+        calendar=calendar, instrument_registry=InstrumentRegistry((contract,)),
+        currency_registry=currencies, venue_id="Example Broker",
+        market_scope="SPOT_FX", exact_broker_symbol="EURUSD.a",
     )
 
 
@@ -468,6 +539,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
             ranking_event_id="bridge-ranking-event",
             ranking_idempotency_key="bridge-ranking-idempotency",
             ranking_max_age_seconds=3600,
+            dq_evidence_by_opportunity={opportunity.opportunity_id: dq_context()},
         )
         self.assertEqual(len(captured["opportunities"]), 1)
         self.assertIs(captured["evaluate_kwargs"]["fusion_by_opportunity_id"][opportunity.opportunity_id],
@@ -744,6 +816,7 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
                         ranking_event_id="e2e-ranking-run",
                         ranking_idempotency_key="e2e-ranking-idempotency",
                         ranking_max_age_seconds=3600,
+            dq_evidence_by_opportunity={opportunity.opportunity_id: dq_context()},
                     )
 
             # This end-to-end account/ranking test injects an explicit, deterministic

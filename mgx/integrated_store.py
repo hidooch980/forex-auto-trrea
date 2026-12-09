@@ -6,7 +6,7 @@ storage, not authenticated identity or production-grade external immutability.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -912,7 +912,7 @@ class MGXIntegratedStore:
 
 
     def rank_and_persist_research_opportunities(
-        self, opportunities, *, contexts_by_opportunity, now_utc: str,
+        self, opportunities, *, contexts_by_opportunity, dq_evidence_by_opportunity, now_utc: str,
         trigger_confirmations, actor_ref: str, event_id: str,
         idempotency_key: str, account_guard_event_id: str | None = None,
         **rank_options,
@@ -926,7 +926,10 @@ class MGXIntegratedStore:
         not authenticated identity and the result never grants execution.
         """
         from mgx.gfimac import GFIMACError, SourceStatus
-        from mgx.mieds import Evidence, Opportunity
+        from mgx.mieds import Evidence, Opportunity, OpportunityScanItem, OpportunityScanReport
+        from mgx.dq_decision_gate import (
+            DQEvidenceContext, evaluate_opportunity_dq_evidence,
+        )
         from mgx.research_opportunity_ranker import (
             ResearchRankingContext, rank_research_opportunities,
         )
@@ -947,6 +950,15 @@ class MGXIntegratedStore:
         extra_contexts = set(contexts_by_opportunity).difference(opportunity_ids)
         if extra_contexts:
             raise IntegratedStoreError("research_ranking_context_manifest_mismatch")
+        from collections.abc import Mapping
+        if not isinstance(dq_evidence_by_opportunity, Mapping):
+            raise IntegratedStoreError("dq_evidence_contexts_must_be_mapping")
+        missing_dq = set(opportunity_ids).difference(dq_evidence_by_opportunity)
+        extra_dq = set(dq_evidence_by_opportunity).difference(opportunity_ids)
+        if missing_dq or extra_dq:
+            raise IntegratedStoreError("dq_evidence_context_manifest_mismatch")
+        if not isinstance(trigger_confirmations, Mapping):
+            raise IntegratedStoreError("research_ranking_trigger_confirmations_must_be_mapping")
         for opportunity_id, context in contexts_by_opportunity.items():
             if not isinstance(context, ResearchRankingContext):
                 raise IntegratedStoreError(
@@ -994,14 +1006,118 @@ class MGXIntegratedStore:
             if not scoped_instruments.issubset(set(source.coverage)):
                 source_health[source_id] = "SOURCE_SCOPE_MISMATCH"
 
+        dq_eligible = []
+        dq_waiting = []
+        dq_no_trade = []
+        dq_statuses = {}
+        dq_evidence_inputs = {}
+        material_conflicts = set(rank_options.get("material_conflicts", ()))
+        for opportunity in rows:
+            oid = opportunity.opportunity_id
+            context = dq_evidence_by_opportunity[oid]
+            if not isinstance(context, DQEvidenceContext):
+                raise IntegratedStoreError("dq_evidence_context_invalid:" + str(oid))
+            dq_evidence_inputs[oid] = {
+                "coverage_manifest": asdict(context.coverage_manifest),
+                "calendar_snapshot": asdict(context.calendar_snapshot),
+                "calendar_import": asdict(context.calendar),
+                "instrument_registry_snapshot": [
+                    asdict(item) for item in context.instrument_registry.snapshot()
+                ],
+                "instrument_registry_snapshot_hash": context.instrument_registry.snapshot_hash,
+                "currency_registry_version": context.currency_registry.version,
+                "currency_registry_entries": [
+                    asdict(item) for item in sorted(
+                        context.currency_registry._entries.values(),
+                        key=lambda item: item.code,
+                    )
+                ],
+                "venue_id": context.venue_id,
+                "market_scope": context.market_scope,
+                "exact_broker_symbol": context.exact_broker_symbol,
+            }
+            try:
+                gate = evaluate_opportunity_dq_evidence(
+                    opportunity, context, as_of_utc=now_utc,
+                    trigger_confirmed=trigger_confirmations.get(oid, False),
+                    material_conflict=oid in material_conflicts,
+                )
+            except (ValueError, TypeError) as exc:
+                dq_statuses[oid] = {
+                    "dq03": "COVERAGE_UNKNOWN",
+                    "dq04": "CALENDAR_COMPLETENESS_UNKNOWN",
+                    "dq06": "INSTRUMENT_MAPPING_UNKNOWN",
+                    "reason": "dq_evidence_invalid:" + str(exc),
+                }
+                dq_waiting.append(OpportunityScanItem(
+                    oid, "WAIT", dq_statuses[oid]["reason"], opportunity.score.score,
+                ))
+                continue
+            dq_statuses[oid] = {
+                "dq03": gate.dq03_status,
+                "dq04": gate.dq04_status,
+                "dq06": gate.dq06_status,
+                "reasons": list(gate.reasons),
+                "coverage_manifest_id": context.coverage_manifest.manifest_id,
+                "calendar_snapshot_id": context.calendar_snapshot.snapshot_id,
+                "calendar_raw_sha256": context.calendar_snapshot.raw_sha256,
+                "venue_id": context.venue_id,
+                "market_scope": context.market_scope,
+                "exact_broker_symbol": context.exact_broker_symbol,
+                "currency_registry_version": context.currency_registry.version,
+            }
+            if gate.dq03_status == "NOT_COVERED":
+                dq_no_trade.append(OpportunityScanItem(
+                    oid, "NO_TRADE", ";".join(gate.reasons) or "market_coverage_closed",
+                    opportunity.score.score,
+                ))
+            elif (
+                gate.dq03_status == "COVERED"
+                and gate.dq04_status == "MANUALLY_MATCHED_TO_PUBLISHER"
+                and gate.dq06_status == "INSTRUMENT_MAPPING_REVIEWED"
+            ):
+                dq_eligible.append(opportunity)
+            else:
+                dq_waiting.append(OpportunityScanItem(
+                    oid, "WAIT", ";".join(gate.reasons) or "dq_evidence_not_accepted",
+                    opportunity.score.score,
+                ))
+
+        eligible_ids = {item.opportunity_id for item in dq_eligible}
         report = rank_research_opportunities(
-            rows,
-            contexts_by_opportunity=contexts_by_opportunity,
+            dq_eligible,
+            contexts_by_opportunity={
+                key: value for key, value in contexts_by_opportunity.items()
+                if key in eligible_ids
+            },
             now_utc=now_utc,
-            trigger_confirmations=trigger_confirmations,
+            trigger_confirmations={
+                key: value for key, value in trigger_confirmations.items()
+                if key in eligible_ids
+            },
             source_health_state_by_id=source_health,
             surveillance_state_by_opportunity={},
             **rank_options,
+        )
+        combined_scan = OpportunityScanReport(
+            best_opportunities=report.scan.best_opportunities,
+            high_quality_setups=report.scan.high_quality_setups,
+            developing_setups=report.scan.developing_setups,
+            waiting_for_confirmation=tuple(sorted(
+                report.scan.waiting_for_confirmation + tuple(dq_waiting),
+                key=lambda item: item.opportunity_id,
+            )),
+            rejected_opportunities=report.scan.rejected_opportunities,
+            no_trade_candidates=tuple(sorted(
+                report.scan.no_trade_candidates + tuple(dq_no_trade),
+                key=lambda item: item.opportunity_id,
+            )),
+        )
+        report = replace(
+            report,
+            scan=combined_scan,
+            received_count=len(rows),
+            pre_gate_wait_count=report.pre_gate_wait_count + len(dq_waiting),
         )
         if report.human_review_required is not True or report.execution_allowed is not False:
             raise IntegratedStoreError("research_ranking_execution_authority_invalid")
@@ -1033,6 +1149,8 @@ class MGXIntegratedStore:
             "context_count": len(contexts_by_opportunity),
             "source_revisions": [list(row) for row in source_revisions],
             "source_health_states": [list(row) for row in source_health_states],
+            "dq_evidence_status_by_opportunity": dq_statuses,
+            "dq_evidence_inputs_by_opportunity": dq_evidence_inputs,
             "account_guard_references": account_guard_references,
             "evidence_ids": sorted({
                 evidence.evidence_id

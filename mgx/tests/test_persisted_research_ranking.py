@@ -18,6 +18,14 @@ from mgx.research_opportunity_ranker import (
     REQUIRED_COST_COMPONENTS, ResearchRankingContext,
 )
 from mgx.source_health import ObservationOutcome
+from mgx.dq_decision_gate import DQEvidenceContext
+from mgx.data_quality_evidence import (
+    CalendarSnapshotEnvelope, CompletenessReview, CoverageManifest,
+    CurrencyCodeType, CurrencyDefinition, CurrencyRegistry, MaintenanceStatus, MaintenanceWindow,
+)
+from mgx.economic_calendar import import_economic_calendar_csv
+from mgx.instrument_registry import InstrumentContract, InstrumentRegistry, InstrumentStatus
+from mgx.session_calendar import SessionDefinition
 
 
 NOW = "2026-12-05T12:00:00Z"
@@ -75,6 +83,76 @@ def make_context(*, spread=0.1):
     )
 
 
+def make_dq_evidence_context(*, holiday_dates=(), completeness=CompletenessReview.MATCHED_TO_PUBLISHER,
+                             symbol="EURUSD.a", coverage_review_status="REVIEWED"):
+    source_url = "https://example.test/economic-calendar"
+    csv_text = (
+        "event_id,source_id,source_name,source_url,country,currency,event_name,impact,release_at_utc,status,observed_at_utc\n"
+        f"event-1,OFFICIAL_A,Publisher,{source_url},US,USD,CPI,HIGH,2026-12-06T13:30:00Z,SCHEDULED,2026-12-05T11:59:40Z\n"
+    )
+    calendar = import_economic_calendar_csv(
+        csv_text, imported_at_utc="2026-12-05T11:59:50Z",
+    )
+    session = SessionDefinition(
+        "fixture-all-days", "Europe/London", (0, 1, 2, 3, 4, 5, 6),
+        "00:00", "23:59", "fixture-v1",
+    )
+    coverage = CoverageManifest(
+        manifest_id="coverage-fixture-1", broker_server_id="Broker-Demo",
+        symbol=symbol, timeframe="M5",
+        effective_from_utc="2026-01-01T00:00:00Z",
+        effective_until_utc="2027-01-01T00:00:00Z",
+        timezone_name="Europe/London", session_definition_version="fixture-v1",
+        session_windows=(session,), holiday_dates=tuple(holiday_dates),
+        holiday_evidence_refs=("local:holiday-calendar-reviewed",),
+        maintenance_status=MaintenanceStatus.KNOWN,
+        maintenance_windows=(MaintenanceWindow("2026-12-06T00:00:00Z", "2026-12-06T01:00:00Z"),),
+        expected_bar_cadence_seconds=300, coverage_owner="test-operator",
+        declared_at_utc="2026-01-01T00:00:00Z",
+        broker_schedule_evidence_refs=("local:broker-schedule-review",),
+        review_status=coverage_review_status,
+        reviewed_by="test-reviewer" if coverage_review_status == "REVIEWED" else None,
+        reviewed_at_utc="2026-12-05T11:59:55Z" if coverage_review_status == "REVIEWED" else None,
+    )
+    snapshot = CalendarSnapshotEnvelope(
+        snapshot_id="calendar-snapshot-1", source_id="OFFICIAL_A",
+        publisher_name="Publisher", publisher_snapshot_version="fixture-v1",
+        publisher_published_at_utc="2026-12-05T11:59:30Z",
+        captured_at_utc="2026-12-05T11:59:45Z",
+        source_url=source_url, raw_sha256=calendar.raw_sha256,
+        reported_period_start_utc="2026-12-05T00:00:00Z",
+        reported_period_end_utc="2026-12-31T23:59:59Z",
+        expected_event_count=1, imported_event_count=1,
+        pagination_or_page_count="1", revision_reference="NONE",
+        capture_method="MANUAL_DOWNLOAD", operator_id="test-operator",
+        completeness_review=completeness,
+        review_evidence_ref="local:publisher-comparison" if completeness == CompletenessReview.MATCHED_TO_PUBLISHER else None,
+        reviewed_by="test-reviewer" if completeness == CompletenessReview.MATCHED_TO_PUBLISHER else None,
+        reviewed_at_utc="2026-12-05T11:59:55Z" if completeness == CompletenessReview.MATCHED_TO_PUBLISHER else None,
+    )
+    currencies = CurrencyRegistry("iso-fixture-v1", (
+        CurrencyDefinition("EUR", CurrencyCodeType.ISO4217_CURRENCY, "Euro",
+                           "https://www.iso.org/iso-4217-currency-codes.html", "REVIEWED"),
+        CurrencyDefinition("USD", CurrencyCodeType.ISO4217_CURRENCY, "US Dollar",
+                           "https://www.iso.org/iso-4217-currency-codes.html", "REVIEWED"),
+    ))
+    contract = InstrumentContract(
+        instrument_id="EURUSD", asset_class="FX", instrument_type="SPOT",
+        venue_id="Broker-Demo", market_scope="SPOT_FX", broker_symbol=symbol,
+        base_currency="EUR", quote_currency="USD", price_increment="0.00001",
+        pip_size="0.0001", contract_size="100000", lot_minimum="0.01",
+        lot_maximum="100", lot_step="0.01", quote_unit="USD per EUR",
+        venue_timezone="Europe/London", session_calendar_id="FX_FIXTURE_V1",
+        contract_version="1", status=InstrumentStatus.ACTIVE,
+    )
+    return DQEvidenceContext(
+        coverage_manifest=coverage, calendar_snapshot=snapshot,
+        calendar=calendar, instrument_registry=InstrumentRegistry((contract,)),
+        currency_registry=currencies, venue_id="Broker-Demo",
+        market_scope="SPOT_FX", exact_broker_symbol=symbol,
+    )
+
+
 class PersistedResearchRankingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -100,7 +178,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def evaluate(self, *, context=None, opportunity=None, **options):
+    def evaluate(self, *, context=None, opportunity=None, dq_context=None, **options):
         from mgx.research_opportunity_ranker import rank_research_opportunities as real_rank
 
         def rank_with_prevalidated_test_surveillance(*args, **kwargs):
@@ -117,6 +195,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
             return self.store.rank_and_persist_research_opportunities(
                 (opportunity or make_opportunity(),),
                 contexts_by_opportunity={"opp-1": context or make_context()},
+                dq_evidence_by_opportunity={"opp-1": dq_context or make_dq_evidence_context()},
                 now_utc=NOW,
                 trigger_confirmations={"opp-1": True},
                 actor_ref="local-reviewer-reference",
@@ -129,6 +208,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
         result = self.store.rank_and_persist_research_opportunities(
             (make_opportunity(),),
             contexts_by_opportunity={"opp-1": make_context()},
+            dq_evidence_by_opportunity={"opp-1": make_dq_evidence_context()},
             now_utc=NOW,
             trigger_confirmations={"opp-1": True},
             actor_ref="local-reviewer-reference",
@@ -158,10 +238,73 @@ class PersistedResearchRankingTests(unittest.TestCase):
             "MGX_RESEARCH_OPPORTUNITY_RANKING_V1",
         )
         self.assertEqual(result.event.payload["evidence_ids"], ["evidence-1"])
+        self.assertEqual(
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["dq03"],
+            "COVERED",
+        )
+        self.assertEqual(
+            result.event.payload["dq_evidence_inputs_by_opportunity"]["opp-1"]["calendar_import"]["raw_sha256"],
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["calendar_raw_sha256"],
+        )
+        self.assertEqual(
+            result.event.payload["dq_evidence_inputs_by_opportunity"]["opp-1"]["coverage_manifest"]["review_status"],
+            "REVIEWED",
+        )
         self.assertTrue(result.event.payload["human_review_required"])
         self.assertFalse(result.event.payload["execution_allowed"])
         self.assertFalse(result.event.payload["actor_ref_is_authenticated"])
         self.assertTrue(self.store.verify())
+
+
+    def test_unreviewed_broker_schedule_is_insufficient_data_not_market_closed(self):
+        context = make_dq_evidence_context(coverage_review_status="UNVERIFIED")
+        result = self.evaluate(dq_context=context)
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertEqual(
+            result.report.scan.waiting_for_confirmation[0].reason,
+            "DQ03:coverage_schedule_or_holidays_unreviewed",
+        )
+        self.assertEqual(
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["dq03"],
+            "COVERAGE_UNKNOWN",
+        )
+
+    def test_unreviewed_calendar_completeness_is_waited_and_persisted(self):
+        context = make_dq_evidence_context(completeness=CompletenessReview.NOT_REVIEWED)
+        result = self.evaluate(dq_context=context)
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertEqual(
+            result.report.scan.waiting_for_confirmation[0].reason,
+            "DQ04:publisher_completeness_not_manually_verified",
+        )
+        self.assertEqual(
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["dq04"],
+            "CALENDAR_COMPLETENESS_UNKNOWN",
+        )
+
+    def test_declared_holiday_for_exact_broker_symbol_is_no_trade(self):
+        context = make_dq_evidence_context(holiday_dates=("2026-12-05",))
+        result = self.evaluate(dq_context=context)
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertEqual(result.report.scan.no_trade_candidates[0].disposition, "NO_TRADE")
+        self.assertEqual(
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["dq03"],
+            "NOT_COVERED",
+        )
+
+    def test_unreviewed_currency_or_instrument_identity_never_reaches_ranker(self):
+        context = make_dq_evidence_context()
+        context.currency_registry._entries["USD"] = CurrencyDefinition(
+            "USD", CurrencyCodeType.ISO4217_CURRENCY, "US Dollar",
+            "https://www.iso.org/iso-4217-currency-codes.html", "UNVERIFIED",
+        )
+        result = self.evaluate(dq_context=context)
+        self.assertEqual(result.report.scan.best_opportunities, ())
+        self.assertTrue(result.report.scan.waiting_for_confirmation)
+        self.assertEqual(
+            result.event.payload["dq_evidence_status_by_opportunity"]["opp-1"]["dq06"],
+            "INSTRUMENT_MAPPING_UNKNOWN",
+        )
 
     def test_end_to_end_ranked_opportunity_links_to_final_gate_audit(self):
         ranking = self.evaluate()
@@ -302,6 +445,7 @@ class PersistedResearchRankingTests(unittest.TestCase):
                     "opp-1": make_context(),
                     "not-in-run": make_context(),
                 },
+                dq_evidence_by_opportunity={"opp-1": make_dq_evidence_context()},
                 now_utc=NOW,
                 trigger_confirmations={"opp-1": True},
                 actor_ref="reviewer",

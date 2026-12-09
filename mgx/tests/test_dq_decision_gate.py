@@ -38,9 +38,11 @@ def fixtures(*, holiday_dates=(), completeness=CompletenessReview.MATCHED_TO_PUB
         session_windows=(SessionDefinition(
             "weekday", "Europe/London", (0, 1, 2, 3, 4), "00:00", "23:59", "v1"
         ),),
-        holiday_dates=tuple(holiday_dates), holiday_evidence_refs=("local:holiday-review",) if holiday_dates else (),
+        holiday_dates=tuple(holiday_dates), holiday_evidence_refs=("local:holiday-calendar-reviewed",),
         maintenance_status=MaintenanceStatus.KNOWN,
         maintenance_windows=(MaintenanceWindow("2026-12-12T00:00:00Z", "2026-12-12T01:00:00Z"),),
+        review_status="REVIEWED", reviewed_by="reviewer-1",
+        reviewed_at_utc="2026-12-09T09:59:00Z",
         expected_bar_cadence_seconds=300, coverage_owner="operator-1",
         declared_at_utc="2026-01-01T00:00:00Z",
         broker_schedule_evidence_refs=("local:broker-schedule",),
@@ -76,7 +78,7 @@ def fixtures(*, holiday_dates=(), completeness=CompletenessReview.MATCHED_TO_PUB
 
 def run_gate(manifest, snapshot, currencies, instruments, **kwargs):
     values = dict(
-        as_of_utc="2026-12-09T10:00:00Z",
+        as_of_utc="2026-12-09T10:10:00Z",
         coverage_manifest=manifest, calendar_snapshot=snapshot,
         calendar=CALENDAR, instrument_registry=instruments,
         currency_registry=currencies, venue_id="Broker-Demo",
@@ -126,6 +128,15 @@ class MIEDSDQDecisionGateTests(unittest.TestCase):
         result = run_gate(manifest, snapshot, currencies, instruments, venue_id="OTHER")
         self.assertEqual(result.decision, FinalDecision.INSUFFICIENT_DATA)
         self.assertTrue(result.reasons[0].startswith("DQ03:"))
+
+    def test_calendar_imported_after_evaluation_cutoff_is_rejected(self):
+        manifest, snapshot, currencies, instruments = fixtures()
+        result = run_gate(
+            manifest, snapshot, currencies, instruments,
+            as_of_utc="2026-12-09T10:02:00Z",
+        )
+        self.assertEqual(result.decision, FinalDecision.INSUFFICIENT_DATA)
+        self.assertTrue(any("calendar_import_after_evaluation_time" in item for item in result.reasons))
 
     def test_risk_veto_still_wins_after_dq_pass(self):
         manifest, snapshot, currencies, instruments = fixtures()

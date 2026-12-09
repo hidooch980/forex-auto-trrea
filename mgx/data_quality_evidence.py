@@ -81,6 +81,9 @@ class CoverageManifest:
     coverage_owner: str
     declared_at_utc: str
     broker_schedule_evidence_refs: tuple[str, ...]
+    review_status: str = "UNVERIFIED"
+    reviewed_by: str | None = None
+    reviewed_at_utc: str | None = None
 
     def validate(self) -> str:
         for field in ("manifest_id", "broker_server_id", "symbol", "timeframe",
@@ -128,15 +131,29 @@ class CoverageManifest:
             window.validate()
         if not self.broker_schedule_evidence_refs:
             raise EvidenceContractError("broker_schedule_evidence_required")
-        return ("OPERATOR_DECLARED_UNVERIFIED"
-                if self.maintenance_status == MaintenanceStatus.UNKNOWN or not self.holiday_evidence_refs
-                else "OPERATOR_DECLARED_UNVERIFIED")
+        if self.review_status not in {"UNVERIFIED", "REVIEWED"}:
+            raise EvidenceContractError("coverage_review_status_invalid")
+        if self.review_status == "REVIEWED":
+            if self.maintenance_status != MaintenanceStatus.KNOWN:
+                raise EvidenceContractError("reviewed_coverage_requires_known_maintenance")
+            if not self.holiday_evidence_refs:
+                raise EvidenceContractError("reviewed_holiday_calendar_evidence_required")
+            _required(self.reviewed_by or "", "coverage_reviewed_by")
+            reviewed_at = _utc(self.reviewed_at_utc or "", "coverage_reviewed_at_utc")
+            if reviewed_at < declared:
+                raise EvidenceContractError("coverage_review_precedes_declaration")
+            return "BROKER_SCHEDULE_AND_HOLIDAYS_REVIEWED"
+        return "OPERATOR_DECLARED_UNVERIFIED"
 
 
     def is_covered(self, as_of_utc: str) -> bool:
         """Evaluate declared coverage; unknown maintenance/holidays fail closed."""
-        self.validate()
+        if self.validate() != "BROKER_SCHEDULE_AND_HOLIDAYS_REVIEWED":
+            return False
         instant = _utc(as_of_utc, "as_of_utc")
+        reviewed_at = _utc(self.reviewed_at_utc or "", "coverage_reviewed_at_utc")
+        if reviewed_at > instant:
+            raise EvidenceContractError("coverage_review_after_evaluation_time")
         if not (_utc(self.effective_from_utc, "effective_from_utc") <= instant
                 < _utc(self.effective_until_utc, "effective_until_utc")):
             return False
