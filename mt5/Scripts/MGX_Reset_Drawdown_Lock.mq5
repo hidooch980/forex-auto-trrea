@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //| MGX operator-approved lifetime drawdown lock reset                |
-//| Resets only the V2 lifetime DD latch; preserves peak and daily state|
+//| Resets only the lifetime DD latch; preserves peak and daily state|
 //+------------------------------------------------------------------+
 #property strict
 #property script_show_inputs
@@ -27,7 +27,27 @@ string RiskScopeHash()
    return((string)hashA+"_"+(string)hashB);
   }
 
-ulong RiskStateChecksum(const string payload)
+string RiskStateChecksum(const string payload)
+  {
+   uchar data[];
+   uchar key[];
+   uchar digest[];
+   int copied=StringToCharArray(payload,data,0,WHOLE_ARRAY,CP_UTF8);
+   if(copied<=1)
+      return("");
+   if(ArrayResize(data,copied-1)<0)
+      return("");
+   ArrayResize(key,0);
+   int encoded=CryptEncode(CRYPT_HASH_SHA256,data,key,digest);
+   if(encoded!=32 || ArraySize(digest)!=32)
+      return("");
+   string checksum="";
+   for(int i=0;i<32;i++)
+      checksum+=StringFormat("%02X",(uint)digest[i]);
+   return(checksum);
+  }
+ 
+ulong LegacyRiskStateChecksum(const string payload)
   {
    ulong hash=2166136261;
    for(int i=0;i<StringLen(payload);i++)
@@ -74,7 +94,7 @@ void OnStart()
      {
       if(handle!=INVALID_HANDLE) FileClose(handle);
       FileClose(lockHandle);
-      Print("MGX: drawdown reset refused. V2 risk-state file is unavailable.");
+      Print("MGX: drawdown reset refused. V2/V3 risk-state file is unavailable.");
       return;
      }
 
@@ -84,7 +104,8 @@ void OnStart()
       fields[i]=FileReadString(handle);
    bool exactRecord=FileIsEnding(handle);
    FileClose(handle);
-   if(!exactRecord || fields[0]!="MGX_RISK_STATE_V2" ||
+   if(!exactRecord ||
+      (fields[0]!="MGX_RISK_STATE_V2" && fields[0]!="MGX_RISK_STATE_V3") ||
       fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN) ||
       fields[2]!=(string)InpMagicNumber || fields[3]!=RiskScopeHash() ||
       (fields[7]!="0" && fields[7]!="1") || fields[8]!="1")
@@ -96,7 +117,15 @@ void OnStart()
 
    string payload=fields[0]+"|"+fields[1]+"|"+fields[2]+"|"+fields[3]+"|"+
                   fields[4]+"|"+fields[5]+"|"+fields[6]+"|"+fields[7]+"|"+fields[8];
-   if(StringToInteger(fields[9])!=(long)RiskStateChecksum(payload))
+   bool checksumValid=false;
+   if(fields[0]=="MGX_RISK_STATE_V3")
+     {
+      string expectedChecksum=RiskStateChecksum(payload);
+      checksumValid=(expectedChecksum!="" && fields[9]==expectedChecksum);
+     }
+   else
+      checksumValid=(StringToInteger(fields[9])==(long)LegacyRiskStateChecksum(payload));
+   if(!checksumValid)
      {
       FileClose(lockHandle);
       Print("MGX: drawdown reset refused. Snapshot checksum mismatch.");
@@ -144,8 +173,15 @@ void OnStart()
 
    // Preserve the daily-loss latch and historical peak. Only clear the
    // lifetime drawdown circuit breaker after explicit operator approval.
-   string newPayload="MGX_RISK_STATE_V2|"+fields[1]+"|"+fields[2]+"|"+fields[3]+"|"+
+   string newPayload="MGX_RISK_STATE_V3|"+fields[1]+"|"+fields[2]+"|"+fields[3]+"|"+
                      fields[4]+"|"+fields[5]+"|"+fields[6]+"|"+fields[7]+"|0";
+   string newChecksum=RiskStateChecksum(newPayload);
+   if(newChecksum=="")
+     {
+      FileClose(lockHandle);
+      Print("MGX: drawdown reset refused. SHA-256 generation failed.");
+      return;
+     }
    FileDelete(tempName,FILE_COMMON);
    int out=FileOpen(tempName,FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
    if(out==INVALID_HANDLE)
@@ -154,9 +190,9 @@ void OnStart()
       Print("MGX: drawdown reset failed. Could not create temporary snapshot.");
       return;
      }
-   uint written=FileWrite(out,"MGX_RISK_STATE_V2",fields[1],fields[2],fields[3],
+   uint written=FileWrite(out,"MGX_RISK_STATE_V3",fields[1],fields[2],fields[3],
                           fields[4],fields[5],fields[6],fields[7],"0",
-                          (string)RiskStateChecksum(newPayload));
+                          newChecksum);
    FileFlush(out);
    FileClose(out);
    bool moved=(written>0 &&

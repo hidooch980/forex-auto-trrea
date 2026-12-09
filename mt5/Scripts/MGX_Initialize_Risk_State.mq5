@@ -29,12 +29,24 @@ string RiskScopeHash()
    return((string)hashA+"_"+(string)hashB);
   }
 
-ulong RiskStateChecksum(const string payload)
+string RiskStateChecksum(const string payload)
   {
-   ulong hash=2166136261;
-   for(int i=0;i<StringLen(payload);i++)
-      hash=(hash*16777619+(ulong)StringGetCharacter(payload,i))%4294967291;
-   return(hash);
+   uchar data[];
+   uchar key[];
+   uchar digest[];
+   int copied=StringToCharArray(payload,data,0,WHOLE_ARRAY,CP_UTF8);
+   if(copied<=1)
+      return("");
+   if(ArrayResize(data,copied-1)<0)
+      return("");
+   ArrayResize(key,0);
+   int encoded=CryptEncode(CRYPT_HASH_SHA256,data,key,digest);
+   if(encoded!=32 || ArraySize(digest)!=32)
+      return("");
+   string checksum="";
+   for(int i=0;i<32;i++)
+      checksum+=StringFormat("%02X",(uint)digest[i]);
+   return(checksum);
   }
 
 void OnStart()
@@ -85,11 +97,18 @@ void OnStart()
    MqlDateTime dt;
    TimeToStruct(brokerNow,dt);
    int today=dt.year*10000+dt.mon*100+dt.day;
-   string payload="MGX_RISK_STATE_V2|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
+   string payload="MGX_RISK_STATE_V3|"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
                   "|"+(string)InpMagicNumber+"|"+RiskScopeHash()+"|"+(string)today+"|"+
                   DoubleToString(equity,8)+"|"+DoubleToString(InpHistoricalPeakEquity,8)+"|"+
                   (InpInitialDailyLock ? "1" : "0")+"|"+
                   (InpInitialDrawdownLock ? "1" : "0");
+   string checksum=RiskStateChecksum(payload);
+   if(checksum=="")
+     {
+      FileClose(lockHandle);
+      Print("MGX: initialization failed. SHA-256 generation failed.");
+      return;
+     }
    FileDelete(tempName,FILE_COMMON);
    int handle=FileOpen(tempName,FILE_WRITE|FILE_CSV|FILE_ANSI|FILE_COMMON,'|');
    if(handle==INVALID_HANDLE)
@@ -98,13 +117,13 @@ void OnStart()
       Print("MGX: initialization failed. Could not create temporary state file.");
       return;
      }
-   uint written=FileWrite(handle,"MGX_RISK_STATE_V2",
+   uint written=FileWrite(handle,"MGX_RISK_STATE_V3",
                           (string)AccountInfoInteger(ACCOUNT_LOGIN),
                           (string)InpMagicNumber,RiskScopeHash(),(string)today,
                           DoubleToString(equity,8),DoubleToString(InpHistoricalPeakEquity,8),
                           InpInitialDailyLock ? "1" : "0",
                           InpInitialDrawdownLock ? "1" : "0",
-                          (string)RiskStateChecksum(payload));
+                          checksum);
    FileFlush(handle);
    FileClose(handle);
    bool moved=(written>0 &&

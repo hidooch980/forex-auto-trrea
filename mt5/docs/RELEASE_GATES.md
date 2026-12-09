@@ -160,6 +160,15 @@ No GitHub source workflow or Python test can substitute for these terminal-side 
 - This is not a full broker-independent reconciliation guarantee. Validate comment preservation and history availability with the target broker in Strategy Tester and demo; MetaEditor compilation remains mandatory.
 
 
+## Risk-state SHA-256 integrity format — source-level implementation
+
+- New risk snapshots are written as MGX_RISK_STATE_V3 and use the platform SHA-256 hash primitive over the canonical delimited payload.
+- Existing V1 and V2 snapshots remain readable using their legacy checksum so installations can migrate forward on the next successful snapshot write.
+- Hash generation failure, malformed digest, or digest mismatch rejects the snapshot and leaves risk state unhealthy/fail-closed.
+- SHA-256 here is an unkeyed integrity checksum: it detects accidental corruption and unsophisticated edits, but it is NOT an authenticity/MAC signature. A person able to edit the file can recompute the hash.
+- This change does NOT solve rollback/replay of an older valid snapshot, nor protect against an administrator who can alter both terminal Global Variables and common files. A trusted external monotonic anchor would be required for that threat model; no remote service is introduced.
+- MetaEditor compilation and runtime corruption/migration scenarios remain mandatory. Compile-time execution lock and default-off switches remain unchanged.
+
 ## Pre-trade cost-adjusted risk — source-level implementation
 
 - Position sizing and aggregate account-risk admission now use broker-calculated account-currency loss at adverse entry and adverse stop prices.

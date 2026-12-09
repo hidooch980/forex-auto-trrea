@@ -23,7 +23,7 @@ class RiskStateInitializerTests(unittest.TestCase):
         self.assertIn("ulong hashB=2246822519", SCRIPT)
 
     def test_initializer_and_ea_share_identical_scope_and_checksum_algorithms(self):
-        for signature in ("string RiskScopeHash()", "ulong RiskStateChecksum(const string payload)"):
+        for signature in ("string RiskScopeHash()", "string RiskStateChecksum(const string payload)"):
             self.assertEqual(function_block(EA, signature), function_block(SCRIPT, signature))
 
     def test_state_is_scoped_to_account_and_magic(self):
@@ -45,6 +45,7 @@ class RiskStateInitializerTests(unittest.TestCase):
     def test_uses_exclusive_lock_checksum_and_flush(self):
         self.assertIn("FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON", SCRIPT)
         self.assertIn("RiskStateChecksum(payload)", SCRIPT)
+        self.assertIn("CryptEncode(CRYPT_HASH_SHA256,data,key,digest)", SCRIPT)
         self.assertIn("FileFlush(handle)", SCRIPT)
 
     def test_has_no_network_or_order_execution(self):
@@ -53,9 +54,9 @@ class RiskStateInitializerTests(unittest.TestCase):
             self.assertNotIn(forbidden, SCRIPT)
 
 
-    def test_initializer_writes_v2_with_separate_drawdown_lock(self):
+    def test_initializer_writes_v3_sha256_with_separate_drawdown_lock(self):
         self.assertIn("InpInitialDrawdownLock=false", SCRIPT)
-        self.assertIn("MGX_RISK_STATE_V2", SCRIPT)
+        self.assertIn("MGX_RISK_STATE_V3", SCRIPT)
         self.assertIn('InpInitialDrawdownLock ? "1" : "0"', SCRIPT)
         self.assertIn('InpInitialDailyLock ? "1" : "0"', SCRIPT)
 

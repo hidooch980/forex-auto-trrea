@@ -661,12 +661,12 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("GlobalVariableSet(peakKey,equity)", ensure)
 
 
-    def test_v2_snapshot_persists_separate_lifetime_drawdown_lock(self):
+    def test_v3_snapshot_persists_separate_lifetime_drawdown_lock(self):
         start = EA.index("bool WriteRiskSnapshotUnlocked()")
         end = EA.index("bool LoadOrMigrateRiskSnapshot()", start)
         writer = EA[start:end]
         for token in (
-            "MGX_RISK_STATE_V2",
+            "MGX_RISK_STATE_V3",
             "GlobalVariableCheck(drawdownLockKey)",
             "IsValidDailyLockValue(savedDrawdownLockValue)",
             "savedDrawdownLock ? \"1\" : \"0\"",
@@ -679,8 +679,26 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         reader = EA[start:end]
         self.assertIn('version=="MGX_RISK_STATE_V1"', reader)
         self.assertIn('version=="MGX_RISK_STATE_V2"', reader)
+        self.assertIn('version=="MGX_RISK_STATE_V3"', reader)
         self.assertIn("savedDrawdownLock=savedDailyLock", reader)
         self.assertIn("legacyFormat", reader)
+
+    def test_new_risk_snapshots_use_sha256_and_preserve_legacy_read_compatibility(self):
+        checksum_start = EA.index("string RiskStateChecksum(")
+        checksum_end = EA.index("bool ReadRiskSnapshotUnlocked(", checksum_start)
+        checksum = EA[checksum_start:checksum_end]
+        self.assertIn("CryptEncode(CRYPT_HASH_SHA256,data,key,digest)", checksum)
+        self.assertIn("encoded!=32", checksum)
+        reader_start = EA.index("bool ReadRiskSnapshotUnlocked(")
+        reader_end = EA.index("bool WriteRiskSnapshotUnlocked()", reader_start)
+        reader = EA[reader_start:reader_end]
+        self.assertIn('version=="MGX_RISK_STATE_V3"', reader)
+        self.assertIn("LegacyRiskStateChecksum(payload)", reader)
+        writer_start = EA.index("bool WriteRiskSnapshotUnlocked()")
+        writer_end = EA.index("bool LoadOrMigrateRiskSnapshot()", writer_start)
+        writer = EA[writer_start:writer_end]
+        self.assertIn('MGX_RISK_STATE_V3', writer)
+        self.assertIn('if(checksum=="")', writer)
 
     def test_lifetime_drawdown_lock_is_latched_and_never_cleared_on_daily_rollover(self):
         refresh_start = EA.index("void RefreshRiskState()")

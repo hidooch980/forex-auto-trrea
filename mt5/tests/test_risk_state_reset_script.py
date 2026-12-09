@@ -25,13 +25,17 @@ class DrawdownLockResetScriptTests(unittest.TestCase):
         self.assertIn("if(PositionsTotal()>0 || OrdersTotal()>0)", SCRIPT)
         self.assertIn("Close all account positions and pending orders", SCRIPT)
 
-    def test_only_accepts_scoped_v2_snapshot_and_valid_checksum(self):
+    def test_accepts_scoped_v2_legacy_or_v3_sha256_snapshot(self):
         self.assertIn('fields[0]!="MGX_RISK_STATE_V2"', SCRIPT)
+        self.assertIn('fields[0]!="MGX_RISK_STATE_V3"', SCRIPT)
+        self.assertIn('fields[0]=="MGX_RISK_STATE_V3"', SCRIPT)
+        self.assertIn("LegacyRiskStateChecksum(payload)", SCRIPT)
         self.assertIn("fields[1]!=(string)AccountInfoInteger(ACCOUNT_LOGIN)", SCRIPT)
         self.assertIn("fields[2]!=(string)InpMagicNumber", SCRIPT)
         self.assertIn("fields[3]!=RiskScopeHash()", SCRIPT)
         self.assertIn('fields[8]!="1"', SCRIPT)
         self.assertIn("RiskStateChecksum(payload)", SCRIPT)
+        self.assertIn("CryptEncode(CRYPT_HASH_SHA256,data,key,digest)", SCRIPT)
 
     def test_preserves_peak_and_daily_lock_and_clears_only_dd_latch(self):
         self.assertIn('fields[4]+"|"+fields[5]+"|"+fields[6]+"|"+fields[7]+"|0"', SCRIPT)
@@ -48,7 +52,7 @@ class DrawdownLockResetScriptTests(unittest.TestCase):
         self.assertIn("FileMove(tempName,FILE_COMMON,stateName,FILE_COMMON|FILE_REWRITE)", SCRIPT)
 
     def test_reset_script_uses_same_scope_and_checksum_as_ea(self):
-        for signature in ("string RiskScopeHash()", "ulong RiskStateChecksum(const string payload)"):
+        for signature in ("string RiskScopeHash()", "string RiskStateChecksum(const string payload)"):
             self.assertEqual(function_block(EA, signature), function_block(SCRIPT, signature))
 
     def test_has_no_network_or_order_execution(self):
