@@ -12,6 +12,7 @@ from pathlib import Path
 import tempfile
 from typing import Any
 
+from mgx.mt5_history_coverage import summarize_history_coverage
 from mgx.mt5_normalization_evidence import (
     NormalizationEvidenceError, verify_normalized_mt5_export,
 )
@@ -177,6 +178,13 @@ def reconcile_financial_deals(
             conflicts.append({"deal": ticket, "fields": differing})
         else:
             matched += 1
+    time_coverage = None
+    if source_evidence is not None:
+        period = source_evidence["scope"]
+        time_coverage = summarize_history_coverage(
+            (row["deal_time"] for row in broker.values()),
+            period["period_start"], period["period_end"],
+        )
     mismatch = bool(missing_from_ledger or absent_from_export or conflicts)
     if mismatch:
         status = "MISMATCH"
@@ -201,6 +209,10 @@ def reconcile_financial_deals(
         "absent_from_broker_export": absent_from_export,
         "conflicts": conflicts,
         "ledger_head_sha256": ledger_head,
+        "time_coverage": time_coverage or {
+            "status": "NOT_ASSESSED",
+            "limitation": "Raw-to-normalized provenance with declared period was not supplied.",
+        },
         "source_evidence": ({
             "status": "LINKED_AND_HASH_VERIFIED",
             "raw_manifest_ref": source_evidence["raw_manifest_ref"],
