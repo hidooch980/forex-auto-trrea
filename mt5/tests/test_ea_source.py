@@ -934,7 +934,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("48202518361", tracker)
         self.assertIn("NOT RUN — Windows terminal required", tracker)
         self.assertIn("NOT DEMO-VALIDATED", tracker)
-        self.assertIn("full durable order lifecycle state machine", tracker)
+        self.assertIn("not yet a complete durable state machine", tracker)
         self.assertIn("unkeyed checksum", tracker)
 
 if __name__ == "__main__":
