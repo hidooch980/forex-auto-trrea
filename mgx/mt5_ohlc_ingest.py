@@ -151,6 +151,29 @@ def load_closed_ohlc_csv(
 
     if not grouped:
         raise ValueError("ohlc_csv_contains_no_candles")
+
+    # A single broker/terminal series cannot claim two different UTC offsets
+    # over overlapping evidence-validity windows.
+    for key, bars in grouped.items():
+        configurations = {provenance for _, provenance in bars.values()}
+        intervals = sorted(
+            (
+                _utc(config[3], "offset_valid_from_utc"),
+                _utc(config[4], "offset_valid_until_utc"),
+                config[0],
+            )
+            for config in configurations
+        )
+        for index, (start, end, offset) in enumerate(intervals):
+            for other_start, other_end, other_offset in intervals[index + 1:]:
+                if other_start > end:
+                    break
+                if offset != other_offset and max(start, other_start) <= min(end, other_end):
+                    raise ValueError(
+                        "ohlc_offset_validity_overlap_conflict:"
+                        + ":".join(key)
+                    )
+
     return {
         key: [bars[timestamp][0] for timestamp in sorted(bars)]
         for key, bars in sorted(grouped.items())
