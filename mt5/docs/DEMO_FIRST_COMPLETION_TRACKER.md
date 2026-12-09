@@ -3,7 +3,7 @@
 **Current baseline for the four-profile work — 2026-12-09.**
 **Base `main`: `2d110531b7e86c02d0b372c0857632b3c213801c`.**
 **Work branch: `feature/one-ea-four-account-profiles-2026-12-09`.**
-**Current PR #200 head: `d99b6587d8856acaca4fc280995f4412b4075533` (documentation-only clarification commit); PR remains Draft and unmerged.**
+**PR #200 remains Draft and unmerged. Latest source-bearing code checkpoint: `e50fdfa39bbc63681759611d4775d7944a6222f5`; subsequent commits only clarify documentation.**
 
 ## Broker identity and rule-update addendum
 
@@ -29,7 +29,7 @@
 | Gate | Current status | Evidence required |
 |---|---|---|
 | G0 — Source freeze/review | PASS for the reviewed source checkpoint | Exact reviewed commit and safety-lock inspection |
-| G1 — Automated source tests | PASS on exact PR #200 head `d99b6587d8856acaca4fc280995f4412b4075533`: Python `48378530782`, MT5 source validation `48378530702`, registry `48378530586`, broker intelligence `48378530568` — all successful | Exact-head GitHub CI only; no terminal/compiler proof |
+| G1 — Automated source tests | PASS on source-bearing PR #200 head `e50fdfa39bbc63681759611d4775d7944a6222f5`: Python `48308165037`, MT5 source validation `48308165016`, registry `48308165133`, broker intelligence `48308165134` — all successful. The later documentation-only branch head has no workflow runs returned (NOT TRIGGERED). | Exact source-head GitHub CI only; no terminal/compiler proof |
 | G2 — MetaEditor compile | NOT RUN | Windows MetaEditor build/version, exit code 0, compiler logs and EX5 hashes |
 | G3 — Strategy Tester | NOT RUN | Reproducible reports, realistic costs and frozen holdout |
 | G4 — Supervised broker demo | NOT RUN | Multi-day demo logs, broker order/deal reconciliation and fault scenarios |
@@ -45,7 +45,7 @@
 - MT5 source-validation run `48308165016`: 193 tests completed, `OK (expected failures=1)` — 192 ordinary passes and one expected failure; zero unexpected failures.
 - Registry run `48308165133`: successful; the run log includes the 1,116-case suite.
 - Broker-intelligence run `48308165134`: successful; the run log includes the 1,116-case suite.
-- These are GitHub-hosted tests on exact PR head `d99b6587d8856acaca4fc280995f4412b4075533`. They do not prove MQL5 compilation or terminal behavior.
+- These are GitHub-hosted tests on exact source-bearing PR head `e50fdfa39bbc63681759611d4775d7944a6222f5`. Subsequent PR #200 commits are documentation-only and have no corresponding workflow runs. They do not prove MQL5 compilation or terminal behavior.
 - EA profile behavioral validation is **not available in this CI**: the MQL5 source tests assert source contracts/text. The Python account-profile model does have behavioral tests for valid DEMO evidence, missing/mismatched evidence, `VALIDATION_ONLY` + `validation_eligible=true` + `execution_allowed=false`, and blocking on mode mismatch. Actual EA account detection remains pending G2/G4.
 
 ## Execution and cost locks
