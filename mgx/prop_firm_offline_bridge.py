@@ -6,7 +6,6 @@ It never imports/activates trading rules or grants execution permission.
 """
 from __future__ import annotations
 
-from dataclasses import asdict
 import json
 from pathlib import Path
 from typing import Any
