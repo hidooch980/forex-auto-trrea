@@ -1,1 +1,1 @@
-time,currency,impact,title
+event_id,source_id,source_name,source_url,country,currency,event_name,impact,release_at_utc,status,observed_at_utc

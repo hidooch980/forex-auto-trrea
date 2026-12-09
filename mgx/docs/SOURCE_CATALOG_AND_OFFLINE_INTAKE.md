@@ -1,0 +1,401 @@
+# MGX Source Mapping & Offline Intake Register
+
+**Baseline:** `main` at `328689e34e9f08a0a7cd5634d835623264a082a0` (2026-12-09)  
+**Purpose:** map public research references to the existing 12-department / 20-GFIMAC / 15-MIEDS contracts. Documentation only.  
+**Status rule:** every URL in this document is a reference candidate, not a connection. Unless separately reviewed through the existing source-governance process, status remains `REGISTERED_UNVERIFIED`. No source-health success is implied.
+
+## 1. Non-negotiable intake rules
+
+1. Canonical OHLC is only the closed-bar export from the same MT5 broker/server being evaluated. The exporter is `mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5`; the only canonical parser is `mgx/mt5_ohlc_ingest.py`.
+2. TradingView, Dukascopy, HistData, Yahoo, Investing and third-party GitHub datasets are comparison/research references only. Never import them as canonical broker candles or broker-execution evidence.
+3. No live feed, network adapter, paid API, scraping, browser automation, scheduler, polling service or external account-data transmission is introduced here.
+4. No Forex Factory scraping, anti-bot bypass, access-control circumvention or automated page extraction.
+5. Official publisher/regulator first; then central bank/exchange; then research and secondary commentary. Two redistributors of the same upstream feed count as one evidence lineage.
+6. News, sentiment, COT, positioning, candle patterns and technical studies are context/research evidence only. They are not buy/sell signals. All relevant outputs retain `NO_TRADE` and `execution_allowed=false`.
+7. Keep all source records `REGISTERED_UNVERIFIED` until a separate human review records the exact dataset, rights, coverage, publication/observation time, methodology and evidence lineage. A URL or a passing test does not mean REVIEWED or CONNECTED.
+
+## 2. Existing intake contracts — authoritative
+
+### 2.1 Closed MT5 OHLC
+
+Owner: `mgx/mt5_ohlc_ingest.py`; exporter: `mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5`.
+
+Exact CSV header (already documented in `docs/MGX_MT5_CLOSED_OHLC_EXPORT_STAGE3.md`):
+
+```csv
+schema_version,source,symbol,timeframe,bar_open_utc,server_utc_offset_seconds,open,high,low,close,tick_volume,volume_kind,bar_closed,captured_at_utc
+```
+
+- Required values: schema `1`; source `MT5_TERMINAL`; `bar_closed=true`; `volume_kind=BROKER_TICK`; timestamps UTC; timeframes M5, M15, M30, H1, H4, D1, W1.
+- The broker-server UTC offset must be explicitly established for the historical period. Do not guess DST or treat a default zero offset as verified.
+- A header-only CSV is a template, not an importable dataset: the parser correctly rejects a file with no candles.
+- Tick volume is broker tick activity, not consolidated spot-FX volume or exchange traded volume.
+
+### 2.2 Economic calendar
+
+Owner: `mgx/economic_calendar.py`; detailed contract: `docs/MGX_ECONOMIC_CALENDAR_EVENT_INTELLIGENCE.md`.
+
+Required CSV header:
+
+```csv
+event_id,source_id,source_name,source_url,country,currency,event_name,impact,release_at_utc,status,observed_at_utc
+```
+
+Optional columns: `previous,forecast,actual,unit,revision`.
+
+- `source_url` must be HTTPS; country is ISO-3166 alpha-2 or GLOBAL; currency is semicolon-separated; timestamps are timezone-aware ISO-8601 and normalized to UTC.
+- Status: SCHEDULED, RELEASED, CANCELLED, RESCHEDULED. Actual is allowed only for RELEASED; RESCHEDULED requires revision.
+- The importer rejects a header-only file because it contains no events. The header above is a blank template, not test or market data.
+- Import state remains `UNVERIFIED_IMPORT`; the CSV hash proves byte identity, not publisher authenticity.
+- MQL5's calendar reference states its calendar timestamps use trade-server time, not UTC. If an operator transcribes an MQL5 calendar item, convert using the documented server offset and preserve the original source/time-zone context before entering UTC.
+
+### 2.3 News article
+
+Owner: `modules/news_ai/news_schema.py`. Existing article contract:
+- `id`, `source`, `url`, timezone-aware `published_at`, `category`, `impact`, `sentiment`, `currencies`.
+- Localized `title`, `summary`, `analysis`; Persian (`fa`) or English (`en`) must be present. Supported locales are fa/en/ar/tr.
+- Existing validator currently accepts HTTP or HTTPS URLs. For new source references prefer HTTPS; do not silently change the code contract in this documentation-only PR.
+- This is a manually supplied/editor-reviewed article object, not a news CSV importer. Preserve publisher wording and distinguish fact, attributed claim and analyst interpretation. No auto-translation of financial claims.
+
+### 2.4 CFTC positioning
+
+- Weekly TFF: `mgx/cftc_tff_import.py`; official dataset `gpe5-46if`; accepts the operator-downloaded official CFTC Futures-Only CSV. It does not fetch or authenticate the file.
+- Monthly BPR: `mgx/cftc_bpr_import.py`; accepts operator-copied pipe-delimited table text from the official CFTC report; the public report is HTML and this parser does not scrape it.
+- Both outputs remain `UNVERIFIED_IMPORT`, `NO_TRADE`, `execution_allowed=false`. TFF is delayed futures positioning; BPR is monthly aggregate US/non-US bank group positioning, not named-bank positions or OTC spot books.
+- The source catalogue already contains CFTC TFF/BPR-related official metadata, still `REGISTERED_UNVERIFIED`. Do not promote it based on successful parsing.
+
+## 3. Department mapping (12)
+
+| Department | Source priority / preferred site | GitHub reference where useful | Existing project intake / evidence | Mode and boundary |
+|---|---|---|---|---|
+| D01 Market Structure & Price Action | Same-broker MT5 closed OHLC first; TradingView chart and Dukascopy/HistData only for visual/history cross-check | `TA-Lib/ta-lib-python`, `matplotlib/mplfinance`, `tradingview/lightweight-charts`, `joshyattridge/smart-money-concepts` | `mgx/mt5_ohlc_ingest.py` → `mgx/market_structure.py` / `mgx/chart_geometry.py`; exact MT5 OHLC CSV only | MT5 CSV import allowed. External charts/history view-only; SMC repo is code/research reference, not an authority or signal |
+| D02 Quantitative Research & Statistics | Primary datasets from official publishers (BIS, central banks, CFTC, exchanges); use frozen local datasets | TA-Lib for feature calculations; mplfinance for visual diagnostics | Existing frozen dataset, feature and validation contracts in `mgx/phase2_services.py`, `mgx/execution_lab.py` | Manually staged data only where an existing parser/contract exists; no API-client repo becomes a data source |
+| D03 Market Data & Quality | Broker's own MT5 terminal for canonical candles; official publisher for each non-price dataset | No provider repository required | `mgx/mt5_ohlc_ingest.py`, `mgx/market_data_ingest.py`, `mgx/data_quality.py`, GFIMAC source/evidence envelope | MT5 OHLC CSV and already-supported manual CFTC/calendar imports; all other sources require separate contract review |
+| D04 Liquidity & Execution Research | Actual broker MT5 quote/fill records and broker statements; CME/venue data only for that named exchange instrument | No GitHub provider recommended | Existing MT5 local quote/fill evidence, `mgx/execution_lab.py`, `mgx/brokers.py` | Local evidence only; no external site can prove this broker's spread, fill, slippage or rejection |
+| D05 Macro & Fundamental Research | Federal Reserve, FRED, ECB, BIS; Fed H.10 for published FX rates | `mortada/fredapi` is an API client only; not used here | Manually transcribed/downloaded official publication references in existing GFIMAC evidence envelopes; calendar via `mgx/economic_calendar.py` | Site viewing/manual evidence; no FRED API client or automatic retrieval added |
+| D06 Technical Pattern Research | Same-broker closed MT5 OHLC; external charting only as independent visual context | TA-Lib, mplfinance, Lightweight Charts, smart-money-concepts | Existing indicator/pattern/geometry modules; same MT5 OHLC CSV | MT5 CSV import allowed; code repositories are calculation/visualization references, not proof of edge |
+| D07 World Intelligence & News | Original central-bank, government/statistics office, regulator and exchange releases first; GDELT only as discovery/coverage context | `ProsusAI/finBERT` for offline NLP research; `alex9smith/gdelt-doc-api` is an API client and is not run | Manual article object under `modules/news_ai/news_schema.py`; calendar CSV under `mgx/economic_calendar.py` | Manual editorial entry only. GDELT, FinBERT and secondary calendars are not verified news publishers and cannot issue trade signals |
+| D08 Crypto & Digital Asset Research | Official protocol documentation, chain explorers and venue/regulator primary disclosures | No repository from the supplied list is an authoritative token registry | Existing canonical asset/venue evidence contracts; no source-specific CSV intake in this scope | Manual evidence dossier only; ticker-only or social claims are insufficient |
+| D09 Broker Due Diligence | Exact legal entity in FCA Financial Services Register, NFA BASIC and the relevant home regulator; official broker legal/rule pages | No GitHub repository recommended | `mgx/brokers.py`, `modules/broker_directory`; record entity ID, regulator, evidence date, source URL and exact permissions | Manual evidence entry only. FCA/NFA searches are public register observations, not broker endorsement; verify clone warnings and entity/brand mismatch |
+| D10 Portfolio & Capital Risk | Same-broker MT5 account-local statements for the user's own account; official rates for valuation context | No external portfolio feed repo | Existing account/risk services and local account evidence | Do not upload account identifiers, balances or statements to third parties or GitHub; local-only |
+| D11 Strategy Validation & Research Lab | Closed MT5 broker history for broker-specific replay; external history only as separately labelled robustness comparison | TA-Lib and mplfinance as offline research libraries; FX-1-Minute-Data / dukascopy-node as noncanonical history references | Existing frozen dataset, cost model, walk-forward and holdout contracts | Only canonical MT5 export is eligible for broker-specific validation; other history cannot establish fills or broker execution |
+| D12 Security, Governance & Independent Audit | Official regulator publications, publisher terms/licences, GitHub repository audit trail | No third-party collector repository | Existing governance control plane, append-only evidence and approval controls | Manual source review and audit only; no credentials, account data, scraping, automation or permission expansion |
+
+## 4. GFIMAC mapping (20 domains)
+
+| GFIMAC domain | Preferred primary reference(s) | Existing owner / evidence route | Availability classification |
+|---|---|---|---|
+| NEWS | Official publisher / central bank / regulator releases; GDELT only as a discovery index | `modules/news_ai/news_schema.py` manual article object | Manual article entry; GDELT API repo not used |
+| PRICE & STRUCTURE | MT5 same-broker closed bars; TradingView/Dukascopy/HistData for comparison only | `mgx/mt5_ohlc_ingest.py`, `mgx/market_structure.py`, `mgx/chart_geometry.py` | MT5 CSV import only |
+| CURRENCY STRENGTH | ECB reference rates and BIS effective exchange-rate series for slow macro context; pair basket must be built from complete same-time MT5 returns for intraday relative strength | Existing `calculate_currency_strength` in `mgx/mieds.py` | No direct standardized live source; manual source-backed series only; coverage gaps remain explicit |
+| LIQUIDITY | Same-broker price structure for swing/zone hypotheses; CME order book only for its own listed contracts | `mgx/market_structure.py`, `mgx/chart_geometry.py` | MT5-derived structural evidence; no global OTC stop/order-book feed |
+| VOLUME | New York Fed FX Committee semiannual volume survey for reported North American OTC activity (aggregate context only); CME official futures volume/OI for CME contracts; broker tick-volume for that broker's FX chart | `mgx/market_data_ingest.py` with explicit `volume_kind` | MT5 tick-volume import; exchange volume only if future instrument-specific contract exists |
+| CROSS-MARKET | Official exchange/central bank series (CME, BIS, ECB, Fed) with explicit instrument and timestamps | Existing MIEDS quote/evidence contracts | No supplied unified cross-market CSV adapter; manual records only |
+| SESSIONS | IANA Time Zone Database (https://www.iana.org/time-zones) for DST rules; named financial-centre time zones; official exchange holiday calendars where applicable | `mgx/session_calendar.py` | Manually defined IANA session calendar; not a live session feed. Existing DST/holiday limitations remain |
+| BROKER | FCA Register, NFA BASIC and home regulator registers; official broker legal disclosures | `mgx/brokers.py`, `modules/broker_directory` | Manual evidence dossier; no broker ranking based on marketing pages |
+| VOLATILITY | Same-broker MT5 closed OHLC; official exchange volatility/derivative references where applicable | `mgx/analysis_units.py`, existing technical research | MT5 OHLC-derived calculation; external VIX etc. only for its own underlying |
+| CORRELATION | Same-time canonical MT5 pair returns; official cross-asset series with market-kind/contract mapping | Portfolio risk services and MIEDS | Derived locally from manually imported valid series; no fill-forward of missing pairs |
+| POSITIONING / COT | CFTC TFF Futures-Only weekly and CFTC BPR monthly | `mgx/cftc_tff_import.py`, `mgx/cftc_bpr_import.py`, `mgx/authoritative_source_catalog.py` | Operator CSV import (TFF) and operator pipe-text import (BPR); delayed, aggregate, UNVERIFIED_IMPORT |
+| OPTIONS | CME FX futures/options volume/OI; Cboe only for instruments actually listed there; BIS OTC options aggregates for market-level context | No dedicated options intake module in current contract set | View-only references; no option-chain CSV importer / no conflation of listed and OTC options |
+| GEOPOLITICAL | Government, central-bank, regulator and official multilateral releases | Manual event/news evidence under existing news schema | Manual editorial entry; GDELT is discovery-only, not verification |
+| SENTIMENT | Myfxbook Community Outlook as a self-selected platform-user sample only; CFTC COT is positioning, not sentiment | No dedicated sentiment source contract | View-only; no provider-backed representative sentiment intake |
+| SEASONALITY | Historical MT5 closed-bar samples; official calendar for holiday/session effects | Existing quant/research validation | MT5 CSV-derived research only; no validated edge implied |
+| QUANT | Official-source datasets and frozen MT5 samples | `mgx/phase2_services.py`, `mgx/execution_lab.py` | Manual datasets under existing evidence contract; no new engine |
+| PROP | FTMO official rules and the exact named prop firm's current rule page | `modules/ftmo_compliance`, `mgx/account_survival.py` | Manual rule capture with effective date/version; never use affiliate summaries |
+| PORTFOLIO | User-local MT5 account records and official reference rates | `mgx/account_survival.py`, `mgx/phase2_services.py` | Local-only account evidence; do not transmit account data |
+| EXECUTION | Same broker's MT5 quote, order and fill history; official venue stats for exchange products | `mgx/execution_lab.py`, `mgx/brokers.py` | Local broker evidence only; no third-party chart can verify execution |
+| SECURITY | Official regulator/security advisories, publisher terms and repository audit evidence | Governance control plane / Phase 3 journal | Manual evidence only; never store secrets |
+
+## 5. MIEDS collector mapping (15 domains)
+
+| MIEDS collector | Preferred source | Existing intake | Manual entry capability |
+|---|---|---|---|
+| price | MT5 same-broker terminal | Existing local MT5 quote CSV / Phase 3 quote bridge | Yes, existing local quote path; not a web feed |
+| OHLC | MT5 closed-bar exporter only | `mgx/mt5_ohlc_ingest.py` exact CSV | Yes, canonical CSV |
+| ticks | MT5 terminal observations; do not describe timer samples as complete tick tape | Existing quote collector is sampled, not full tick tape | Limited local quote evidence; no tick-tape importer asserted |
+| spread | Same broker MT5 bid/ask snapshots | Existing local MT5 quote ingest | Local evidence; no external site substitution |
+| volume | MT5 broker tick-volume; New York Fed FX Committee survey for historical North American OTC aggregate context; CME exchange volume only for CME contracts | OHLC parser accepts only `BROKER_TICK`; quote contract preserves market semantics | Yes for broker tick-volume inside OHLC CSV; no global spot volume |
+| sessions | IANA time-zone rules plus explicitly versioned session definitions and official exchange holidays | `mgx/session_calendar.py` | Yes, operator-supplied calendar definitions; no automated calendar feed |
+| economic calendar | MQL5 calendar viewed in terminal; official central-bank/statistical release calendars first | `mgx/economic_calendar.py` | Yes, existing calendar CSV |
+| central banks | Fed, ECB, BoE, BoJ, SNB, BoC, RBA, RBNZ, PBoC official sites | Existing GFIMAC source/evidence envelope | Manual evidence only; no bank API integration |
+| fundamentals | Official statistical agencies, central banks, BIS, FRED as a US macro distribution portal | Existing GFIMAC evidence records | Manual source-backed evidence only |
+| currency strength | ECB/BIS daily reference/effective-rate data; same-horizon MT5 cross-pair returns for local measure | Existing MIEDS `calculate_currency_strength` | Manual source-backed input; incomplete universe must be flagged |
+| correlation | Same timestamped canonical MT5 series or official exchange/central-bank series | Existing MIEDS/portfolio-risk contracts | Derived locally from eligible manual datasets |
+| volatility | Same-broker closed MT5 OHLC | Existing analysis units / technical modules | Derived locally from canonical CSV |
+| broker feed | Same broker's MT5 terminal and local quote export | Existing MT5 local quote ingest | Local only; no external broker feed connected |
+| historical data | MT5 same-broker history for canonical replay; Dukascopy/HistData/FX-1-Minute-Data only as labelled external research | Canonical MT5 OHLC importer rejects non-MT5 source values | External history is view/research only; not canonical import |
+| news | Original publisher and official institutional releases; secondary news sites only as leads | Existing news article schema | Manual article entry; no news CSV importer or scraping |
+
+## 6. Source-by-source disposition of the supplied list
+
+### Price, charts and technical repositories
+- TradingView chart, Investing.com Forex charts: **view-only**. Useful for independent visual context; not canonical broker candles.
+- Dukascopy historical data, HistData: **view/research-only**. Different venue/provider history; not broker execution evidence and not accepted by the MT5 OHLC parser.
+- `philipperemy/FX-1-Minute-Data`: **research-only** third-party historical files; verify provenance, rights, symbol/timezone conventions and gaps before any offline comparison. Not canonical.
+- `Leo4815162342/dukascopy-node`: **not adopted**. It is a Node/CLI downloader and can retrieve historical and real-time rates; using it would introduce network retrieval outside this scope. Never use its output as the MT5 broker candle stream.
+- `TA-Lib/ta-lib-python`: **offline calculation library reference** only; indicators/patterns do not validate data provenance or profitability.
+- `matplotlib/mplfinance`, `tradingview/lightweight-charts`: **visualization libraries** only.
+- `joshyattridge/smart-money-concepts`: **research-code reference** only; no strategy, pattern or OB/FVG claim is accepted without the existing point-in-time tests and independent validation.
+
+### News and calendar
+- Forex Factory, Investing.com, FXStreet, TradingView calendars: **manual visual reference only**. No scraping, polling, browser automation or access-control bypass. Prefer original issuer's release page for the event facts.
+- MQL5 Economic Calendar: **manual visual reference**. MQL5 docs specify trade-server time; operator must normalize to UTC. No terminal calendar API integration is introduced.
+- `ForexTradingTools/fxtt-mt5-news-calendar`: **not adopted**; third-party EA/calendar helper is not a primary publisher and is not part of current offline intake.
+- GDELT project: **discovery/coverage research only**, not a verified primary publisher.
+- `alex9smith/gdelt-doc-api`: **not adopted**; it is a network API client.
+- `ProsusAI/finBERT`: **offline NLP model reference only**. It can classify text sentiment but cannot establish factual accuracy, source independence or trade direction.
+
+### Macro, central banks and exchange rates
+- Federal Reserve, Fed H.10, ECB and BIS: **preferred primary/official references**. Use dated releases and retain series/dataset ID, observation date, publication date, units and revision. Fed H.10 is a published reference-rate series, not intraday executable broker quotes.
+- FRED: **official Federal Reserve Bank of St. Louis data portal** for distributed US macro series; treat the originating agency as the primary publisher when available.
+- `mortada/fredapi`: **not adopted**; API client, not data source, and would add programmatic retrieval.
+- BIS effective exchange rates are broad trade-weighted indices and are not intraday pair strength or a broker quote.
+
+### Positioning, related markets, sentiment, brokers and prop
+- CFTC COT TFF: **manual CSV import supported**; weekly futures categories, not spot FX or named-bank positions.
+- CFTC BPR: **manual pipe-delimited text import supported**; monthly US/non-US bank-group aggregates only.
+- `NDelventhal/cot_reports`: **not adopted**; helper/library is not CFTC and must not replace the official export or parser.
+- CME FX daily volume/OI: **view/manual research** for listed CME futures/options only; not OTC spot FX volume.
+- Cboe: **view-only reference** unless a precise currency option dataset, contract and rights are independently reviewed. Do not assume it supplies a complete global FX option chain.
+- Kitco gold chart: **view-only secondary market context**; not a broker gold CFD feed or fill record.
+- Yahoo Finance: **view-only secondary reference**; not authoritative FX spot or broker history.
+- `ranaroussi/yfinance`: **not adopted**; network data client.
+- Myfxbook Community Outlook: **view-only, self-selected user-account sample**; not representative global sentiment or institutional flow.
+- FCA Financial Services Register and NFA BASIC: **official manual regulator-register checks**. Search the exact legal entity, permissions, status, warnings, clone firms and dates. A brand name match is not enough.
+- FTMO: **official manual prop-rule reference** for FTMO only; capture effective date and version. Do not generalize its rules to other firms.
+
+## 7. Known source gaps — do not mark as connected
+
+1. **Currency strength:** there is a local calculation primitive, but no complete verified multi-pair feed or universal standard index for intraday FX. ECB/BIS series are slower macro context; local intraday measure requires complete same-horizon MT5 broker pairs and explicit coverage.
+2. **Sessions:** a DST-aware local calendar exists, but definitions and holidays still require explicit versioned operator input. IANA supplies timezone rules, not an authoritative global FX session timetable.
+3. **Spot FX volume:** no consolidated centralized spot-FX tape exists. The New York Fed FX Committee publishes periodic North American survey aggregates, not a global intraday tape; BIS publishes periodic global turnover surveys. MT5 `BROKER_TICK` is broker-specific tick activity; CME volume is exchange futures/options. Never combine or relabel them.
+4. **Options:** official exchange products can describe their own listed currency derivatives; no complete OTC FX option surface/chain is currently available through the existing project intake contract.
+5. **Sentiment:** Myfxbook is a bounded community sample; FinBERT is a text classifier, not a sentiment feed. No representative, reviewed sentiment provider is contracted.
+
+## 8. Source status and decision rules
+
+- This document does not register any new `SourceContract` objects and does not change `mgx/authoritative_source_catalog.py`.
+- New candidates remain `REGISTERED_UNVERIFIED`; manually imported rows remain `UNVERIFIED_IMPORT` until provenance review.
+- Do not set `REVIEWED` or `CONNECTED` based on a URL, a web page view, a GitHub repository, parser success or CI success.
+- A later review must record the exact legal publisher, dataset, licence/rights, observation and publication timestamps, update/revision policy, coverage, market kind, units, timezone, independence lineage, local import evidence and failure limitations.
+- No account identifiers, login, balances, equity, margin, positions, order history, secrets or credentials are to be sent to a provider or committed to GitHub.
+- Research outputs from all these sources remain `NO_TRADE` and `execution_allowed=false`.
+
+## 9. Related source references
+
+- MQL5 Economic Calendar time semantics: https://www.mql5.com/en/docs/calendar
+- BIS 2025 OTC FX turnover and market fragmentation: https://www.bis.org/statistics/rpfx25_fx.pdf
+- BIS Data Portal / effective exchange rates and terms: https://data.bis.org/
+- New York Fed FX Volume Survey: https://www.newyorkfed.org/fxc/fx-volume-survey
+- IANA Time Zone Database: https://www.iana.org/time-zones
+- CME FX Daily Volume and Open Interest: https://www.cmegroup.com/market-data/browse-data/fx-volume.html
+- FCA Financial Services Register: https://www.fca.org.uk/firms/financial-services-register
+- NFA BASIC: https://www.nfa.futures.org/basicnet/
+- FTMO rules: https://ftmo.com/en/
+
+
+## 10. Legacy example-file warning
+
+- Root `news_calendar.example.csv` currently has the legacy four-column header `time,currency,impact,title`; it does **not** match `mgx/economic_calendar.py` and must not be supplied to that importer.
+- `apps/control_center/data/economic_calendar.example.csv` contains an illustrative row with an `example.invalid` URL; it is a UI/schema illustration, not a real event or an acceptable source record.
+- The canonical calendar contract remains the required 11-column header in section 2.2. No live or sample event has been inserted by this change.
+
+
+## 11. Field-level crosswalk for every structural area
+
+The following are the existing department input/output contracts from `mgx/departments.py`, followed by GFIMAC's exact `required_evidence` keys from `mgx/gfimac.py`. They are field requirements, not claims that a provider or importer exists.
+
+### 11.1 Department input/output fields
+
+| Department | Data type / required input keys | Existing output keys | Existing route / intake mode |
+|---|---|---|---|
+| D01 | OHLC with point-in-time bar timestamps; `instrument_metadata` | `structure_report`, `zone_candidates` | MT5 closed-bar CSV only; external charts view-only |
+| D02 | `versioned_features`, `frozen_datasets` | `statistical_report`, `sensitivity_report` | Existing research/validation datasets; no new API |
+| D03 | `provider_dataset`, `venue_calendar`, source/time/quality provenance | `validated_data_envelope`, `quality_quarantine` | Existing parsers and GFIMAC; only explicit supported CSV imports |
+| D04 | `timestamped_quotes_and_fills`, `fee_schedule` | `execution_cost_report`, `stratified_comparison` | Local same-broker quote/fill evidence; no public chart substitute |
+| D05 | `dated_primary_sources`, `macro_series` | `macro_scenarios`, `event_risk_map` | Manually referenced official releases/series |
+| D06 | `validated_ohlcv`, `declared_parameters` | `pattern_candidates`, `indicator_report` | MT5 OHLC CSV; calculation libraries offline only |
+| D07 | `licensed_sources`, `official_calendars` | `verified_event_briefs`, `uncertainty_labels` | Manual news article and calendar CSV contracts |
+| D08 | `canonical_asset_registry`, `protocol_sources`, `venue_data` | `asset_dossier`, `protocol_risk_report` | Manually curated evidence; no ticker-only identity |
+| D09 | `legal_entity_identity`, `regulator_evidence`, `fee_and_execution_evidence` | `broker_dossier`, `hard_stop_findings` | Manual official-register evidence; exact entity match required |
+| D10 | `hypothetical_exposures`, `validated_market_data` | `risk_report`, `stress_scenarios`, `no_trade_flags` | Existing local portfolio/risk services; account data stays local |
+| D11 | `frozen_dataset`, `versioned_strategy`, `cost_model` | `validation_report`, `reproducibility_manifest` | Existing replay/walk-forward/holdout contracts |
+| D12 | `action_manifest`, `approval_evidence`, `audit_events` | `governance_findings`, `veto_or_clearance_record` | Existing governance/audit records; independent review only |
+
+### 11.2 GFIMAC exact required-evidence keys
+
+| GFIMAC area | Exact required evidence fields | Intake / limitation |
+|---|---|---|
+| NEWS | `publisher_id`, `published_at_utc`, `received_at_utc`, `verification_state` | Manual news object; no news CSV importer |
+| PRICE | `instrument_id`, `venue_or_broker`, `event_time_utc`, `source_id` | MT5 OHLC/quote only for canonical broker evidence |
+| CURRENCY | `pair_universe`, `base_quote_currency`, `as_of_utc` | Local calculation; incomplete pair coverage must remain visible |
+| LIQUIDITY | `confirmed_pivots`, `timeframe`, `invalidation` | Structural hypotheses from closed bars; no OTC order book |
+| VOLUME | `volume_type`, `venue_scope`, `source_id` | Broker tick vs exchange volume must never be conflated |
+| CROSS_MARKET | `canonical_instrument_ids`, `synchronized_as_of_utc` | Manual mapped series; unlike contracts are not comparable |
+| SESSIONS | `iana_timezone`, `calendar_date`, `session_definition_version`, `as_of_utc` | Operator-defined IANA calendar; DST/holiday ambiguity blocks |
+| BROKER | `legal_entity_id`, `evidence_date`, `source_reference` | Official regulator evidence; exact legal entity |
+| VOLATILITY | `instrument_id`, `window`, `method`, `as_of_utc` | Derived from eligible closed bars; no future observations |
+| CORRELATION | `instrument_pair`, `window`, `sample_count`, `as_of_utc` | Same-time compatible series; insufficient samples remain uncertain |
+| POSITIONING | `report_period`, `publication_time_utc`, `source_id` | CFTC TFF/BPR manual imports; never show as live |
+| OPTIONS | `venue`, `expiry`, `contract_spec`, `source_id` | View-only until an instrument-specific reviewed intake exists |
+| GEOPOLITICAL | `publisher_id`, `event_time_utc`, `verification_state` | Official source/manual verification; rumor is not fact |
+| SENTIMENT | `population_scope`, `sample_time_utc`, `provider_id` | Myfxbook is sample-scoped view-only, not representative |
+| SEASONALITY | `sample_period`, `sample_count`, `out_of_sample_status` | Historical research only; in-sample pattern is not an edge |
+| QUANT | `dataset_hash`, `sample_count`, `cost_model`, `validation_protocol` | Frozen, reproducible datasets; no unsupported probability |
+| PROP | `official_rule_reference`, `retrieved_at_utc`, `effective_from_utc`, `rule_version` | Manual official rule capture; stale/unknown rules block |
+| PORTFOLIO | `account_id`, `base_currency`, `as_of_utc` | Local-only account evidence; do not export account data |
+| EXECUTION | `broker_id`, `fill_or_quote_evidence`, `measurement_window` | Same-broker local evidence only |
+| SECURITY | `actor_ref`, `event_time_utc`, `audit_ref` | Existing local audit chain; no secrets or untrusted actor claims |
+
+### 11.3 MIEDS 15 collector data fields and intake
+
+All MIEDS records additionally require source ID/version, rights basis, canonical instrument and market kind where relevant, event and receive timestamps in UTC, quality verdict, completeness, duplicate identity/payload hash and explicit data semantics. These generic requirements do not create an importer.
+
+| MIEDS collector | Data-specific fields | Existing intake / mode |
+|---|---|---|
+| price | broker_server, symbol, bid, ask, source_time, received_utc, market_kind, contract_spec, rights_basis, quality | Existing local MT5 quote CSV and Phase 3 bridge |
+| OHLC | Exact 14-column contract in section 2.1; OHLC values, bar-open UTC, broker offset, tick volume, closed flag | Canonical MT5 CSV import |
+| ticks | broker_server, symbol, source_time_msc, received_utc, bid/ask, flags, capture_mode | Existing sampled quote collector is not a full tick tape; no full-tick importer claimed |
+| spread | bid, ask, source_time_utc, received_utc, broker_server, symbol, sample/measurement window | Derived locally from same-broker quotes |
+| volume | volume_type, venue_scope, source_id, instrument/contract, event time, amount/unit | MT5 OHLC accepts BROKER_TICK only; no consolidated spot volume |
+| sessions | IANA zone, local calendar date, session definition/version, local open/close, holiday, DST fold, as_of_utc | Operator-supplied local calendar |
+| economic calendar | Exact required/optional fields in section 2.2 | Existing manual CSV importer |
+| central banks | publisher/source ID, official URL, release ID, published_at_utc, effective date, statement/data series, observation period, value, unit, revision | Manual official-release evidence only |
+| fundamentals | source/dataset ID, observation date, publication date, country/currency, value, unit, revision and methodology | Manual official series evidence only |
+| currency strength | complete pair universe, pair IDs, base/quote, same-horizon returns, horizon, as_of_utc, coverage count | Existing MIEDS calculation; manual source-backed pairs |
+| correlation | canonical instrument IDs, compatible market kinds/contracts, return window, sample_count, as_of_utc | Existing MIEDS/portfolio-risk calculation |
+| volatility | canonical instrument, closed-bar series, window, method/version, price units, as_of_utc | Existing OHLC/analysis modules |
+| broker feed | broker_server, symbol, bid, ask, source time, receive time, quote flags, market/contract mapping, rights basis | Existing local MT5 quote intake only |
+| historical data | MT5 schema 14 columns for canonical data; external dataset ID/provider/timezone/license for separate research | Only MT5 CSV canonical; third-party history is not imported as broker candles |
+| news | Exact article fields and localized text contract in section 2.3 | Existing manual article object; no news CSV importer |
+
+
+
+## 12. Direct source locator register (URL presence is not review or connection)
+
+All entries below are **reference URLs only**. A URL/repository lookup does not verify licence to reuse underlying data, methodology, completeness, timeliness, independence, or fitness for a specific instrument. Keep all source records `REGISTERED_UNVERIFIED`. Repository metadata existence was checked against GitHub on 2026-12-09 for the repositories in this table; this is not a code, security, dependency, licence-compliance or output-quality audit.
+
+### 12.1 Price, charting and technical code
+
+| Reference | Direct URL | Intended use | Allowed mode |
+|---|---|---|---|
+| TradingView chart | https://www.tradingview.com/chart/ | Visual comparison | View only |
+| Dukascopy historical data | https://www.dukascopy.com/swiss/english/fx-market-tools/historical-data/ | Separate historical research | View/download for separately labelled research only; never canonical MT5 candles |
+| HistData | https://www.histdata.com/download-free-forex-historical-data/ | Separate historical research | View/download for separately labelled research only; never canonical MT5 candles |
+| Investing.com Forex charts | https://www.investing.com/charts/forex-charts | Visual comparison | View only |
+| FX-1-Minute-Data | https://github.com/philipperemy/FX-1-Minute-Data | Third-party historical files | Research-only; provenance, timezone, symbol mapping, rights and gaps unverified |
+| dukascopy-node | https://github.com/Leo4815162342/dukascopy-node | Historical/real-time downloader code | Not adopted; network downloader outside this offline scope |
+| TA-Lib Python | https://github.com/TA-Lib/ta-lib-python | Offline indicator/pattern calculations | Code reference only; not a data source or edge validation |
+| mplfinance | https://github.com/matplotlib/mplfinance | Offline chart visualization | Code reference only |
+| Lightweight Charts | https://github.com/tradingview/lightweight-charts | Chart UI visualization | Code reference only |
+| smart-money-concepts | https://github.com/joshyattridge/smart-money-concepts | SMC/ICT research calculations | Code reference only; independent point-in-time validation required |
+
+### 12.2 News and economic calendar
+
+| Reference | Direct URL | Intended use | Allowed mode |
+|---|---|---|---|
+| Forex Factory calendar | https://www.forexfactory.com/calendar | Visual event cross-check | View only; no scraper, no bypass, no republishing |
+| Investing.com calendar | https://www.investing.com/economic-calendar/ | Visual event cross-check | View only; no scraper |
+| FXStreet calendar | https://www.fxstreet.com/economic-calendar | Visual event cross-check | View only; no API use or paid access |
+| MQL5 calendar reference | https://www.mql5.com/en/economic-calendar/ | Platform calendar visual reference | View only; documented server-time semantics apply |
+| TradingView economic calendar | https://www.tradingview.com/economic-calendar/ | Visual event cross-check | View only |
+| fxtt MT5 news calendar | https://github.com/ForexTradingTools/fxtt-mt5-news-calendar | Third-party indicator code | Not adopted; existing MQL5 calendar/API integration is not authorized by this source map |
+| GDELT project | https://www.gdeltproject.org/ | News/event discovery context | View/research only; discovery is not publisher verification |
+| gdelt-doc-api | https://github.com/alex9smith/gdelt-doc-api | GDELT API client | Not adopted; programmatic network client |
+| FinBERT | https://github.com/ProsusAI/finBERT | Offline text-classification research | Model/code reference only; not a factual verifier or directional signal |
+
+### 12.3 Macro, central banks and reference rates
+
+| Reference | Direct URL | Intended use | Allowed mode |
+|---|---|---|---|
+| Federal Reserve | https://www.federalreserve.gov/ | Official policy and statistical publications | View/manual evidence |
+| FRED | https://fred.stlouisfed.org/ | Macro series distribution and discovery | View/manual download; originating agency remains primary where identifiable |
+| ECB | https://www.ecb.europa.eu/ | Official central-bank publications and reference rates | View/manual evidence |
+| Federal Reserve H.10 | https://www.federalreserve.gov/releases/h10/ | Published daily bilateral FX rates, released weekly | View/manual research; not executable intraday quotes |
+| BIS Data Portal | https://data.bis.org/ | Effective exchange rates, turnover and global banking/statistical series | View/manual research; preserve observation period and methodology |
+| fredapi | https://github.com/mortada/fredapi | FRED API client | Not adopted; would add programmatic retrieval |
+
+### 12.4 Positioning, related markets, sentiment, broker and prop
+
+| Reference | Direct URL | Intended use | Allowed mode |
+|---|---|---|---|
+| CFTC COT index | https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm | Official COT reports and explanations | View/manual evidence |
+| CFTC TFF dataset | https://publicreporting.cftc.gov/Commitments-of-Traders/TFF-Futures-Only/gpe5-46if | Weekly TFF Futures-Only data | Existing manual CSV importer |
+| cot_reports | https://github.com/NDelventhal/cot_reports | Third-party COT downloader/parser | Not adopted; official CFTC export and existing importer take precedence |
+| Kitco gold chart | https://www.kitco.com/charts/gold | Secondary gold-price context | View only; not broker CFD price/fill evidence |
+| Yahoo Finance | https://finance.yahoo.com/ | Secondary cross-check | View only; not canonical FX broker history |
+| yfinance | https://github.com/ranaroussi/yfinance | Yahoo Finance downloader | Not adopted; network client |
+| Cboe | https://www.cboe.com/ | Listed products and market education | View only until exact instrument, contract, data scope and rights are reviewed |
+| Myfxbook Community Outlook | https://www.myfxbook.com/community/outlook | Platform-user positioning/sentiment sample | View only; sample is self-selected and not market-wide |
+| NFA BASIC | https://www.nfa.futures.org/basicnet/ | US regulator registration/background checks | Manual exact-entity verification |
+| FCA Financial Services Register | https://www.fca.org.uk/firms/financial-services-register | UK regulator register and clone warnings | Manual exact-entity verification |
+| FTMO | https://ftmo.com/en/ | FTMO official product/rule reference | Manual rule capture only; check current product/phase/version |
+
+### 12.5 Fresh source-specific cautions
+
+- New York Fed FX Committee's survey is semiannual and based on a one-month reporting period (April/October); its published coverage is North American and includes OTC spot, forwards, swaps and options. The latest page describes 20 participating reporting institutions for the April 2026 survey. It is a useful periodic aggregate, not a continuous global tape, order book or broker feed.
+- CME's daily FX report describes its listed FX futures/options and OTC FX transaction reporting. Keep product categories and venue scope separate; do not label a mixed or aggregate report as consolidated spot FX volume.
+- Fed H.10 publishes daily bilateral exchange rates and dollar indexes for the previous business week, with the regular release on Monday (or next business day after a holiday). It is not a live executable quote.
+- Myfxbook Community Outlook displays the platform's user-account sample. Its visible percentages and lots must retain that population scope and must not be generalized to banks or the global market.
+- FTMO rules can differ by product, evaluation phase, account type and order date. The exact current official rules and effective date must be captured per account; never assume one generic set of rules.
+- CFTC TFF and BPR remain aggregate, delayed positioning reports, not named-bank positions, customer flow or real-time spot exposure.
+
+
+### 12.6 Repository licence and reuse triage (checked 2026-12-09)
+
+This is a preliminary repository-level check, not legal advice and not approval to copy, bundle, redistribute, or use any downloaded dataset. GitHub's repository `license.spdx_id` metadata and the repository's top-level licence file may describe code, not the licence of separately hosted market data, model weights, training corpora, dependencies, trademarks, or third-party assets. Recheck the exact pinned release/commit and all bundled components before any adoption.
+
+| Repository | GitHub licence metadata / observed licence file | Triage for MGX |
+|---|---|---|
+| `philipperemy/FX-1-Minute-Data` | Apache-2.0 metadata | Code/repository licence does not establish rights or provenance for the historical data files. Dataset remains research-only; obtain dataset-specific rights and lineage before reuse. |
+| `Leo4815162342/dukascopy-node` | Current `master` LICENSE is a Commercial Use Revenue Share License for v1.52.0+; commercial use requires 30% of attributable revenue, or a written agreement on revenue base where not measurable. The same file says prior MIT grants continue for v1.51.1 and earlier material. | **DO NOT ADOPT current versions** for this zero-cost/commercially sensitive project. Do not treat it as MIT. Older releases require exact version/provenance and notice review; no downloader is enabled. |
+| `TA-Lib/ta-lib-python` | BSD-2-Clause metadata | Candidate code dependency only; verify exact release and native TA-Lib dependency/licences before bundling. |
+| `matplotlib/mplfinance` | GitHub metadata: NOASSERTION; top-level LICENSE file contains a Matplotlib Development Team licence agreement. | **LEGAL REVIEW REQUIRED**. Do not infer a standard SPDX grant from repository metadata; inspect exact package release, notices and dependencies before distribution. |
+| `tradingview/lightweight-charts` | Apache-2.0 metadata | Candidate visualization code only; verify exact release, NOTICE and attribution/trademark requirements before bundling. |
+| `joshyattridge/smart-money-concepts` | MIT metadata | Candidate research code only; verify pinned commit and dependencies; no signal authority or validated edge implied. |
+| `ForexTradingTools/fxtt-mt5-news-calendar` | MIT metadata | Not adopted. Code licence does not grant rights to underlying calendar/news content or authorize an MT5 integration/feed. |
+| `alex9smith/gdelt-doc-api` | MIT metadata | Not adopted; API client code does not change the no-network/no-API restriction or make GDELT a verified publisher. |
+| `mortada/fredapi` | Apache-2.0 metadata | Not adopted; API client only. FRED series retain originating-agency terms and attribution requirements. |
+| `NDelventhal/cot_reports` | MIT metadata | Not adopted; parser/downloader licence does not replace CFTC source provenance or data-use review. |
+| `ranaroussi/yfinance` | Apache-2.0 metadata | Not adopted; API/network client. Yahoo Finance terms and underlying exchange data rights are separate. |
+| `ProsusAI/finBERT` | Apache-2.0 metadata | Candidate offline NLP research only. Separately verify model weights, training-data provenance, dependencies and inference limitations before bundling. |
+
+**Disposition:** no third-party repository is adopted as a runtime dependency by this PR. No package is installed, vendored, copied or executed. Keep the existing source-state rule; licence metadata alone never promotes a source to `REVIEWED` or `CONNECTED`.
+
+## 13. Contract and data-quality audit (static source review, 2026-12-09)
+
+Scope: source-code and test review of the existing OHLC, calendar, news, TFF and BPR intake contracts. No live data, credentials, broker account data or external services were used. Findings below are code-level observations, not proof of a production incident. Existing parser tests cover many malformed-input cases, but a passing parser test does not establish source authenticity or operational freshness.
+
+### 13.1 Findings and required disposition
+
+| ID | Severity | Existing contract / observed behavior | Risk | Required next action |
+|---|---|---|---|---|
+| DQ-01 | **BLOCKER for multi-broker research** | mgx/mt5_ohlc_ingest.py exact 14-column schema and mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5 do not carry a stable broker-server/account-environment identity. Rows use only source=MT5_TERMINAL; the parser groups by (symbol,timeframe) and bar timestamp. | Two terminals/brokers exporting the same symbol/timeframe into one file can be silently combined or conflict, while the contract cannot prove that all bars came from the evaluated broker. This conflicts with the same-broker canonical-candle rule. | Add a versioned schema migration (e.g. broker_server_id, terminal/environment fingerprint and exporter instance ID), make identity mandatory, partition groups by identity, and reject mixed identities in one research run. Preserve old v1 files as LEGACY_UNVERIFIED; do not silently infer broker identity from symbol names. |
+| DQ-02 | **HIGH** | Exporter input InpServerUtcOffsetSeconds defaults to 0; the file records the chosen offset but not its evidence source/effective interval. Exporter converts server bar time to UTC by subtracting this fixed offset. | An operator can leave the default or use a fixed offset across DST/history changes, creating systematically shifted timestamps while the CSV still passes parser checks. | Require an explicit operator-confirmed offset with source/effective dates or a per-bar offset history; make an unconfirmed default fail closed. Add DST-boundary fixtures and a reconciliation check against broker server-time evidence. |
+| DQ-03 | **HIGH** | OHLC parser validates closed flag, UTC syntax, positive prices, OHLC envelope, nonnegative tick volume, duplicate conflicts and bar_open_utc <= captured_at_utc. It does not enforce expected bar cadence, detect missing intervals, validate captured_at_utc <= report as_of_utc, or preserve broker identity. | Gaps, future capture timestamps, delayed exports and discontinuous history may enter research without a complete quality disposition. | Add a separate quality report with VALID / STALE / GAP / FUTURE / CONFLICTED / IDENTITY_UNVERIFIED; do not silently fill missing bars. Define session/holiday-aware gap rules by instrument and timeframe. |
+| DQ-04 | **HIGH** | Calendar stale protection in evaluate_event_risk is based on calendar.imported_at_utc; each event's observed_at_utc is checked only against import time. | Re-importing an old publisher snapshot with a new local import timestamp can make the calendar appear fresh even though its event observations are stale. | Evaluate freshness per source/event using observed_at_utc, retain source snapshot/publication version, and fail closed when any required currency/source coverage is stale or incomplete. Keep import time and observation time distinct. |
+| DQ-05 | **MEDIUM** | Calendar parser validates required fields, HTTPS URL, timezone-aware times, country/currency shape, event status, duplicate event IDs, actual/status consistency and reschedule revision. It does not prove that source_id is an approved source contract or that the URL belongs to the named publisher. | Well-formed but unapproved or impersonated source metadata can be imported as UNVERIFIED_IMPORT. | Add a manual source-ID/host allowlist review step in the existing governance layer; retain UNVERIFIED_IMPORT until human verification. Do not equate HTTPS with publisher authenticity. |
+| DQ-06 | **HIGH** | News validator accepts both HTTP and HTTPS, requires timezone-aware published_at, and accepts currencies after uppercase normalization but without ISO currency/symbol registry validation. It has no separate observed_at/ingested timestamp or content hash in this schema. | Non-secure URLs, malformed currency tags, stale articles and edited content may be difficult to identify or audit consistently. | For new entries require HTTPS at the governance boundary; validate currency codes against the project's instrument/currency registry; store observed/ingested UTC, original publisher ID, canonical URL and content hash in an envelope without changing the existing article object silently. |
+| DQ-07 | **MEDIUM** | TFF importer validates file shape, columns, nonnegative counts, duplicate conflicts and UTC import timestamp, but does not check that each report_date is not after imported_at_utc; import metadata does not attest CFTC publication timestamp or signed download provenance. | A malformed/future-dated or incorrectly labelled file can be parsed as UNVERIFIED_IMPORT; parser success is not source authenticity. | Reject report dates later than import date; capture publication date, report vintage/revision and operator source attestation in the surrounding evidence envelope. Keep data delayed and aggregate. |
+| DQ-08 | **MEDIUM** | BPR parser validates report date format, UTC import timestamp, row shape, group totals, counts, percentages in 0–100 and position bounds, but does not check report_date <= imported_at_utc or validate published percentages against counts/open interest within a documented rounding tolerance. | Incorrect/future-dated report metadata or inconsistent percentage columns may pass. | Add future-date rejection and a CFTC-methodology-backed percentage reconciliation with explicit rounding tolerance before relying on percentage fields. |
+| DQ-09 | **MEDIUM** | News sentiment and impact are accepted as caller-supplied categorical fields; schema does not record whether these are publisher-provided, editor-assigned or model-inferred. | Downstream users may mistake a subjective/editorial classification for measured market fact. | Add provenance labels for classification method, reviewer/model/version and confidence; keep sentiment as context only and never as an execution signal. |
+
+### 13.2 Existing test coverage observed
+
+- OHLC tests cover exact schema ordering, closed-bar flag, UTC syntax, OHLC envelope, duplicate idempotency/conflict, tick-volume semantics and research-only output.
+- Economic-calendar tests cover required/invalid fields, UTC/timezone handling, numeric finiteness, duplicate IDs, status/revision constraints, stale import age and event-window vetoes.
+- TFF tests cover official-header aliases, required columns, counts, duplicate conflicts, import timestamp and nonzero open interest.
+- BPR tests cover row layout, U.S./non-U.S. aggregate groups, total arithmetic, dates, percentages, position bounds and duplicate bank types.
+- News schema review shows locale/text, URL shape, timezone-aware publication timestamp, category, impact, sentiment and currency container checks.
+
+These tests do not currently cover the specific gaps DQ-01 through DQ-09. No test result in GitHub CI establishes MT5 terminal behaviour, broker identity, server-time/DST correctness, official-source authenticity or source licensing.
+
+### 13.3 Safe implementation order
+
+1. **Resolve DQ-01 and DQ-02 first** with a versioned OHLC schema/exporter/parser migration and explicit legacy quarantine. This is a prerequisite for broker-specific historical research.
+2. Add OHLC completeness/future-time quality reporting (DQ-03), without synthetic candle filling.
+3. Correct event-level calendar freshness and source registry verification (DQ-04/DQ-05).
+4. Add provenance envelope and validation for news (DQ-06/DQ-09).
+5. Add future-date and report-vintage validation to TFF/BPR (DQ-07/DQ-08).
+
+Until these blockers are implemented and tested, cross-broker OHLC files and unverified legacy OHLC must not be used for broker-specific strategy validation. Existing execution locks remain mandatory; every research output remains NO_TRADE and execution_allowed=false.
