@@ -1025,6 +1025,12 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("!accountProfileAllowsValidation", EA)
         self.assertIn("accountProfileAllowsValidation && runtimeEnabled", EA)
 
+    def test_broker_metadata_is_read_locally_without_claiming_prop_firm_identity(self):
+        self.assertIn("AccountInfoString(ACCOUNT_COMPANY)", EA)
+        self.assertIn("AccountInfoString(ACCOUNT_SERVER)", EA)
+        self.assertIn("MT5 broker metadata only (not verified prop-firm identity)", EA)
+        self.assertIn("prop-firm identity remains unverified", EA)
+
     def test_retail_hedging_only_and_existing_execution_locks_remain(self):
         self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
         self.assertIn("InpStartEnabled=false", EA)
