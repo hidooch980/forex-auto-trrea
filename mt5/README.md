@@ -99,3 +99,5 @@ Development priority is now the MT5 Expert Advisor and its demo validation. No n
 - Status remains **NOT READY**: no MetaEditor log/EX5, Strategy Tester report, or broker demo forward evidence has been supplied or verified.
 - Keep `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false` and `InpAllowNewEntries=false`. Do not enable execution on a real account.
 - GitHub MT5 workflow is Ubuntu source-contract validation and source-ZIP packaging only; it is not an MQL5 compiler or MT5 terminal test.
+
+- Fill replay integrity: a repeated cumulative fill is treated as idempotent only when both the broker order ticket and deal ticket match the last persisted fill event. Same cumulative volume with a different broker identifier is conflicting evidence and is rejected, leaving the lifecycle unresolved. Source-contract tests cover this fail-closed guard; actual broker transaction behavior still requires MT5 terminal validation.

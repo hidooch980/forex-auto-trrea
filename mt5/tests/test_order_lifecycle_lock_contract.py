@@ -57,7 +57,13 @@ class OrderLifecycleLockContractTests(unittest.TestCase):
         self.assertIn('m_items[index].state=="CANCELLED_PARTIAL"', JOURNAL)
         self.assertIn('to=="PARTIALLY_FILLED" || to=="FILLED"', JOURNAL)
         self.assertIn("cumulative>requested+tolerance", JOURNAL)
-        self.assertIn("Duplicate transaction replay does not append or double count", JOURNAL)
+        duplicate_start = JOURNAL.index("if(MathAbs(cumulative-previous)<=tolerance)")
+        duplicate_end = JOURNAL.index("bool complete=", duplicate_start)
+        duplicate = JOURNAL[duplicate_start:duplicate_end]
+        self.assertIn("order_ticket!=m_items[index].order_ticket", duplicate)
+        self.assertIn("deal_ticket!=m_items[index].deal_ticket", duplicate)
+        self.assertIn("return(false)", duplicate)
+        self.assertIn("return(true)", duplicate)
 
     def test_closed_requires_hedging_position_history_and_zero_live_exposure(self):
         self.assertIn("bool ProveIntentPositionsClosed(const string intentId)", EA)

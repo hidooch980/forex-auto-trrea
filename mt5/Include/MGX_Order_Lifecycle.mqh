@@ -376,7 +376,15 @@ public:
       if(cumulative+tolerance<previous || cumulative>requested+tolerance)
          return(false);
       if(MathAbs(cumulative-previous)<=tolerance)
-         return(true); // Duplicate transaction replay does not append or double count.
+        {
+         // An exact transaction replay must retain both broker identifiers.
+         // Same volume with a different deal/order is conflicting evidence,
+         // not an idempotent duplicate; fail closed and keep the intent locked.
+         if(order_ticket!=m_items[index].order_ticket ||
+            deal_ticket!=m_items[index].deal_ticket)
+            return(false);
+         return(true);
+        }
       bool complete=(cumulative>=requested-tolerance);
       string event=complete ? "FILLED" :
                    (m_items[index].state=="CANCELLED_PARTIAL" ?
