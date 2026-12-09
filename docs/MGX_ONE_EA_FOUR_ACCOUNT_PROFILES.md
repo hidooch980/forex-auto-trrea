@@ -6,13 +6,13 @@
 
 There is one EA core: `mt5/Experts/MGX_Risk_Manager.mq5`. Account differences are policy/profile metadata above strategy logic; no profile-specific EA copies or broker execution adapters are introduced. The EA continues to require `ACCOUNT_MARGIN_MODE_RETAIL_HEDGING`.
 
-The Python model retains legacy `AccountType.REAL` and `AccountType.PROP` behavior when no new `profile_id` is assigned. New profiles are explicit and fail closed. A profile assessment is not an order permission; `execution_allowed` is always false for the new profiles in this stage.
+The Python model retains legacy `AccountType.REAL` and `AccountType.PROP` behavior when no new `profile_id` is assigned. New profiles are explicit and fail closed. A profile assessment is not an order permission. For DEMO, `status=VALIDATION_ONLY` and `validation_eligible=true` mean only that the offline evidence is sufficient to enter the validation process; they do not enable the EA, permit an order, or satisfy G2–G6. `execution_allowed` remains false unconditionally for every new profile in this stage.
 
 ## Profile catalogue
 
 | Profile ID | Account type and MT5 trade mode | Phase | Rule source | Default state | Review required |
 |---|---|---|---|---|---|
-| `DEMO` | `AccountType.DEMO`; MT5 must report `ACCOUNT_TRADE_MODE_DEMO` | `none` | MGX demo baseline only | **VALIDATION_ONLY** after terminal evidence; otherwise `INSUFFICIENT_DATA` | Verify terminal/account-mode evidence, preserve hedging restriction, then pass G2–G6. It never grants live execution. |
+| `DEMO` | `AccountType.DEMO`; MT5 must report `ACCOUNT_TRADE_MODE_DEMO` | `none` | MGX demo baseline only | **VALIDATION_ONLY** with exact account/mode-matched terminal evidence (`validation_eligible=true`); otherwise `INSUFFICIENT_DATA` | Eligibility means validation workflow only, not EA enablement or order permission. Preserve hedging restriction and pass G2–G6 independently. `execution_allowed=false` always. |
 | `PROP_CHALLENGE` | `AccountType.PROP`; MT5 mode must be explicitly declared per account as DEMO, CONTEST or REAL. A simulated prop account may appear as DEMO/CONTEST. | `challenge` or `verification` | Exact versioned company/product/phase `PropRuleSet` | **BLOCKED**; missing/mismatched phase rules = `RULE_UNVERIFIED` | Official current agreement, product and phase reviewed; separate owner decision after demo gates. |
 | `PROP_FUNDED` | `AccountType.PROP`; MT5 mode must be explicitly declared per account as DEMO, CONTEST or REAL. A funded simulated prop account remains PROP, not PERSONAL_REAL. | `funded` | Separate versioned funded-phase `PropRuleSet` | **BLOCKED**; funded rules missing or challenge rules reused = `RULE_UNVERIFIED` | Funded agreement and payout/risk terms reviewed independently; G0–G6 and separate owner decision. |
 | `PERSONAL_REAL` | `AccountType.REAL`; MT5 must report `ACCOUNT_TRADE_MODE_REAL` | `none` | Owner-approved, account-specific `AccountLimitPolicy` | **BLOCKED** without policy; remains blocked in this stage | Owner supplies and approves actual account risk limits; G0–G6 and separate owner decision. |
@@ -73,6 +73,6 @@ No order, demo or live, is sent. No broker adapter, live feed, paid API, VPS, ex
 
 ## Acceptance and deferred work
 
-Source-level Python and MQL5 contract tests can validate the offline model and guard wiring only. They do not prove MetaEditor compilation, terminal account detection, Strategy Tester behavior or broker-demo behavior.
+Source-level Python and MQL5 contract tests can validate the offline model and guard wiring only. The Python model has behavioral coverage for DEMO evidence acceptance/rejection and the `VALIDATION_ONLY`/eligible/not-executable distinction. The MQL5 tests are source-contract/text checks, not an execution of EA logic. They do not prove MetaEditor compilation, terminal account detection, Strategy Tester behavior or broker-demo behavior; actual EA behavior awaits G2 and later G4.
 
 Still required: Windows MetaEditor compile; Strategy Tester; supervised demo-only forward test and order/deal reconciliation; independent risk/security review. The demo score remains the tracker value and does not increase because of source or Python tests.
