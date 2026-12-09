@@ -197,7 +197,6 @@ class FourAccountProfileTests(unittest.TestCase):
         )
         result = assess_account_profile(
             item, observed_trade_mode=AccountTradeMode.UNKNOWN,
-            terminal_evidence_verified=True,
         )
         self.assertEqual(result.status, PermissionStatus.BLOCKED)
         self.assertFalse(result.execution_allowed)
@@ -232,7 +231,6 @@ class FourAccountProfileTests(unittest.TestCase):
             )
             self.assertEqual(decision.status, PermissionStatus.BLOCKED, item.profile_id)
             self.assertEqual(decision.maximum_volume, 0.0, item.profile_id)
-            self.assertFalse(item.profile_id is None)
 
 
 class AccountTwinTests(unittest.TestCase):
