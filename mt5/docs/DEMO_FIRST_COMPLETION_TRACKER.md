@@ -5,11 +5,11 @@
 
 ## Exact repository baseline
 
-- Main commit audited: `242bc19515758cb0bc933e9d84cc02497174f056` (2026-12-09).
+- Main commit audited: `328689e34e9f08a0a7cd5634d835623264a082a0` (2026-12-09).
 - EA under test: `mt5/Experts/MGX_Risk_Manager.mq5`.
 - Compile-time execution lock: `MGX_EXECUTION_BUILD_ENABLED=false`.
 - Defaults: `InpStartEnabled=false`, `InpAllowNewEntries=false`.
-- Latest PR #189 head `f5a779f5c381958921cd405e34208c1d3db41c45`; all four PR workflows completed successfully:
+- Latest PR #189 head `383f75aaba7e5eeb4214b3b5fa81a4ba4b8c0f1c`; CI rerun after tracker-test correction is pending.
   - Python checks run `48208540029`: PASS.
   - MT5 source validation run `48208540165`: PASS.
   - Broker intelligence tests run `48208540206`: PASS.
@@ -102,7 +102,7 @@ MGX may be called **demo-validated** only after G2, G3 and G4 pass with reproduc
 
 See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the audited PR head, exact CI run IDs, gate-by-gate evidence, blockers and next actions.
 
-- PR #189 head `f5a779f5c381958921cd405e34208c1d3db41c45`: four CI workflows PASS (Python, MT5 source validation, broker intelligence, registry).
+- Last fully green PR head: `f5a779f5c381958921cd405e34208c1d3db41c`; latest PR head: `383f75aaba7e5eeb4214b3b5fa81a4ba4b8c0f1c` (CI rerun pending).
 - PR #189 remains Draft and unmerged.
 - Correct gate count: G0–G7 is eight gates. Demo-readiness scoring covers G0–G6 (seven gates); G7 is separate live authorization.
 - Indicative demo-gate score: 2.5 / 7 = 35.7%. This is not a formal repository-wide progress percentage.
@@ -112,9 +112,9 @@ See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the a
 
 ## Latest PR #189 evidence — 2026-12-09
 
-- Latest head: `f5a779f5c381958921cd405e34208c1d3db41c45`.
-- All four GitHub workflows passed on this head: Python `48208540029`, MT5 source validation `48208540165`, broker intelligence `48208540206`, registry `48208540007`.
-- The new lifecycle lock-contract tests passed; the previous CI failure was a test selector expecting the wrong `RefreshLock` signature, fixed in `df052a4`.
+- Latest PR head: `383f75aaba7e5eeb4214b3b5fa81a4ba4b8c0f1c`; source-code head remains `df052a4e06283302eb90d4adc0083e68c102120f`.
+- The previous docs-only head `f5a779f5c381958921cd405e34208c1d3db41c45` had all four workflows PASS: Python `48208540029`, MT5 source validation `48208540165`, broker intelligence `48208540206`, registry `48208540007`. A tracker-test correction was pushed afterward; its CI must pass before this head is called green.
+- The lifecycle lock-contract tests passed on `df052a4`. A separate evidence-tracker test had stale hard-coded CI identifiers; its assertions were updated to the current base commit and run IDs in `383f75a`.
 - `FILLED` is now non-terminal in the MQL5 journal state model. This prevents a filled order from releasing the unresolved lock while a position may still be open.
 - This correction does **not** implement deal-to-position mapping, deal-ticket deduplication, cumulative partial-fill reconciliation, or proof-based `CLOSED` transitions. G5 remains PARTIAL and the demo score remains 35.7% (2.5/7).
 - PR #189 remains Draft and unmerged; execution flags remain disabled. No MetaEditor, Strategy Tester, or broker-demo evidence has been produced.
