@@ -97,12 +97,32 @@
         dq_waiting = []
         dq_no_trade = []
         dq_statuses = {}
+        dq_evidence_inputs = {}
         material_conflicts = set(rank_options.get("material_conflicts", ()))
         for opportunity in rows:
             oid = opportunity.opportunity_id
             context = dq_evidence_by_opportunity[oid]
             if not isinstance(context, DQEvidenceContext):
                 raise IntegratedStoreError("dq_evidence_context_invalid:" + str(oid))
+            dq_evidence_inputs[oid] = {
+                "coverage_manifest": asdict(context.coverage_manifest),
+                "calendar_snapshot": asdict(context.calendar_snapshot),
+                "calendar_import": asdict(context.calendar),
+                "instrument_registry_snapshot": [
+                    asdict(item) for item in context.instrument_registry.snapshot()
+                ],
+                "instrument_registry_snapshot_hash": context.instrument_registry.snapshot_hash,
+                "currency_registry_version": context.currency_registry.version,
+                "currency_registry_entries": [
+                    asdict(item) for item in sorted(
+                        context.currency_registry._entries.values(),
+                        key=lambda item: item.code,
+                    )
+                ],
+                "venue_id": context.venue_id,
+                "market_scope": context.market_scope,
+                "exact_broker_symbol": context.exact_broker_symbol,
+            }
             try:
                 gate = evaluate_opportunity_dq_evidence(
                     opportunity, context, as_of_utc=now_utc,
@@ -217,6 +237,7 @@
             "source_revisions": [list(row) for row in source_revisions],
             "source_health_states": [list(row) for row in source_health_states],
             "dq_evidence_status_by_opportunity": dq_statuses,
+            "dq_evidence_inputs_by_opportunity": dq_evidence_inputs,
             "account_guard_references": account_guard_references,
             "evidence_ids": sorted({
                 evidence.evidence_id
