@@ -76,3 +76,8 @@ Coverage includes immutable account/rule registration, timezone and reset valida
 ## GFIMAC data dependency
 
 Account Survival may consume broker/account telemetry only after source, timestamp, quality, market/account scope and provenance are validated under [GFIMAC](MGX_GLOBAL_FINANCIAL_INTELLIGENCE_MARKET_AWARENESS_CENTER.md). GFIMAC quality does not itself prove broker connectivity or account identity. Missing, stale, unverified or conflicted critical account inputs remain hard stops. Account-specific rules and the Account Survival gateway retain final authority.
+
+
+## One EA / four account profiles — 2026-12-09
+
+The four-profile extension is specified in [MGX_ONE_EA_FOUR_ACCOUNT_PROFILES.md](MGX_ONE_EA_FOUR_ACCOUNT_PROFILES.md). The single MT5 EA remains hedging-only. Python now distinguishes DEMO, PROP_CHALLENGE, PROP_FUNDED and PERSONAL_REAL without changing legacy REAL/PROP behavior for profiles that do not opt into the new profile IDs. New profile assessments are offline and never grant execution permission. DEMO is validation-only; all non-DEMO profiles remain blocked in this stage. FTMO example presets are not treated as universal or phase-independent rules.
