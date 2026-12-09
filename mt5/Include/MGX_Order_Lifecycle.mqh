@@ -42,8 +42,10 @@ private:
 
    bool IsTerminal(const string state)
      {
+      // A fill is not a close: the resulting position may still be open.
+      // Keep FILLED unresolved until independently reconciled and CLOSED.
       return(state=="REJECTED_FINAL" || state=="CANCELLED_ZERO" ||
-             state=="FILLED" || state=="CLOSED");
+             state=="CLOSED");
      }
 
    void RefreshLock(void)
