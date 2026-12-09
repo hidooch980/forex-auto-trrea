@@ -183,7 +183,10 @@ def scan(root: Path) -> dict[str, Any]:
         },
         "resolution_semantics": {
             "LOCAL_RESOLVED": "A repository-local Python module or MQL include was found.",
-            "PYTHON_STDLIB": "Import root is listed by the Python runtime standard-library module set.",\n            "THIRD_PARTY_DECLARED_IN_REQUIREMENTS": "Import root matches a package name in a repository requirements file; scope/installation is not proven.",\n            "EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING": "Not local, standard-library, or matched to scanned requirements; may still be optional, dynamically supplied, or platform-provided.",\n            "NOT_LOCAL_OR_PLATFORM_INCLUDE": "MQL include was not found in the repository; may be supplied by MetaTrader or another build environment.",
+            "PYTHON_STDLIB": "Import root is listed by the Python runtime standard-library module set.",
+            "THIRD_PARTY_DECLARED_IN_REQUIREMENTS": "Import root matches a package name in a repository requirements file; scope/installation is not proven.",
+            "EXTERNAL_OR_UNDECLARED_NOT_PROVEN_MISSING": "Not local, standard-library, or matched to scanned requirements; may still be optional, dynamically supplied, or platform-provided.",
+            "NOT_LOCAL_OR_PLATFORM_INCLUDE": "MQL include was not found in the repository; may be supplied by MetaTrader or another build environment.",
         },
         "edges": edges,
         "requirements_files_scanned": requirement_sources,
@@ -193,7 +196,8 @@ def scan(root: Path) -> dict[str, Any]:
             "Static AST/text analysis only; no source is imported or executed.",
             "Dynamic imports, runtime path mutation, plugin loading and generated modules are not resolved.",
             "A local import edge does not prove that the dependency is used correctly or that integration works.",
-            "Imports not matched to local modules, stdlib, or requirements are not labelled as missing dependencies.",\n            "Requirements declarations are not mapped to per-module installation scopes or extras.",
+            "Imports not matched to local modules, stdlib, or requirements are not labelled as missing dependencies.",
+            "Requirements declarations are not mapped to per-module installation scopes or extras.",
             "MQL5 angle-bracket platform includes may be external to this repository.",
         ],
     }
