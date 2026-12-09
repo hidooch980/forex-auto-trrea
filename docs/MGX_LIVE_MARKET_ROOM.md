@@ -37,14 +37,35 @@ The page has a manual refresh action. It does not create another collector, prov
 - No paid API, hosted runtime, VPS, external database, remote telemetry or new recurring cost is introduced.
 - GitHub Actions validates source/tests only; it is not a local MT5 terminal or live-market test.
 
+## Closed-OHLC evidence integration (second vertical slice)
+
+The room now has a separate authenticated read-only endpoint, `GET /api/mgx/ohlc-report`, which reads the JSON report emitted by the existing local `mgx.mt5_ohlc_live_watch` process. It does not read the CSV, start the watcher, or add a scheduler.
+
+- Configure `MGX_OHLC_REPORT_PATH` for the local Control Center process. Default: `~/.mgx/live-closed-ohlc-analysis.json`. In PowerShell, set the same value in the terminal used to start the Control Center:
+  ```powershell
+  $env:MGX_OHLC_REPORT_PATH = "$HOME\.mgx\live-closed-ohlc-analysis.json"
+  ```
+- Start the existing watcher manually on the same workstation as MT5 and the Control Center. In its terminal, use the matching `--output` path:
+  ```powershell
+  python -m mgx.mt5_ohlc_live_watch --csv "C:\PATH\TO\MQL5\Files\MGX\market_data\closed_ohlc_v2.csv" --output "$HOME\.mgx\live-closed-ohlc-analysis.json" --poll-seconds 5 --max-age-seconds 7200
+  ```
+- The watcher must remain running for refreshes. Stopping it leaves the last report on disk; the API labels it stale after the configured age threshold.
+- The API rejects missing, symlinked, oversized, malformed, future-dated, unrecognized, or execution-authorized reports. It requires exact `execution_allowed=false`, `trade_signal=NO_TRADE`, and the operator-asserted identity label.
+- The watcher records the source CSV snapshot byte count and SHA-256 in its report; the API validates their shape and bounds. This is a local provenance assertion, not a broker signature or proof that the report file itself is unmodified.
+- Only a bounded, allowlisted set of report fields is returned. Raw candle arrays are not exposed by this endpoint.
+- Quality groups distinguish `VALID`, `STALE`, `GAP_CANDIDATE`, and `CONFLICTED`. Gap candidates are not silently counted as valid. They may reflect normal sessions, weekends or holidays and require review.
+- Reports generated before the watcher snapshot-hash metadata was added are rejected by the new endpoint; restart the updated watcher to produce a fresh report.
+- The UI displays counts of trendline, support/resistance, and Order Block candidates. Order Blocks come from the existing `market_structure.py` confirmed-swing-break research detector; candidate lifecycle is bounded to the latest closed-candle cutoff. These are not confirmed market direction or trading signals.
+- The watcher also composes the existing `mtf_candle_context.py` output. The API validates per-timeframe counts, data-quality states, broker/terminal isolation and research-only flags before returning a minimal MTF summary. The UI labels this strictly as candle-pattern context; it is not trend confluence, a probability, or a trading signal.
+
 ## Remaining stages before a full live analysis room
 
-1. **OHLC evidence intake:** define and validate candle batches with exact instrument mapping, timeframe, source rights, finality, source/receive timestamps, gap detection and point-in-time cutoffs.
-2. **Technical analysis composition:** consume canonical `chart_geometry.py`, `market_structure.py`, candle-pattern and MIEDS outputs. Preserve pivot confirmation time and do not duplicate engines.
-3. **News and calendar:** add only a reviewed, rights-cleared user-supplied/offline import path initially; live provider integration is a separate approval and cost decision.
-4. **Research dossier:** join market structure, MTF context, GFIMAC evidence, MIEDS candidates, account-risk context and independent vetoes; incomplete or conflicted evidence remains WAIT.
-5. **UI expansion:** per-symbol drilldown, timeframe selection, chart rendering from validated OHLC, evidence links and audit history.
-6. **Verification:** unit/integration/security tests, exact-head CI, local Windows/MT5 collector validation and owner review. None of these is implied by the initial dashboard source change.
+1. **Local commissioning:** MetaEditor compile of the exporter, Windows MT5 demo-terminal export, comparison of selected bars with the MT5 Data Window, and independent UTC/DST offset verification.
+2. **Market-structure expansion:** BOS/CHoCH/MSS taxonomy, liquidity sweeps and FVG remain separate unimplemented research capabilities; the currently connected Order Block detector is only a confirmed-swing-break candidate model.
+3. **Per-symbol research dossier:** connect GFIMAC and MIEDS evidence with explicit provenance and counter-evidence; conflicts remain WAIT. MTF candle-pattern context is now displayed, but it does not constitute a full research dossier.
+4. **Chart rendering and drilldown:** render only validated OHLC bars and timestamped candidate geometry; add evidence links and audit history.
+5. **News and calendar:** rights-cleared offline import first; any live provider is a separate cost/data-rights decision.
+6. **Verification:** endpoint, watcher, dashboard, security and exact-head CI; local Windows/MT5 tests remain operator-side and are not implied by CI.
 
 ## Acceptance criteria for this first slice
 
@@ -55,3 +76,7 @@ The page has a manual refresh action. It does not create another collector, prov
 - The report's `execution_allowed` must be exactly false; otherwise the UI fails closed.
 - The UI displays no invented technical/news/account assessment.
 - No order or write API is added.
+
+## Configuration and runtime boundary
+
+`MGX_OHLC_REPORT_PATH` is read at Control Center process startup. Point it at the exact same local JSON path passed to the watcher's `--output` argument. The watcher is an operator-started foreground process; no service, task scheduler, cloud worker, network feed or recurring job is installed. The OHLC endpoint is read-only and has no access to account balances, positions or orders.

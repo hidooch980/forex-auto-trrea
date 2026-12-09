@@ -277,6 +277,13 @@ if os.getenv("MGX_BOOTSTRAP_EMPTY_STORE", "").strip().lower() == "true" and not 
 else:
     MGX_STORE = MGXIntegratedStore(_mgx_path)
 MGX_JOURNAL = MGX_STORE.phase3
+# The local MT5 OHLC watcher writes this file atomically. The Control Center
+# reads it only; it never starts the watcher or reads the CSV itself.
+MGX_OHLC_REPORT_PATH = os.getenv(
+    "MGX_OHLC_REPORT_PATH",
+    str(Path.home() / ".mgx" / "live-closed-ohlc-analysis.json"),
+)
+MGX_OHLC_REPORT_MAX_BYTES = 16 * 1024 * 1024
 
 
 @app.get("/api/mgx/live-report")
@@ -293,6 +300,212 @@ def mgx_live_report(request: Request, max_age_seconds: int = 30):
         raise HTTPException(
             status_code=503,
             detail="Local market report unavailable; verify journal integrity and collector ingestion.",
+        ) from exc
+
+
+@app.get("/api/mgx/ohlc-report")
+def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
+    """Read the operator-generated local closed-OHLC report; never starts a watcher."""
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    if isinstance(max_age_seconds, bool) or not 1 <= max_age_seconds <= 604800:
+        raise HTTPException(status_code=422, detail="max_age_seconds_out_of_range")
+    path = Path(MGX_OHLC_REPORT_PATH).expanduser()
+    try:
+        if path.is_symlink():
+            raise ValueError("ohlc_report_symlink_not_allowed")
+        stat = path.stat()
+        if not path.is_file() or stat.st_size <= 0 or stat.st_size > MGX_OHLC_REPORT_MAX_BYTES:
+            raise ValueError("ohlc_report_file_size_or_type_invalid")
+        with path.open("rb") as stream:
+            raw = stream.read(MGX_OHLC_REPORT_MAX_BYTES + 1)
+        if not raw or len(raw) > MGX_OHLC_REPORT_MAX_BYTES:
+            raise ValueError("ohlc_report_file_size_or_type_invalid")
+        payload = json.loads(raw.decode("utf-8"))
+        if not isinstance(payload, dict) or payload.get("report_type") != "MGX_LOCAL_LIVE_CLOSED_OHLC_ANALYSIS":
+            raise ValueError("ohlc_report_type_invalid")
+        if payload.get("execution_allowed") is not False or payload.get("trade_signal") != "NO_TRADE":
+            raise ValueError("ohlc_report_execution_boundary_invalid")
+        watcher = payload.get("watcher")
+        if not isinstance(watcher, dict) or watcher.get("mode") != "LOCAL_POLLING":
+            raise ValueError("ohlc_report_watcher_provenance_invalid")
+        snapshot_size = watcher.get("source_snapshot_bytes")
+        snapshot_hash = watcher.get("source_snapshot_sha256")
+        if type(snapshot_size) is not int or snapshot_size <= 0 or snapshot_size > 64 * 1024 * 1024:
+            raise ValueError("ohlc_report_source_snapshot_size_invalid")
+        if not isinstance(snapshot_hash, str) or len(snapshot_hash) != 64 or any(
+            char not in "0123456789abcdef" for char in snapshot_hash
+        ):
+            raise ValueError("ohlc_report_source_snapshot_hash_invalid")
+        generated_raw = payload.get("generated_at_utc")
+        if not isinstance(generated_raw, str):
+            raise ValueError("ohlc_report_timestamp_missing")
+        generated = datetime.fromisoformat(generated_raw.replace("Z", "+00:00"))
+        if generated.tzinfo is None or generated.utcoffset() is None:
+            raise ValueError("ohlc_report_timestamp_must_be_timezone_aware")
+        now = datetime.now(timezone.utc)
+        age_seconds = (now - generated.astimezone(timezone.utc)).total_seconds()
+        if age_seconds < 0:
+            raise ValueError("ohlc_report_timestamp_in_future")
+        reports = payload.get("reports")
+        if not isinstance(reports, list) or not 1 <= len(reports) <= 5000:
+            raise ValueError("ohlc_report_groups_invalid")
+        summary = payload.get("summary")
+        if not isinstance(summary, dict):
+            raise ValueError("ohlc_report_summary_invalid")
+        summary_fields = ("valid_groups", "stale_groups", "gap_candidate_groups", "conflicted_groups")
+        for field in summary_fields:
+            if type(summary.get(field)) is not int or summary[field] < 0:
+                raise ValueError(f"ohlc_report_summary_count_invalid:{field}")
+        if sum(summary[field] for field in summary_fields) != len(reports):
+            raise ValueError("ohlc_report_summary_group_count_mismatch")
+        safe_reports = []
+        allowed_quality = {"VALID", "STALE", "GAP_CANDIDATE", "CONFLICTED"}
+        for item in reports:
+            if not isinstance(item, dict):
+                raise ValueError("ohlc_report_group_invalid")
+            if item.get("identity_status") != "OPERATOR_ASSERTED_UNVERIFIED":
+                raise ValueError("ohlc_report_identity_status_invalid")
+            if item.get("trade_signal") != "NO_TRADE" or item.get("execution_allowed") is not False:
+                raise ValueError("ohlc_report_group_execution_boundary_invalid")
+            if item.get("data_quality") not in allowed_quality:
+                raise ValueError("ohlc_report_data_quality_invalid")
+            if not isinstance(item.get("symbol"), str) or not isinstance(item.get("timeframe"), str):
+                raise ValueError("ohlc_report_instrument_identity_invalid")
+            if type(item.get("candle_count")) is not int or item["candle_count"] < 0:
+                raise ValueError("ohlc_report_candle_count_invalid")
+            if type(item.get("candlestick_pattern_count")) is not int or item["candlestick_pattern_count"] < 0:
+                raise ValueError("ohlc_report_pattern_count_invalid")
+            for field in ("trendlines", "support_resistance_candidates", "order_block_candidates", "candlestick_patterns"):
+                if not isinstance(item.get(field), list) or len(item[field]) > 10000:
+                    raise ValueError(f"ohlc_report_{field}_invalid")
+            if type(item.get("order_block_candidate_count")) is not int or item["order_block_candidate_count"] < 0:
+                raise ValueError("ohlc_report_order_block_count_invalid")
+            if item["order_block_candidate_count"] != len(item["order_block_candidates"]):
+                raise ValueError("ohlc_report_order_block_count_mismatch")
+            safe_reports.append({
+                "broker_server_id": item.get("broker_server_id"),
+                "terminal_instance_id": item.get("terminal_instance_id"),
+                "identity_status": item.get("identity_status"),
+                "symbol": item.get("symbol"),
+                "timeframe": item.get("timeframe"),
+                "data_quality": item.get("data_quality"),
+                "candle_count": item.get("candle_count"),
+                "trendline_candidate_count": len(item["trendlines"]),
+                "support_resistance_candidate_count": len(item["support_resistance_candidates"]),
+                "order_block_candidate_count": len(item["order_block_candidates"]),
+                "candlestick_pattern_count": item.get("candlestick_pattern_count"),
+                "trade_signal": "NO_TRADE",
+                "execution_allowed": False,
+            })
+        if type(payload.get("report_count")) is not int or payload["report_count"] != len(reports):
+            raise ValueError("ohlc_report_declared_count_mismatch")
+        observed_counts = {
+            "valid_groups": sum(item["data_quality"] == "VALID" for item in reports),
+            "stale_groups": sum(item["data_quality"] == "STALE" for item in reports),
+            "gap_candidate_groups": sum(item["data_quality"] == "GAP_CANDIDATE" for item in reports),
+            "conflicted_groups": sum(item["data_quality"] == "CONFLICTED" for item in reports),
+        }
+        if any(summary[field] != observed_counts[field] for field in summary_fields):
+            raise ValueError("ohlc_report_quality_summary_mismatch")
+        mtf_raw = payload.get("multi_timeframe_candle_context")
+        if not isinstance(mtf_raw, list) or len(mtf_raw) > 5000:
+            raise ValueError("ohlc_report_mtf_context_invalid")
+        allowed_mtf_states = {
+            "INCOMPLETE_STALE_DATA_WAIT", "MIXED_TIMEFRAME_CONFLICT",
+            "BULLISH_ALIGNMENT_CANDIDATE", "BEARISH_ALIGNMENT_CANDIDATE",
+            "NO_DIRECTIONAL_PATTERN_EVIDENCE",
+        }
+        allowed_frame_states = {
+            "STALE_OR_INVALID_DATA_WAIT", "INTRA_TIMEFRAME_CONFLICT",
+            "BULLISH_PATTERN_EVIDENCE", "BEARISH_PATTERN_EVIDENCE",
+            "NO_DIRECTIONAL_PATTERN_EVIDENCE",
+        }
+        allowed_timeframes = {"M5", "M15", "M30", "H1", "H4", "D1", "W1"}
+        safe_mtf = []
+        for context in mtf_raw:
+            if not isinstance(context, dict):
+                raise ValueError("ohlc_report_mtf_context_item_invalid")
+            if context.get("trade_signal") != "NO_TRADE" or context.get("execution_allowed") is not False:
+                raise ValueError("ohlc_report_mtf_execution_boundary_invalid")
+            if context.get("probability") is not None:
+                raise ValueError("ohlc_report_mtf_probability_must_be_null")
+            if context.get("context_state") not in allowed_mtf_states:
+                raise ValueError("ohlc_report_mtf_state_invalid")
+            if context.get("analysis_scope") != "CANDLE_PATTERN_DIRECTION_ONLY_NOT_TREND_CONFLUENCE":
+                raise ValueError("ohlc_report_mtf_scope_invalid")
+            if context.get("identity_scope") not in {"LEGACY_UNSCOPED", "OPERATOR_ASSERTED_UNVERIFIED"}:
+                raise ValueError("ohlc_report_mtf_identity_scope_invalid")
+            frames = context.get("timeframes")
+            if not isinstance(frames, list) or not 1 <= len(frames) <= 7:
+                raise ValueError("ohlc_report_mtf_timeframes_invalid")
+            safe_frames = []
+            seen_frames = set()
+            for frame in frames:
+                if not isinstance(frame, dict) or frame.get("timeframe") not in allowed_timeframes:
+                    raise ValueError("ohlc_report_mtf_timeframe_invalid")
+                if frame["timeframe"] in seen_frames or frame.get("state") not in allowed_frame_states:
+                    raise ValueError("ohlc_report_mtf_frame_state_invalid")
+                seen_frames.add(frame["timeframe"])
+                if frame.get("data_quality") not in allowed_quality:
+                    raise ValueError("ohlc_report_mtf_frame_quality_invalid")
+                if type(frame.get("pattern_count")) is not int or frame["pattern_count"] < 0:
+                    raise ValueError("ohlc_report_mtf_pattern_count_invalid")
+                safe_frames.append({
+                    "timeframe": frame["timeframe"],
+                    "state": frame["state"],
+                    "data_quality": frame["data_quality"],
+                    "pattern_count": frame["pattern_count"],
+                })
+            expected_counts = {
+                "timeframe_count": len(frames),
+                "bullish_timeframe_count": sum(x["state"] == "BULLISH_PATTERN_EVIDENCE" for x in frames),
+                "bearish_timeframe_count": sum(x["state"] == "BEARISH_PATTERN_EVIDENCE" for x in frames),
+                "conflicted_timeframe_count": sum(x["state"] == "INTRA_TIMEFRAME_CONFLICT" for x in frames),
+                "stale_or_invalid_timeframe_count": sum(x["state"] == "STALE_OR_INVALID_DATA_WAIT" for x in frames),
+            }
+            if any(type(context.get(key)) is not int or context[key] != value for key, value in expected_counts.items()):
+                raise ValueError("ohlc_report_mtf_counts_mismatch")
+            if not isinstance(context.get("symbol"), str) or not context["symbol"].strip():
+                raise ValueError("ohlc_report_mtf_symbol_invalid")
+            if not isinstance(context.get("broker_server_id"), str) or not isinstance(context.get("terminal_instance_id"), str):
+                raise ValueError("ohlc_report_mtf_identity_invalid")
+            safe_mtf.append({
+                "broker_server_id": context["broker_server_id"],
+                "terminal_instance_id": context["terminal_instance_id"],
+                "identity_scope": context["identity_scope"],
+                "symbol": context["symbol"],
+                **expected_counts,
+                "context_state": context["context_state"],
+                "timeframes": safe_frames,
+                "trade_signal": "NO_TRADE",
+                "execution_allowed": False,
+            })
+        fresh = age_seconds <= max_age_seconds
+        return {
+            "report_type": payload["report_type"],
+            "generated_at_utc": generated.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "age_seconds": round(age_seconds, 3),
+            "max_age_seconds": max_age_seconds,
+            "freshness": "FRESH" if fresh else "STALE",
+            "status": payload.get("status") if fresh else "WAIT_STALE_OHLC_REPORT",
+            "data_source": "LOCAL_MT5_CLOSED_OHLC_CSV",
+            "watcher": {
+                "mode": "LOCAL_POLLING",
+                "source_snapshot_bytes": snapshot_size,
+                "source_snapshot_sha256": snapshot_hash,
+            },
+            "summary": summary,
+            "reports": safe_reports,
+            "multi_timeframe_candle_context": safe_mtf,
+            "trade_signal": "NO_TRADE",
+            "execution_allowed": False,
+        }
+    except HTTPException:
+        raise
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Local closed-OHLC report unavailable or invalid; verify watcher output and file integrity.",
         ) from exc
 
 
@@ -1355,8 +1568,23 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
     <article class="card"><div class="metric-top"><span>رویدادهای ردشده</span><span class="metric-icon">!</span></div><div class="metric-value" id="live-room-rejected">—</div><div class="metric-foot">داده نامعتبر یا ردشده</div></article>
     <article class="card"><div class="metric-top"><span>آخرین دریافت</span><span class="metric-icon">◷</span></div><div class="metric-value" id="live-room-updated" style="font-size:15px">—</div><div class="metric-foot">زمان UTC</div></article>
    </div>
-   <div class="actions" style="margin-top:14px"><button class="ghost" onclick="loadLiveRoom()">بازخوانی قیمت‌ها</button><span class="eyebrow">حداکثر عمر قیمت: ۳۰ ثانیه · منبع: ژورنال محلی MT5</span></div>
+   <div class="actions" style="margin-top:14px"><button class="ghost" onclick="loadLiveRoom();loadOhlcRoom()">بازخوانی قیمت‌ها</button><span class="eyebrow">حداکثر عمر قیمت: ۳۰ ثانیه · منبع: ژورنال محلی MT5</span></div>
    <div class="table-wrap"><table class="data-table"><thead><tr><th>نماد</th><th>سرور</th><th>Bid</th><th>Ask</th><th>Spread</th><th>سن داده (ثانیه)</th><th>وضعیت</th><th>منبع</th></tr></thead><tbody id="live-room-quotes"><tr><td colspan="8">در انتظار دریافت داده معتبر…</td></tr></tbody></table></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+   <div class="section-head"><h3>تحلیل تکنیکال بر اساس کندل‌های بسته‌شده</h3><span class="pill" id="live-room-ohlc-status">گزارش OHLC متصل نیست</span></div>
+   <p class="eyebrow">منبع: فایل گزارش محلی تولیدشده توسط MT5 OHLC watcher. خطوط، سطوح و الگوها فقط نامزدهای پژوهشی هستند؛ هویت سرور/ترمینال توسط اپراتور اظهار شده و مستقلاً احراز نشده است.</p>
+   <div class="grid" style="margin-top:0">
+    <article class="card"><div class="metric-top"><span>گروه‌های کندلی معتبر</span></div><div class="metric-value" id="live-room-ohlc-valid">—</div></article>
+    <article class="card"><div class="metric-top"><span>گروه‌های کهنه</span></div><div class="metric-value" id="live-room-ohlc-stale">—</div></article>
+    <article class="card"><div class="metric-top"><span>نامزدهای شکاف</span></div><div class="metric-value" id="live-room-ohlc-gaps">—</div></article>
+    <article class="card"><div class="metric-top"><span>زمان ساخت گزارش (UTC)</span></div><div class="metric-value" id="live-room-ohlc-updated" style="font-size:14px">—</div></article>
+   </div>
+   <div class="actions"><button class="ghost" onclick="loadOhlcRoom()">بازخوانی تحلیل کندلی</button><span class="eyebrow">حداکثر عمر گزارش: ۲ ساعت · فقط‌خواندنی</span></div>
+   <div class="table-wrap"><table class="data-table"><thead><tr><th>نماد</th><th>تایم‌فریم</th><th>کیفیت</th><th>تعداد کندل</th><th>خطوط روند</th><th>سطوح حمایت/مقاومت</th><th>Order Block</th><th>الگوهای کندلی</th></tr></thead><tbody id="live-room-ohlc"><tr><td colspan="8">در انتظار گزارش معتبر OHLC…</td></tr></tbody></table></div>
+   <div class="section-head" style="margin-top:16px"><h3>زمینه چندتایم‌فریم الگوهای کندلی</h3><span class="pill">Pattern context only · NO TRADE</span></div>
+   <p class="eyebrow">این بخش فقط جهت الگوهای کندلی را مقایسه می‌کند؛ هم‌ترازی آن معادل روند بازار، احتمال موفقیت یا سیگنال ورود نیست.</p>
+   <div class="table-wrap"><table class="data-table"><thead><tr><th>نماد</th><th>سرور</th><th>تایم‌فریم‌ها</th><th>وضعیت زمینه</th><th>صعودی</th><th>نزولی</th><th>تعارض</th><th>داده ناقص</th></tr></thead><tbody id="live-room-mtf"><tr><td colspan="8">در انتظار زمینه چندتایم‌فریم…</td></tr></tbody></table></div>
   </div>
   <div class="content-grid" style="margin-top:14px">
    <article class="card"><div class="section-head"><h3>وضعیت تحلیل بازار</h3><span class="pill">بدون حدس و داده ساختگی</span></div>
@@ -1443,7 +1671,7 @@ const originalTextNodes=new WeakMap();
 function applyLanguage(locale){activeLocale=["fa","en","ar","tr"].includes(locale)?locale:"fa";const rtl=["fa","ar"].includes(activeLocale);document.documentElement.lang=activeLocale;document.documentElement.dir=rtl?"rtl":"ltr";["language-select","login-language"].forEach(id=>{const select=document.getElementById(id);if(select)select.value=activeLocale;});const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){if(!node.parentElement||["SCRIPT","STYLE"].includes(node.parentElement.tagName))continue;if(!originalTextNodes.has(node))originalTextNodes.set(node,node.nodeValue);const original=originalTextNodes.get(node);const trimmed=original.trim();if(!trimmed)continue;const translated=t(trimmed);node.nodeValue=original.replace(trimmed,translated);}
  document.querySelectorAll("[placeholder],[title],[aria-label]").forEach(el=>{for(const attr of ["placeholder","title","aria-label"]){if(!el.hasAttribute(attr))continue;const key="i18n"+attr[0].toUpperCase()+attr.slice(1);if(!el.dataset[key])el.dataset[key]=el.getAttribute(attr);el.setAttribute(attr,t(el.dataset[key]));}});
  const title=document.getElementById("page-title");if(title&&currentPage)title.textContent=t(pageTitles[currentPage]);const crumb=document.getElementById("crumb");if(crumb&&currentPage)crumb.textContent=t(pageTitles[currentPage]);try{localStorage.setItem("forexai-locale",activeLocale);}catch(e){} }
-function setLanguage(locale){applyLanguage(locale);if(currentUser){document.getElementById("role-label").textContent=t("نقش: ")+t(currentUser.role);refreshStatus();if(currentPage==="news")loadNews();if(currentPage==="performance")loadPerformance();if(currentPage==="live-room")loadLiveRoom();if(currentPage==="mgx")loadMgx();if(currentPage==="users")loadUsers();}}
+function setLanguage(locale){applyLanguage(locale);if(currentUser){document.getElementById("role-label").textContent=t("نقش: ")+t(currentUser.role);refreshStatus();if(currentPage==="news")loadNews();if(currentPage==="performance")loadPerformance();if(currentPage==="live-room"){loadLiveRoom();loadOhlcRoom();}if(currentPage==="mgx")loadMgx();if(currentPage==="users")loadUsers();}}
 let currentPage="overview";
 const pageTitles={performance:"عملکرد و نبض بازار",mgx:"دفتر هوشمندی MGX",news:"اخبار بازار", "live-room":"تالار تحلیل لحظه‌ای",overview:"داشبورد معاملاتی",signals:"سیگنال‌های معاملاتی",analysis:"تحلیل بازار",simulator:"شبیه‌ساز تصمیم",modules:"ماژول‌های هوش مصنوعی",ftmo:"حساب‌های FTMO",users:"مدیریت کاربران"};
 let csrfToken='',currentUser=null;
@@ -1451,7 +1679,7 @@ async function api(path,options={}){const headers=Object.assign({"X-UI-Language"
 async function login(){const msg=document.getElementById('login-message');try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-UI-Language':activeLocale},body:JSON.stringify({username:document.getElementById('login-user').value,password:document.getElementById('login-pass').value})});const d=await r.json();if(!r.ok)throw Error(t('ورود ناموفق بود')+(d.detail?' · '+d.detail:''));csrfToken=d.csrf_token;document.getElementById('login-pass').value='';showApp(d.user);}catch(e){msg.textContent=e.message;}}
 function showApp(user){currentUser=user;document.getElementById('login-screen').hidden=true;document.getElementById('app-shell').hidden=false;document.getElementById('account-label').textContent=user.username;document.getElementById('role-label').textContent=t('نقش: ')+t(user.role);document.getElementById('avatar').textContent=(user.username||'U').slice(0,1).toUpperCase();document.getElementById('users-nav').hidden=user.role!=='admin';refreshStatus();loadFtmoProducts();loadFtmoAccounts();if(user.role==='admin')loadUsers();}
 async function restoreSession(){try{const r=await fetch('/api/auth/me',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();csrfToken=d.csrf_token;showApp(d.user);}catch(e){}}
-function goPage(name,button){currentPage=name;if(name==='users'&&(!currentUser||currentUser.role!=='admin'))return;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(button)button.classList.add('active');if(name==='news')loadNews();if(name==='performance')loadPerformance();if(name==='live-room')loadLiveRoom();if(name==='mgx')loadMgx();if(name==='ftmo'){loadFtmoProducts();loadFtmoAccounts();}document.getElementById('page-title').textContent=t(pageTitles[name]);document.getElementById('crumb').textContent=t(pageTitles[name]);}
+function goPage(name,button){currentPage=name;if(name==='users'&&(!currentUser||currentUser.role!=='admin'))return;document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById('page-'+name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(button)button.classList.add('active');if(name==='news')loadNews();if(name==='performance')loadPerformance();if(name==='live-room'){loadLiveRoom();loadOhlcRoom();}if(name==='mgx')loadMgx();if(name==='ftmo'){loadFtmoProducts();loadFtmoAccounts();}document.getElementById('page-title').textContent=t(pageTitles[name]);document.getElementById('crumb').textContent=t(pageTitles[name]);}
 function toggleTheme(){document.documentElement.classList.toggle('light');}
 async function logout(){try{await api('/api/auth/logout',{method:'POST'});}finally{csrfToken='';location.reload();}}
 let brokerSearchTimer=null;
@@ -1546,6 +1774,85 @@ async function loadLiveRoom(){
   row.appendChild(cell);body.appendChild(row);
   set("live-room-signal","NO TRADE");
   set("live-room-reason","داده یا گزارش معتبر در دسترس نیست؛ هیچ اقدامی مجاز نیست.");
+ }
+}
+async function loadOhlcRoom(){
+ const status=document.getElementById("live-room-ohlc-status");
+ const body=document.getElementById("live-room-ohlc");
+ const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value??"—";};
+ const count=(value)=>Number.isInteger(value)&&value>=0?String(value):"—";
+ status.textContent="در حال خواندن گزارش OHLC محلی…";
+ try{
+  const response=await api("/api/mgx/ohlc-report?max_age_seconds=7200");
+  const report=await response.json();
+  if(!response.ok)throw Error(report.detail||"گزارش OHLC در دسترس نیست");
+  if(report.execution_allowed!==false||report.trade_signal!=="NO_TRADE")throw Error("گزارش OHLC مجوز اجرا ندارد");
+  const summary=report.summary||{};
+  set("live-room-ohlc-valid",count(summary.valid_groups));
+  set("live-room-ohlc-stale",count(summary.stale_groups));
+  set("live-room-ohlc-gaps",count(summary.gap_candidate_groups));
+  set("live-room-ohlc-updated",report.generated_at_utc||"—");
+  status.textContent=report.freshness!=="FRESH"?"گزارش کهنه · WAIT":(report.status==="LIVE_OHLC_ANALYSIS_AVAILABLE"?"گزارش کندلی تازه · پژوهشی":"کیفیت کندل نیازمند بررسی · WAIT");
+  body.replaceChildren();
+  const groups=Array.isArray(report.reports)?report.reports:[];
+  if(!groups.length){
+   const row=document.createElement("tr"),cell=document.createElement("td");
+   cell.colSpan=8;cell.textContent="گروه کندلی در گزارش وجود ندارد.";
+   row.appendChild(cell);body.appendChild(row);
+  }else{
+   groups.forEach(item=>{
+    const row=document.createElement("tr");
+    const values=[
+     item.symbol,item.timeframe,item.data_quality,count(item.candle_count),
+     count(item.trendline_candidate_count),
+     count(item.support_resistance_candidate_count),
+     count(item.order_block_candidate_count),
+     count(item.candlestick_pattern_count)
+    ];
+    values.forEach(value=>{const cell=document.createElement("td");cell.textContent=String(value??"—");row.appendChild(cell);});
+    body.appendChild(row);
+   });
+  }
+  const mtfBody=document.getElementById("live-room-mtf");
+  mtfBody.replaceChildren();
+  const mtf=Array.isArray(report.multi_timeframe_candle_context)?report.multi_timeframe_candle_context:[];
+  if(!mtf.length){
+   const row=document.createElement("tr"),cell=document.createElement("td");
+   cell.colSpan=8;cell.textContent="زمینه چندتایم‌فریم موجود نیست.";
+   row.appendChild(cell);mtfBody.appendChild(row);
+  }else{
+   mtf.forEach(item=>{
+    const row=document.createElement("tr");
+    const values=[
+     item.symbol,item.broker_server_id,
+     Array.isArray(item.timeframes)?item.timeframes.map(x=>x.timeframe).join(", "):"—",
+     item.context_state,count(item.bullish_timeframe_count),
+     count(item.bearish_timeframe_count),count(item.conflicted_timeframe_count),
+     count(item.stale_or_invalid_timeframe_count)
+    ];
+    values.forEach(value=>{const cell=document.createElement("td");cell.textContent=String(value??"—");row.appendChild(cell);});
+    mtfBody.appendChild(row);
+   });
+  }
+  set("live-room-trend",groups.length?"OHLC evidence loaded · no directional conclusion":"NOT_ASSESSED");
+  const lineCount=groups.reduce((sum,item)=>sum+(Number.isInteger(item.trendline_candidate_count)?item.trendline_candidate_count:0),0);
+  const levelCount=groups.reduce((sum,item)=>sum+(Number.isInteger(item.support_resistance_candidate_count)?item.support_resistance_candidate_count:0),0);
+  const orderBlockCount=groups.reduce((sum,item)=>sum+(Number.isInteger(item.order_block_candidate_count)?item.order_block_candidate_count:0),0);
+  set("live-room-geometry",lineCount+" trendline · "+levelCount+" S/R · "+orderBlockCount+" OB candidates");
+  set("live-room-signal","NO TRADE");
+  set("live-room-reason","کندل‌های بسته‌شده و نامزدهای هندسی فقط شواهد پژوهشی هستند؛ هیچ‌کدام به‌تنهایی مجوز معامله نیستند.");
+ }catch(error){
+  status.textContent="گزارش OHLC موجود یا معتبر نیست";
+  body.replaceChildren();
+  const row=document.createElement("tr"),cell=document.createElement("td");
+  cell.colSpan=8;cell.textContent="خطا: "+error.message;
+  row.appendChild(cell);body.appendChild(row);
+  const mtfBody=document.getElementById("live-room-mtf");
+  if(mtfBody){mtfBody.replaceChildren();const mtfRow=document.createElement("tr"),mtfCell=document.createElement("td");mtfCell.colSpan=8;mtfCell.textContent="زمینه چندتایم‌فریم در دسترس نیست.";mtfRow.appendChild(mtfCell);mtfBody.appendChild(mtfRow);}
+  set("live-room-ohlc-valid","—");
+  set("live-room-ohlc-stale","—");
+  set("live-room-ohlc-gaps","—");
+  set("live-room-signal","NO TRADE");
  }
 }
 async function loadMgx(){

@@ -5,6 +5,7 @@ import math
 from typing import Any, Mapping, Sequence
 from mgx.chart_geometry import GeometryCandle, build_geometry_report, detect_horizontal_zones, confirmed_pivots
 from mgx.candlestick_patterns import detect_candlestick_patterns
+from mgx.market_structure import Candle as StructureCandle, detect_order_blocks
 
 def _utc(value: str, field: str) -> datetime:
     if not isinstance(value, str) or not value.strip():
@@ -64,6 +65,18 @@ def build_live_technical_report(*, symbol: str, timeframe: str,
     pivots = confirmed_pivots(rows)
     zones = detect_horizontal_zones(pivots, symbol=symbol, timeframe=timeframe)
     patterns = detect_candlestick_patterns(rows)
+    structure_rows = tuple(
+        StructureCandle(
+            timestamp_utc=row.timestamp_utc,
+            open=row.open,
+            high=row.high,
+            low=row.low,
+            close=row.close,
+            volume=float(row.volume) if row.volume is not None else 0.0,
+        )
+        for row in rows
+    )
+    order_blocks = detect_order_blocks(structure_rows)
     fresh = age <= max_candle_age_seconds
     return {
         "report_type": "MGX_LOCAL_OHLC_TECHNICAL_REPORT",
@@ -81,6 +94,8 @@ def build_live_technical_report(*, symbol: str, timeframe: str,
                         "anchor_points": list(line.anchor_points), "slope_per_bar": line.slope_per_bar,
                         "intercept_price": line.intercept_price} for line in geometry.lines],
         "support_resistance_candidates": list(zones),
+        "order_block_candidates": list(order_blocks),
+        "order_block_candidate_count": len(order_blocks),
         "candlestick_patterns": list(patterns),
         "candlestick_pattern_count": len(patterns),
         "analysis_state": "READY_FOR_REVIEW" if fresh else "WAIT_STALE_OHLC",
@@ -88,7 +103,8 @@ def build_live_technical_report(*, symbol: str, timeframe: str,
         "limitations": [
             "Only caller-supplied closed candles are analyzed; no feed or scheduler is connected.",
             "The caller must prove candle closure and symbol/timeframe identity.",
-            "Trend classification, Fibonacci, order blocks, FVG, news and account risk are not assessed.",
-            "Detected lines and zones are descriptive candidates, not entry instructions."
+            "Trend classification, Fibonacci, FVG, news and account risk are not assessed.",
+            "Order blocks are point-in-time research candidates from confirmed swing breaks; they are not validated trade setups.",
+            "Detected lines, zones and order blocks are descriptive candidates, not entry instructions."
         ]
     }

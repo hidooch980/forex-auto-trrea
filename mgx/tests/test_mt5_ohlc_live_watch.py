@@ -115,6 +115,37 @@ class LocalLiveClosedOhlcWatcherTests(unittest.TestCase):
         self.assertEqual(report["trade_signal"], "NO_TRADE")
         self.assertFalse(report["execution_allowed"])
 
+    def test_gap_candidate_groups_are_counted_explicitly_not_as_valid(self):
+        report = {
+            "broker_server_id": "DemoBroker-Server01",
+            "terminal_instance_id": "terminal-12345678",
+            "identity_status": "OPERATOR_ASSERTED_UNVERIFIED",
+            "symbol": "EURUSD",
+            "timeframe": "M5",
+            "data_quality": "GAP_CANDIDATE",
+            "trendlines": [],
+            "support_resistance_candidates": [],
+            "candlestick_patterns": [],
+            "candlestick_pattern_count": 0,
+            "trade_signal": "NO_TRADE",
+            "execution_allowed": False,
+        }
+        with patch.object(
+            mt5_ohlc_live_watch,
+            "build_reports_from_closed_ohlc_csv",
+            return_value=[report],
+        ):
+            payload = mt5_ohlc_live_watch._bundle(
+                self.csv_path,
+                now_utc=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                max_age_seconds=7200,
+            )
+        self.assertEqual(payload["summary"]["valid_groups"], 0)
+        self.assertEqual(payload["summary"]["gap_candidate_groups"], 1)
+        self.assertEqual(payload["status"], "WAIT_DATA_QUALITY_REVIEW")
+        self.assertFalse(payload["execution_allowed"])
+        self.assertEqual(payload["trade_signal"], "NO_TRADE")
+
     def test_source_and_output_paths_must_not_collide(self):
         argv = [
             "mgx-mt5-ohlc-live-watch",

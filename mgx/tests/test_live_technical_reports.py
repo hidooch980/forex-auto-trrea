@@ -25,6 +25,35 @@ class LiveTechnicalReportTests(unittest.TestCase):
         self.assertFalse(r["is_trade_signal"])
         self.assertIsInstance(r["candlestick_patterns"], list)
         self.assertEqual(r["candlestick_pattern_count"], len(r["candlestick_patterns"]))
+        self.assertIsInstance(r["order_block_candidates"], list)
+        self.assertEqual(r["order_block_candidate_count"], len(r["order_block_candidates"]))
+        self.assertTrue(all(item["is_trade_signal"] is False for item in r["order_block_candidates"]))
+        self.assertTrue(all(item["as_of_index"] == r["candle_count"] - 1 for item in r["order_block_candidates"]))
+    def test_confirmed_swing_break_is_included_as_research_only_order_block(self):
+        highs = [10, 12, 15, 13, 12, 13, 17, 15, 14, 13]
+        lows = [8, 9, 10, 9, 8, 9, 13, 10, 9, 8]
+        opens = [9, 11, 12, 12, 11, 10, 14, 15, 14, 13]
+        closes = [9.5, 11.5, 14, 11, 9, 10.5, 16, 14.5, 13.5, 12.5]
+        candles = [{
+            "timestamp_utc": f"2026-01-01T{i:02d}:00:00Z",
+            "open": opens[i], "high": highs[i], "low": lows[i],
+            "close": closes[i], "volume": 100, "volume_kind": "BROKER_TICK",
+        } for i in range(len(highs))]
+        report = self.build(
+            timeframe="H1", candles=candles,
+            as_of_utc="2026-01-01T10:00:00Z",
+        )
+        candidate = next(
+            item for item in report["order_block_candidates"]
+            if item["kind"] == "bullish" and item["displacement_index"] == 6
+        )
+        self.assertEqual(candidate["swing_index"], 2)
+        self.assertEqual(candidate["swing_confirmed_index"], 4)
+        self.assertEqual(candidate["as_of_index"], 9)
+        self.assertFalse(candidate["is_trade_signal"])
+        self.assertEqual(report["trade_signal"], "NO_TRADE")
+        self.assertFalse(report["execution_allowed"])
+
     def test_stale_data_waits(self):
         r=self.build(max_candle_age_seconds=60)
         self.assertEqual(r["analysis_state"],"WAIT_STALE_OHLC")
