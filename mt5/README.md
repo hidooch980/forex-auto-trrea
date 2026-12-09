@@ -112,3 +112,48 @@ Development priority is now the MT5 Expert Advisor and its demo validation. No n
 - Duplicate deal tickets are accepted only when the complete persisted payload matches; a conflicting replay or broken hash chain fails closed. The file is flushed after append and uses a SHA-256 hash chain. This is tamper-evident local evidence, not immutable storage or publisher-authenticated evidence.
 - This is an event archive, not yet a full reconciliation engine: it does not independently enumerate the complete broker history on startup, prove that no history events were missed, normalize separate cash adjustments into trade P/L, or perform multi-currency conversion. Commission/swap/fee amounts remain in the account currency reported by MT5.
 - No account information leaves the terminal. The account-wide ledger is local to the MT5 terminal Files sandbox; it does not enable execution or broker requests.
+
+
+## Offline MT5 financial deal reconciliation
+
+The MT5 EA writes the account-scoped financial journal as UTF-8 to
+`MQL5/Files/MGX_FINANCIAL_DEALS_UTF8_<account>_<server>.csv`. This is a new
+filename so it does not append UTF-8 records to an older ANSI journal. Existing
+`MGX_FINANCIAL_DEALS_<account>_<server>.csv` files are left untouched and are
+not silently migrated; preserve them as legacy evidence.
+
+The read-only reconciler compares that journal with an operator-prepared,
+normalized MT5 Deals export. It does not connect to MT5, contact a broker,
+change either input file, or send orders.
+
+Normalized broker CSV header (exact order):
+
+`account,server,currency,deal,order,position,symbol,magic,deal_type,entry,reason,volume,price,profit,commission,swap,fee,time_msc,deal_time,comment`
+
+All columns are required. Preserve source values and deal identifiers; the
+account, exact server name and account currency are supplied separately.
+Do not infer missing fields or fabricate values. If the broker export does not
+contain a required field, reconciliation must wait for a properly sourced
+export/mapping rather than filling it with zero.
+
+Example (paths are local placeholders):
+
+```bash
+python -m mgx.mt5_financial_reconcile \
+  --ledger-csv "/path/to/MQL5/Files/MGX_FINANCIAL_DEALS_UTF8_123456_Broker-Demo.csv" \
+  --broker-csv "/path/to/normalized-mt5-deals.csv" \
+  --account "123456" --server "Broker-Demo" --currency "USD" \
+  --output "./financial-reconciliation.json"
+```
+
+A clean comparison is labelled `MATCHED_EXPORT_COMPLETENESS_UNVERIFIED` unless
+the operator explicitly supplies `--confirm-broker-export-complete`; even then
+the result says `MATCHED_OPERATOR_ATTESTED_EXPORT`, not independently verified.
+The tool reports deals missing from the journal, ledger rows absent from the
+export, and field-level conflicts. An absent ledger deal may simply be outside
+the export's date/filter scope. It never repairs or overwrites source evidence.
+
+The report validates the ledger sequence, account/server/currency scope,
+duplicate tickets, timestamps and SHA-256 chain before comparing rows. Numeric
+fields are compared as decimal values. The hash chain is tamper-evident, not
+immutable or publisher-authenticated. No account data leaves the terminal.
