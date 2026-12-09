@@ -169,6 +169,7 @@ def main() -> int:
                     payload["watcher"] = {
                         "mode": "LOCAL_POLLING",
                         "source_snapshot_bytes": len(snapshot),
+                        "source_snapshot_sha256": hashlib.sha256(snapshot).hexdigest(),
                     }
                     _atomic_json(output_path, payload)
                 finally:
