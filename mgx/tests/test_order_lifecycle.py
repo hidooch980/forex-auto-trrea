@@ -59,6 +59,15 @@ class OrderJournalTests(unittest.TestCase):
         journal.transition(key, State.CLOSED, details={"operator_review": "approved"})
         self.assertTrue(journal.may_submit_new_intent())
 
+    def test_interrupted_intent_can_be_matched_without_automatic_unlock(self):
+        journal = OrderJournal(self.path, account="demo-123", server="Broker-Demo")
+        key = journal.record_intent(self.intent)
+        journal.transition(key, State.RECONCILIATION_MATCHED,
+                           details={"order": 99, "operator_review": "required"})
+        restored = OrderJournal(self.path, account="demo-123", server="Broker-Demo")
+        self.assertEqual(restored.state(key), State.RECONCILIATION_MATCHED)
+        self.assertFalse(restored.may_submit_new_intent())
+
     def test_illegal_transition_is_rejected(self):
         journal = OrderJournal(self.path, account="demo-123", server="Broker-Demo")
         key = journal.record_intent(self.intent)
