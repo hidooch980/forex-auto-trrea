@@ -132,6 +132,7 @@ def archive_source_document(
         }
         manifest_bytes = (json.dumps(manifest, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
         manifest_fd = os.open(manifest_path, flags, 0o600)
+        created_manifest = True
         with os.fdopen(manifest_fd, "wb") as stream:
             stream.write(manifest_bytes)
             stream.flush()
