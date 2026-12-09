@@ -44,6 +44,8 @@
         extra_dq = set(dq_evidence_by_opportunity).difference(opportunity_ids)
         if missing_dq or extra_dq:
             raise IntegratedStoreError("dq_evidence_context_manifest_mismatch")
+        if not isinstance(trigger_confirmations, Mapping):
+            raise IntegratedStoreError("research_ranking_trigger_confirmations_must_be_mapping")
         for opportunity_id, context in contexts_by_opportunity.items():
             if not isinstance(context, ResearchRankingContext):
                 raise IntegratedStoreError(
