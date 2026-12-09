@@ -6,6 +6,7 @@ from mgx.economic_calendar import (
     EconomicCalendarError,
     evaluate_event_risk,
     import_economic_calendar_csv,
+    validate_calendar_source_registry,
 )
 
 IMPORTED = "2026-12-08T10:00:00Z"
@@ -131,6 +132,18 @@ class EconomicCalendarTests(unittest.TestCase):
         bad = CSV.replace("SCHEDULED,2026-12-08T09:55:00Z,2.7", "RESCHEDULED,2026-12-08T09:55:00Z,2.7", 1)
         with self.assertRaisesRegex(EconomicCalendarError, "rescheduled_event_requires_revision"):
             import_economic_calendar_csv(bad, imported_at_utc=IMPORTED)
+
+    def test_manual_source_registry_accepts_exact_approved_host(self):
+        sources = {"FED_TEST": ("example.org",), "ECB_TEST": ("example.org",), "UK_TEST": ("example.org",)}
+        accepted = validate_calendar_source_registry(self.calendar, sources)
+        self.assertEqual(accepted, ("ECB_TEST", "FED_TEST", "UK_TEST"))
+        self.assertEqual(self.calendar.provenance_status, "UNVERIFIED_IMPORT")
+
+    def test_manual_source_registry_rejects_unapproved_id_or_host(self):
+        with self.assertRaisesRegex(EconomicCalendarError, "calendar_source_registry_mismatch"):
+            validate_calendar_source_registry(self.calendar, {"FED_TEST": ("example.org",)})
+        with self.assertRaisesRegex(EconomicCalendarError, "calendar_source_registry_mismatch"):
+            validate_calendar_source_registry(self.calendar, {"FED_TEST": ("evil.example",), "ECB_TEST": ("example.org",), "UK_TEST": ("example.org",)})
 
     def test_invalid_window_and_naive_as_of_rejected(self):
         with self.assertRaisesRegex(EconomicCalendarError, "risk_windows_must_be_integer"):
