@@ -68,8 +68,10 @@ def _bundle(csv_snapshot: Path, *, now_utc: str, max_age_seconds: int) -> dict:
     if not reports:
         raise ValueError("ohlc_csv_contains_no_candle_groups")
     quality_counts = {
-        name.lower() + "_groups": sum(report["data_quality"] == name for report in reports)
-        for name in ("VALID", "STALE", "GAP", "FUTURE", "CONFLICTED")
+        "valid_groups": sum(report["data_quality"] == "VALID" for report in reports),
+        "stale_groups": sum(report["data_quality"] == "STALE" for report in reports),
+        "gap_candidate_groups": sum(report["data_quality"] == "GAP_CANDIDATE" for report in reports),
+        "conflicted_groups": sum(report["data_quality"] == "CONFLICTED" for report in reports),
     }
     valid_count = quality_counts["valid_groups"]
     return {
