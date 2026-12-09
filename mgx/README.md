@@ -84,6 +84,8 @@ See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.m
 - `prop_firm_review_workflow.py`: ordered offline identity, product/phase, rule-change, and owner-review journal; distinct operator labels and UTC timestamps; acceptance is review-only. See `docs/MGX_PROP_FIRM_MULTISTAGE_REVIEW_WORKFLOW.md`.
 - `prop_firm_rule_fact_diff.py`: compares manually transcribed, source-bound facts across daily loss, total drawdown, news, weekend, and position-size/leverage categories. It verifies archived document bytes but cannot validate extraction accuracy or legal meaning. See `docs/MGX_PROP_FIRM_RULE_FACT_COMPARISON.md`.
 - Tests: `test_prop_firm_review_workflow.py` and `test_prop_firm_rule_fact_diff.py`; synthetic fixtures only.
+- `prop_firm_rule_temporal.py`: deterministic UTC chronology assessment and exact-scope pairwise version/effective-date conflict scan. It does not invent expiry dates absent from the source schema; all outcomes are review-only. See `docs/MGX_PROP_FIRM_RULE_TEMPORAL_VALIDITY.md`.
+- Tests: `test_prop_firm_rule_temporal.py`; synthetic fixtures only.
 - `prop_firm_rule_change_dossier.py`: binds an audited owner-review package to a structurally validated rule-diff report, adds per-change and full-document human-review checklists, and emits a read-only local dossier. It does not change the review journal or authorize rule activation. See `docs/MGX_PROP_FIRM_RULE_CHANGE_REVIEW_DOSSIER.md`.
 - Tests: `test_prop_firm_rule_change_dossier.py`; synthetic package/report fixtures only.
 
