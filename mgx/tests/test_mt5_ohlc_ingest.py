@@ -280,7 +280,7 @@ class ClosedOhlcIngestTests(unittest.TestCase):
     def test_adjacent_offset_evidence_windows_are_allowed(self):
         first = row(
             offset_valid_from_utc="2025-12-31T00:00:00Z",
-            offset_valid_until_utc="2026-01-01T01:00:00Z",
+            offset_valid_until_utc="2026-01-01T00:59:59Z",
         )
         second = row(
             bar_open_utc="2026-01-01T02:00:00Z",
