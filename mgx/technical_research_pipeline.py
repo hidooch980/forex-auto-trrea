@@ -404,6 +404,7 @@ def evaluate_and_persist_technical_account_research(
     research_gate_event_id: str,
     idempotency_key: str,
     ranking_context,
+    dq_evidence_by_opportunity,
     account_guard_event_id: str,
     account_guard_idempotency_key: str,
     ranking_event_id: str,
@@ -442,6 +443,15 @@ def evaluate_and_persist_technical_account_research(
         raise TechnicalResearchPipelineError("strategy_validation_report_required")
     if not isinstance(pre_trade_council_envelope, PreTradeCouncilEnvelope):
         raise TechnicalResearchPipelineError("pre_trade_council_envelope_required")
+    from collections.abc import Mapping
+    from mgx.dq_decision_gate import DQEvidenceContext
+    opportunity_id = result.assembly.opportunity.opportunity_id
+    if not isinstance(dq_evidence_by_opportunity, Mapping):
+        raise TechnicalResearchPipelineError("dq_evidence_contexts_required")
+    if set(dq_evidence_by_opportunity) != {opportunity_id}:
+        raise TechnicalResearchPipelineError("dq_evidence_context_manifest_mismatch")
+    if not isinstance(dq_evidence_by_opportunity[opportunity_id], DQEvidenceContext):
+        raise TechnicalResearchPipelineError("dq_evidence_context_invalid")
     if not isinstance(research_gate_event_id, str) or not research_gate_event_id.strip():
         raise TechnicalResearchPipelineError("research_gate_event_id_required")
     if not isinstance(idempotency_key, str) or not idempotency_key.strip():
@@ -616,6 +626,7 @@ def evaluate_and_persist_technical_account_research(
         ranking = store.rank_and_persist_research_opportunities(
             (account_gated_opportunity,),
             contexts_by_opportunity={opportunity_id: ranking_context},
+            dq_evidence_by_opportunity=dq_evidence_by_opportunity,
             now_utc=now_utc,
             trigger_confirmations={opportunity_id: True},
             session_open_by_opportunity={opportunity_id: True},
