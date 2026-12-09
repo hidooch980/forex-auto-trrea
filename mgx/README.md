@@ -171,3 +171,10 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - `mt5_financial_reconcile.py` accepts optional `--normalization-evidence-root` and `--normalization-manifest`; when supplied, it rejects a broker CSV that differs from the archived normalized bytes and includes the raw-to-normalized provenance in the report.
 - Tests: `python -m unittest mgx.tests.test_mt5_normalization_evidence mgx.tests.test_mt5_financial_reconcile -v`.
 - Full operator workflow: `docs/MT5_RAW_EXPORT_EVIDENCE_INTAKE.md`. Evidence files remain local; do not commit account exports or manifests.
+
+
+## MT5 independent export difference review
+
+- `mt5_export_diff_review_dossier.py` converts a validated independent-export diff into one pending human-review item per added, removed, or changed Deal ticket. It binds the diff hash, declared account/server/currency/period scope, both raw and normalized evidence hashes, manifest references and mapping versions.
+- Identical exports still require scope acknowledgement. Completeness, publisher authenticity and difference cause remain unverified/not inferred. Reviewer identity and decisions are not authenticated or persisted.
+- The dossier is offline and read-only; it cannot mutate the financial ledger, activate rules or authorize execution. Tests use synthetic fixtures only. See `docs/MGX_MT5_EXPORT_DIFF_REVIEW_DOSSIER.md`.
