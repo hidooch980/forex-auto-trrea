@@ -7,8 +7,9 @@ from mgx.data_quality_evidence import (
     BrokerSymbolAlias, CalendarSnapshotEnvelope, CompletenessReview,
     CoverageManifest, CurrencyCodeType, CurrencyDefinition, CurrencyRegistry,
     EvidenceContractError, InstrumentIdentity, InstrumentIdentityRegistry,
-    MaintenanceStatus, MaintenanceWindow,
+    MaintenanceStatus, MaintenanceWindow, resolve_reviewed_broker_instrument,
 )
+from mgx.instrument_registry import InstrumentContract, InstrumentRegistry, InstrumentStatus
 from mgx.session_calendar import SessionDefinition
 
 
@@ -210,3 +211,66 @@ class DQ06InstrumentIdentityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DQEvidenceRuntimeIntegrationTests(unittest.TestCase):
+    def test_coverage_manifest_evaluates_session_and_maintenance(self):
+        item = manifest()
+        self.assertTrue(item.is_covered("2026-12-09T10:00:00Z"))
+        self.assertFalse(item.is_covered("2026-12-12T00:30:00Z"))
+
+    def test_unknown_maintenance_fails_closed_for_coverage(self):
+        item = manifest(maintenance_status=MaintenanceStatus.UNKNOWN, maintenance_windows=())
+        self.assertFalse(item.is_covered("2026-12-09T10:00:00Z"))
+
+    def test_manifest_holiday_fails_closed_for_coverage(self):
+        item = manifest(holiday_dates=("2026-12-09",))
+        self.assertFalse(item.is_covered("2026-12-09T10:00:00Z"))
+
+    def test_calendar_snapshot_url_must_match_each_imported_event(self):
+        with self.assertRaisesRegex(EvidenceContractError, "snapshot_source_url_mismatch"):
+            envelope(source_url="https://other.example/calendar").validate_against(CALENDAR)
+
+    def test_calendar_event_must_be_inside_reported_period(self):
+        with self.assertRaisesRegex(EvidenceContractError, "outside_reported_snapshot_period"):
+            envelope(reported_period_end_utc="2026-12-10T00:00:00Z").validate_against(CALENDAR)
+
+    def test_future_publisher_publication_time_rejected(self):
+        with self.assertRaisesRegex(EvidenceContractError, "publication_after_capture"):
+            envelope(publisher_published_at_utc="2026-12-09T10:10:00Z").validate_against(CALENDAR)
+
+    def test_dq06_resolves_existing_canonical_registry_exact_symbol(self):
+        currencies = CurrencyRegistry("iso-subset-2026-12", [
+            CurrencyDefinition("EUR", CurrencyCodeType.ISO4217_CURRENCY, "Euro",
+                               "https://www.iso.org/iso-4217-currency-codes.html", "REVIEWED"),
+            CurrencyDefinition("USD", CurrencyCodeType.ISO4217_CURRENCY, "US Dollar",
+                               "https://www.iso.org/iso-4217-currency-codes.html", "REVIEWED"),
+        ])
+        contract = InstrumentContract(
+            instrument_id="FX.EURUSD.SPOT", asset_class="FX", instrument_type="SPOT",
+            venue_id="BROKER_A", market_scope="BROKER_A_SPOT", broker_symbol="EURUSD.a",
+            base_currency="EUR", quote_currency="USD", price_increment="0.00001",
+            pip_size="0.0001", contract_size="100000", lot_minimum="0.01",
+            lot_maximum="100", lot_step="0.01", quote_unit="USD per EUR",
+            venue_timezone="Europe/London", session_calendar_id="FX_WEEKDAY_V1",
+            contract_version="1", status=InstrumentStatus.ACTIVE,
+        )
+        resolved = resolve_reviewed_broker_instrument(
+            InstrumentRegistry([contract]), currencies,
+            venue_id="BROKER_A", market_scope="BROKER_A_SPOT",
+            exact_broker_symbol="EURUSD.a",
+        )
+        self.assertEqual(resolved.instrument_id, "FX.EURUSD.SPOT")
+
+    def test_dq06_never_normalizes_or_guesses_symbol_alias(self):
+        currencies = CurrencyRegistry("iso-subset-2026-12", [
+            CurrencyDefinition("EUR", CurrencyCodeType.ISO4217_CURRENCY, "Euro",
+                               "https://www.iso.org/iso-4217-currency-codes.html", "REVIEWED"),
+            CurrencyDefinition("USD", CurrencyCodeType.ISO4217_CURRENCY, "US Dollar",
+                               "https://www.iso.org/iso-4217-currency-codes.html", "REVIEWED"),
+        ])
+        with self.assertRaisesRegex(EvidenceContractError, "mapping_unknown_or_unreviewed"):
+            resolve_reviewed_broker_instrument(
+                InstrumentRegistry(), currencies, venue_id="BROKER_A",
+                market_scope="BROKER_A_SPOT", exact_broker_symbol="EURUSD.a",
+            )

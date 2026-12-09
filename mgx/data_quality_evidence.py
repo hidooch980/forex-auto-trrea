@@ -133,6 +133,25 @@ class CoverageManifest:
                 else "OPERATOR_DECLARED_UNVERIFIED")
 
 
+    def is_covered(self, as_of_utc: str) -> bool:
+        """Evaluate declared coverage; unknown maintenance/holidays fail closed."""
+        self.validate()
+        instant = _utc(as_of_utc, "as_of_utc")
+        if not (_utc(self.effective_from_utc, "effective_from_utc") <= instant
+                < _utc(self.effective_until_utc, "effective_until_utc")):
+            return False
+        from zoneinfo import ZoneInfo
+        local_day = instant.astimezone(ZoneInfo(self.timezone_name)).date().isoformat()
+        if local_day in self.holiday_dates:
+            return False
+        if self.maintenance_status != MaintenanceStatus.KNOWN:
+            return False
+        if any(_utc(w.start_utc, "maintenance_start_utc") <= instant < _utc(w.end_utc, "maintenance_end_utc")
+               for w in self.maintenance_windows):
+            return False
+        return any(session.is_open(instant) for session in self.session_windows)
+
+
 class CompletenessReview(str, Enum):
     NOT_REVIEWED = "NOT_REVIEWED"
     MATCHED_TO_PUBLISHER = "MATCHED_TO_PUBLISHER"
@@ -178,8 +197,19 @@ class CalendarSnapshotEnvelope:
             raise EvidenceContractError("snapshot_source_id_mismatch")
         start, end = _utc(self.reported_period_start_utc, "reported_period_start_utc"), _utc(self.reported_period_end_utc, "reported_period_end_utc")
         captured = _utc(self.captured_at_utc, "captured_at_utc")
-        if end <= start or captured > _utc(calendar.imported_at_utc, "calendar_imported_at_utc"):
+        imported_at = _utc(calendar.imported_at_utc, "calendar_imported_at_utc")
+        if end <= start or captured > imported_at:
             raise EvidenceContractError("snapshot_period_or_capture_time_invalid")
+        if self.publisher_published_at_utc != "UNKNOWN":
+            published_at = _utc(self.publisher_published_at_utc, "publisher_published_at_utc")
+            if published_at > captured:
+                raise EvidenceContractError("publisher_publication_after_capture")
+        for event in calendar.events:
+            event_time = _utc(event.release_at_utc, "event_release_at_utc")
+            if not (start <= event_time <= end):
+                raise EvidenceContractError("event_outside_reported_snapshot_period")
+            if event.source_url != self.source_url:
+                raise EvidenceContractError("snapshot_source_url_mismatch")
         if isinstance(self.imported_event_count, bool) or self.imported_event_count != calendar.event_count:
             raise EvidenceContractError("imported_event_count_mismatch")
         if self.expected_event_count is not None:
@@ -314,3 +344,37 @@ class InstrumentIdentityRegistry:
         if alias is None or alias.mapping_status != "REVIEWED":
             raise EvidenceContractError("instrument_mapping_unknown_or_unreviewed")
         return self._instruments[alias.instrument_id]
+
+
+
+def resolve_reviewed_broker_instrument(
+    registry,
+    currencies: CurrencyRegistry,
+    *,
+    venue_id: str,
+    market_scope: str,
+    exact_broker_symbol: str,
+):
+    """Bridge DQ-06 to the canonical InstrumentRegistry without symbol guessing."""
+    from mgx.instrument_registry import InstrumentRegistry, InstrumentStatus
+    if not isinstance(registry, InstrumentRegistry):
+        raise EvidenceContractError("canonical_instrument_registry_required")
+    if not isinstance(currencies, CurrencyRegistry):
+        raise EvidenceContractError("reviewed_currency_registry_required")
+    _required(venue_id, "venue_id")
+    _required(market_scope, "market_scope")
+    _required(exact_broker_symbol, "exact_broker_symbol")
+    try:
+        instrument = registry.resolve(
+            venue_id=venue_id,
+            market_scope=market_scope,
+            broker_symbol=exact_broker_symbol,
+        )
+    except Exception as exc:
+        raise EvidenceContractError("instrument_mapping_unknown_or_unreviewed") from exc
+    if instrument.status != InstrumentStatus.ACTIVE:
+        raise EvidenceContractError("instrument_contract_not_active")
+    if instrument.asset_class.upper() == "FX":
+        currencies.require_reviewed(instrument.base_currency)
+        currencies.require_reviewed(instrument.quote_currency)
+    return instrument
