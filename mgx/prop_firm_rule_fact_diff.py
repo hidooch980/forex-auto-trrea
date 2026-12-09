@@ -146,7 +146,10 @@ def compare_rule_facts(
     evidence_root: str | Path,
 ) -> dict[str, Any]:
     """Compare two manually extracted rule sets with verified archived source bytes."""
-    assessment = assess_rule_snapshot_update(identity_envelope, current_snapshot, candidate_snapshot)
+    try:
+        assessment = assess_rule_snapshot_update(identity_envelope, current_snapshot, candidate_snapshot)
+    except (OfflineBridgeError, TypeError, ValueError) as exc:
+        raise RuleFactDiffError(f"identity_or_snapshot_invalid:{exc}") from exc
     if assessment["rule_update_status"] == "RULE_UNVERIFIED":
         raise RuleFactDiffError(f"snapshot_scope_or_identity_unverified:{assessment['reason']}")
     old = _validate_facts(current_facts, current_snapshot, evidence_root)
