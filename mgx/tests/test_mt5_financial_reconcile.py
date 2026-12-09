@@ -7,6 +7,8 @@ from pathlib import Path
 from mgx.mt5_financial_reconcile import (
     BROKER_FIELDS, LEDGER_FIELDS, PAYLOAD_FIELDS, reconcile_financial_deals,
 )
+from mgx.mt5_export_evidence import archive_raw_mt5_export
+from mgx.mt5_normalization_evidence import archive_normalized_mt5_export
 
 
 SCOPE = {"account": "123456", "server": "Broker-Demo", "currency": "USD"}
