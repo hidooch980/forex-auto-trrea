@@ -379,14 +379,20 @@ def mgx_ohlc_report(request: Request, max_age_seconds: int = 7200):
                 if not isinstance(item.get(field), list) or len(item[field]) > 10000:
                     raise ValueError(f"ohlc_report_{field}_invalid")
             safe_reports.append({
-                key: item.get(key) for key in (
-                    "broker_server_id", "terminal_instance_id", "identity_status",
-                    "symbol", "timeframe", "data_quality", "candle_count", "trendlines",
-                    "support_resistance_candidates", "candlestick_pattern_count",
-                    "trade_signal", "execution_allowed",
-                )
+                "broker_server_id": item.get("broker_server_id"),
+                "terminal_instance_id": item.get("terminal_instance_id"),
+                "identity_status": item.get("identity_status"),
+                "symbol": item.get("symbol"),
+                "timeframe": item.get("timeframe"),
+                "data_quality": item.get("data_quality"),
+                "candle_count": item.get("candle_count"),
+                "trendline_candidate_count": len(item["trendlines"]),
+                "support_resistance_candidate_count": len(item["support_resistance_candidates"]),
+                "candlestick_pattern_count": item.get("candlestick_pattern_count"),
+                "trade_signal": "NO_TRADE",
+                "execution_allowed": False,
             })
-        if payload.get("report_count") != len(reports):
+        if type(payload.get("report_count")) is not int or payload["report_count"] != len(reports):
             raise ValueError("ohlc_report_declared_count_mismatch")
         observed_counts = {
             "valid_groups": sum(item["data_quality"] == "VALID" for item in reports),
