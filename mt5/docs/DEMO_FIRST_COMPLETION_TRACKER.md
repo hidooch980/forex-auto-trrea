@@ -102,7 +102,7 @@ MGX may be called **demo-validated** only after G2, G3 and G4 pass with reproduc
 
 See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the audited PR head, exact CI run IDs, gate-by-gate evidence, blockers and next actions.
 
-- Last fully green evidence snapshot: commit `f5a779f5c381958921cd405e34208c1d3db41c` with all four workflow runs listed above. A subsequent tracker-test correction and evidence-doc refresh are undergoing CI; they do not alter the EA source.
+- Latest fully green evidence snapshot: commit `330b5725c8727ef8c987bd869ec3bfffcc0c1079`; Python `48209207405`, MT5 source validation `48209207441`, broker intelligence `48209207324`, registry `48209207321` — all PASS.
 - PR #189 remains Draft and unmerged.
 - Correct gate count: G0–G7 is eight gates. Demo-readiness scoring covers G0–G6 (seven gates); G7 is separate live authorization.
 - Indicative demo-gate score: 2.5 / 7 = 35.7%. This is not a formal repository-wide progress percentage.
@@ -113,7 +113,7 @@ See [MGX Demo Readiness Audit](MGX_DEMO_READINESS_AUDIT_2026-12-09.md) for the a
 ## Latest PR #189 evidence — 2026-12-09
 
 - EA source-code head: `df052a4e06283302eb90d4adc0083e68c102120f`.
-- The previous docs-only head `f5a779f5c381958921cd405e34208c1d3db41c45` had all four workflows PASS: Python `48208540029`, MT5 source validation `48208540165`, broker intelligence `48208540206`, registry `48208540007`. A tracker-test correction was pushed afterward; its CI must pass before this head is called green.
+- Latest PR evidence snapshot `4924536c9935239bda992d2b65ac6d3e65dd1fbb` passed all four workflows: Python `48209040556`, MT5 source validation `48209040492`, broker intelligence `48209040480`, registry `48209040451`. The tracker-test correction was validated by this snapshot; the latest documentation-only snapshot `330b5725c8727ef8c987bd869ec3bfffcc0c1079` also passed all four workflows.
 - The lifecycle lock-contract tests passed on `df052a4`. A separate evidence-tracker test had stale hard-coded CI identifiers; its assertions were updated to the current base commit and run IDs in `383f75a`.
 - `FILLED` is now non-terminal in the MQL5 journal state model. This prevents a filled order from releasing the unresolved lock while a position may still be open.
 - This correction does **not** implement deal-to-position mapping, deal-ticket deduplication, cumulative partial-fill reconciliation, or proof-based `CLOSED` transitions. G5 remains PARTIAL and the demo score remains 35.7% (2.5/7).
