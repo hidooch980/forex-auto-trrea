@@ -132,7 +132,7 @@ def dq_context():
     )
     calendar = import_economic_calendar_csv(csv_text, imported_at_utc="2026-12-05T10:39:50Z")
     coverage = CoverageManifest(
-        manifest_id="technical-coverage-1", broker_server_id="Broker-Demo",
+        manifest_id="technical-coverage-1", broker_server_id="Example Broker",
         symbol="EURUSD.a", timeframe="M5",
         effective_from_utc="2026-01-01T00:00:00Z",
         effective_until_utc="2027-01-01T00:00:00Z",
@@ -170,7 +170,7 @@ def dq_context():
     ))
     contract = InstrumentContract(
         instrument_id="EURUSD", asset_class="FX", instrument_type="SPOT",
-        venue_id="Broker-Demo", market_scope="SPOT_FX", broker_symbol="EURUSD.a",
+        venue_id="Example Broker", market_scope="SPOT_FX", broker_symbol="EURUSD.a",
         base_currency="EUR", quote_currency="USD", price_increment="0.00001",
         pip_size="0.0001", contract_size="100000", lot_minimum="0.01",
         lot_maximum="100", lot_step="0.01", quote_unit="USD per EUR",
@@ -180,7 +180,7 @@ def dq_context():
     return DQEvidenceContext(
         coverage_manifest=coverage, calendar_snapshot=snapshot,
         calendar=calendar, instrument_registry=InstrumentRegistry((contract,)),
-        currency_registry=currencies, venue_id="Broker-Demo",
+        currency_registry=currencies, venue_id="Example Broker",
         market_scope="SPOT_FX", exact_broker_symbol="EURUSD.a",
     )
 
