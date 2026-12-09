@@ -162,6 +162,8 @@ jobs:
         run: python tests/test_mgx_inventory.py
       - name: MGX cross-module integration registry tests
         run: python tests/test_mgx_integration_registry.py -v
+      - name: MGX cross-module source call-path tests
+        run: python mgx/tests/test_cross_module_integration_paths.py -v
       - name: MGX dependency graph scanner tests
         run: python tests/test_mgx_dependency_graph.py
       - name: Generate MGX static dependency graph artifact
