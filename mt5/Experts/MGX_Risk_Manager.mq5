@@ -1640,6 +1640,7 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
    bool finalQuoteClear=SymbolInfoTick(_Symbol,finalTick) &&
                         finalTick.bid>0.0 && finalTick.ask>0.0 &&
                         finalTick.ask>=finalTick.bid &&
+                        tick.time_msc>0 && finalTick.time_msc>0 &&
                         finalTick.bid==tick.bid && finalTick.ask==tick.ask &&
                         finalTick.time_msc>=tick.time_msc;
    bool finalMarginClear=finalQuoteClear &&
