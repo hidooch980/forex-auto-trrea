@@ -215,11 +215,11 @@ class AccountLimitPolicy:
 
 @dataclass(frozen=True)
 class PropRuleSet(AccountLimitPolicy):
-    phase: AccountPhase = AccountPhase.NONE
     payout_minimum_days: int = 0
     payout_minimum_profit: float = 0.0
     payout_consistency_pct: float | None = None
     payout_wait_days: int = 0
+    phase: AccountPhase = AccountPhase.NONE
 
     def validate(self) -> None:
         super().validate()
