@@ -48,6 +48,18 @@ These are the existing MGX EA demo baseline values, not verified limits for any 
 - A profile-mode mismatch is logged. The existing retail-hedging-only check remains in force.
 - The profile guard is checked in runtime initialization, the tick path, the chart toggle path and the final pre-send permission recheck.
 
+## Broker/prop-firm identity and rule-update lifecycle
+
+- The EA now reads `ACCOUNT_COMPANY` and `ACCOUNT_SERVER` locally and logs them as **broker metadata only**. It does not claim that either string is the prop-firm brand, product, or account phase.
+- The offline `mgx/prop_firm_identity.py` resolver accepts only exact company/server aliases in an owner-reviewed `PropFirmAliasRecord`. Matching is case/whitespace normalized only; no fuzzy match, guessed brand, or automatic account-phase inference is allowed.
+- If no exact reviewed alias exists, identity is `BROKER_METADATA_ONLY`; if aliases point to multiple firms, identity is `AMBIGUOUS`. Both states block rule association.
+- An alias record must carry owner reviewer, review timestamp, evidence reference, and official domains. A matched alias is still operator/owner-reviewed metadata, not cryptographic proof from the terminal.
+- Rule snapshots are imported evidence records, scoped to exact firm, product, phase, version, official HTTPS domain, effective date, and SHA-256 content hash.
+- The offline updater compares imported candidate snapshots with the pinned snapshot. A changed version or content hash yields `UPDATE_DETECTED`; the candidate remains pending owner review. Wrong firm/product/phase or an unapproved host yields `RULE_UNVERIFIED`.
+- **No candidate is auto-activated.** `activate_candidate=false` and `execution_allowed=false` for every result. The previous pinned rules are not silently replaced.
+- This GitHub-only stage does not crawl websites, poll public pages, use external APIs, or send account metadata outside MT5. Therefore it detects changes only after an official document snapshot has been imported. Automatic remote checking requires a separately approved source-access design and is not claimed as implemented.
+- Broker metadata does not determine whether an account is a prop challenge, verification, or funded account. Product and phase must remain explicitly supplied and reviewed.
+
 ## Immutable safety locks for this stage
 
 ```text
