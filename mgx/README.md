@@ -78,7 +78,7 @@ See `docs/MGX_ORDER_BLOCK_TRENDLINE_LAB.md`, `docs/MGX_ADVANCED_ANALYSIS_UNITS.m
 - Tests: `test_prop_firm_identity.py`, `test_prop_firm_offline_bridge.py`, `test_prop_firm_rule_snapshot_bridge.py`, and `test_prop_firm_rule_ledger.py`.
 - Workflow and limitations: `docs/MGX_PROP_FIRM_OFFLINE_RULE_REVIEW.md` and `docs/MGX_PROP_FIRM_RULE_AUDIT_LEDGER.md`.
 
-## Run tests
+- `prop_firm_source_evidence.py`: local-only archive of manually imported source documents, byte-level SHA-256 verification, traversal/symlink rejection and no-overwrite semantics. Source files and manifests remain outside GitHub; hashes do not prove publisher authenticity.\n- Tests: `test_prop_firm_source_evidence.py`. Workflow: `docs/MGX_PROP_FIRM_SOURCE_EVIDENCE_ARCHIVE.md`.\n\n## Run tests
 
 From repository root:
 
