@@ -157,6 +157,46 @@ def load_closed_ohlc_csv(
     }
 
 
+def _audit_group_bars(
+    candles: list[dict[str, Any]], *, timeframe: str, now: datetime,
+    max_candle_age_seconds: int,
+) -> dict[str, Any]:
+    timestamps = [_utc(candle["timestamp_utc"], "bar_open_utc") for candle in candles]
+    gaps = []
+    expected = TIMEFRAME_SECONDS[timeframe]
+    for prior, current in zip(timestamps, timestamps[1:]):
+        delta = (current - prior).total_seconds()
+        if delta > expected:
+            gaps.append({
+                "from_bar_utc": prior.isoformat().replace("+00:00", "Z"),
+                "to_bar_utc": current.isoformat().replace("+00:00", "Z"),
+                "elapsed_seconds": int(delta),
+                "missing_interval_estimate": max(0, int(delta // expected) - 1),
+                "classification": "UNEXPLAINED_INTERVAL_GAP_CANDIDATE",
+            })
+    last_time = timestamps[-1]
+    age = (now - last_time).total_seconds()
+    if age < 0:
+        quality = "FUTURE"
+    elif age > max_candle_age_seconds:
+        quality = "STALE"
+    elif gaps:
+        quality = "GAP_CANDIDATE"
+    else:
+        quality = "VALID"
+    return {
+        "status": quality,
+        "gap_count": len(gaps),
+        "gap_candidates": gaps,
+        "last_closed_candle_utc": last_time.isoformat().replace("+00:00", "Z"),
+        "last_candle_age_seconds": round(age, 3),
+        "coverage_limitations": (
+            "Leading/trailing missing coverage cannot be inferred without an "
+            "operator-declared expected coverage interval."
+        ),
+    }
+
+
 def build_reports_from_closed_ohlc_csv(
     path: str | Path, *, as_of_utc: str, max_candle_age_seconds: int = 7200,
 ) -> list[dict[str, Any]]:
@@ -165,30 +205,13 @@ def build_reports_from_closed_ohlc_csv(
     now = _utc(as_of_utc, "as_of_utc")
     reports = []
     for (broker, terminal, symbol, timeframe), candles in groups.items():
-        timestamps = [_utc(candle["timestamp_utc"], "bar_open_utc") for candle in candles]
-        gaps = []
-        expected = TIMEFRAME_SECONDS[timeframe]
-        for prior, current in zip(timestamps, timestamps[1:]):
-            delta = (current - prior).total_seconds()
-            if delta > expected:
-                gaps.append({
-                    "from_bar_utc": prior.isoformat().replace("+00:00", "Z"),
-                    "to_bar_utc": current.isoformat().replace("+00:00", "Z"),
-                    "elapsed_seconds": int(delta),
-                    "missing_interval_estimate": max(0, int(delta // expected) - 1),
-                    "classification": "UNEXPLAINED_INTERVAL_GAP_CANDIDATE",
-                })
-        last_time = timestamps[-1]
-        age = (now - last_time).total_seconds()
-        if age < 0:
+        quality_audit = _audit_group_bars(
+            candles, timeframe=timeframe, now=now,
+            max_candle_age_seconds=max_candle_age_seconds,
+        )
+        quality = quality_audit["status"]
+        if quality == "FUTURE":
             raise ValueError("ohlc_last_closed_bar_is_in_future")
-        if age > max_candle_age_seconds:
-            quality = "STALE"
-        elif gaps:
-            quality = "GAP_CANDIDATE"
-        else:
-            quality = "VALID"
-
         report = build_live_technical_report(
             symbol=symbol, timeframe=timeframe, candles=candles,
             as_of_utc=as_of_utc,
@@ -199,19 +222,7 @@ def build_reports_from_closed_ohlc_csv(
         report["terminal_instance_id"] = terminal
         report["identity_status"] = "OPERATOR_ASSERTED_UNVERIFIED"
         report["data_quality"] = quality
-        report["quality_audit"] = {
-            "status": quality,
-            "gap_count": len(gaps),
-            "gap_candidates": gaps,
-            "gap_semantics": (
-                "Market sessions, holidays and broker maintenance are not inferred; "
-                "interval gaps are candidates requiring calendar review."
-            ),
-            "coverage_limitations": (
-                "Leading/trailing missing history cannot be inferred without an "
-                "operator-declared expected coverage interval."
-            ),
-        }
+        report["quality_audit"] = quality_audit
         if quality != "VALID":
             report["analysis_state"] = {
                 "STALE": "WAIT_STALE_OHLC",
@@ -226,12 +237,24 @@ def build_reports_from_closed_ohlc_csv(
 def audit_closed_ohlc_csv(
     path: str | Path, *, as_of_utc: str, max_candle_age_seconds: int = 7200,
 ) -> dict[str, Any]:
-    """Summarize quality and fail closed; never synthesize or fill missing candles."""
+    """Summarize input quality without running indicators; never synthesize candles."""
     try:
-        reports = build_reports_from_closed_ohlc_csv(
-            path, as_of_utc=as_of_utc,
-            max_candle_age_seconds=max_candle_age_seconds,
-        )
+        groups = load_closed_ohlc_csv(path)
+        now = _utc(as_of_utc, "as_of_utc")
+        audited = []
+        for (broker, terminal, symbol, timeframe), candles in groups.items():
+            quality = _audit_group_bars(
+                candles, timeframe=timeframe, now=now,
+                max_candle_age_seconds=max_candle_age_seconds,
+            )
+            audited.append({
+                "broker_server_id": broker,
+                "terminal_instance_id": terminal,
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "candle_count": len(candles),
+                **quality,
+            })
     except ValueError as exc:
         reason = str(exc)
         if "conflicting_duplicate" in reason:
@@ -256,25 +279,14 @@ def audit_closed_ohlc_csv(
             "execution_allowed": False,
         }
 
-    groups = [{
-        "broker_server_id": report["broker_server_id"],
-        "terminal_instance_id": report["terminal_instance_id"],
-        "symbol": report["symbol"],
-        "timeframe": report["timeframe"],
-        "status": report["data_quality"],
-        "candle_count": report["candle_count"],
-        "gap_count": report["quality_audit"]["gap_count"],
-        "last_closed_candle_utc": report["last_closed_candle_utc"],
-        "last_candle_age_seconds": report["last_candle_age_seconds"],
-    } for report in reports]
     counts = {
-        "valid_groups": sum(group["status"] == "VALID" for group in groups),
-        "stale_groups": sum(group["status"] == "STALE" for group in groups),
-        "gap_candidate_groups": sum(group["status"] == "GAP_CANDIDATE" for group in groups),
-        "future_groups": sum(group["status"] == "FUTURE" for group in groups),
-        "conflicted_groups": sum(group["status"] == "CONFLICTED" for group in groups),
+        "valid_groups": sum(group["status"] == "VALID" for group in audited),
+        "stale_groups": sum(group["status"] == "STALE" for group in audited),
+        "gap_candidate_groups": sum(group["status"] == "GAP_CANDIDATE" for group in audited),
+        "future_groups": sum(group["status"] == "FUTURE" for group in audited),
+        "conflicted_groups": sum(group["status"] == "CONFLICTED" for group in audited),
     }
-    statuses = {group["status"] for group in groups}
+    statuses = {group["status"] for group in audited}
     overall = next(
         (status for status in ("CONFLICTED", "FUTURE", "STALE", "GAP_CANDIDATE")
          if status in statuses),
@@ -282,11 +294,11 @@ def audit_closed_ohlc_csv(
     )
     return {
         "status": overall,
-        "group_count": len(groups),
+        "group_count": len(audited),
         **counts,
         "invalid_groups": 0,
         "errors": [],
-        "groups": groups,
+        "groups": audited,
         "auto_filled_gaps": 0,
         "gap_policy": "No interpolation, forward-fill, synthetic candle or automatic repair.",
         "identity_status": "OPERATOR_ASSERTED_UNVERIFIED",
