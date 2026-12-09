@@ -67,6 +67,7 @@ class OwnerReviewPackageTests(unittest.TestCase):
             package = build_owner_review_package(identity_envelope(), candidate, ledger, evidence_root=root)
             self.assertEqual(package["schema_version"], "mgx.prop-firm-owner-review-package.v1")
             self.assertEqual(package["owner_review"]["decision"], "PENDING")
+            self.assertEqual(package["package_status"], "READY_FOR_OWNER_REVIEW")
             self.assertTrue(package["source_evidence"]["valid"])
             self.assertTrue(package["ledger"]["valid"])
             self.assertFalse(package["activate_candidate"])
@@ -83,6 +84,7 @@ class OwnerReviewPackageTests(unittest.TestCase):
                 decision_at_utc="2026-12-09T11:00:00Z",
             )
             self.assertEqual(package["owner_review"]["meaning"], "accepted_for_later_review_only")
+            self.assertEqual(package["package_status"], "ACCEPTED_FOR_LATER_REVIEW")
             self.assertFalse(package["rules_activated"])
             self.assertFalse(package["execution_allowed"])
 
@@ -96,6 +98,7 @@ class OwnerReviewPackageTests(unittest.TestCase):
                 decision_at_utc="2026-12-09T11:00:00Z",
             )
             self.assertEqual(package["owner_review"]["meaning"], "rejected_by_recorded_operator")
+            self.assertEqual(package["package_status"], "REJECTED_BY_RECORDED_OPERATOR")
             self.assertFalse(package["activate_candidate"])
 
     def test_missing_source_evidence_fails_closed(self):
@@ -168,6 +171,18 @@ class OwnerReviewPackageTests(unittest.TestCase):
             self.assertNotIn("Reviewed Broker Ltd", encoded)
             self.assertNotIn("Reviewed-Demo", encoded)
             self.assertNotIn("account_number", encoded)
+
+
+    def test_decision_timestamp_must_be_utc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            root, candidate, ledger = setup_evidence(base)
+            with self.assertRaisesRegex(OwnerReviewPackageError, "decision_timestamp_must_be_utc"):
+                build_owner_review_package(
+                    identity_envelope(), candidate, ledger, evidence_root=root,
+                    owner_decision="ACCEPT_FOR_REVIEW", owner_actor="local-owner",
+                    decision_at_utc="2026-12-09T12:00:00+01:00",
+                )
 
     def test_non_pending_decision_requires_actor_and_timestamp(self):
         with tempfile.TemporaryDirectory() as directory:
