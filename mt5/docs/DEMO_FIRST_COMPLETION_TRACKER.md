@@ -8,8 +8,8 @@
 - PRs #190, #192, #193, #194, #195, #196, #197 and #198 are merged. PRs #189 and #191 were superseded and closed without merging; their replacement changes were preserved in #192 and #193.
 - Latest main commit: `9e89385477f726992307779f9a9093200bec6bc7` (PR #198 merge).
 - PR #198 checks recorded on the PR head: Python tests and MT5 source validation PASS. This is GitHub CI/static-source evidence only; do not infer Windows MetaEditor or terminal execution.
-- PR #199 branch `fix/mandatory-dq-ranking-integration-2026-12-09` is in progress and not merged. It makes DQ-03/04/06 evidence mandatory at the persisted ranking boundary, adds typed DQ evidence contexts, and closes the unverified-coverage acceptance gap. Wait for all PR checks before merge.
-- The latest mainline has a DQ-to-MIEDS helper, but before PR #199 the helper was not wired into the central `MGXIntegratedStore.rank_and_persist_research_opportunities` ranking boundary. That integration gap is the subject of PR #199.
+- PR #199 was merged as `1ae5e11b4d47e1e85ecea0b9ed1cba7a25a18745`. It makes DQ-03/04/06 evidence mandatory at the persisted ranking boundary, adds typed DQ evidence contexts, closes the unverified-coverage acceptance gap, and persists the exact evidence inputs for audit replay. All four PR checks passed on head `b99562e2096291006d9c67ac640efa09130716c0`; post-merge `main` checks are running and must be confirmed separately.
+- The central `MGXIntegratedStore.rank_and_persist_research_opportunities` boundary now requires one DQ evidence context per opportunity. The technical Account Survival → ranking path requires the same evidence context.
 - The earlier tracker statements below that PR #189 is still open, main is at `328689e`, or that PR #192/#193 have not merged are historical snapshots, not current repository state.
 
 ## Demo gate ledger (unchanged)
