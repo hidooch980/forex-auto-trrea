@@ -5,20 +5,18 @@
 
 ## Current verified PR #189 snapshot — 2026-12-09 (authoritative)
 
-- PR #189 is OPEN, Draft and unmerged; base `main` is `328689e34e9f08a0a7cd5634d835623264a082a0`; branch `mgx/mql5-durable-intent-journal`. Latest source/test commit is `28e6440f5e4076d7ad13239bc01240e5afc0b85c`; latest PR HEAD is `831515f5daf362dd20aba2cf82c16b77d4b3b90d` and contains documentation-only changes.
-- Four GitHub Actions workflows passed on the exact source/test commit `28e6440`:
-  - Python checks: run `48271162598` — PASS.
-  - MT5 EA source validation: run `48271162227` — PASS (static source validation, not MetaEditor).
-  - Broker Intelligence: run `48271162665` — PASS.
-  - Registry: run `48271162408` — PASS.
-- Python test report: 33 suites / 1,674 cases; 1,673 passed, 0 unexpected failures, 1 expected failure documenting that valid-tail deletion cannot be detected without an independent monotonic anchor.
-- Current source-level lifecycle state: durable intent/outcome hash chain; idempotent Deal ledger; cumulative partial-fill reconstruction; residual-order cancellation via durable `CANCEL_PENDING` and broker-history-confirmed `CANCELLED_PARTIAL`; unique `DEAL_POSITION_ID` correlation for manual/external exits; conservative Hedging close proof. All remain source-level until terminal validation.
-- Important recovery boundary: a missed cancellation confirmation across restart remains fail-closed and requires manual reconciliation; no claim of automatic broker-state recovery is made.
-- Local SHA-256 chaining is tamper-evident for changed/interior-reordered records, but is not anti-rollback protection. Valid suffix deletion and whole-file rollback/replacement remain undetectable without an independent monotonic trust anchor.
-- Gate ledger (sole authoritative score): G0 PASS; G1 PASS on the tested source/test commit; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo readiness remains **2.5/7 = 35.7%**. Source changes and CI do not increase the score.
+- PR #189 is OPEN, Draft and unmerged; base `main` is `328689e34e9f08a0a7cd5634d835623264a082a0`; branch `mgx/mql5-durable-intent-journal`. Latest source/test commit: `acb3468dc38fe7f0b6a5edce993bb994dd91dce5`.
+- Four GitHub Actions workflows passed on that exact source/test commit:
+  - Python checks: run `48276656598` — PASS.
+  - MT5 EA source validation: run `48276656495` — PASS (static source validation, not MetaEditor).
+  - Broker Intelligence: run `48276656551` — PASS.
+  - Registry: run `48276656519` — PASS.
+- Source correction: a synchronous `TRADE_RETCODE_DONE` response is now recorded as `ACCEPTED_WORKING`, not prematurely as `FILLED`. The EA waits for `DEAL_ADD`, durable Deal-ledger append, and cumulative fill reconciliation before transitioning to `FILLED`. A source-contract test guards this ordering. This is source/CI evidence only.
+- Lifecycle protections still source-only: intent/outcome SHA-256 chain; idempotent Deal ledger; cumulative partial-fill reconstruction; residual-order cancellation with broker-history confirmation; unique `DEAL_POSITION_ID` correlation for manual/external exits; conservative Hedging close proof. Missed cancellation confirmation across restart remains fail-closed/manual reconciliation.
+- Important integrity boundary: local SHA-256 chaining is tamper-evident for changed/interior-reordered records, not anti-rollback proof. Valid suffix deletion and whole-file rollback/replacement remain undetectable without an independent monotonic trust anchor.
+- Gate ledger (sole authoritative score): G0 PASS; G1 PASS on this tested source/test commit; G2 NOT RUN; G3 NOT RUN; G4 NOT RUN; G5 PARTIAL / NOT ACCEPTED; G6 NOT RUN; G7 DISABLED / NOT AUTHORIZED. Demo readiness remains **2.5/7 = 35.7%**. Source changes and CI do not increase the score.
 - Execution locks remain false: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`. Netting/Exchange remains rejected. No demo/live order was submitted.
 - G2 MetaEditor compile, G3 Strategy Tester, G4 supervised broker demo/reconciliation and G6 independent audit still require external Windows/MT5/broker/reviewer evidence. PR must remain Draft and unmerged.
-
 ## Exact repository baseline
 
 - Main commit audited: `328689e34e9f08a0a7cd5634d835623264a082a0` (2026-12-09).
