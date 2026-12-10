@@ -161,7 +161,7 @@ name = "xauusd-phantom"
 path = "mgx/xauusd_phantom/"
 language = "Python"
 role = "XAUUSD research/engine module"
-dependencies = ["Python","PYTHONPATH=modules"]
+dependencies = ["Python","MGX package root"]
 tests = ["mgx/xauusd_phantom/tests"]
 gate = "PYTHON_CI; research only"
 execution_path_enabled = false
