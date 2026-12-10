@@ -217,6 +217,93 @@ def assemble_structure_hypothesis_for_mieds(
     )
 
 
+
+def build_mieds_research_context(
+    result: TechnicalResearchAssembly,
+    *,
+    surveillance_state_by_opportunity: Mapping[str, str],
+    max_age_seconds: int = 300,
+):
+    """Create the central-core MIEDS context from a validated GFIMAC-backed assembly.
+
+    This is a pure adapter: it does not persist, rank, approve, or execute.
+    Surveillance is required as an explicit caller-supplied attestation and is
+    never inferred from the technical snapshot.
+    """
+    from mgx.orchestrator import MiedsResearchContext
+
+    if not isinstance(result, TechnicalResearchAssembly):
+        raise TechnicalResearchPipelineError("technical_research_assembly_required")
+    snapshot = result.snapshot
+    opportunity = result.assembly.opportunity
+    if (result.execution_allowed or not result.human_review_required
+            or result.assembly.execution_allowed
+            or not result.assembly.human_review_required
+            or result.counter_evidence_reviewed is not True
+            or not isinstance(result.reviewer_ref, str) or not result.reviewer_ref.strip()):
+        raise TechnicalResearchPipelineError("mieds_context_authority_manifest_invalid")
+    if (not isinstance(snapshot, PersistedEvidenceSnapshot)
+            or snapshot.disposition != "READY_FOR_ANALYST_ASSEMBLY"
+            or snapshot.execution_allowed
+            or not snapshot.human_review_required
+            or snapshot.fusion is None
+            or snapshot.fusion.status != "VALID"
+            or snapshot.fusion.warning_record_ids
+            or snapshot.fusion.rejected_record_ids
+            or snapshot.fusion.conflicts
+            or result.evidence_hash != snapshot.fusion.evidence_hash
+            or result.snapshot_record_ids != snapshot.record_ids
+            or result.snapshot_as_of_utc != snapshot.as_of_utc):
+        raise TechnicalResearchPipelineError("mieds_context_gfimac_snapshot_not_valid")
+    if (not isinstance(surveillance_state_by_opportunity, Mapping)
+            or set(surveillance_state_by_opportunity) != {opportunity.opportunity_id}
+            or any(not isinstance(value, str) or not value.strip()
+                   for value in surveillance_state_by_opportunity.values())):
+        raise TechnicalResearchPipelineError("explicit_mieds_surveillance_state_required")
+    evidence_rows = opportunity.supporting_evidence + opportunity.contradictory_evidence
+    evidence_ids = tuple(item.evidence_id for item in evidence_rows)
+    evidence_sources = {source_id for item in evidence_rows for source_id in item.source_ids}
+    if (not evidence_rows or len(evidence_ids) != len(set(evidence_ids))
+            or not set(evidence_ids).issubset(set(snapshot.record_ids))
+            or not evidence_sources.issubset(set(snapshot.source_ids))):
+        raise TechnicalResearchPipelineError("mieds_context_evidence_manifest_mismatch")
+    health = dict(snapshot.source_health_states)
+    revisions = dict(snapshot.source_revisions)
+    if (not evidence_sources.issubset(set(health))
+            or not evidence_sources.issubset(set(revisions))
+            or any(health.get(source_id) != "RECENT_SUCCESS_REPORTED"
+                   for source_id in evidence_sources)):
+        raise TechnicalResearchPipelineError("mieds_context_source_health_or_revision_missing")
+    if (isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int)
+            or max_age_seconds < 0):
+        raise TechnicalResearchPipelineError("mieds_context_max_age_invalid")
+    session_open = bool(result.assembly.session_snapshot.open_session_ids)
+    return MiedsResearchContext(
+        context_id=f"technical:{opportunity.opportunity_id}:{result.evidence_hash}",
+        source_id="GFIMAC_PERSISTED_SNAPSHOT",
+        dataset_id=result.evidence_hash,
+        as_of_utc=snapshot.as_of_utc,
+        opportunities=(opportunity,),
+        trigger_confirmations=((opportunity.opportunity_id, result.trigger_confirmed),),
+        source_health_states=tuple(sorted(
+            (source_id, health[source_id]) for source_id in evidence_sources
+        )),
+        surveillance_states=tuple(sorted(surveillance_state_by_opportunity.items())),
+        session_open_states=((opportunity.opportunity_id, session_open),),
+        material_conflicts=tuple(conflict.conflict_key for conflict in snapshot.fusion.conflicts),
+        max_age_seconds=max_age_seconds,
+        gfimac_evidence_hash=result.evidence_hash,
+        snapshot_record_ids=snapshot.record_ids,
+        source_revisions=tuple(sorted(
+            (source_id, revisions[source_id]) for source_id in evidence_sources
+        )),
+        counter_evidence_reviewed=result.counter_evidence_reviewed,
+        reviewer_ref=result.reviewer_ref,
+        human_review_required=True,
+        execution_allowed=False,
+    )
+
+
 def persist_technical_research_assembly(store, result: TechnicalResearchAssembly):
     """Atomically append lifecycle and counter-review attestation as one Phase 3 event.
 
