@@ -13,6 +13,12 @@ if ($VersionInfo.contract_version -ne $ContractRegistry.contract_version) { thro
 if ($VersionInfo.product -ne "Meta_MGX_5") { throw "Unexpected desktop product identity." }
 if ($VersionInfo.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid desktop semantic version." }
 if ([string]::IsNullOrWhiteSpace($VersionInfo.contract_version)) { throw "MGX contract version is missing." }
+$UpdatePublicKey = $env:MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64
+if (-not [string]::IsNullOrWhiteSpace($UpdatePublicKey)) {
+    $VersionInfo.update_public_key_b64 = $UpdatePublicKey
+}
+$BundledVersionPath = Join-Path $env:TEMP "mgx-desktop-version-$env:GITHUB_RUN_ID.json"
+$VersionInfo | ConvertTo-Json -Depth 8 | Set-Content $BundledVersionPath -Encoding UTF8
 Write-Host "Building $($VersionInfo.product) version $($VersionInfo.version), MGX contract $($VersionInfo.contract_version)"
 
 python --version
