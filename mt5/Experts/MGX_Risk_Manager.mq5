@@ -1967,46 +1967,46 @@ void UpdatePanel()
                runtimeEnabled && InpStartEnabled && InpAllowNewEntries &&
                !sharedPaused && sharedDailyUnlocked &&
                sharedDrawdownUnlocked && !equityDrawdownLock ? "ARMED" : "SAFE / PAUSED";
-   string pageText="MGX EA CONTROL CENTER\\n";
-   pageText+="Page: "+mgxPageLabels[mgxPanelPage]+"\\n";
-   pageText+="MGX CORE LINK: DISCONNECTED / NOT IMPLEMENTED\\n";
-   pageText+="Research data: NOT CONNECTED | Commands: BLOCKED\\n";
+   string pageText="MGX EA CONTROL CENTER\n";
+   pageText+="Page: "+mgxPageLabels[mgxPanelPage]+"\n";
+   pageText+="MGX CORE LINK: DISCONNECTED / NOT IMPLEMENTED\n";
+   pageText+="Research data: NOT CONNECTED | Commands: BLOCKED\n";
    if(mgxPanelPage==0)
      {
-      pageText+="Mode: "+mode+" | Symbol: "+_Symbol+" | TF: "+EnumToString(InpSignalTimeframe)+"\\n";
-      pageText+="Balance: "+DoubleToString(balance,2)+" | Equity: "+DoubleToString(equity,2)+"\\n";
-      pageText+="Daily loss: "+DoubleToString(dailyLoss,2)+"% | Peak DD: "+DoubleToString(drawdown,2)+"%\\n";
-      pageText+="Positions: "+(string)CountOwnPositions()+" | Trades today: "+(string)CountTodayEntries()+"\\n";
+      pageText+="Mode: "+mode+" | Symbol: "+_Symbol+" | TF: "+EnumToString(InpSignalTimeframe)+"\n";
+      pageText+="Balance: "+DoubleToString(balance,2)+" | Equity: "+DoubleToString(equity,2)+"\n";
+      pageText+="Daily loss: "+DoubleToString(dailyLoss,2)+"% | Peak DD: "+DoubleToString(drawdown,2)+"%\n";
+      pageText+="Positions: "+(string)CountOwnPositions()+" | Trades today: "+(string)CountTodayEntries()+"\n";
       pageText+="Spread: "+DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)+" points";
      }
    else if(mgxPanelPage==1)
-      pageText+="Technical engines: NOT CONNECTED\\nTrendlines / structure / indicators / OB / FVG: DATA UNAVAILABLE\\nNo local BUY/SELL signal generation.";
+      pageText+="Technical engines: NOT CONNECTED\nTrendlines / structure / indicators / OB / FVG: DATA UNAVAILABLE\nNo local BUY/SELL signal generation.";
    else if(mgxPanelPage==2)
-      pageText+="Fundamental & news engines: NOT CONNECTED\\nCalendar / macro / central banks / sentiment: DATA UNAVAILABLE\\nNo live news or calendar is claimed.";
+      pageText+="Fundamental & news engines: NOT CONNECTED\nCalendar / macro / central banks / sentiment: DATA UNAVAILABLE\nNo live news or calendar is claimed.";
    else if(mgxPanelPage==3)
-      pageText+="GFIMAC / MIEDS scanner: NOT CONNECTED\\nOpportunity candidates: UNAVAILABLE\\nNo invented market data or candidate ranking.";
+      pageText+="GFIMAC / MIEDS scanner: NOT CONNECTED\nOpportunity candidates: UNAVAILABLE\nNo invented market data or candidate ranking.";
    else if(mgxPanelPage==4)
-      pageText+="Decision councils and agents: NOT CONNECTED\\nCouncil evidence / disagreements / vetoes: UNAVAILABLE\\nMGX Core remains the only decision authority.";
+      pageText+="Decision councils and agents: NOT CONNECTED\nCouncil evidence / disagreements / vetoes: UNAVAILABLE\nMGX Core remains the only decision authority.";
    else if(mgxPanelPage==5)
      {
-      pageText+="Account profile: "+EnumToString(InpAccountProfile)+"\\n";
-      pageText+="Detected margin model: "+MGXAccountMarginModeText()+"\\n";
-      pageText+="Daily lock: "+(dailyLock ? "YES" : "NO")+" | Lifetime DD lock: "+(equityDrawdownLock ? "YES" : "NO")+"\\n";
+      pageText+="Account profile: "+EnumToString(InpAccountProfile)+"\n";
+      pageText+="Detected margin model: "+MGXAccountMarginModeText()+"\n";
+      pageText+="Daily lock: "+(dailyLock ? "YES" : "NO")+" | Lifetime DD lock: "+(equityDrawdownLock ? "YES" : "NO")+"\n";
       pageText+="Risk state: "+(stateHealthy && dailyStateHealthy ? "HEALTHY" : "BLOCKED")+
-                " | Account profile validation: "+(accountProfileAllowsValidation ? "PASS" : "BLOCKED")+"\\n";
+                " | Account profile validation: "+(accountProfileAllowsValidation ? "PASS" : "BLOCKED")+"\n";
       pageText+="Account model adapters: HEDGING ONLY CURRENTLY VALIDATED; NETTING / EXCHANGE BLOCKED.";
      }
    else if(mgxPanelPage==6)
      {
-      pageText+="Position inventory: "+(string)CountOwnPositions()+" own positions\\n";
+      pageText+="Position inventory: "+(string)CountOwnPositions()+" own positions\n";
       pageText+="Position actions: LOCKED | No close / modify / entry action is exposed.";
      }
    else
      {
-      pageText+="Audit log: "+(InpEnableAuditLog ? "LOCAL CSV ENABLED" : "DISABLED")+"\\n";
+      pageText+="Audit log: "+(InpEnableAuditLog ? "LOCAL CSV ENABLED" : "DISABLED")+"\n";
       pageText+="Execution build: DISABLED | Start: "+(InpStartEnabled ? "INPUT TRUE (STILL BLOCKED)" : "FALSE")+
-                " | New entries: "+(InpAllowNewEntries ? "INPUT TRUE (STILL BLOCKED)" : "FALSE")+"\\n";
-      pageText+="EA / MGX synchronization: NOT IMPLEMENTED\\n";
+                " | New entries: "+(InpAllowNewEntries ? "INPUT TRUE (STILL BLOCKED)" : "FALSE")+"\n";
+      pageText+="EA / MGX synchronization: NOT IMPLEMENTED\n";
       pageText+="This panel is navigation and local telemetry only; it does not activate MGX services.";
      }
    Comment(pageText);
