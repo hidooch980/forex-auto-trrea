@@ -13,7 +13,7 @@ Standalone offline research/training scaffold for an MLP + LSTM + XGBoost ensemb
 - MT5 integration is read-only and rejects trade requests.
 
 ## Install
-Python 3.10+ recommended.
+Python 3.11+ required by the repository package metadata.
 
 ```bash
 python -m venv .venv
