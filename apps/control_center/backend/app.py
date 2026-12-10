@@ -5,13 +5,14 @@ from datetime import datetime, timezone
 from dataclasses import asdict
 from typing import Any
 from pathlib import Path
+from urllib.parse import urlsplit
 
 _REPO_ROOT = str(Path(__file__).resolve().parents[3])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from . import auth
 from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, IdempotencyConflict
 from mgx.live_reports import build_live_market_report
@@ -97,13 +98,44 @@ class MGXClosedOhlcSnapshotPayload(BaseModel):
 
 class MGXNewsArticlePayload(BaseModel):
     article_id: str = Field(min_length=1, max_length=200)
-    url: str = Field(min_length=8, max_length=1000, pattern="^https://")
+    url: str = Field(min_length=8, max_length=1000)
     title: str = Field(min_length=1, max_length=500)
     summary: str = Field(default="", max_length=4000)
     currencies: list[str] = Field(min_length=1, max_length=20)
     published_at_utc: str = Field(min_length=20, max_length=40)
     impact: str = Field(pattern="^(high|medium|low)$")
     source_id: str = Field(min_length=1, max_length=200)
+
+    @field_validator("url")
+    @classmethod
+    def validate_credential_free_https_url(cls, value: str) -> str:
+        try:
+            parsed = urlsplit(value)
+            valid = (
+                parsed.scheme == "https"
+                and bool(parsed.hostname)
+                and parsed.username is None
+                and parsed.password is None
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError("url_must_be_credential_free_https_with_host")
+        return value
+
+    @field_validator("currencies", mode="before")
+    @classmethod
+    def validate_currency_codes(cls, value: Any) -> Any:
+        if not isinstance(value, list) or not value:
+            raise ValueError("currencies_must_be_nonempty_list")
+        if any(not isinstance(item, str) or not item.strip() for item in value):
+            raise ValueError("currencies_must_contain_nonempty_text_codes")
+        normalized = [item.strip().upper() for item in value]
+        if (len(normalized) != len(set(normalized))
+                or any(not item.isascii() or not item.isalnum()
+                       or not 2 <= len(item) <= 12 for item in normalized)):
+            raise ValueError("currencies_must_be_unique_2_to_12_character_codes")
+        return normalized
 
     model_config = ConfigDict(extra="forbid")
 
