@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - "android/**"
+      - "mgx/contracts/**"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 
