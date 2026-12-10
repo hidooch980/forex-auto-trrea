@@ -34,6 +34,8 @@ class ResearchRequest:
     risk_context: object | None = None
     # Typed by mgx.fundamental_capability_adapters.FundamentalResearchContext.
     fundamental_context: object | None = None
+    # Typed by mgx.fundamental_capability_adapters.EconomicCalendarResearchContext.
+    calendar_context: object | None = None
 
 
 @dataclass(frozen=True)
