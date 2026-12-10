@@ -7,7 +7,7 @@ Research/training scaffold for an MLP + LSTM + XGBoost ensemble with weekly retr
 - Three classifiers estimate `down / flat / up` probabilities.
 - A validation-only soft-voting layer combines their probabilities.
 - Walk-forward evaluation uses chronological splits; no random shuffling.
-- Weekly retraining writes a candidate model. Promotion requires passing configured gates.
+- The training command writes a candidate model atomically. `weekly_retrain.py` is a manual checklist only; it is not a scheduler. Promotion requires passing configured gates.
 - Model artifacts are versioned and accompanied by metrics and feature schema.
 - Risk checks are separate from model inference.
 - MT5 integration is read-only and rejects trade requests.
@@ -41,7 +41,7 @@ Labels are generated from a future horizon in `src/data.py`; features must be st
 ## Weekly deployment protocol
 1. Freeze a timestamped data snapshot.
 2. Run training and walk-forward evaluation.
-3. Compare candidate against active model on untouched recent holdout.
+3. Compare candidate against active model on an untouched, later holdout snapshot; the training split purges the forward-label horizon at train/validation boundaries.
 4. Reject if data checks, calibration, drawdown, turnover or performance gates fail.
 5. Promote candidate atomically; retain previous version for rollback.
 6. Run shadow/paper mode on MT5 demo before considering any execution integration.
