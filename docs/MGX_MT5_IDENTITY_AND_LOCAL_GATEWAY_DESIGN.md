@@ -179,7 +179,7 @@ The Core-side primitive `mgx/contracts/gateway_challenge_store.py` now provides 
 - Builds a fixed-order, 4-byte length-prefixed UTF-8 HMAC-SHA-256 transcript with domain separation and a dedicated transport key resolver.
 - Verifies peer-binding claims, nonce digest, key availability, and proof inside a SQLite `BEGIN IMMEDIATE` transaction.
 - Atomically transitions a challenge from ISSUED to CONSUMED, EXPIRED, or REJECTED. A bad proof consumes the challenge to prevent repeated guessing; concurrent consumption permits at most one winner.
-- Constructing a new store instance invalidates all outstanding ISSUED challenges, modeling Gateway process restart.
+- Store construction does not invalidate outstanding challenges; the Gateway process owner must call `invalidate_pending_challenges_on_startup()` exactly once before accepting clients. See section 16 for the corrected lifecycle and local file boundary.
 - Successful results are strictly `READ_ONLY_TELEMETRY`, `authorization_status=NOT_AUTHORIZED`, and `execution_allowed=false`.
 
 Regression coverage is in `mgx/tests/test_gateway_challenge_store.py`, including successful consumption, replay, bad proof, peer mismatch, nonce mismatch, expiry, restart invalidation, concurrent exact-one-winner behavior, key-resolution failure, and transcript validation.
