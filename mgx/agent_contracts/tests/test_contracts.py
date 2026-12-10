@@ -91,3 +91,14 @@ def test_boolean_confidence_is_not_accepted_as_numeric_probability():
 def test_source_ids_require_non_empty_text_list(sources):
     with pytest.raises(ValueError, match="source_ids"):
         validate_agent_output(payload(source_ids=sources), now=NOW)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("invalidations", [7]),
+    ("invalidations", [""]),
+    ("limitations", [None]),
+    ("limitations", ["same", "same"]),
+])
+def test_review_text_fields_reject_coercion_empty_and_duplicates(field, value):
+    with pytest.raises(ValueError, match=field):
+        validate_agent_output(payload(**{field: value}), now=NOW)
