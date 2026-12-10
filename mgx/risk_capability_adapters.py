@@ -176,7 +176,7 @@ def _behavior_risk(request: ResearchRequest) -> EvidencePacket:
     })
     return EvidencePacket(
         packet_id=f"{request.request_id}:behavior-risk",
-        department_id="D12",
+        department_id="D10",
         specialist_role_id="T15",
         stance=Stance.NO_VIEW,
         evidence_ids=(evidence,),
