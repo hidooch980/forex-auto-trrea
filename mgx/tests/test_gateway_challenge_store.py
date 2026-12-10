@@ -40,6 +40,9 @@ class GatewayChallengeStoreTests(unittest.TestCase):
             "protocol_version": "1",
             "session_id": challenge["session_id"],
             "challenge_id": challenge["challenge_id"],
+            "device_id": self.binding["device_id"],
+            "key_id": self.binding["key_id"],
+            "identity_epoch": self.binding["identity_epoch"],
             "server_nonce": challenge["server_nonce"],
             "client_nonce": client_nonce,
             "owner_sid": self.binding["owner_sid"],
@@ -73,6 +76,22 @@ class GatewayChallengeStoreTests(unittest.TestCase):
         self.assertEqual(result["authorization_status"], "NOT_AUTHORIZED")
         self.assertFalse(result["execution_allowed"])
         self.assertEqual(self.store.status(challenge["challenge_id"]), "CONSUMED")
+
+    def test_only_one_issued_challenge_per_session(self):
+        self.issue()
+        with self.assertRaisesRegex(GatewayChallengeError, "challenge_active_for_session"):
+            self.issue()
+
+    def test_expired_session_challenge_can_be_replaced(self):
+        self.store.issue_challenge(
+            **self.binding, ttl_seconds=1, now_wall=1000,
+            now_monotonic_ns=10_000,
+        )
+        replacement = self.store.issue_challenge(
+            **self.binding, ttl_seconds=1, now_wall=1001,
+            now_monotonic_ns=1_000_010_000,
+        )
+        self.assertEqual(self.store.status(replacement["challenge_id"]), "ISSUED")
 
     def test_consumed_challenge_cannot_be_replayed(self):
         challenge = self.issue()
@@ -180,6 +199,14 @@ class GatewayChallengeStoreTests(unittest.TestCase):
             compute_gateway_handshake_mac(KEY, {**fields, "unexpected": "field"})
         with self.assertRaisesRegex(GatewayChallengeError, "handshake_key_invalid"):
             compute_gateway_handshake_mac(b"short", fields)
+        changed_device = {**fields, "device_id": "another-device"}
+        self.assertNotEqual(
+            compute_gateway_handshake_mac(KEY, fields),
+            compute_gateway_handshake_mac(KEY, changed_device),
+        )
+        invalid_unicode = {**fields, "owner_sid": "\\ud800"}
+        with self.assertRaisesRegex(GatewayChallengeError, "transcript_value_invalid"):
+            compute_gateway_handshake_mac(KEY, invalid_unicode)
 
 
 if __name__ == "__main__":
