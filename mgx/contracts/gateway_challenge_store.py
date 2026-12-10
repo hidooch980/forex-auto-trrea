@@ -185,8 +185,8 @@ class PersistentGatewayChallengeStore:
 
     def consume_challenge(
         self, *, challenge_id: str, server_nonce: str, client_nonce: str,
-        proof: str, session_id: str, device_id: str, identity_epoch: str,
-        terminal_instance_id: str, owner_sid: str,
+        proof: str, session_id: str, device_id: str, key_id: str,
+        identity_epoch: str, terminal_instance_id: str, owner_sid: str,
         process_image_identity: str, key_resolver: Callable[[str, str, str], bytes],
         now_wall: int | None = None, now_monotonic_ns: int | None = None,
     ) -> dict[str, object]:
@@ -194,8 +194,8 @@ class PersistentGatewayChallengeStore:
         for field, value in (
             ("challenge_id", challenge_id), ("server_nonce", server_nonce),
             ("client_nonce", client_nonce), ("proof", proof), ("session_id", session_id),
-            ("device_id", device_id), ("identity_epoch", identity_epoch),
-            ("terminal_instance_id", terminal_instance_id), ("owner_sid", owner_sid),
+            ("device_id", device_id), ("key_id", key_id),
+            ("identity_epoch", identity_epoch), ("terminal_instance_id", terminal_instance_id), ("owner_sid", owner_sid),
             ("process_image_identity", process_image_identity),
         ):
             self._required_text(value, field)
@@ -233,7 +233,8 @@ class PersistentGatewayChallengeStore:
 
             binding = (
                 ("session_id", session_id), ("device_id", device_id),
-                ("identity_epoch", identity_epoch), ("terminal_instance_id", terminal_instance_id),
+                ("key_id", key_id), ("identity_epoch", identity_epoch),
+                ("terminal_instance_id", terminal_instance_id),
                 ("owner_sid", owner_sid), ("process_image_identity", process_image_identity),
             )
             if any(row[field] != value for field, value in binding):
