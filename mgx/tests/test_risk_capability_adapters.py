@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from mgx.capability_adapters import MarketResearchContext, build_market_capabilities, build_mgx_capabilities
 from mgx.orchestrator import CanonicalState, MGXCore, ResearchRequest
@@ -31,6 +31,39 @@ def risk_context(*, veto=False):
     )
 
 
+def market_context():
+    start = datetime(2026, 12, 10, 11, 40, tzinfo=timezone.utc)
+    bars = []
+    previous = 1.1000
+    for index in range(20):
+        close = 1.1000 + index * 0.00008 + (0.00012 if index % 2 else -0.00006)
+        open_price = previous
+        bars.append({
+            "time": (start + timedelta(minutes=index)).timestamp(),
+            "open": open_price,
+            "high": max(open_price, close) + 0.0005,
+            "low": min(open_price, close) - 0.0005,
+            "close": close,
+            "volume": 100 + index,
+        })
+        previous = close
+    return MarketResearchContext(
+        market_source_id="operator-import:closed-bars",
+        market_dataset_id="bars-fixture-1",
+        closed_bars=tuple(bars),
+        news_dataset_id="news-fixture-1",
+        news_articles=({
+            "id": "article-1", "source": "TEST_SOURCE",
+            "title": "Central bank publishes statement",
+            "summary": "Policy outlook remains uncertain",
+            "currencies": ["EUR", "USD"], "impact": "medium",
+            "published_at": "2026-12-10T11:50:00+00:00",
+        },),
+        market_data_max_age_seconds=180,
+        expected_interval_seconds=60,
+        news_max_age_hours=24,
+    )
+
 def request(context=None):
     return ResearchRequest(
         "risk-req", "EURUSD", "H01", ASOF,
@@ -38,7 +71,6 @@ def request(context=None):
         minimum_evidence_packets=2,
         risk_context=context,
     )
-
 
 class RiskCapabilityAdapterTests(unittest.TestCase):
     def test_both_risk_guards_are_wired_to_one_core(self):
@@ -120,32 +152,12 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
 
 
     def test_all_four_capabilities_complete_one_central_dossier(self):
-        market = MarketResearchContext(
-            market_source_id="operator-import:closed-bars",
-            market_dataset_id="bars-fixture-1",
-            closed_bars=(
-                {"time": datetime.fromisoformat("2026-12-10T11:58:00+00:00").timestamp(),
-                 "open": 1.10, "high": 1.11, "low": 1.09, "close": 1.105},
-                {"time": datetime.fromisoformat("2026-12-10T11:59:00+00:00").timestamp(),
-                 "open": 1.105, "high": 1.12, "low": 1.10, "close": 1.115},
-            ),
-            news_dataset_id="news-fixture-1",
-            news_articles=(
-                {"id": "article-1", "source": "TEST_SOURCE",
-                 "title": "Central bank publishes statement",
-                 "summary": "Policy outlook remains uncertain",
-                 "currencies": ["EUR", "USD"], "impact": "medium",
-                 "published_at": "2026-12-10T11:50:00+00:00"},
-            ),
-            market_data_max_age_seconds=180,
-            expected_interval_seconds=60,
-            news_max_age_hours=24,
-        )
+        market = market_context()
         risk = risk_context()
         req = ResearchRequest(
             "full-core-req", "EURUSD", "H01", ASOF,
-            required_departments=("D03", "D07", "D10", "D12"),
-            minimum_evidence_packets=4,
+            required_departments=("D01", "D03", "D06", "D07", "D10", "D12"),
+            minimum_evidence_packets=6,
             market_context=market,
             risk_context=risk,
         )
@@ -153,42 +165,23 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(
             core.capability_ids,
             ("behavior_risk_veto", "market_data_quality",
-             "news_context", "portfolio_risk_veto"),
+             "market_structure_research", "news_context",
+             "portfolio_risk_veto", "technical_indicator_research"),
         )
         result = core.run_research(req)
         self.assertEqual(result.failed_capabilities, ())
         self.assertEqual(result.dossier.status, DossierStatus.READY_FOR_HUMAN_REVIEW)
-        self.assertEqual(result.dossier.packet_count, 4)
+        self.assertEqual(result.dossier.packet_count, 6)
         self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
         self.assertFalse(result.execution_allowed)
         self.assertIsNone(result.command)
 
     def test_full_core_risk_veto_overrides_valid_market_and_news(self):
-        market = MarketResearchContext(
-            market_source_id="operator-import:closed-bars",
-            market_dataset_id="bars-fixture-1",
-            closed_bars=(
-                {"time": datetime.fromisoformat("2026-12-10T11:58:00+00:00").timestamp(),
-                 "open": 1.10, "high": 1.11, "low": 1.09, "close": 1.105},
-                {"time": datetime.fromisoformat("2026-12-10T11:59:00+00:00").timestamp(),
-                 "open": 1.105, "high": 1.12, "low": 1.10, "close": 1.115},
-            ),
-            news_dataset_id="news-fixture-1",
-            news_articles=(
-                {"id": "article-1", "source": "TEST_SOURCE",
-                 "title": "Central bank publishes statement",
-                 "summary": "Policy outlook remains uncertain",
-                 "currencies": ["EUR", "USD"], "impact": "medium",
-                 "published_at": "2026-12-10T11:50:00+00:00"},
-            ),
-            market_data_max_age_seconds=180,
-            expected_interval_seconds=60,
-            news_max_age_hours=24,
-        )
+        market = market_context()
         req = ResearchRequest(
             "full-core-veto-req", "EURUSD", "H01", ASOF,
-            required_departments=("D03", "D07", "D10", "D12"),
-            minimum_evidence_packets=4,
+            required_departments=("D01", "D03", "D06", "D07", "D10", "D12"),
+            minimum_evidence_packets=6,
             market_context=market,
             risk_context=risk_context(veto=True),
         )
@@ -204,14 +197,16 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(
             core.capability_ids,
             ("behavior_risk_veto", "market_data_quality",
-             "news_context", "portfolio_risk_veto"),
+             "market_structure_research", "news_context",
+             "portfolio_risk_veto", "technical_indicator_research"),
         )
         result = core.run_research(request())
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertEqual(
             result.failed_capabilities,
             ("behavior_risk_veto", "market_data_quality",
-             "news_context", "portfolio_risk_veto"),
+             "market_structure_research", "news_context",
+             "portfolio_risk_veto", "technical_indicator_research"),
         )
 
 
