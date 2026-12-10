@@ -600,3 +600,94 @@ def test_mgx_omnibrain_task_status_api_enforces_output_before_completion(tmp_pat
     except app_module.HTTPException as exc:
         assert exc.status_code == 400
     assert app_module.MGX_JOURNAL.verify()
+
+
+def _specialist_council_payload(as_of, *, include_all=True):
+    specialist_ids = [
+        "market_data_sentinel", "independent_critic", "technical_structure",
+        "market_sentiment", "news_intelligence",
+    ]
+    if not include_all:
+        specialist_ids = specialist_ids[:-1]
+    outputs = []
+    for agent_id in specialist_ids:
+        outputs.append({
+            "agent_id": agent_id,
+            "schema_version": "1.0",
+            "scope": "EURUSD:H1",
+            "as_of": as_of,
+            "source_ids": ["fixture-source-1"],
+            "data_quality": "valid",
+            "confidence": 0.5,
+            "stance": "neutral",
+            "rationale": "Synthetic test fixture only.",
+            "invalidations": ["Synthetic invalidation review."]
+            if agent_id == "independent_critic" else [],
+            "limitations": ["Synthetic fixture; not market evidence."],
+        })
+    return {
+        "request_id": "council-api-test",
+        "expected_scope": "EURUSD:H1",
+        "as_of_utc": as_of,
+        "max_age_seconds": 900,
+        "outputs": outputs,
+    }
+
+
+def test_specialist_council_api_routes_through_single_core_and_fails_closed_when_missing():
+    from datetime import datetime, timezone
+    request, csrf = make_user("analyst")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    payload = app_module.MGXSpecialistCouncilPayload(
+        **_specialist_council_payload(as_of, include_all=False)
+    )
+    result = app_module.mgx_assess_specialist_council(payload, request)
+    assert result["status"] == "NO_TRADE"
+    assert any(flag.startswith("missing_specialist:") for flag in result["unresolved_flags"])
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_specialist_council_api_complete_council_waits_for_human_review_only():
+    from datetime import datetime, timezone
+    request, csrf = make_user("trader")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    payload = app_module.MGXSpecialistCouncilPayload(
+        **_specialist_council_payload(as_of)
+    )
+    result = app_module.mgx_assess_specialist_council(payload, request)
+    assert result["status"] == "WAIT_HUMAN_REVIEW"
+    assert len(result["specialist_ids"]) == 5
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_viewer_cannot_assess_specialist_council():
+    from datetime import datetime, timezone
+    request, _ = make_user("viewer")
+    request.method = "POST"
+    as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    payload = app_module.MGXSpecialistCouncilPayload(
+        **_specialist_council_payload(as_of)
+    )
+    try:
+        app_module.mgx_assess_specialist_council(payload, request)
+        assert False, "viewer must not assess specialist council"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 403
+
+
+def test_specialist_council_payload_rejects_unrecognized_fields():
+    from datetime import datetime, timezone
+    as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    payload = _specialist_council_payload(as_of)
+    payload["outputs"][0]["order_send"] = True
+    try:
+        app_module.MGXSpecialistCouncilPayload(**payload)
+        assert False, "unknown specialist fields must be rejected"
+    except ValueError:
+        pass
