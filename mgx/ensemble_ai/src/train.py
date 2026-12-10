@@ -15,7 +15,7 @@ def main():
     args=ap.parse_args()
     df=load_frame(args.csv); X=make_features(df); y=make_labels(df)
     valid=y.notna() & X.notna().all(axis=1)
-    X=X.loc[valid].reset_index(drop=True); y=y.loc[valid].to_numpy()
+    X=X.loc[valid].reset_index(drop=True); y=y.loc[valid].astype("int64").to_numpy()
     if len(X)<1500: raise ValueError("Need >=1500 clean rows for this starter workflow")
     # Purge horizon rows at split boundaries so labels cannot read into the next partition.
     n=len(X); train_end, validation_start, validation_end, test_start, test_end = (
