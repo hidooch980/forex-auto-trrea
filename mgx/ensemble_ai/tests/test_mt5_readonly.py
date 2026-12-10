@@ -66,3 +66,21 @@ def test_snapshot_rejects_unknown_timeframe():
 def test_send_order_is_permanently_disabled():
     with pytest.raises(RuntimeError, match="Trading disabled"):
         mt5_readonly.send_order("EURUSD")
+
+
+def test_snapshot_rejects_crossed_or_non_finite_quotes(monkeypatch):
+    fake = FakeMT5()
+    fake.symbol_info_tick = lambda symbol: SimpleNamespace(bid=1.1002, ask=float("nan"))
+    monkeypatch.setitem(sys.modules, "MetaTrader5", fake)
+    with pytest.raises(RuntimeError, match="quote is invalid"):
+        mt5_readonly.snapshot("EURUSD", "TIMEFRAME_M15", 10)
+    assert fake.closed
+
+
+def test_snapshot_rejects_invalid_symbol_specification(monkeypatch):
+    fake = FakeMT5()
+    fake.symbol_info = lambda symbol: SimpleNamespace(point=0, digits=5)
+    monkeypatch.setitem(sys.modules, "MetaTrader5", fake)
+    with pytest.raises(RuntimeError, match="specification is invalid"):
+        mt5_readonly.snapshot("EURUSD", "TIMEFRAME_M15", 10)
+    assert fake.closed
