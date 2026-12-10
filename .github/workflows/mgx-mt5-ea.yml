@@ -26,7 +26,7 @@ jobs:
         shell: bash
         run: |
           if command -v pwsh >/dev/null 2>&1; then
-            pwsh -NoProfile -Command '$e=$null; [System.Management.Automation.Language.Parser]::ParseFile("mt5/scripts/compile_local.ps1",[ref]$null,[ref]$e) | Out-Null; if($e.Count){$e; exit 1}'
+            pwsh -NoProfile -Command '$tokens=$null; $errors=$null; $path=(Resolve-Path "mt5/scripts/compile_local.ps1").Path; [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors) | Out-Null; if($errors.Count){$errors | Format-List *; exit 1}'
           else
             echo "pwsh is unavailable on this runner; PowerShell parse check skipped."
           fi
