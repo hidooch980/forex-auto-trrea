@@ -72,6 +72,34 @@ class MGXResearchRunPayload(BaseModel):
         extra = "forbid"
 
 
+class MGXSpecialistOutputPayload(BaseModel):
+    agent_id: str = Field(min_length=1, max_length=80)
+    schema_version: str = Field(min_length=1, max_length=40)
+    scope: str = Field(min_length=1, max_length=128)
+    as_of: str = Field(min_length=20, max_length=40)
+    source_ids: list[str] = Field(min_length=1, max_length=50)
+    data_quality: str = Field(pattern="^(valid|degraded|invalid|unknown)$")
+    confidence: float = Field(ge=0, le=1)
+    stance: str = Field(pattern="^(bullish|bearish|neutral|unavailable)$")
+    rationale: str = Field(min_length=1, max_length=2000)
+    invalidations: list[str] = Field(default_factory=list, max_length=50)
+    limitations: list[str] = Field(default_factory=list, max_length=50)
+
+    class Config:
+        extra = "forbid"
+
+
+class MGXSpecialistCouncilPayload(BaseModel):
+    request_id: str = Field(min_length=1, max_length=128)
+    expected_scope: str = Field(min_length=1, max_length=128)
+    as_of_utc: str = Field(min_length=20, max_length=40)
+    max_age_seconds: int = Field(default=900, ge=1, le=3600)
+    outputs: list[MGXSpecialistOutputPayload] = Field(min_length=1, max_length=10)
+
+    class Config:
+        extra = "forbid"
+
+
 class LoginPayload(BaseModel):
     username: str = Field(min_length=3, max_length=64)
     password: str = Field(min_length=1, max_length=256)
@@ -354,6 +382,51 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
         "dossier_status": result.dossier.status.value,
         "workflow_status": result.workflow.status.value,
         "failed_capabilities": list(result.failed_capabilities),
+        "execution_allowed": False,
+        "command": None,
+    }
+
+
+@app.post("/api/mgx/agents/council/assess")
+def mgx_assess_specialist_council(payload: MGXSpecialistCouncilPayload, request: Request):
+    """Validate five specialist reports via the canonical MGX Core; research only."""
+    require_role(request, "admin", "trader", "analyst")
+    try:
+        as_of = datetime.fromisoformat(payload.as_of_utc.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="council_as_of_must_be_iso8601") from exc
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise HTTPException(status_code=400, detail="council_as_of_must_include_timezone")
+
+    normalized_outputs = []
+    for output in payload.outputs:
+        item = output.model_dump()
+        try:
+            item_as_of = datetime.fromisoformat(item["as_of"].replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="council_agent_as_of_must_be_iso8601") from exc
+        if item_as_of.tzinfo is None or item_as_of.utcoffset() is None:
+            raise HTTPException(status_code=400, detail="council_agent_as_of_must_include_timezone")
+        item["as_of"] = item_as_of
+        normalized_outputs.append(item)
+
+    try:
+        assessment = MGX_CORE.assess_specialist_council(
+            normalized_outputs,
+            expected_scope=payload.expected_scope,
+            as_of=as_of,
+            max_age_seconds=payload.max_age_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {
+        "request_id": payload.request_id,
+        "status": assessment.status,
+        "disposition": assessment.disposition,
+        "specialist_ids": list(assessment.specialist_ids),
+        "unresolved_flags": list(assessment.unresolved_flags),
+        "outputs": [item.to_dict() for item in assessment.outputs],
         "execution_allowed": False,
         "command": None,
     }
