@@ -1,5 +1,4 @@
 import unittest
-from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -75,9 +74,16 @@ class MessageEnvelopeValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expired"):
             self.validate(envelope)
         envelope = valid_envelope()
-        envelope["issued_at_utc"] = (NOW - timedelta(hours=1)).isoformat()
+        envelope["issued_at_utc"] = (NOW - timedelta(seconds=60)).isoformat()
         with self.assertRaisesRegex(ValueError, "stale"):
-            self.validate(envelope)
+            validate_untrusted_envelope(
+                envelope,
+                expected_account_fingerprint=ACCOUNT,
+                expected_terminal_instance_id=TERMINAL,
+                receiver_component="MGX_CORE",
+                now=NOW,
+                max_age_seconds=30,
+            )
         envelope = valid_envelope()
         envelope["issued_at_utc"] = (NOW + timedelta(minutes=2)).isoformat()
         with self.assertRaisesRegex(ValueError, "future"):
