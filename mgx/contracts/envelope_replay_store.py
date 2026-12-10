@@ -204,8 +204,14 @@ class PersistentEnvelopeReplayStore:
         return None if row is None else int(row["last_sequence"])
 
 
-    def record_verified_mt5_attestation(self, attestation, verification, *, now=None):
-        """Atomically consume a MAC-verified attestation; never authorize execution."""
+    def record_verified_mt5_attestation(
+        self, attestation, snapshot, *, key_resolver, expected_device_id,
+        expected_identity_epoch, expected_terminal_instance_id,
+        expected_account_fingerprint, now=None,
+    ):
+        """Verify and atomically consume an MT5 attestation; never authorize execution."""
+        from mgx.contracts.mt5_snapshot_attestation import verify_mt5_snapshot_attestation
+
         required = {
             "contract_family", "contract_version", "algorithm", "attestation_id",
             "device_id", "identity_epoch", "key_id", "terminal_instance_id",
@@ -214,20 +220,19 @@ class PersistentEnvelopeReplayStore:
         }
         if not isinstance(attestation, Mapping) or set(attestation) != required:
             raise EnvelopeReplayError("attestation_field_set_invalid")
-        if not isinstance(verification, Mapping) or any((
-            verification.get("verification_status") != "MAC_VERIFIED",
-            verification.get("authorization_status") != "NOT_AUTHORIZED",
-            verification.get("execution_allowed") is not False,
-            verification.get("attestation_id") != attestation.get("attestation_id"),
-            verification.get("device_id") != attestation.get("device_id"),
-            verification.get("identity_epoch") != attestation.get("identity_epoch"),
-            verification.get("key_id") != attestation.get("key_id"),
-            verification.get("terminal_instance_id") != attestation.get("terminal_instance_id"),
-            verification.get("account_fingerprint") != attestation.get("account_fingerprint"),
-            verification.get("sequence") != attestation.get("sequence"),
-            verification.get("snapshot_sha256") != attestation.get("snapshot_sha256"),
-        )):
-            raise EnvelopeReplayError("attestation_not_verified_or_binding_mismatch")
+        try:
+            verification = verify_mt5_snapshot_attestation(
+                attestation, snapshot, key_resolver=key_resolver,
+                expected_device_id=expected_device_id,
+                expected_identity_epoch=expected_identity_epoch,
+                expected_terminal_instance_id=expected_terminal_instance_id,
+                expected_account_fingerprint=expected_account_fingerprint,
+                now=now,
+            )
+        except (TypeError, ValueError) as exc:
+            raise EnvelopeReplayError("mt5_attestation_verification_failed") from exc
+        if verification.get("verification_status") != "MAC_VERIFIED" or verification.get("execution_allowed") is not False:
+            raise EnvelopeReplayError("mt5_attestation_verification_failed")
         for field in ("attestation_id", "device_id", "identity_epoch", "key_id",
                       "terminal_instance_id", "account_fingerprint", "nonce",
                       "snapshot_sha256", "issued_at_utc"):
