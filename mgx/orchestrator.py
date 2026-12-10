@@ -165,6 +165,8 @@ class MGXCore:
                        for item in context.snapshot_record_ids)
                 or len(context.snapshot_record_ids) != len(set(context.snapshot_record_ids))):
             return MiedsResearchResult("NO_TRADE", "mieds_snapshot_manifest_invalid")
+        if not set(context.snapshot_record_ids).issubset(set(fusion.accepted_record_ids)):
+            return MiedsResearchResult("NO_TRADE", "mieds_snapshot_not_accepted_by_gfimac")
         if (not isinstance(context.source_revisions, tuple)
                 or not context.source_revisions):
             return MiedsResearchResult("NO_TRADE", "mieds_source_revision_manifest_missing")
