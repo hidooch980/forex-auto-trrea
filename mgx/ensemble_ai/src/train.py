@@ -23,6 +23,13 @@ def main():
     )
     xtr=X.iloc[:train_end]
     ytr=y[:train_end]
+    y_validation=y[validation_start:validation_end]
+    y_test=y[test_start:test_end]
+    for partition_name, labels in (
+        ("train", ytr), ("validation", y_validation), ("test", y_test)
+    ):
+        if set(np.unique(labels).tolist()) != {0, 1, 2}:
+            raise ValueError(f"{partition_name} partition must contain all three target classes")
     mlp=build_mlp().fit(xtr,ytr)
     xgb=build_xgb().fit(xtr,ytr)
     # LSTM uses train-only imputer/scaler; validation/holdout transformed with same fit.
