@@ -265,6 +265,45 @@ class MGXCoreTests(unittest.TestCase):
         self.assertEqual(result.mieds_result.report.waiting_for_confirmation[0].reason,
                          "material_evidence_conflict")
 
+
+    def test_mieds_stale_evidence_waits(self):
+        evidence = Evidence(
+            "evidence-1", "technical", "descriptive structure evidence",
+            ("source-1",), "2026-12-10T11:50:00Z", "M5", DataVerdict.PASS,
+        )
+        context = self.mieds_context()
+        opportunity = context.opportunities[0]
+        stale_opportunity = Opportunity(
+            opportunity.opportunity_id, opportunity.instrument_id, opportunity.market_kind,
+            opportunity.direction, opportunity.strategy_id, opportunity.setup_type,
+            opportunity.as_of_utc, opportunity.data_verdict, opportunity.entry_map,
+            opportunity.score, (evidence,), opportunity.contradictory_evidence,
+            opportunity.invalidation_conditions, opportunity.higher_timeframe_bias,
+            opportunity.entry_timeframe, opportunity.news_risk,
+            opportunity.execution_quality, opportunity.risk_gate, opportunity.prop_gate,
+        )
+        context = self.mieds_context(opportunities=(stale_opportunity,))
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "WAIT")
+        self.assertEqual(result.mieds_result.reason, "mieds_evidence_stale")
+
+    def test_mieds_supporting_evidence_missing_waits(self):
+        context = self.mieds_context()
+        opportunity = context.opportunities[0]
+        empty_opportunity = Opportunity(
+            opportunity.opportunity_id, opportunity.instrument_id, opportunity.market_kind,
+            opportunity.direction, opportunity.strategy_id, opportunity.setup_type,
+            opportunity.as_of_utc, opportunity.data_verdict, opportunity.entry_map,
+            opportunity.score, (), opportunity.contradictory_evidence,
+            opportunity.invalidation_conditions, opportunity.higher_timeframe_bias,
+            opportunity.entry_timeframe, opportunity.news_risk,
+            opportunity.execution_quality, opportunity.risk_gate, opportunity.prop_gate,
+        )
+        context = self.mieds_context(opportunities=(empty_opportunity,))
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "WAIT")
+        self.assertEqual(result.mieds_result.reason, "mieds_supporting_evidence_missing")
+
     def test_mieds_session_snapshot_must_cover_every_opportunity(self):
         context = self.mieds_context(session_open_states=())
         result = self.core().run_research(request(mieds_context=context))
