@@ -2,6 +2,7 @@ import os
 import json
 import sys
 from datetime import datetime, timezone
+from math import isfinite
 from dataclasses import asdict
 from typing import Any
 from pathlib import Path
@@ -174,6 +175,15 @@ class MGXSpecialistOutputPayload(BaseModel):
     invalidations: list[str] = Field(default_factory=list, max_length=50)
     limitations: list[str] = Field(default_factory=list, max_length=50)
 
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def validate_finite_numeric_confidence(cls, value: Any) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("confidence_must_be_numeric_not_boolean")
+        if not isfinite(float(value)):
+            raise ValueError("confidence_must_be_finite")
+        return float(value)
+
     model_config = ConfigDict(extra="forbid")
 
 
@@ -183,6 +193,13 @@ class MGXSpecialistCouncilPayload(BaseModel):
     as_of_utc: str = Field(min_length=20, max_length=40)
     max_age_seconds: int = Field(default=900, ge=1, le=3600)
     outputs: list[MGXSpecialistOutputPayload] = Field(min_length=1, max_length=10)
+
+    @field_validator("max_age_seconds", mode="before")
+    @classmethod
+    def validate_strict_max_age(cls, value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("max_age_seconds_must_be_integer_not_boolean")
+        return value
 
     model_config = ConfigDict(extra="forbid")
 
