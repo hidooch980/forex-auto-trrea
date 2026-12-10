@@ -45,12 +45,13 @@ def context(**overrides):
     )
 
 
-def request(fundamental=None):
+def request(fundamental=None, calendar=None):
     return ResearchRequest(
         "macro-test", "EURUSD", "H01", ASOF,
         required_departments=("D05",),
         minimum_evidence_packets=1,
         fundamental_context=fundamental,
+        calendar_context=calendar,
     )
 
 
@@ -103,8 +104,7 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
 
 
     def test_calendar_high_impact_window_is_included_in_d05_and_blocks_review(self):
-        req = request(context())
-        object.__setattr__(req, "calendar_context", calendar_context())
+        req = request(context(), calendar_context())
         packet = build_fundamental_capabilities()[0].run(req)
         self.assertEqual(packet.stance, Stance.NO_VIEW)
         self.assertEqual(packet.quality_status, "FAIL")
@@ -112,8 +112,7 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(len(packet.evidence_ids), 2)
 
     def test_calendar_source_mismatch_fails_closed(self):
-        req = request(context())
-        object.__setattr__(req, "calendar_context", EconomicCalendarResearchContext(
+        req = request(context(), EconomicCalendarResearchContext(
             calendar=calendar_context().calendar,
             approved_sources={"TEST_SOURCE": ("unapproved.example",)},
             currencies=("USD",),
