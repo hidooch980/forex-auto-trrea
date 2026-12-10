@@ -27,7 +27,7 @@ def main() -> int:
         actor_ref=args.actor_ref, max_rows=args.max_rows,
     )
     print(json.dumps(asdict(result), ensure_ascii=False, sort_keys=True))
-    return 0 if result.rows_rejected == 0 else 2
+    return 0 if result.rows_seen > 0 and result.rows_rejected == 0 else 2
 
 
 if __name__ == "__main__":
