@@ -62,6 +62,13 @@ This is a wire-format proposal only. It must not be interpreted as a working bri
 
 The function deliberately returns the envelope with trust unchanged as `UNVERIFIED` / `NOT_AUTHORIZED`. It does not authenticate a sender, verify a signature, persist sequence/idempotency state, prevent replay across process restarts, authorize owner requests, or grant trading permission. Those require a separately designed authenticated transport and durable replay store. Callers must treat the result as untrusted input even after structural validation.
 
+
+## Persistent replay guard — local Core-side milestone
+
+`mgx/contracts/envelope_replay_store.py` adds a file-backed SQLite ledger. It validates an envelope first, then uses `BEGIN IMMEDIATE` to atomically reject reused message IDs, reused idempotency keys and non-increasing sequence numbers. Sequence scope includes receiver component/instance, producer component/instance, account fingerprint and terminal instance. SQLite WAL and FULL synchronous mode are enabled; state survives process/store re-open.
+
+The store is single-host local persistence only. It is not a distributed replay service, cryptographic sender authentication, signature verification, tamper-proof audit storage, owner authorization, or trading permission. Database loss, corruption, or write failure must be treated as fail-closed by the caller. No network transport or EA/Desktop/Mobile integration is implemented. Trust remains UNVERIFIED / NOT_AUTHORIZED after successful recording.
+
 ## CI enforcement
 
 The contract-schema test suite verifies:
