@@ -10,6 +10,11 @@ from hashlib import sha256
 import json
 from typing import Iterable, Mapping
 
+from mgx.financial_intelligence_architecture import (
+    ENGINE_CONTRACTS,
+    ImplementationState,
+    validate_engine_registry,
+)
 from mgx.mieds import (
     DataVerdict,
     MarketFeedContract,
@@ -33,6 +38,51 @@ def _canonical_hash(value: object) -> str:
         allow_nan=False,
     ).encode("utf-8")
     return sha256(payload).hexdigest()
+
+
+
+def _engine_registry_snapshot() -> dict:
+    """Expose the canonical 16-engine registry inside the one MGX run.
+
+    This is inventory and readiness accounting, not an engine invocation.
+    PARTIAL and POLICY_ONLY entries are never represented as deployed workers.
+    """
+    validate_engine_registry()
+    rows = []
+    for engine in ENGINE_CONTRACTS:
+        if engine.implementation_state is ImplementationState.IMPLEMENTED:
+            readiness = "IMPLEMENTED_REQUIRES_RUNTIME_BINDING"
+        elif engine.implementation_state is ImplementationState.POLICY_ONLY:
+            readiness = "POLICY_GATE_ONLY"
+        elif engine.implementation_state is ImplementationState.PARTIAL:
+            readiness = "PARTIAL_NOT_DISPATCHABLE"
+        else:
+            readiness = "NOT_IMPLEMENTED"
+        rows.append({
+            "engine_id": engine.engine_id,
+            "name": engine.name,
+            "canonical_owner": engine.canonical_owner,
+            "implementation_state": engine.implementation_state.value,
+            "integration_readiness": readiness,
+            "existing_modules": list(engine.existing_modules),
+            "required_inputs": list(engine.required_inputs),
+            "outputs": list(engine.outputs),
+            "hard_stops": list(engine.hard_stops),
+            "duplicate_policy": engine.duplicate_policy,
+        })
+    digest = _canonical_hash(rows)
+    counts = {
+        state.value: sum(1 for row in rows if row["implementation_state"] == state.value)
+        for state in ImplementationState
+    }
+    return {
+        "registry_version": "canonical-16-engine-contracts",
+        "registry_hash": digest,
+        "engine_count": len(rows),
+        "state_counts": counts,
+        "engines": rows,
+        "engines_invoked": False,
+    }
 
 
 def plan_fx_research_from_mt5(
@@ -126,6 +176,7 @@ def plan_fx_research_from_mt5(
         "last_sequence": loaded.last_sequence,
         "source_count": len(source_ids),
         "agents_invoked": False,
+        "engine_registry": _engine_registry_snapshot(),
         "execution_allowed": False,
     }
     return result
