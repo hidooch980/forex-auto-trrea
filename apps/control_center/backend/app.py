@@ -111,6 +111,7 @@ class MGXNewsArticlePayload(BaseModel):
     def validate_credential_free_https_url(cls, value: str) -> str:
         try:
             parsed = urlsplit(value)
+            _ = parsed.port  # Reject malformed and out-of-range ports.
             valid = (
                 parsed.scheme == "https"
                 and bool(parsed.hostname)
