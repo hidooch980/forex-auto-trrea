@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from mgx.mieds import MarketFeedContract, MarketKind
-from mgx.omnibrain_runtime import OmniBrainCoordinator
+from mgx.omnibrain_runtime import OmniBrainCoordinator, OmniBrainValidationError
 from mgx.financial_intelligence_architecture import ResearchPacket
 from mgx.integration_registry import INTEGRATION_EDGES, validate_integration_registry
 from mgx.phase3_runtime import Phase3Journal
