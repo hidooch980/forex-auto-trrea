@@ -1,0 +1,56 @@
+name: Meta MGX 5 Windows Engineering Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - feature/one-ea-four-account-profiles-2026-12-09
+    paths:
+      - "apps/control_center/**"
+      - "mgx/**"
+      - "pyproject.toml"
+      - ".github/workflows/meta-mgx-5-windows-build.yml"
+  push:
+    branches:
+      - feature/mgx-unified-structure-2026-12-10
+    paths:
+      - "apps/control_center/**"
+      - "mgx/**"
+      - "pyproject.toml"
+      - ".github/workflows/meta-mgx-5-windows-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-engineering-build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: apps/control_center/desktop/requirements.txt
+      - name: Build Meta MGX 5 desktop executable
+        shell: pwsh
+        run: .\apps\control_center\desktop\build_windows.ps1
+      - name: Verify artifact and checksum
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ".\apps\control_center\dist\Meta_MGX_5.exe")) { throw "EXE missing" }
+          if (-not (Test-Path ".\apps\control_center\dist\SHA256SUMS.txt")) { throw "Checksum missing" }
+          Get-Item ".\apps\control_center\dist\Meta_MGX_5.exe" | Select-Object Name,Length
+          Get-Content ".\apps\control_center\dist\SHA256SUMS.txt"
+      - name: Upload unsigned engineering artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Meta_MGX_5-windows-engineering-${{ github.sha }}
+          path: |
+            apps/control_center/dist/Meta_MGX_5.exe
+            apps/control_center/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
