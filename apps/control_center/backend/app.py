@@ -33,7 +33,7 @@ from mgx.portfolio_risk_guard import (
 from mgx.erp_api.router import build_erp_router, default_ledger_path
 from mgx.risk_state_store import PersistentRiskLedger
 
-app = FastAPI(title="Forex AI Hybrid Scalper", version="5.2.0")
+app = FastAPI(title="Meta MGX 5", version="5.2.0")
 cfg = AppConfig()
 if os.getenv("AUTH_BOOTSTRAP_EMPTY_DB", "").strip().lower() == "true" and not auth.DB_PATH.expanduser().exists():
     auth.init_auth(initialize=True)
