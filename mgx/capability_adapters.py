@@ -140,5 +140,10 @@ def build_mgx_capabilities() -> tuple[CapabilityBinding, ...]:
     and are invoked by the same MGXCore, never by a parallel coordinator.
     """
     from mgx.risk_capability_adapters import build_risk_capabilities
+    from mgx.technical_capability_adapters import build_technical_capabilities
 
-    return (*build_market_capabilities(), *build_risk_capabilities())
+    return (
+        *build_market_capabilities(),
+        *build_technical_capabilities(),
+        *build_risk_capabilities(),
+    )
