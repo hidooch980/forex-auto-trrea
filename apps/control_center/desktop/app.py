@@ -99,6 +99,7 @@ def wait_for_backend(url: str, server_thread: threading.Thread, timeout: float =
 
 
 def main() -> None:
+    os.chdir(APP_ROOT)
     configure_local_storage()
     provision_first_admin()
 
