@@ -51,6 +51,7 @@ jobs:
         run: |
           if (-not (Test-Path ".\apps\control_center\dist\Meta_MGX_5.exe")) { throw "EXE missing" }
           if (-not (Test-Path ".\apps\control_center\dist\SHA256SUMS.txt")) { throw "Checksum missing" }
+          if (-not (Test-Path ".\apps\control_center\dist\BUILD_INFO.txt")) { throw "Build metadata missing" }
           Get-Item ".\apps\control_center\dist\Meta_MGX_5.exe" | Select-Object Name,Length
           Get-Content ".\apps\control_center\dist\SHA256SUMS.txt"
       - name: Upload unsigned engineering artifact
@@ -60,5 +61,6 @@ jobs:
           path: |
             apps/control_center/dist/Meta_MGX_5.exe
             apps/control_center/dist/SHA256SUMS.txt
+            apps/control_center/dist/BUILD_INFO.txt
           if-no-files-found: error
           retention-days: 14
