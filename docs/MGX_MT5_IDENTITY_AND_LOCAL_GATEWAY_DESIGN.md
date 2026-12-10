@@ -109,3 +109,17 @@ This module does not generate, load, store, protect, rotate, provision, or distr
 ## 10. Current verification boundary
 
 The HMAC primitive has deterministic unit tests and is included in the Python test suite and Windows engineering build workflow. Static tests do not prove DPAPI integration, Gateway process identity, MQL5 IPC behavior, EA export, or authenticated Core ingestion. MetaEditor compilation and Windows terminal verification remain required. No MQL5 EA source or execution behavior is changed by the HMAC primitive.
+
+## 11. Named-pipe feasibility decision (documentation review)
+
+- Official MQL5 FileOpen documentation explicitly describes opening a local named pipe with the path `\\\\.\\pipe\\pipename`.
+- It documents calling FileFlush() and FileSeek(handle, 0, SEEK_SET) between sequential read/write operations.
+- Decision: keep the EA as a named-pipe client using the documented MQL5 file API; implement the server in the existing Windows desktop control center. Do not import Win32 DLL functions into the EA for the initial adapter.
+- The Gateway server must create the pipe with an explicit security descriptor restricted to the owner SID, use bounded message framing, and validate client PID, token SID, and process image path before accepting telemetry. A pipe name is not authentication.
+- Use a single-instance owner-scoped endpoint initially; never include raw account login in the pipe name. Bind the approved terminal instance and account only after the local handshake.
+- No blocking connect/read may execute on OnTick. The adapter must use a bounded timer/state-machine interaction or another proven non-blocking pattern. If MQL5 cannot meet the bound, telemetry remains disconnected and fail-closed.
+- Documentation confirms API availability only. A real Windows/MetaEditor experiment is still mandatory before calling the transport implemented or production-ready.
+
+## 12. Revised implementation gate
+
+The named-pipe API availability review is complete. Remaining transport gates are a Windows/MetaEditor proof of framing, partial reads/writes, bounded connect/read behavior, reconnect, terminal identity binding, ACL enforcement, and crash recovery. Until those pass, no authenticated telemetry status is claimed.
