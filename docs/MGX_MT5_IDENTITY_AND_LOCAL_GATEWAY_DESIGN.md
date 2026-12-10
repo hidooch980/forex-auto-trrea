@@ -225,3 +225,45 @@ Artifact URL:
 https://github.com/hidooch980/forex-auto-trrea/actions/runs/48605879862/artifacts/16433632435
 
 **Verification boundary:** This is an unsigned Windows engineering build. Successful packaging and checksum generation do not establish Authenticode signing, installer readiness, first-run success, runtime correctness, Windows device acceptance, MetaTrader integration, MetaEditor compilation, or production readiness. No MT5 terminal or account was exercised by this workflow. The artifact is not a replacement for the official MetaTrader terminal. Trading/execution remains disabled.
+
+## 18. Approved product architecture — direct EA integration with the single MGX Core
+
+**Decision:** The product owner approved direct integration of the existing MT5 EA with the one MGX Core. The EA is an MT5-resident adapter, not an independent strategy engine, autonomous agent, risk authority, or second Core. The Windows control center and Gateway are local interface/transport components only; they must not duplicate MGX decisions.
+
+### Authority and responsibilities
+
+- **MGX Core (sole authority):** owns market/fundamental/news/structure analysis, agent and council orchestration, opportunity screening, account/portfolio state, risk and compliance vetoes, decision evidence, approvals, and the final permission decision.
+- **Windows Gateway (transport boundary only):** owns local IPC endpoint, OS peer validation, owner pairing, DPAPI-protected transport-key custody, bounded framing, session/challenge lifecycle, telemetry validation, and durable ingress/egress delivery. It may not create trading decisions, approve an action, or grant execution permission.
+- **Existing MT5 EA (terminal adapter):** reads terminal/account/market observations, reports broker execution outcomes, displays Core status, and—only after separately approved execution gates—submits exactly the Core-authorized request and reconciles the broker result. It must not originate a signal, select a strategy, resize risk, override a veto, or independently manage positions.
+- **Official MetaTrader 5 terminal:** remains the licensed terminal and broker-facing runtime. MGX does not copy, repackage, reverse engineer, or claim to embed MetaTrader's proprietary terminal/trading engine. Meta_MGX_5.exe remains a local control center, not an MT5 replacement.
+
+### Required end-state data flow
+
+1. EA captures allowlisted read-only terminal, account, market, symbol, quote, position, and execution observations.
+2. Gateway authenticates the local peer and terminal/account binding; unauthenticated or stale data is rejected or quarantined.
+3. Gateway transports the observation to MGX Core. The Core validates provenance, freshness, sequence, and account binding before updating its account twin.
+4. Core engines, agents, councils, and independent risk/compliance gates produce a decision proposal.
+5. Any action requiring owner consent is held until explicit authenticated owner approval. Risk/compliance veto cannot be overridden by the EA.
+6. Only a narrowly scoped, expiring, single-use Core authorization may later be delivered to the EA. The EA verifies the exact account, terminal, symbol, action, parameters, expiry, and idempotency identity before considering the request.
+7. EA returns broker request/retcode/deal/position evidence. Core reconciles the outcome; uncertain results fail closed and cannot be retried merely because an acknowledgement is missing.
+
+### Migration rules
+
+- The existing MGX_Risk_Manager.mq5 remains the single EA identity. Do not create a second EA or move Core logic into MQL5.
+- Existing EA-local EMA/RSI signal, ATR sizing, and position-management helpers are legacy code, not an independent authority. They must remain unreachable and compile/runtime execution locks remain closed until the Core command protocol and broker reconciliation gates are complete. Remove or retire these helpers only in a separately reviewed change after source-reference and regression analysis.
+- Do not use the existing CSV collectors as an authenticated command channel. They remain explicitly operator-imported research/telemetry tools until a secure transport replaces that workflow.
+- No blocking pipe/network/file wait is allowed inside OnTick or OnTimer. The EA adapter must demonstrate bounded/cancellable I/O on real Windows/MetaEditor/MT5 before any live connection is enabled.
+- No EXECUTE_ORDER capability is added to the current read-only Gateway protocol. A future execution protocol requires a new version, separate threat model, authorization contract, owner approval, independent risk/compliance gate, and full broker-demo reconciliation matrix.
+- MGX_EXECUTION_BUILD_ENABLED=false, InpStartEnabled=false, InpAllowNewEntries=false, and Core execution permission remain false. No real or demo order is permitted during this integration stage.
+
+### Acceptance gates before calling the EA integrated
+
+1. Freeze and test the shared Core↔Gateway↔EA message schemas and canonical cross-language vectors.
+2. Complete Windows owner pairing, DPAPI persistence, restrictive ACL verification, process SID/PID/image validation, and key rotation/revocation.
+3. Prove bounded, non-blocking MT5 adapter behavior under absent Gateway, partial frame, disconnect, process crash, reconnect, and terminal shutdown.
+4. Implement authenticated read-only telemetry and verify account/terminal identity end to end; retain UNVERIFIED status until Core verification succeeds.
+5. Remove EA-local strategy/management authority through a separately reviewed migration and prove static fail-closed behavior.
+6. Implement a separate, owner-approved command authorization protocol only after read-only integration is accepted.
+7. Compile the exact EA source in MetaEditor, run deterministic Strategy Tester cases, and complete broker-demo order lifecycle/restart/partial-fill/ambiguous-timeout reconciliation tests before any production execution review.
+
+**Current status:** Architecture decision approved and documented. Direct EA↔Core runtime integration is not yet implemented. The present EA OnTick explicitly reports MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED and returns without originating entries or managing positions. Windows engineering EXE and DPAPI CI evidence do not establish MT5 integration. This decision changes no execution locks and authorizes no order activity.
