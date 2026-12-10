@@ -109,3 +109,11 @@ def test_load_frame_rejects_mixed_timeframes(tmp_path):
     path = _write_csv(tmp_path, [_row(), second])
     with pytest.raises(ValueError, match="Mixed timeframes"):
         load_frame(path)
+
+
+def test_make_labels_marks_forward_horizon_as_unlabeled():
+    frame = pd.DataFrame({"close": [100.0, 100.2, 100.4, 99.0, 98.0, 97.0]})
+    labels = make_labels(frame, horizon=2, flat_threshold=0.001)
+    assert labels.iloc[:4].notna().all()
+    assert labels.iloc[-2:].isna().all()
+    assert set(labels.iloc[:4].astype(int).tolist()).issubset({0, 1, 2})
