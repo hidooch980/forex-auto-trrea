@@ -1,4 +1,5 @@
 """Read-only MT5 adapter. Returns closed bars only; no order_send import or call exists."""
+import math
 TIMEFRAME_NAMES = {
     "TIMEFRAME_M1", "TIMEFRAME_M5", "TIMEFRAME_M15", "TIMEFRAME_M30",
     "TIMEFRAME_H1", "TIMEFRAME_H4", "TIMEFRAME_D1", "TIMEFRAME_W1",
@@ -36,6 +37,15 @@ def snapshot(symbol="EURUSD", timeframe_name="TIMEFRAME_M1", bars=300):
             raise RuntimeError("MT5 symbol specification is unavailable")
         if tick is None:
             raise RuntimeError("MT5 current quote is unavailable")
+        if (isinstance(info.point, bool) or not isinstance(info.point, (int, float))
+                or not math.isfinite(info.point) or info.point <= 0
+                or isinstance(info.digits, bool) or not isinstance(info.digits, int)
+                or info.digits < 0):
+            raise RuntimeError("MT5 symbol specification is invalid")
+        if (any(isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or value <= 0 for value in (tick.bid, tick.ask))
+                or tick.ask < tick.bid):
+            raise RuntimeError("MT5 quote is invalid")
         return {
             "rates": rates,
             "point": info.point,
