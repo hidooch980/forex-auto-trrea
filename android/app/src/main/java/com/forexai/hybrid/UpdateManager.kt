@@ -14,6 +14,7 @@ import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 internal data class MobileUpdate(
@@ -31,8 +32,10 @@ internal object UpdateManager {
     private val ARTIFACT_HOSTS = setOf("github.com", "release-assets.githubusercontent.com")
     private const val MAX_MANIFEST_BYTES = 64 * 1024
     private const val MAX_APK_BYTES = 200L * 1024L * 1024L
+    private val updateCheckRunning = AtomicBoolean(false)
 
     fun checkAndInstall(context: Context, onStatus: (String) -> Unit) {
+        if (!updateCheckRunning.compareAndSet(false, true)) return
         Thread {
             try {
                 onStatus("در حال بررسی نسخه رسمی…")
@@ -47,6 +50,8 @@ internal object UpdateManager {
                 requestInstall(context, apk, onStatus)
             } catch (error: Exception) {
                 onStatus("به‌روزرسانی متوقف شد: ${error.message ?: "خطای نامشخص"}")
+            } finally {
+                updateCheckRunning.set(false)
             }
         }.start()
     }
