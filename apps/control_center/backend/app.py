@@ -446,7 +446,10 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
                 event_type="research_artifact",
                 subject_id=payload.instrument_id,
                 actor_ref=f"local-user:{actor['id']}",
-                recorded_at_utc=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                recorded_at_utc=max(
+                    datetime.fromisoformat(row.captured_at_utc.replace("Z", "+00:00"))
+                    for row in snapshot.rows
+                ).astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
                 idempotency_key=event_id,
                 payload={
                     "artifact_kind": "mt5_closed_ohlc_v2_snapshot",
