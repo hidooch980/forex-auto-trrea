@@ -214,8 +214,9 @@ def finalize_mgx_research_decision(
         if not isinstance(value, str) or not value.strip():
             raise UnifiedIntegrationError(f"{name}_required")
 
+    events = coordinator._all_events()
     plans = [
-        event for event in coordinator._all_events()
+        event for event in events
         if event.event_type == "omnibrain_run"
         and event.payload.get("run_id") == run_id
     ]
@@ -238,6 +239,25 @@ def finalize_mgx_research_decision(
     gate = evaluate_research_gate(packet)
     assert_no_execution_authority(gate)
 
+    required_desk_ids = {
+        item["desk_id"] for item in plan.get("desk_assignments", [])
+    }
+    completed_outputs = {
+        event.payload.get("desk_id") for event in events
+        if event.event_type == "omnibrain_desk_output"
+        and event.payload.get("run_id") == run_id
+    }
+    latest_status = {}
+    for event in events:
+        if (event.event_type == "omnibrain_task_status"
+                and event.payload.get("run_id") == run_id):
+            latest_status[event.payload.get("desk_id")] = event.payload.get("status")
+    completed_desk_ids = required_desk_ids.intersection(completed_outputs).intersection(
+        desk_id for desk_id, status in latest_status.items() if status == "COMPLETED"
+    )
+    missing_desk_ids = tuple(sorted(required_desk_ids - completed_desk_ids))
+    desk_coverage_complete = not missing_desk_ids
+
     if gate.disposition in {
         ResearchDisposition.BLOCKED_BY_RISK,
         ResearchDisposition.BLOCKED_BY_PROP_RULES,
@@ -246,10 +266,10 @@ def finalize_mgx_research_decision(
     }:
         disposition = "NO_TRADE"
         research_direction = "NO_TRADE"
-    elif gate.disposition in {
+    elif (gate.disposition in {
         ResearchDisposition.INSUFFICIENT_DATA,
         ResearchDisposition.WAIT,
-    }:
+    } or not desk_coverage_complete):
         disposition = "WAIT"
         research_direction = "WAIT"
     else:
@@ -270,6 +290,11 @@ def finalize_mgx_research_decision(
         "disposition": disposition,
         "gate_disposition": gate.disposition.value,
         "gate_reasons": list(gate.reasons),
+        "required_desk_count": len(required_desk_ids),
+        "completed_desk_count": len(completed_desk_ids),
+        "completed_desk_ids": sorted(completed_desk_ids),
+        "missing_desk_ids": list(missing_desk_ids),
+        "desk_coverage_complete": desk_coverage_complete,
         "risk_disposition": packet.risk_disposition,
         "prop_firm_account": packet.prop_firm_account,
         "prop_compliance_disposition": packet.prop_compliance_disposition,
