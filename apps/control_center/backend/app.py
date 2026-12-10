@@ -11,7 +11,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from . import auth
 from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, IdempotencyConflict
 from mgx.live_reports import build_live_market_report
@@ -82,8 +82,7 @@ class MGXClosedOhlcRowPayload(BaseModel):
     bar_closed: str = Field(pattern="^true$")
     captured_at_utc: str = Field(min_length=20, max_length=40)
 
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 class MGXClosedOhlcSnapshotPayload(BaseModel):
@@ -93,8 +92,7 @@ class MGXClosedOhlcSnapshotPayload(BaseModel):
     timeframe: str = Field(pattern="^(M5|M15|M30|H1|H4|D1|W1)$")
     rows: list[MGXClosedOhlcRowPayload] = Field(min_length=1, max_length=500)
 
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 class MGXNewsArticlePayload(BaseModel):
@@ -107,16 +105,14 @@ class MGXNewsArticlePayload(BaseModel):
     impact: str = Field(pattern="^(high|medium|low)$")
     source_id: str = Field(min_length=1, max_length=200)
 
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 class MGXNewsSnapshotPayload(BaseModel):
     news_dataset_id: str = Field(min_length=1, max_length=200)
     articles: list[MGXNewsArticlePayload] = Field(min_length=1, max_length=200)
 
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 class MGXResearchRunPayload(BaseModel):
@@ -127,10 +123,9 @@ class MGXResearchRunPayload(BaseModel):
     market_snapshot: MGXClosedOhlcSnapshotPayload | None = None
     news_snapshot: MGXNewsSnapshotPayload | None = None
 
-    class Config:
-        # Never silently discard caller-supplied snapshot fields; until a typed,
-        # provenance-checked snapshot schema exists, unknown inputs are rejected.
-        extra = "forbid"
+    # Never silently discard caller-supplied snapshot fields; until a typed,
+    # provenance-checked snapshot schema exists, unknown inputs are rejected.
+    model_config = ConfigDict(extra="forbid")
 
 
 class MGXSpecialistOutputPayload(BaseModel):
@@ -146,8 +141,7 @@ class MGXSpecialistOutputPayload(BaseModel):
     invalidations: list[str] = Field(default_factory=list, max_length=50)
     limitations: list[str] = Field(default_factory=list, max_length=50)
 
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 class MGXSpecialistCouncilPayload(BaseModel):
@@ -157,8 +151,7 @@ class MGXSpecialistCouncilPayload(BaseModel):
     max_age_seconds: int = Field(default=900, ge=1, le=3600)
     outputs: list[MGXSpecialistOutputPayload] = Field(min_length=1, max_length=10)
 
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 class LoginPayload(BaseModel):
