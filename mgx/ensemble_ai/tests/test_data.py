@@ -86,3 +86,12 @@ def test_purged_temporal_boundaries_leave_no_label_horizon_crossing():
 def test_purged_temporal_boundaries_reject_invalid_or_too_small_data(n_rows, horizon):
     with pytest.raises(ValueError):
         purged_temporal_boundaries(n_rows, horizon=horizon)
+
+
+def test_load_frame_rejects_mixed_timezone_offsets(tmp_path):
+    path = _write_csv(tmp_path, [
+        _row(time="2026-12-01T10:00:00Z"),
+        _row(time="2026-12-01T11:00:00+01:00"),
+    ])
+    with pytest.raises(ValueError, match="timezone"):
+        load_frame(path)
