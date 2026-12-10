@@ -49,8 +49,15 @@ def validate_agent_output(
     if current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
     current = current.astimezone(timezone.utc)
-    if max_age_seconds <= 0 or not isfinite(max_age_seconds):
+    if (isinstance(max_age_seconds, bool)
+            or not isinstance(max_age_seconds, (int, float))
+            or not isfinite(max_age_seconds) or max_age_seconds <= 0):
         raise ValueError("max_age_seconds must be positive and finite")
+    if (isinstance(max_future_skew_seconds, bool)
+            or not isinstance(max_future_skew_seconds, (int, float))
+            or not isfinite(max_future_skew_seconds)
+            or max_future_skew_seconds < 0):
+        raise ValueError("max_future_skew_seconds must be finite and non-negative")
 
     required = {
         "agent_id", "schema_version", "scope", "as_of", "source_ids",
@@ -92,16 +99,21 @@ def validate_agent_output(
         raise ValueError("agent output timestamp is in the future")
 
     sources = payload["source_ids"]
-    if not isinstance(sources, (list, tuple, set)):
+    if not isinstance(sources, (list, tuple)):
         raise ValueError("source_ids must be a list of source identifiers")
-    source_ids = tuple(sorted({str(item).strip() for item in sources if str(item).strip()}))
+    if any(not isinstance(item, str) or not item.strip() for item in sources):
+        raise ValueError("source_ids must contain non-empty text identifiers")
+    source_ids = tuple(sorted({item.strip() for item in sources}))
     if require_sources and not source_ids:
         raise ValueError("at least one source_id is required")
-    if len(source_ids) != len([item for item in sources if str(item).strip()]):
+    if len(source_ids) != len(sources):
         raise ValueError("source_ids must be unique")
 
+    raw_confidence = payload["confidence"]
+    if isinstance(raw_confidence, bool):
+        raise ValueError("confidence must be numeric, not boolean")
     try:
-        confidence = float(payload["confidence"])
+        confidence = float(raw_confidence)
     except (TypeError, ValueError) as exc:
         raise ValueError("confidence must be numeric") from exc
     if not isfinite(confidence) or not 0.0 <= confidence <= 1.0:
