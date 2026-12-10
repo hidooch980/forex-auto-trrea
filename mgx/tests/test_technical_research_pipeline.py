@@ -305,6 +305,41 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertFalse(context.execution_allowed)
         self.assertEqual(tuple(self.store.events), events_before)
 
+
+    def test_gfimac_snapshot_context_is_consumed_by_the_single_mgx_core(self):
+        from mgx.orchestrator import MGXCore, ResearchRequest
+
+        hypothesis = self.intake.generation.hypotheses[0]
+        result = assemble_structure_hypothesis_for_mieds(
+            self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+            supporting_record_ids=hypothesis.supporting_record_ids,
+            counter_record_ids=("ohlc-3",), counter_evidence_reviewed=True,
+            reviewer_ref="analyst:review-17", session_definitions=session_defs(),
+            now_utc=AS_OF, trigger_confirmed=True,
+        )
+        context = build_mieds_research_context(
+            result,
+            surveillance_state_by_opportunity={
+                result.assembly.opportunity.opportunity_id:
+                    "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED"
+            },
+        )
+        core_result = MGXCore().run_research(ResearchRequest(
+            request_id="gfimac-mieds-core-integration",
+            instrument_id="EURUSD",
+            hall_id="FOREX",
+            as_of_utc=AS_OF,
+            mieds_context=context,
+            require_mieds_context=True,
+        ))
+        self.assertIsNotNone(core_result.mieds_result)
+        self.assertEqual(core_result.mieds_result.context_digest,
+                         __import__("hashlib").sha256(repr(context).encode("utf-8")).hexdigest())
+        self.assertFalse(core_result.execution_allowed)
+        self.assertIsNone(core_result.command)
+        self.assertFalse(core_result.mieds_result.execution_allowed)
+        self.assertIsNone(core_result.mieds_result.command)
+
     def test_gfimac_to_mieds_adapter_requires_explicit_surveillance_state(self):
         hypothesis = self.intake.generation.hypotheses[0]
         result = assemble_structure_hypothesis_for_mieds(
