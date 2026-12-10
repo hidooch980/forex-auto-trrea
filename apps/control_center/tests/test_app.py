@@ -1037,3 +1037,41 @@ def test_http_service_output_idempotency_conflict_returns_409():
         payload=conflicting, token=token, csrf=csrf,
     )
     assert second.status_code == 409
+
+
+def test_mgx_news_article_payload_rejects_malformed_or_credential_urls():
+    from pydantic import ValidationError
+
+    base = {
+        "article_id": "article-1",
+        "title": "Fixture headline",
+        "currencies": ["USD"],
+        "published_at_utc": "2026-12-10T20:00:00Z",
+        "impact": "medium",
+        "source_id": "fixture-source",
+    }
+    for url in ("https://", "https:///missing-host", "https://user:pass@example.com/story", "http://example.com/story"):
+        try:
+            app_module.MGXNewsArticlePayload(**dict(base, url=url))
+            assert False, f"invalid article URL accepted: {url}"
+        except ValidationError:
+            pass
+
+
+def test_mgx_news_article_payload_rejects_coerced_duplicate_and_malformed_currencies():
+    from pydantic import ValidationError
+
+    base = {
+        "article_id": "article-2",
+        "url": "https://example.com/story",
+        "title": "Fixture headline",
+        "published_at_utc": "2026-12-10T20:00:00Z",
+        "impact": "medium",
+        "source_id": "fixture-source",
+    }
+    for currencies in ([7], ["USD", "usd"], ["U S D"], ["€UR"]):
+        try:
+            app_module.MGXNewsArticlePayload(**dict(base, currencies=currencies))
+            assert False, f"invalid currencies accepted: {currencies!r}"
+        except ValidationError:
+            pass
