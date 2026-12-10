@@ -7,6 +7,7 @@ only structurally valid untrusted input.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from math import isfinite
 import re
 from typing import Any, Mapping
 from uuid import UUID
@@ -63,9 +64,9 @@ def validate_untrusted_envelope(
         raise ValueError("envelope fields do not match the strict V1 field set")
     if payload["contract_family"] != "MGX_SHARED_CONTRACTS" or payload["contract_version"] != "1.0":
         raise ValueError("unsupported MGX contract family or version")
-    if payload["message_type"] not in _MESSAGE_TYPES:
+    if not isinstance(payload["message_type"], str) or payload["message_type"] not in _MESSAGE_TYPES:
         raise ValueError("unsupported or executable message type")
-    if receiver_component not in _COMPONENTS:
+    if not isinstance(receiver_component, str) or receiver_component not in _COMPONENTS:
         raise ValueError("unknown receiver component")
     if not isinstance(payload["sequence"], int) or isinstance(payload["sequence"], bool) or payload["sequence"] < 1:
         raise ValueError("sequence must be a positive integer")
@@ -86,16 +87,21 @@ def validate_untrusted_envelope(
     trust = payload["trust"]
     if not isinstance(producer, Mapping) or set(producer) != {"component", "instance_id", "software_version"}:
         raise ValueError("producer identity is malformed")
-    if producer["component"] not in _COMPONENTS:
+    if not isinstance(producer["component"], str) or producer["component"] not in _COMPONENTS:
         raise ValueError("unknown producer component")
     if any(not isinstance(producer[key], str) or not producer[key].strip() for key in ("instance_id", "software_version")):
         raise ValueError("producer instance and software version are required")
+    if len(producer["instance_id"]) < 8 or len(producer["instance_id"]) > 128:
+        raise ValueError("producer instance_id length is invalid")
     if not isinstance(consumer, Mapping) or set(consumer) - {"component", "instance_id"} or "component" not in consumer:
         raise ValueError("consumer identity is malformed")
     if consumer["component"] != receiver_component:
         raise ValueError("message addressed to a different consumer")
-    if "instance_id" in consumer and not isinstance(consumer["instance_id"], str):
-        raise ValueError("consumer instance_id must be text")
+    if "instance_id" in consumer and (
+        not isinstance(consumer["instance_id"], str)
+        or not 8 <= len(consumer["instance_id"]) <= 128
+    ):
+        raise ValueError("consumer instance_id is invalid")
     if not isinstance(account, Mapping) or set(account) != {"broker_server_id", "account_fingerprint", "account_mode"}:
         raise ValueError("account context is malformed")
     if not isinstance(account["broker_server_id"], str) or not account["broker_server_id"].strip():
@@ -107,7 +113,7 @@ def validate_untrusted_envelope(
         raise ValueError("expected account fingerprint is invalid")
     if fingerprint.casefold() != expected_account_fingerprint.casefold():
         raise ValueError("account identity mismatch")
-    if account["account_mode"] not in _ACCOUNT_MODES:
+    if not isinstance(account["account_mode"], str) or account["account_mode"] not in _ACCOUNT_MODES:
         raise ValueError("unknown account mode")
     if not isinstance(terminal, Mapping) or set(terminal) - {"terminal_instance_id", "terminal_build"} or "terminal_instance_id" not in terminal:
         raise ValueError("terminal context is malformed")
@@ -129,10 +135,14 @@ def validate_untrusted_envelope(
         raise ValueError("now must be timezone-aware")
     current = current.astimezone(timezone.utc)
     for name, value in (("max_ttl_seconds", max_ttl_seconds), ("max_age_seconds", max_age_seconds)):
-        if value <= 0:
-            raise ValueError(f"{name} must be positive")
-    if max_future_skew_seconds < 0:
-        raise ValueError("max_future_skew_seconds cannot be negative")
+        if not isinstance(value, (int, float)) or not isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be positive and finite")
+    if (
+        not isinstance(max_future_skew_seconds, (int, float))
+        or not isfinite(max_future_skew_seconds)
+        or max_future_skew_seconds < 0
+    ):
+        raise ValueError("max_future_skew_seconds must be finite and non-negative")
     occurred = _timestamp(payload["occurred_at_utc"], "occurred_at_utc")
     issued = _timestamp(payload["issued_at_utc"], "issued_at_utc")
     expires = _timestamp(payload["expires_at_utc"], "expires_at_utc")
