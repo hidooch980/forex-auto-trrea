@@ -198,9 +198,35 @@ class MGXCoreTests(unittest.TestCase):
             session_open_states=(("opp-1", True),),
             material_conflicts=(),
             max_age_seconds=300,
+            gfimac_evidence_hash="a" * 64,
+            snapshot_record_ids=("evidence-1",),
+            source_revisions=(("source-1", 1),),
+            counter_evidence_reviewed=True,
+            reviewer_ref="reviewer:test",
+            human_review_required=True,
+            execution_allowed=False,
         )
         values.update(overrides)
         return MiedsResearchContext(**values)
+
+
+    def test_mieds_gfimac_manifest_missing_fails_closed(self):
+        context = self.mieds_context(gfimac_evidence_hash=None)
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "NO_TRADE")
+        self.assertEqual(result.mieds_result.reason, "mieds_gfimac_evidence_hash_missing")
+
+    def test_mieds_gfimac_manifest_must_cover_evidence_sources(self):
+        context = self.mieds_context(source_revisions=(("other-source", 1),))
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "NO_TRADE")
+        self.assertEqual(result.mieds_result.reason, "mieds_scan_failed_closed:ValueError")
+
+    def test_mieds_counter_evidence_review_is_mandatory(self):
+        context = self.mieds_context(counter_evidence_reviewed=False)
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "NO_TRADE")
+        self.assertEqual(result.mieds_result.reason, "mieds_counter_evidence_review_missing")
 
     def test_mieds_candidate_is_only_human_review_and_never_a_command(self):
         req = request(mieds_context=self.mieds_context())
