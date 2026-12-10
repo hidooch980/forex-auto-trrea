@@ -187,7 +187,8 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
     sources = tuple(sorted({s for p in rows if isinstance(p.source_ids, tuple) for s in p.source_ids if isinstance(s, str)}))
     limitations = tuple(sorted({x for p in rows if isinstance(p.limitations, tuple) for x in p.limitations if isinstance(x, str)}))
     stances = tuple(sorted({p.stance.value for p in rows if isinstance(p.stance, Stance) and p.stance != Stance.NO_VIEW}))
-    if ("independent_veto" in flags or "hard_risk_flag" in flags\n            or "invalid_governance_flag_type" in flags):
+    if ("independent_veto" in flags or "hard_risk_flag" in flags
+            or "invalid_governance_flag_type" in flags):
         status, disposition = DossierStatus.BLOCKED_BY_RISK_OR_AUDIT, "STOP_AND_ESCALATE"
     elif flags or len(rows) < (minimum_evidence_packets if isinstance(minimum_evidence_packets, int) and not isinstance(minimum_evidence_packets, bool) and minimum_evidence_packets > 0 else 1) or len(evidence) == 0:
         status, disposition = DossierStatus.INSUFFICIENT_EVIDENCE, "INSUFFICIENT_EVIDENCE"
