@@ -119,7 +119,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", WORKFLOW)
 
     def test_release_requires_annotated_semver_tag_reachable_from_main(self):
-        self.assertIn("v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", WORKFLOW)
+        self.assertIn("v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", WORKFLOW)
         self.assertNotIn("([.-][0-9A-Za-z.-]+)?", WORKFLOW)
         self.assertIn('git cat-file -t "$GITHUB_REF"', WORKFLOW)
         self.assertIn('git show-ref --verify --quiet refs/remotes/origin/main', WORKFLOW)
