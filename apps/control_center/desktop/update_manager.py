@@ -4,12 +4,15 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
+import tempfile
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 _VERSION = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z.-]+))?$"
@@ -224,3 +227,92 @@ def fetch_update_manifest(
         public_key_b64=public_key_b64,
         expected_channel=expected_channel,
     )
+
+
+def download_verified_artifact(
+    decision: UpdateDecision,
+    destination_dir: str | Path,
+    *,
+    timeout: float = 30.0,
+    max_bytes: int = 512 * 1024 * 1024,
+) -> Path:
+    """Download a signed-manifest-approved artifact to a verified staging file.
+
+    This function never launches an installer or replaces the running application.
+    The caller must obtain explicit owner approval before any installation handoff.
+    """
+    if (
+        not isinstance(decision, UpdateDecision)
+        or not decision.update_available
+        or decision.status != "UPDATE_AVAILABLE"
+        or not decision.artifact_url
+        or not isinstance(decision.artifact_sha256, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", decision.artifact_sha256)
+    ):
+        raise ValueError("no_verified_update_artifact_available")
+    url = _validate_https_url(
+        decision.artifact_url,
+        allowed_hosts=_ALLOWED_ARTIFACT_HOSTS,
+        label="artifact",
+    )
+    parsed = urlsplit(url)
+    filename = Path(unquote(parsed.path)).name
+    if not filename or filename in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9._-]{1,160}", filename):
+        raise ValueError("update_artifact_filename_is_invalid")
+    if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) or max_bytes <= 0:
+        raise ValueError("max_bytes_must_be_a_positive_integer")
+
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "Meta-MGX-5-Updater", "Accept": "application/octet-stream"}
+    )
+    opener = urllib.request.build_opener(_AllowlistRedirectHandler(_ALLOWED_ARTIFACT_HOSTS))
+    target_dir = Path(destination_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(prefix=".mgx-update-", suffix=".part", dir=target_dir)
+    temporary_path = Path(temporary_name)
+    digest = hashlib.sha256()
+    total = 0
+    try:
+        with os.fdopen(fd, "wb") as output:
+            with opener.open(request, timeout=timeout) as response:
+                if response.status != 200:
+                    raise ValueError(f"update artifact HTTP status {response.status}")
+                _validate_https_url(
+                    response.geturl(),
+                    allowed_hosts=_ALLOWED_ARTIFACT_HOSTS,
+                    label="final update artifact",
+                )
+                length = response.headers.get("Content-Length")
+                if length is not None:
+                    try:
+                        declared = int(length)
+                    except ValueError as exc:
+                        raise ValueError("update artifact content length is invalid") from exc
+                    if declared < 0 or declared > max_bytes:
+                        raise ValueError("update artifact exceeds configured size limit")
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError("update artifact exceeds configured size limit")
+                    digest.update(chunk)
+                    output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        if total <= 0:
+            raise ValueError("update artifact is empty")
+        if digest.hexdigest() != decision.artifact_sha256:
+            raise ValueError("update artifact SHA-256 verification failed")
+        final_path = target_dir / filename
+        if final_path.exists():
+            raise FileExistsError("verified update target already exists; refusing to overwrite")
+        os.replace(temporary_path, final_path)
+        return final_path
+    except Exception:
+        try:
+            temporary_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
