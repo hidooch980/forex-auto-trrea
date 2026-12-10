@@ -2,7 +2,7 @@
 
 ## Objective and boundary
 
-MGX is the single coordination, evidence, research, risk-governance and reporting environment. This change consolidates the 16 previously top-level Python packages from `modules/` into `mgx/<package>/`, updates affected imports and CI paths, and records the existing MT5/MGX data boundaries. The top-level `modules/` directory is intentionally absent in the final tree. No package was discarded: all 16 contain source code and tests. No `.mq5` or `.mqh` source, trading logic, or broker execution adapter is changed or added.
+MGX is the single coordination, evidence, research, risk-governance and reporting environment. This change consolidates the 16 previously top-level Python packages from `modules/` into `mgx/<package>/`, updates affected imports and CI paths, and records the existing MT5/MGX data boundaries. The top-level `modules/` directory is intentionally absent in the final tree. No package was discarded: all 16 contain source code and tests. The Risk Manager source is synchronized byte-for-byte with PR #200; this brings forward the already-reviewed source version and does not add new MQL5 trading logic or a broker adapter in this PR.
 
 All modules are local/offline unless explicitly stated otherwise. The MT5 terminal is the only runtime for the EA. MGX Python tools are operator-invoked local processes; the Control Center is a local application surface. GitHub Actions provides source tests only.
 
