@@ -97,12 +97,35 @@ class MGXClosedOhlcSnapshotPayload(BaseModel):
         extra = "forbid"
 
 
+class MGXNewsArticlePayload(BaseModel):
+    article_id: str = Field(min_length=1, max_length=200)
+    url: str = Field(min_length=8, max_length=1000)
+    title: str = Field(min_length=1, max_length=500)
+    summary: str = Field(default="", max_length=4000)
+    currencies: list[str] = Field(min_length=1, max_length=20)
+    published_at_utc: str = Field(min_length=20, max_length=40)
+    impact: str = Field(pattern="^(high|medium|low)$")
+    source_id: str = Field(min_length=1, max_length=200)
+
+    class Config:
+        extra = "forbid"
+
+
+class MGXNewsSnapshotPayload(BaseModel):
+    news_dataset_id: str = Field(min_length=1, max_length=200)
+    articles: list[MGXNewsArticlePayload] = Field(min_length=1, max_length=200)
+
+    class Config:
+        extra = "forbid"
+
+
 class MGXResearchRunPayload(BaseModel):
     request_id: str = Field(min_length=1, max_length=128)
     instrument_id: str = Field(min_length=1, max_length=64)
     hall_id: str = Field(min_length=1, max_length=64)
     as_of_utc: str = Field(min_length=20, max_length=40)
     market_snapshot: MGXClosedOhlcSnapshotPayload | None = None
+    news_snapshot: MGXNewsSnapshotPayload | None = None
 
     class Config:
         # Never silently discard caller-supplied snapshot fields; until a typed,
