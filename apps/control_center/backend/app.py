@@ -434,62 +434,108 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
     market_context = None
     accepted_bar_count = 0
     persisted_snapshot_event = None
-    if payload.market_snapshot is not None:
-        snapshot = payload.market_snapshot
-        if snapshot.symbol != payload.instrument_id:
-            raise HTTPException(status_code=400, detail="mt5_snapshot_instrument_mismatch")
-        from mgx.data_pipeline.mt5_closed_ohlc import parse_mt5_closed_ohlc_v2
+    if payload.market_snapshot is not None or payload.news_snapshot is not None:
         from mgx.capability_adapters import MarketResearchContext
-        interval_seconds = {"M5": 300, "M15": 900, "M30": 1800,
-                            "H1": 3600, "H4": 14400, "D1": 86400,
-                            "W1": 604800}
-        try:
-            closed_bars = parse_mt5_closed_ohlc_v2(
-                [row.model_dump() for row in snapshot.rows],
-                expected_symbol=snapshot.symbol,
-                expected_timeframe=snapshot.timeframe,
-                as_of_utc=normalized_as_of,
-            )
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail="mt5_closed_ohlc_snapshot_invalid") from exc
+        closed_bars = ()
+        market_source_id = "not-supplied"
+        market_dataset_id = "not-supplied"
+        expected_interval_seconds = None
+        market_data_max_age_seconds = 180.0
+        if payload.market_snapshot is not None:
+            snapshot = payload.market_snapshot
+            if snapshot.symbol != payload.instrument_id:
+                raise HTTPException(status_code=400, detail="mt5_snapshot_instrument_mismatch")
+            from mgx.data_pipeline.mt5_closed_ohlc import parse_mt5_closed_ohlc_v2
+            interval_seconds = {"M5": 300, "M15": 900, "M30": 1800,
+                                "H1": 3600, "H4": 14400, "D1": 86400,
+                                "W1": 604800}
+            try:
+                closed_bars = parse_mt5_closed_ohlc_v2(
+                    [row.model_dump() for row in snapshot.rows],
+                    expected_symbol=snapshot.symbol,
+                    expected_timeframe=snapshot.timeframe,
+                    as_of_utc=normalized_as_of,
+                )
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=400, detail="mt5_closed_ohlc_snapshot_invalid") from exc
+            market_source_id = snapshot.market_source_id
+            market_dataset_id = snapshot.market_dataset_id
+            expected_interval_seconds = interval_seconds[snapshot.timeframe]
+            market_data_max_age_seconds = float(expected_interval_seconds * 2)
+            accepted_bar_count = len(closed_bars)
+
+        news_articles = []
+        news_dataset_id = "not-supplied"
+        if payload.news_snapshot is not None:
+            news_dataset_id = payload.news_snapshot.news_dataset_id
+            for index, article in enumerate(payload.news_snapshot.articles):
+                try:
+                    published = datetime.fromisoformat(
+                        article.published_at_utc.replace("Z", "+00:00")
+                    )
+                except ValueError as exc:
+                    raise HTTPException(
+                        status_code=400, detail=f"news_article_{index}_published_at_invalid"
+                    ) from exc
+                if published.tzinfo is None or published.utcoffset() is None:
+                    raise HTTPException(
+                        status_code=400, detail=f"news_article_{index}_published_at_timezone_required"
+                    )
+                news_articles.append({
+                    "id": article.article_id,
+                    "url": article.url,
+                    "title": article.title,
+                    "summary": article.summary,
+                    "currencies": article.currencies,
+                    "published_at": published.astimezone(timezone.utc).isoformat(),
+                    "impact": article.impact,
+                    "source": article.source_id,
+                })
+
         market_context = MarketResearchContext(
-            market_source_id=snapshot.market_source_id,
-            market_dataset_id=snapshot.market_dataset_id,
+            market_source_id=market_source_id,
+            market_dataset_id=market_dataset_id,
             closed_bars=closed_bars,
-            news_dataset_id="not-supplied",
-            news_articles=(),
-            market_data_max_age_seconds=float(interval_seconds[snapshot.timeframe] * 2),
-            expected_interval_seconds=interval_seconds[snapshot.timeframe],
+            news_dataset_id=news_dataset_id,
+            news_articles=tuple(news_articles),
+            market_data_max_age_seconds=market_data_max_age_seconds,
+            expected_interval_seconds=expected_interval_seconds,
         )
-        accepted_bar_count = len(closed_bars)
-        event_id = f"mt5-ohlc-snapshot:{payload.request_id}"
+        event_id = f"mgx-research-inputs:{payload.request_id}"
         try:
             persisted_snapshot_event = MGX_STORE.phase3.append(
                 event_id=event_id,
                 event_type="research_artifact",
                 subject_id=payload.instrument_id,
                 actor_ref=f"local-user:{actor['id']}",
-                recorded_at_utc=max(
-                    datetime.fromisoformat(row.captured_at_utc.replace("Z", "+00:00"))
-                    for row in snapshot.rows
-                ).astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                recorded_at_utc=normalized_as_of,
                 idempotency_key=event_id,
                 payload={
-                    "artifact_kind": "mt5_closed_ohlc_v2_snapshot",
+                    "artifact_kind": "mgx_research_input_snapshot_v1",
                     "trust_status": "OPERATOR_SUPPLIED_UNAUTHENTICATED",
-                    "market_source_id": snapshot.market_source_id,
-                    "market_dataset_id": snapshot.market_dataset_id,
-                    "symbol": snapshot.symbol,
-                    "timeframe": snapshot.timeframe,
                     "as_of_utc": normalized_as_of,
-                    "raw_rows": [row.model_dump() for row in snapshot.rows],
-                    "normalized_closed_bars": list(closed_bars),
+                    "market_snapshot": (
+                        {
+                            "market_source_id": payload.market_snapshot.market_source_id,
+                            "market_dataset_id": payload.market_snapshot.market_dataset_id,
+                            "symbol": payload.market_snapshot.symbol,
+                            "timeframe": payload.market_snapshot.timeframe,
+                            "raw_rows": [row.model_dump() for row in payload.market_snapshot.rows],
+                            "normalized_closed_bars": list(closed_bars),
+                        } if payload.market_snapshot is not None else None
+                    ),
+                    "news_snapshot": (
+                        {
+                            "news_dataset_id": payload.news_snapshot.news_dataset_id,
+                            "articles": [article.model_dump() for article in payload.news_snapshot.articles],
+                        } if payload.news_snapshot is not None else None
+                    ),
                 },
             )
         except IdempotencyConflict as exc:
-            raise HTTPException(status_code=409, detail="mt5_snapshot_request_id_reused_with_different_payload") from exc
+            raise HTTPException(status_code=409, detail="mgx_research_request_id_reused_with_different_inputs") from exc
         except Phase3StoreError as exc:
-            raise HTTPException(status_code=503, detail="mt5_snapshot_persistence_failed") from exc
+            raise HTTPException(status_code=503, detail="mgx_research_snapshot_persistence_failed") from exc
 
     research_request = ResearchRequest(
         request_id=payload.request_id,
@@ -503,7 +549,11 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
         "request_id": result.request_id,
         "market_snapshot_ingestion": (
             "VALIDATED_OPERATOR_SUPPLIED_UNAUTHENTICATED"
-            if market_context is not None else "NOT_SUPPLIED"
+            if payload.market_snapshot is not None else "NOT_SUPPLIED"
+        ),
+        "news_snapshot_ingestion": (
+            "STRUCTURED_OPERATOR_SUPPLIED_UNAUTHENTICATED"
+            if payload.news_snapshot is not None else "NOT_SUPPLIED"
         ),
         "accepted_closed_bar_count": accepted_bar_count,
         "snapshot_event_sequence": (
