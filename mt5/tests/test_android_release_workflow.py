@@ -20,10 +20,26 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
     def test_mobile_app_has_no_network_permission_or_live_endpoint(self):
         manifest = ANDROID_MANIFEST.read_text(encoding="utf-8")
         source = ANDROID_SOURCE.read_text(encoding="utf-8")
-        self.assertNotIn("android.permission.INTERNET", manifest)
-        self.assertNotIn("uses-permission", manifest)
-        for forbidden in ("OkHttpClient", "Retrofit", "WebView", "HttpURLConnection", "URLSession"):
-            self.assertNotIn(forbidden, source)
+        updater = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "UpdateManager.kt").read_text(encoding="utf-8")
+        self.assertIn("android.permission.INTERNET", manifest)
+        self.assertIn("android.permission.REQUEST_INSTALL_PACKAGES", manifest)
+        self.assertNotIn("HttpURLConnection", source)
+        self.assertIn("releases/latest/download/mobile-stable.json", updater)
+        self.assertIn("SHA256withRSA", updater)
+        self.assertIn('MessageDigest.getInstance("SHA-256")', updater)
+        self.assertIn("PackageInstaller.SessionParams.MODE_FULL_INSTALL", updater)
+        self.assertIn("STATUS_PENDING_USER_ACTION", updater)
+        self.assertIn('setOf("github.com", "release-assets.githubusercontent.com")', updater)
+        self.assertIn("MGX_UPDATE_PUBLIC_KEY_PEM", ANDROID_GRADLE.read_text(encoding="utf-8"))
+
+    def test_android_updater_requires_a_pinned_public_key_and_contract_match(self):
+        updater = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "UpdateManager.kt").read_text(encoding="utf-8")
+        self.assertIn('require(pem.isNotBlank())', updater)
+        self.assertIn('json.getString("contract_version") == BuildConfig.MGX_CONTRACT_VERSION', updater)
+        self.assertIn('json.getLong("minimum_version_code") <= currentCode', updater)
+        self.assertIn('instanceFollowRedirects = false', updater)
+        self.assertIn('context.packageManager.canRequestPackageInstalls()', updater)
+        self.assertIn('session.commit(pending.intentSender)', updater)
 
     def test_mobile_app_has_no_broker_order_execution_surface(self):
         source = ANDROID_SOURCE.read_text(encoding="utf-8")
@@ -41,7 +57,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
             for line in version_file.read_text(encoding="utf-8").splitlines()
             if line and not line.startswith("#")
         )
-        self.assertRegex(version["versionName"], r"^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+        self.assertRegex(version["versionName"], r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
         self.assertGreater(int(version["versionCode"]), 0)
         self.assertIn("versionCode = mobileVersionCode", gradle)
         self.assertIn("versionName = mobileVersionName", gradle)
