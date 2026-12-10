@@ -8,6 +8,7 @@ import hashlib
 import json
 import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def main() -> int:
@@ -24,11 +25,16 @@ def main() -> int:
 
     if not args.apk.is_file() or args.apk.stat().st_size <= 0:
         raise SystemExit("signed APK is missing or empty")
+    if not __import__("re").fullmatch(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", args.version_name):
+        raise SystemExit("version name must use MAJOR.MINOR.PATCH")
     if args.version_code <= 0 or args.minimum_version_code <= 0:
         raise SystemExit("version codes must be positive")
     if args.minimum_version_code > args.version_code:
         raise SystemExit("minimum version code cannot exceed release version code")
-    if not args.artifact_url.startswith("https://github.com/"):
+    parsed_url = urlsplit(args.artifact_url)
+    if (parsed_url.scheme != "https" or parsed_url.hostname != "github.com"
+            or parsed_url.port not in (None, 443) or parsed_url.username
+            or parsed_url.password or not parsed_url.path or parsed_url.fragment):
         raise SystemExit("APK artifact URL must use the approved GitHub HTTPS host")
 
     payload = {
