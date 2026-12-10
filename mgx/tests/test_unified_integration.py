@@ -322,6 +322,12 @@ class UnifiedIntegrationTests(unittest.TestCase):
                     "execution_allowed": False,
                 },
             )
+            coordinator.update_desk_status(
+                run_id="decision-unbound-evidence-run", desk_id="C09",
+                status="IN_PROGRESS", transition_id="unbound-start",
+                actor_ref="test-owner", recorded_at_utc="2026-12-10T10:00:03Z",
+                note="legacy output is present but unbound",
+            )
             with self.assertRaisesRegex(
                 OmniBrainValidationError,
                 "desk_output_with_run_bound_evidence_required_before_completion",
