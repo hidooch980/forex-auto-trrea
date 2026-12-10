@@ -117,6 +117,30 @@ class MgxEaContractSchemaTests(unittest.TestCase):
         self.assertIn("pywebview>=5.0", pyproject["project"]["optional-dependencies"]["desktop"])
         self.assertIn("pydantic>=2.6", pyproject["project"]["optional-dependencies"]["ensemble_ai"])
 
+    def test_shared_contract_registry_matches_all_platform_versions_and_schemas(self):
+        registry = json.loads((CONTRACTS / "registry.json").read_text(encoding="utf-8"))
+        self.assertEqual(registry["contract_family"], "MGX_SHARED_CONTRACTS")
+        self.assertEqual(registry["contract_version"], "1.0")
+        expected_ids = {
+            "audit_event", "closed_ohlc_v2", "deal_evidence",
+            "order_lifecycle", "quotes_v2", "risk_state_v3",
+        }
+        self.assertEqual({item["id"] for item in registry["schemas"]}, expected_ids)
+        for item in registry["schemas"]:
+            schema = json.loads((ROOT / item["path"]).read_text(encoding="utf-8"))
+            self.assertEqual(schema["x-mgx-contract-version"], registry["contract_version"])
+            self.assertEqual(schema["properties"]["contract_version"]["const"], registry["contract_version"])
+            self.assertTrue(item["consumers"])
+        desktop = json.loads((ROOT / "apps/control_center/desktop/version.json").read_text(encoding="utf-8"))
+        self.assertEqual(desktop["contract_version"], registry["contract_version"])
+        android_gradle = (ROOT / "android/app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('rootProject.file("../mgx/contracts/registry.json")', android_gradle)
+        self.assertIn('buildConfigField("String", "MGX_CONTRACT_VERSION", "\\"$mgxContractVersion\\"")', android_gradle)
+        self.assertEqual(
+            {item["contract_version"] for item in registry["consumers"].values()},
+            {registry["contract_version"]},
+        )
+
     def test_existing_quote_and_ohlc_test_fixtures_validate(self):
         quote_schema = self.load_schema("quotes_v2.schema.json")
         ohlc_schema = self.load_schema("closed_ohlc_v2.schema.json")
