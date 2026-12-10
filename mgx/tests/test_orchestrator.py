@@ -292,10 +292,10 @@ class MGXCoreTests(unittest.TestCase):
                          "material_evidence_conflict")
 
 
-    def test_mieds_stale_evidence_waits(self):
+    def test_mieds_future_evidence_fails_closed(self):
         evidence = Evidence(
             "evidence-1", "technical", "descriptive structure evidence",
-            ("source-1",), "2026-12-10T11:50:00Z", "M5", DataVerdict.PASS,
+            ("source-1",), "2026-12-10T10:50:00Z", "M5", DataVerdict.PASS,
         )
         context = self.mieds_context()
         opportunity = context.opportunities[0]
@@ -310,8 +310,8 @@ class MGXCoreTests(unittest.TestCase):
         )
         context = self.mieds_context(opportunities=(stale_opportunity,))
         result = self.core().run_research(request(mieds_context=context))
-        self.assertEqual(result.mieds_result.status, "WAIT")
-        self.assertEqual(result.mieds_result.reason, "mieds_evidence_stale")
+        self.assertEqual(result.mieds_result.status, "NO_TRADE")
+        self.assertEqual(result.mieds_result.reason, "mieds_evidence_timestamp_in_future")
 
     def test_mieds_supporting_evidence_missing_waits(self):
         context = self.mieds_context()
