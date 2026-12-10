@@ -18,7 +18,7 @@ _SERVER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .:_-]{1,127}$")
 def canonical_account_identity_message(
     broker_server_id: str, account_login: str
 ) -> bytes:
-    """Encode exact broker-server UTF-8 bytes and numeric MT5 login unambiguously.
+    """Encode exact broker-server ASCII bytes and numeric MT5 login unambiguously.
 
     Broker server case and spelling are intentionally preserved: there is no
     undocumented lowercasing, trimming, Unicode normalization, or aliasing.
