@@ -81,44 +81,7 @@ try {
             "compiled_at_utc=$([DateTime]::UtcNow.ToString('o'))"
             "ex5_sha256=$hash"
             "compile_log=$logPath"
-        ) | Set-Content -LiteralPath $manifestPath -Encoding UTF8
-
-        Write-Host "EX5 compile output: $destination"
-        Write-Host "SHA256: $hash"
-        Write-Host "Manifest: $manifestPath"
-        Write-Host "Review compiler warnings in: $logPath"
-    }
-}
-finally {
-    # Only the uniquely named temporary staging directory is removed.
-    if (Test-Path -LiteralPath $stagingDir) {
-        Remove-Item -LiteralPath $stagingDir -Recurse -Force
-    }
-}
-
-        )
-        if (-not $zeroErrorSummary.Success) {
-            throw "Compile log does not contain an exact zero-error summary for $baseName. Review: $logPath"
-        }
-        $warningCount = $zeroErrorSummary.Groups[1].Value
-        $editorVersion = (Get-Item -LiteralPath $editor).VersionInfo
-        $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
-        if (-not (Test-Path -LiteralPath $compiledPath)) {
-            throw "MetaEditor did not create the expected EX5 for $baseName."
-        }
-
-        # Destination names include a unique UTC build ID; no prior artifact is
-        # replaced. Copy is therefore safe without a force/overwrite option.
-        Copy-Item -LiteralPath $compiledPath -Destination $destination
-        $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
-        @(
-            "source=$source"
-            "staged_source=$stagedSource"
-            "metaeditor=$editor"
-            "process_exit_code=$($process.ExitCode)"
-            "compiled_at_utc=$([DateTime]::UtcNow.ToString('o'))"
-            "ex5_sha256=$hash"
-            "compile_log=$logPath"
+            "lifecycle_include_sha256=$((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '..\Include\MGX_Order_Lifecycle.mqh') -Algorithm SHA256).Hash)"
         ) | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 
         Write-Host "EX5 compile output: $destination"

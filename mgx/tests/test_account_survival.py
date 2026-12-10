@@ -6,11 +6,13 @@ from mgx.phase3_runtime import Phase3Journal
 
 from mgx.account_survival import (
     AccountLimitPolicy, AccountProfile, AccountRegistry, AccountSnapshot,
-    AccountType, DrawdownMode, LimitKind, MeasurementBasis, PermissionStatus,
-    PositionRisk, PositionSizeRequest, PropRuleSet, TradePermissionGateway,
+    AccountType, AccountProfileId, AccountPhase, AccountTradeMode,
+    DrawdownMode, LimitKind, MeasurementBasis, PermissionStatus,
+    PositionRisk, PositionSizeRequest, PropRuleSet, TerminalAccountEvidence,
+    TradePermissionGateway,
     TradeProposal, aggregate_multi_account_risk, assess_payout_eligibility,
     calculate_position_size, emergency_protection_state, evaluate_account,
-    persist_account_twin,
+    assess_account_profile, persist_account_twin,
 )
 
 
@@ -57,6 +59,204 @@ class AccountRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timezone_name_unknown"):
             profile().__class__("a", AccountType.REAL, "Broker", "USD",
                 "Not/AZone", "00:00", 1000, 100, 50).validate()
+
+
+
+class FourAccountProfileTests(unittest.TestCase):
+    def make_profile(self, profile_id, account_type, phase, trade_mode):
+        return AccountProfile(
+            "acct-1", account_type, "Example Firm", "USD", "Europe/Berlin",
+            "00:00", 10000, 100, 50, "profile-rules-v1",
+            profile_id=profile_id, phase=phase, expected_trade_mode=trade_mode,
+        )
+
+    def test_demo_without_terminal_evidence_is_not_execution_authorized(self):
+        item = self.make_profile(
+            AccountProfileId.DEMO, AccountType.DEMO, AccountPhase.NONE,
+            AccountTradeMode.DEMO,
+        )
+        result = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+        )
+        self.assertEqual(result.status, PermissionStatus.INSUFFICIENT_DATA)
+        self.assertEqual(result.reason, "demo_terminal_evidence_missing")
+        self.assertFalse(result.validation_eligible)
+        self.assertFalse(result.execution_allowed)
+
+    def test_demo_with_terminal_evidence_is_validation_only(self):
+        item = self.make_profile(
+            AccountProfileId.DEMO, AccountType.DEMO, AccountPhase.NONE,
+            AccountTradeMode.DEMO,
+        )
+        result = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+            terminal_evidence=TerminalAccountEvidence(
+                "acct-1", AccountTradeMode.DEMO, "terminal-instance:test",
+                "evidence:test-terminal-account", "2026-12-09T12:00:00Z",
+                "test-reviewer",
+            ),
+        )
+        self.assertEqual(result.status, PermissionStatus.VALIDATION_ONLY)
+        self.assertTrue(result.validation_eligible)
+        self.assertFalse(result.execution_allowed)
+
+    def test_demo_account_survival_guard_never_approves_execution(self):
+        item = self.make_profile(
+            AccountProfileId.DEMO, AccountType.DEMO, AccountPhase.NONE,
+            AccountTradeMode.DEMO,
+        )
+        twin, guard = evaluate_account(item, snapshot(), rules=None)
+        self.assertEqual(twin.rule_compliance_status, "BLOCKED")
+        self.assertIn("demo_profile_is_validation_only", guard.blockers[0])
+
+    def test_demo_terminal_evidence_for_other_account_or_mode_is_rejected(self):
+        item = self.make_profile(
+            AccountProfileId.DEMO, AccountType.DEMO, AccountPhase.NONE,
+            AccountTradeMode.DEMO,
+        )
+        evidence = TerminalAccountEvidence(
+            "different-account", AccountTradeMode.REAL, "terminal-instance:test",
+            "evidence:test-terminal-account", "2026-12-09T12:00:00Z",
+            "test-reviewer",
+        )
+        result = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+            terminal_evidence=evidence,
+        )
+        self.assertEqual(result.status, PermissionStatus.INSUFFICIENT_DATA)
+        self.assertEqual(
+            result.reason, "demo_terminal_evidence_identity_or_mode_mismatch",
+        )
+        self.assertFalse(result.execution_allowed)
+
+    def test_prop_challenge_without_phase_specific_rules_is_unverified(self):
+        item = self.make_profile(
+            AccountProfileId.PROP_CHALLENGE, AccountType.PROP,
+            AccountPhase.CHALLENGE, AccountTradeMode.DEMO,
+        )
+        result = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+        )
+        self.assertEqual(result.status, PermissionStatus.RULE_UNVERIFIED)
+        self.assertFalse(result.execution_allowed)
+
+    def test_verified_challenge_rules_still_do_not_unlock_non_demo_profile(self):
+        from dataclasses import replace
+        item = self.make_profile(
+            AccountProfileId.PROP_CHALLENGE, AccountType.PROP,
+            AccountPhase.CHALLENGE, AccountTradeMode.DEMO,
+        )
+        verified_challenge_rules = replace(
+            rules(), ruleset_id="profile-rules-v1", firm="Example Firm",
+            phase=AccountPhase.CHALLENGE,
+        )
+        waiting = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+            rules=verified_challenge_rules,
+        )
+        self.assertEqual(waiting.status, PermissionStatus.BLOCKED)
+        self.assertEqual(waiting.reason, "demo_gates_not_passed")
+        owner_approved_but_still_out_of_scope = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+            rules=verified_challenge_rules, demo_gates_passed=True,
+            owner_approved=True,
+        )
+        self.assertEqual(
+            owner_approved_but_still_out_of_scope.status, PermissionStatus.BLOCKED,
+        )
+        self.assertFalse(owner_approved_but_still_out_of_scope.execution_allowed)
+
+    def test_prop_funded_does_not_reuse_challenge_rules(self):
+        from dataclasses import replace
+        item = self.make_profile(
+            AccountProfileId.PROP_FUNDED, AccountType.PROP,
+            AccountPhase.FUNDED, AccountTradeMode.REAL,
+        )
+        challenge_rules = replace(rules(), phase=AccountPhase.CHALLENGE)
+        result = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.REAL,
+            rules=challenge_rules,
+        )
+        self.assertEqual(result.status, PermissionStatus.RULE_UNVERIFIED)
+        self.assertEqual(result.reason, "prop_ruleset_identity_or_phase_mismatch")
+        self.assertFalse(result.execution_allowed)
+
+    def test_prop_funded_without_its_own_rules_is_blocked_unverified(self):
+        item = self.make_profile(
+            AccountProfileId.PROP_FUNDED, AccountType.PROP,
+            AccountPhase.FUNDED, AccountTradeMode.DEMO,
+        )
+        result = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+        )
+        self.assertEqual(result.status, PermissionStatus.RULE_UNVERIFIED)
+        self.assertFalse(result.execution_allowed)
+
+    def test_personal_real_without_owner_policy_is_blocked(self):
+        item = self.make_profile(
+            AccountProfileId.PERSONAL_REAL, AccountType.REAL,
+            AccountPhase.NONE, AccountTradeMode.REAL,
+        )
+        result = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.REAL,
+        )
+        self.assertEqual(result.status, PermissionStatus.BLOCKED)
+        self.assertEqual(result.reason, "owner_account_limit_policy_missing")
+        self.assertFalse(result.execution_allowed)
+
+    def test_observed_trade_mode_mismatch_blocks_profile(self):
+        item = self.make_profile(
+            AccountProfileId.PERSONAL_REAL, AccountType.REAL,
+            AccountPhase.NONE, AccountTradeMode.REAL,
+        )
+        result = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.DEMO,
+        )
+        self.assertEqual(result.status, PermissionStatus.BLOCKED)
+        self.assertEqual(result.reason, "observed_account_trade_mode_mismatch")
+        self.assertFalse(result.execution_allowed)
+
+    def test_unknown_observed_trade_mode_blocks_profile(self):
+        item = self.make_profile(
+            AccountProfileId.DEMO, AccountType.DEMO, AccountPhase.NONE,
+            AccountTradeMode.DEMO,
+        )
+        result = assess_account_profile(
+            item, observed_trade_mode=AccountTradeMode.UNKNOWN,
+        )
+        self.assertEqual(result.status, PermissionStatus.BLOCKED)
+        self.assertFalse(result.execution_allowed)
+
+    def test_every_new_profile_is_blocked_by_permission_gateway(self):
+        base_snapshot = snapshot()
+        proposal = TradeProposal(
+            "profile-order", "acct-1", "EURUSD", "BUY", 0.1, 0.01,
+            10000, 5, 1000, "USD_RISK", True, True,
+        )
+        profiles = (
+            self.make_profile(AccountProfileId.DEMO, AccountType.DEMO,
+                AccountPhase.NONE, AccountTradeMode.DEMO),
+            self.make_profile(AccountProfileId.PROP_CHALLENGE, AccountType.PROP,
+                AccountPhase.CHALLENGE, AccountTradeMode.DEMO),
+            self.make_profile(AccountProfileId.PROP_FUNDED, AccountType.PROP,
+                AccountPhase.FUNDED, AccountTradeMode.REAL),
+            self.make_profile(AccountProfileId.PERSONAL_REAL, AccountType.REAL,
+                AccountPhase.NONE, AccountTradeMode.REAL),
+        )
+        profiles = profiles + (
+            AccountProfile(
+                "acct-1", AccountType.DEMO, "Example Firm", "USD",
+                "Europe/Berlin", "00:00", 10000, 100, 50,
+            ),
+        )
+        for item in profiles:
+            twin, guard = evaluate_account(item, base_snapshot, rules=None)
+            decision = TradePermissionGateway().evaluate(
+                proposal, profile=item, snapshot=base_snapshot, guard=guard,
+                maximum_volume=0.2, rules=None,
+            )
+            self.assertEqual(decision.status, PermissionStatus.BLOCKED, item.profile_id)
+            self.assertEqual(decision.maximum_volume, 0.0, item.profile_id)
 
 
 class AccountTwinTests(unittest.TestCase):

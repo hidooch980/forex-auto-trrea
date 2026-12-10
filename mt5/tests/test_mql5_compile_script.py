@@ -29,7 +29,6 @@ class LocalMetaEditorCompileScriptTests(unittest.TestCase):
                           "Start-Process.*terminal", "https://"):
             self.assertNotIn(forbidden, SCRIPT)
 
-
     def test_build_uses_unique_staging_and_never_deletes_or_overwrites_prior_outputs(self):
         self.assertIn("$stagingDir", SCRIPT)
         self.assertIn("$buildId", SCRIPT)
@@ -39,6 +38,12 @@ class LocalMetaEditorCompileScriptTests(unittest.TestCase):
         self.assertNotIn("Remove-Item -LiteralPath $compiledPath", SCRIPT)
         self.assertNotIn("Remove-Item -LiteralPath $logPath", SCRIPT)
         self.assertNotIn("Copy-Item -LiteralPath $compiledPath -Destination $destination -Force", SCRIPT)
+
+    def test_script_has_one_finally_and_no_non_whitespace_after_final_brace(self):
+        self.assertEqual(SCRIPT.count("finally {"), 1)
+        last_brace = SCRIPT.rfind("}")
+        self.assertGreaterEqual(last_brace, 0)
+        self.assertEqual(SCRIPT[last_brace + 1:].strip(), "")
 
 
 if __name__ == "__main__":
