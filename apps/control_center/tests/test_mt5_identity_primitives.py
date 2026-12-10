@@ -43,7 +43,7 @@ class Mt5IdentityPrimitiveTests(unittest.TestCase):
                     canonical_account_identity_message("Broker-Demo-01", login)
 
     def test_rejects_server_controls_and_oversize(self):
-        for server in ("", "Broker\nDemo", "Broker\u0085Demo", "x" * 129):
+        for server in ("", "A", "Broker\nDemo", "Broker\u0085Demo", "Brøker-Demo", "x" * 129):
             with self.subTest(server=server[:20]):
                 with self.assertRaises(ValueError):
                     canonical_account_identity_message(server, "12345678")
