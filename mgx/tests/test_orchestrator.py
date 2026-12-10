@@ -3,7 +3,12 @@ from datetime import datetime
 
 from mgx.capability_adapters import MarketResearchContext, build_market_capabilities
 from mgx.orchestrator import (
-    CapabilityBinding, CanonicalState, MGXCore, MGXCoreError, ResearchRequest,
+    CapabilityBinding, CanonicalState, MGXCore, MGXCoreError,
+    MiedsResearchContext, ResearchRequest,
+)
+from mgx.mieds import (
+    DataVerdict, EntryMap, Evidence, MarketKind, Opportunity,
+    OpportunityScore,
 )
 from mgx.think_tank import EvidencePacket, Stance, DossierStatus
 from mgx.governance_control_plane import WorkflowStatus
@@ -163,6 +168,121 @@ class MGXCoreTests(unittest.TestCase):
         result = MGXCore().run_research(request())
         self.assertEqual(result.dossier.status, DossierStatus.INSUFFICIENT_EVIDENCE)
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+
+    def mieds_context(self, **overrides):
+        evidence = Evidence(
+            "evidence-1", "technical", "descriptive structure evidence",
+            ("source-1",), ASOF, "M5", DataVerdict.PASS,
+        )
+        entry_map = EntryMap(
+            "BUY", 1.1000, 1.1010, 1.1005, 1.1008, 1.0990,
+            (1.1030,), 0.0001, "2026-12-10T12:05:00Z", (2.4,),
+        )
+        opportunity = Opportunity(
+            "opp-1", "EURUSD", MarketKind.SPOT_FX, "BUY", "strategy-1",
+            "BREAKOUT", ASOF, DataVerdict.PASS, entry_map,
+            OpportunityScore(90.0, "UNVALIDATED_BASELINE", ()),
+            (evidence,), (), ("close_below_invalidation",), "BULLISH",
+            "M5", "LOW", "GOOD", "APPROVED", "APPROVED",
+        )
+        values = dict(
+            context_id="mieds-context-1",
+            source_id="operator-import:mieds-review",
+            dataset_id="mieds-snapshot-1",
+            as_of_utc=ASOF,
+            opportunities=(opportunity,),
+            trigger_confirmations=(("opp-1", True),),
+            source_health_states=(("source-1", "RECENT_SUCCESS_REPORTED"),),
+            surveillance_states=(("opp-1", "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED"),),
+            session_open_states=(("opp-1", True),),
+            material_conflicts=(),
+            max_age_seconds=300,
+        )
+        values.update(overrides)
+        return MiedsResearchContext(**values)
+
+    def test_mieds_candidate_is_only_human_review_and_never_a_command(self):
+        req = request(mieds_context=self.mieds_context())
+        result = self.core().run_research(req)
+        self.assertEqual(result.mieds_result.status, "CANDIDATE_FOR_HUMAN_REVIEW")
+        self.assertEqual(result.mieds_result.candidate_ids, ("opp-1",))
+        self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
+        self.assertFalse(result.execution_allowed)
+        self.assertIsNone(result.command)
+        self.assertFalse(result.mieds_result.execution_allowed)
+        self.assertIsNone(result.mieds_result.command)
+
+    def test_mieds_replay_is_deterministic(self):
+        context = self.mieds_context()
+        first = self.core().run_research(request(mieds_context=context)).mieds_result
+        second = self.core().run_research(request(mieds_context=context)).mieds_result
+        self.assertEqual(first.context_digest, second.context_digest)
+        self.assertEqual(first.report, second.report)
+
+    def test_required_missing_mieds_context_fails_closed(self):
+        result = self.core().run_research(request(require_mieds_context=True))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertIn("mieds_post_evidence", result.failed_capabilities)
+        self.assertEqual(result.mieds_result.reason, "required_mieds_context_missing")
+        self.assertFalse(result.execution_allowed)
+        self.assertIsNone(result.command)
+
+    def test_mieds_asof_mismatch_fails_closed(self):
+        context = self.mieds_context(as_of_utc="2026-12-10T11:59:00Z")
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "NO_TRADE")
+        self.assertEqual(result.mieds_result.reason, "mieds_context_asof_mismatch")
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_mieds_missing_source_health_waits(self):
+        context = self.mieds_context(source_health_states=())
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "WAIT")
+        self.assertEqual(result.mieds_result.report.waiting_for_confirmation[0].reason,
+                         "source_health_status_missing")
+
+    def test_mieds_missing_trigger_waits(self):
+        context = self.mieds_context(trigger_confirmations=())
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "WAIT")
+        self.assertEqual(result.mieds_result.report.waiting_for_confirmation[0].reason,
+                         "entry_trigger_not_confirmed")
+
+    def test_mieds_surveillance_veto_waits(self):
+        context = self.mieds_context(
+            surveillance_states=(("opp-1", "PATTERN_FLAGGED"),),
+        )
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "WAIT")
+        self.assertIn("surveillance_gate:PATTERN_FLAGGED",
+                      result.mieds_result.report.waiting_for_confirmation[0].reason)
+
+    def test_mieds_material_conflict_waits(self):
+        context = self.mieds_context(material_conflicts=("opp-1",))
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "WAIT")
+        self.assertEqual(result.mieds_result.report.waiting_for_confirmation[0].reason,
+                         "material_evidence_conflict")
+
+    def test_mieds_session_snapshot_must_cover_every_opportunity(self):
+        context = self.mieds_context(session_open_states=())
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "NO_TRADE")
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_existing_core_risk_veto_overrides_mieds_candidate(self):
+        context = self.mieds_context()
+        core = MGXCore((
+            CapabilityBinding("a", "D01", lambda req: packet("p1", "D01", independent_veto=True)),
+            CapabilityBinding("b", "D02", lambda req: packet("p2", "D02")),
+            CapabilityBinding("c", "D03", lambda req: packet("p3", "D03")),
+        ))
+        result = core.run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "CANDIDATE_FOR_HUMAN_REVIEW")
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertFalse(result.execution_allowed)
+        self.assertIsNone(result.command)
 
 
 if __name__ == "__main__":
