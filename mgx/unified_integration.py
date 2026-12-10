@@ -245,11 +245,17 @@ def finalize_mgx_research_decision(
     required_desk_ids = {
         item["desk_id"] for item in plan.get("desk_assignments", [])
     }
-    completed_outputs = {
-        event.payload.get("desk_id") for event in events
-        if event.event_type == "omnibrain_desk_output"
-        and event.payload.get("run_id") == run_id
-    }
+    plan_evidence_ids = set(plan.get("evidence_ids", ()))
+    completed_outputs = set()
+    for event in events:
+        if (event.event_type != "omnibrain_desk_output"
+                or event.payload.get("run_id") != run_id):
+            continue
+        output_evidence = event.payload.get("evidence_ids")
+        if (isinstance(output_evidence, list) and output_evidence
+                and len(output_evidence) == len(set(output_evidence))
+                and set(output_evidence).issubset(plan_evidence_ids)):
+            completed_outputs.add(event.payload.get("desk_id"))
     latest_status = {}
     for event in events:
         if (event.event_type == "omnibrain_task_status"
