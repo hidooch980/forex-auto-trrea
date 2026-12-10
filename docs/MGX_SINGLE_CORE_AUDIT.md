@@ -32,12 +32,15 @@ Required disposition: remove the dormant EA-owned strategy, signal, entry-parame
 - `mgx/orchestrator.py` implements one in-process `MGXCore` coordinator with a typed capability registry, shared research request, packet identity/timestamp validation, central dossier synthesis, risk-veto/conflict handling and fail-closed capability errors.
 - The core returns a canonical research state only; `execution_allowed` is always false and `command` is always null. Independent human review is never asserted by an AI capability.
 - `mgx/think_tank.py` remains the central synthesis implementation; `mgx/governance_control_plane.py` supplies the fail-closed workflow gate.
-- The new orchestrator currently accepts injected capability bindings. Existing technical, news, fundamental, scanner, broker, account and portfolio packages have **not yet all been registered and wired** to this core. No autonomous agent fleet is implied.
+- `mgx/capability_adapters.py` now registers two existing packages through the same core: closed-bar quality validation (`mgx.market_data_quality`, D03) and contextual news analysis (`mgx.news_ai`, D07). Both emit typed evidence packets with dataset/source provenance; news stance is deliberately `NO_VIEW` and is not a trade signal.
+- The adapters require an explicit operator-supplied `MarketResearchContext`; missing context, missing provenance, stale/invalid bars, or unusable/conflicted news fails closed. They perform no network fetch and do not synthesize missing prices or sources.
+- The default adapter set contains only these two capabilities while the request default minimum is three evidence packets. Therefore the default set alone cannot produce a complete dossier; this is intentional until additional real MGX capabilities are wired and validated.
+- Technical strategy, fundamental research, scanners, broker intelligence, account/portfolio risk, prop compliance and other agent packages are **not yet all registered and wired** to this core. No autonomous agent fleet is implied.
 - `mgx/phase2_journal_bridge.py` records typed service outputs; it is not the central orchestrator or an execution authority.
 - `mgx/phase3_runtime.py` is a local append-only SQLite research/evidence journal, not an identity provider, authenticated command authority, remote service, broker adapter, or execution service.
 - `actor_ref` is caller-supplied attribution and is not proof of identity or approval.
 
-Required disposition: wire the existing internal capability packages into the single core with explicit typed adapters and shared provenance/account context; do not create independent processes or parallel decision loops. Owner approval and authenticated EA command authority remain unimplemented.
+Required disposition: extend the same registry with typed adapters for the remaining existing MGX capabilities, including shared market/account/policy context and independently sourced risk/compliance vetoes. Do not create independent processes or parallel decision loops. Trusted owner approval and authenticated EA command authority remain unimplemented.
 
 ### 3. MT5-to-MGX evidence loop is incomplete
 
