@@ -135,6 +135,86 @@ def test_control_center_research_run_fails_closed_without_operator_snapshots():
     assert result["command"] is None
 
 
+def test_mgx_research_ingests_typed_mt5_closed_ohlc_snapshot_into_core():
+    request, csrf = make_user("analyst")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    row = {
+        "schema_version": "2",
+        "source": "MT5_TERMINAL",
+        "broker_server_id": "BROKER-LIVE-01",
+        "terminal_instance_id": "terminal-12345678",
+        "symbol": "EURUSD",
+        "timeframe": "H1",
+        "bar_open_utc": "2026-12-10T10:00:00Z",
+        "server_utc_offset_seconds": "7200",
+        "offset_evidence_ref": "operator-evidence-2026-12-10",
+        "offset_verified_at_utc": "2026-12-10T09:00:00Z",
+        "offset_valid_from_utc": "2026-12-10T00:00:00Z",
+        "offset_valid_until_utc": "2026-12-11T00:00:00Z",
+        "open": "1.0800",
+        "high": "1.0850",
+        "low": "1.0780",
+        "close": "1.0830",
+        "tick_volume": "120",
+        "volume_kind": "BROKER_TICK",
+        "bar_closed": "true",
+        "captured_at_utc": "2026-12-10T11:00:05Z",
+    }
+    payload = app_module.MGXResearchRunPayload(
+        request_id="typed-mt5-ingestion-test",
+        instrument_id="EURUSD",
+        hall_id="forex-research",
+        as_of_utc="2026-12-10T11:01:00Z",
+        market_snapshot={
+            "market_source_id": "operator-mt5-terminal",
+            "market_dataset_id": "eurusd-h1-snapshot-001",
+            "symbol": "EURUSD",
+            "timeframe": "H1",
+            "rows": [row],
+        },
+    )
+    result = app_module.mgx_research_run(payload, request)
+    assert result["market_snapshot_ingestion"] == "VALIDATED_OPERATOR_SUPPLIED_UNAUTHENTICATED"
+    assert result["accepted_closed_bar_count"] == 1
+    assert "market_data_quality" not in result["failed_capabilities"]
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_mgx_research_rejects_unclosed_mt5_snapshot_before_core():
+    row = {
+        "schema_version": "2", "source": "MT5_TERMINAL",
+        "broker_server_id": "BROKER-LIVE-01",
+        "terminal_instance_id": "terminal-12345678",
+        "symbol": "EURUSD", "timeframe": "H1",
+        "bar_open_utc": "2026-12-10T10:00:00Z",
+        "server_utc_offset_seconds": "7200",
+        "offset_evidence_ref": "operator-evidence-2026-12-10",
+        "offset_verified_at_utc": "2026-12-10T09:00:00Z",
+        "offset_valid_from_utc": "2026-12-10T00:00:00Z",
+        "offset_valid_until_utc": "2026-12-11T00:00:00Z",
+        "open": "1.0800", "high": "1.0850", "low": "1.0780",
+        "close": "1.0830", "tick_volume": "120",
+        "volume_kind": "BROKER_TICK", "bar_closed": "false",
+        "captured_at_utc": "2026-12-10T11:00:05Z",
+    }
+    try:
+        app_module.MGXResearchRunPayload(
+            request_id="unclosed-mt5-ingestion-test",
+            instrument_id="EURUSD", hall_id="forex-research",
+            as_of_utc="2026-12-10T11:01:00Z",
+            market_snapshot={
+                "market_source_id": "operator-mt5-terminal",
+                "market_dataset_id": "eurusd-h1-snapshot-invalid",
+                "symbol": "EURUSD", "timeframe": "H1", "rows": [row],
+            },
+        )
+        assert False, "unclosed bars must be rejected by the typed request model"
+    except ValueError:
+        pass
+
+
 def test_mgx_research_payload_rejects_unrecognized_snapshot_fields():
     try:
         app_module.MGXResearchRunPayload(
