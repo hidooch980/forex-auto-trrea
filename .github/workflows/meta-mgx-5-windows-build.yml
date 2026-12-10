@@ -47,6 +47,8 @@ jobs:
         run: python -m unittest discover -s apps/control_center/tests -p 'test_desktop_launcher.py' -v
       - name: Test signed update manifest security contracts
         run: python -m unittest discover -s apps/control_center/tests -p 'test_signed_updates.py' -v
+      - name: Test MT5 account identity HMAC primitives
+        run: python -m unittest discover -s apps/control_center/tests -p 'test_mt5_identity_primitives.py' -v
       - name: Build Meta MGX 5 desktop executable
         shell: pwsh
         run: .\apps\control_center\desktop\build_windows.ps1
