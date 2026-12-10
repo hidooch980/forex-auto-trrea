@@ -335,11 +335,17 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
     capability snapshots are reported as failed evidence and produce NO_TRADE.
     """
     require_role(request, "admin", "trader", "analyst")
+    try:
+        as_of = datetime.fromisoformat(payload.as_of_utc.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="research_as_of_must_be_iso8601") from exc
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise HTTPException(status_code=400, detail="research_as_of_must_include_timezone")
     research_request = ResearchRequest(
         request_id=payload.request_id,
         instrument_id=payload.instrument_id,
         hall_id=payload.hall_id,
-        as_of_utc=payload.as_of_utc,
+        as_of_utc=as_of.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
     )
     result = MGX_CORE.run_research(research_request)
     return {
