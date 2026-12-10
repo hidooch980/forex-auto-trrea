@@ -217,6 +217,11 @@ class OmniBrainCoordinator:
         limits = tuple(_required_text(x, "limitation", 300) for x in limitations)
         if not evidence or not limits:
             raise OmniBrainValidationError("desk_output_requires_evidence_and_limitations")
+        if len(evidence) != len(set(evidence)):
+            raise OmniBrainValidationError("desk_output_evidence_ids_must_be_unique")
+        allowed_evidence = set(plans[0].payload.get("evidence_ids", ()))
+        if not set(evidence).issubset(allowed_evidence):
+            raise OmniBrainValidationError("desk_output_evidence_not_in_research_run")
         return self.journal.append(
             event_id=f"omnibrain-output:{_required_text(output_id, 'output_id')}",
             event_type="omnibrain_desk_output", subject_id=run_id,
