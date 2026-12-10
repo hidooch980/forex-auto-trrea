@@ -826,3 +826,125 @@ def test_specialist_council_payload_rejects_unrecognized_fields():
         assert False, "unknown specialist fields must be rejected"
     except ValueError:
         pass
+
+
+# HTTP-level tests exercise FastAPI routing, request parsing, cookies, headers,
+# authentication and CSRF through ASGI rather than calling endpoint functions.
+def _http_client_with_role(role):
+    from fastapi.testclient import TestClient
+
+    user = auth.add_user(
+        "http_" + role + "_" + secrets.token_hex(4),
+        "a-long-http-test-password-2026",
+        role,
+    )
+    token, csrf, _ = auth.create_session(user["id"])
+    client = TestClient(app_module.app)
+    # Set the cookie directly so the test is independent of COOKIE_SECURE and
+    # the test client's HTTP/HTTPS transport choice.
+    client.cookies.set("forex_session", token)
+    return client, csrf
+
+
+def test_http_api_health_and_core_status_are_served_through_asgi():
+    from fastapi.testclient import TestClient
+
+    with TestClient(app_module.app) as client:
+        health = client.get("/api/health")
+        assert health.status_code == 200
+        assert health.json()["ok"] is True
+        assert health.headers["x-content-type-options"] == "nosniff"
+        assert health.headers["cache-control"] == "no-store"
+
+        authed, _ = _http_client_with_role("viewer")
+        try:
+            status = authed.get("/api/mgx/core/status")
+            assert status.status_code == 200
+            body = status.json()
+            assert body["core_loaded"] is True
+            assert body["execution_allowed"] is False
+            assert body["command"] is None
+        finally:
+            authed.close()
+
+
+def test_http_research_endpoint_enforces_session_role_csrf_and_schema():
+    client, csrf = _http_client_with_role("analyst")
+    try:
+        unauthenticated = __import__("fastapi.testclient", fromlist=["TestClient"]).TestClient(app_module.app)
+        try:
+            response = unauthenticated.post("/api/mgx/research/run", json={})
+            assert response.status_code == 401
+        finally:
+            unauthenticated.close()
+
+        payload = {
+            "request_id": "http-research-" + secrets.token_hex(8),
+            "instrument_id": "EURUSD",
+            "hall_id": "forex-research",
+            "as_of_utc": "2026-12-10T20:00:00Z",
+        }
+        no_csrf = client.post("/api/mgx/research/run", json=payload)
+        assert no_csrf.status_code == 403
+
+        forbidden_field = dict(payload, order_send=True)
+        invalid = client.post(
+            "/api/mgx/research/run",
+            json=forbidden_field,
+            headers={"x-csrf-token": csrf},
+        )
+        assert invalid.status_code == 422
+
+        accepted = client.post(
+            "/api/mgx/research/run",
+            json=payload,
+            headers={"x-csrf-token": csrf},
+        )
+        assert accepted.status_code == 200
+        body = accepted.json()
+        assert body["canonical_state"] == "NO_TRADE"
+        assert body["execution_allowed"] is False
+        assert body["command"] is None
+    finally:
+        client.close()
+
+
+def test_http_research_endpoint_denies_viewer_write_role():
+    client, csrf = _http_client_with_role("viewer")
+    try:
+        response = client.post(
+            "/api/mgx/research/run",
+            json={
+                "request_id": "http-viewer-" + secrets.token_hex(8),
+                "instrument_id": "EURUSD",
+                "hall_id": "forex-research",
+                "as_of_utc": "2026-12-10T20:00:00Z",
+            },
+            headers={"x-csrf-token": csrf},
+        )
+        assert response.status_code == 403
+    finally:
+        client.close()
+
+
+def test_http_specialist_council_endpoint_returns_human_review_not_execution():
+    from datetime import datetime, timezone
+
+    client, csrf = _http_client_with_role("trader")
+    try:
+        as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        payload = _specialist_council_payload(as_of)
+        payload["request_id"] = "http-council-" + secrets.token_hex(8)
+        response = client.post(
+            "/api/mgx/agents/council/assess",
+            json=payload,
+            headers={"x-csrf-token": csrf},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "WAIT_HUMAN_REVIEW"
+        assert len(body["specialist_ids"]) == 5
+        assert body["execution_allowed"] is False
+        assert body["command"] is None
+    finally:
+        client.close()
