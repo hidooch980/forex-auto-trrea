@@ -57,6 +57,32 @@ class UnifiedIntegrationTests(unittest.TestCase):
                              ["PHASE3_JOURNAL", "MIEDS", "OMNIBRAIN"])
             self.assertEqual(result["integration"]["validated_quote_count"], 1)
             self.assertFalse(result["integration"]["agents_invoked"])
+            events = journal.list_events(after_sequence=0, limit=100)
+            desk_outputs = [
+                event for event in events
+                if event.event_type == "omnibrain_desk_output"
+                and event.payload.get("run_id") == "fx-run-1"
+            ]
+            self.assertEqual(len(desk_outputs), 1)
+            self.assertEqual(desk_outputs[0].payload["desk_id"], "C03")
+            self.assertEqual(
+                desk_outputs[0].payload["result"]["observation_type"],
+                "validated_fx_quote_intake",
+            )
+            self.assertEqual(
+                desk_outputs[0].payload["result"]["quotes"][0]["evidence_id"],
+                result["plan"]["evidence_ids"][0],
+            )
+            self.assertIn("not a completed FX research dossier",
+                          desk_outputs[0].payload["limitations"][0])
+            desk_statuses = [
+                event.payload["status"] for event in events
+                if event.event_type == "omnibrain_task_status"
+                and event.payload.get("run_id") == "fx-run-1"
+                and event.payload.get("desk_id") == "C03"
+            ]
+            self.assertEqual(desk_statuses, ["IN_PROGRESS"])
+            self.assertTrue(journal.verify())
             registry = result["integration"]["engine_registry"]
             self.assertEqual(registry["engine_count"], 16)
             self.assertEqual(len(registry["engines"]), 16)
