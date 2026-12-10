@@ -144,9 +144,18 @@ class GatewayChallengeStoreTests(unittest.TestCase):
             )
         self.assertEqual(self.store.status(challenge["challenge_id"]), "EXPIRED")
 
+    def test_constructing_another_store_handle_does_not_invalidate_live_challenge(self):
+        challenge = self.issue()
+        second_handle = PersistentGatewayChallengeStore(self.path)
+        self.assertEqual(second_handle.status(challenge["challenge_id"]), "ISSUED")
+        self.assertEqual(self.consume(challenge)["handshake_status"], "ACCEPTED")
+
     def test_gateway_restart_invalidates_outstanding_challenges(self):
         challenge = self.issue()
         reopened = PersistentGatewayChallengeStore(self.path)
+        self.assertEqual(
+            reopened.invalidate_pending_challenges_on_startup(now_wall=1001), 1
+        )
         self.assertEqual(reopened.status(challenge["challenge_id"]), "INVALIDATED")
         with self.assertRaisesRegex(GatewayChallengeError, "challenge_not_issuable"):
             reopened.consume_challenge(
