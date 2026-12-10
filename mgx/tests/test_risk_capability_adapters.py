@@ -17,7 +17,7 @@ def risk_context(*, veto=False):
     portfolio = PortfolioSnapshot(10000.0, ())
     trade = TradeIntent(
         "forex", "EURUSD", "long", 1000.0,
-        100.0 if veto else 10.0, 100.0, 100000.0, 1.0, True, True,
+        200.0 if veto else 10.0, 100.0, 100000.0, 1.0, True, True,
     )
     return RiskResearchContext(
         account, behavior, proposal, portfolio, trade,
