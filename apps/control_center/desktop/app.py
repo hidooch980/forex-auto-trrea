@@ -30,10 +30,10 @@ def offer_verified_desktop_update() -> bool:
     """Offer a signed stable update; return True when this process hands off to updater."""
     if not getattr(sys, "frozen", False):
         return False
-    manifest_url = os.environ.get("MGX_UPDATE_MANIFEST_URL", "").strip()
-    public_key = os.environ.get("MGX_UPDATE_PUBLIC_KEY_B64", "").strip()
-    if not manifest_url or not public_key:
-        return False
+    manifest_url = os.environ.get(
+        "MGX_UPDATE_MANIFEST_URL",
+        "https://github.com/hidooch980/forex-auto-trrea/releases/latest/download/desktop-stable.json",
+    ).strip()
 
     import json
     import tkinter as tk
@@ -42,6 +42,12 @@ def offer_verified_desktop_update() -> bool:
 
     version_path = APP_ROOT / "version.json"
     version_info = json.loads(version_path.read_text(encoding="utf-8"))
+    public_key = (
+        os.environ.get("MGX_UPDATE_PUBLIC_KEY_B64", "").strip()
+        or version_info.get("update_public_key_b64", "").strip()
+    )
+    if not manifest_url or not public_key:
+        return False
     channel = version_info.get("channel")
     if channel != "stable":
         return False
