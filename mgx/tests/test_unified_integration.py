@@ -54,6 +54,13 @@ class UnifiedIntegrationTests(unittest.TestCase):
                              ["PHASE3_JOURNAL", "MIEDS", "OMNIBRAIN"])
             self.assertEqual(result["integration"]["validated_quote_count"], 1)
             self.assertFalse(result["integration"]["agents_invoked"])
+            registry = result["integration"]["engine_registry"]
+            self.assertEqual(registry["engine_count"], 16)
+            self.assertEqual(len(registry["engines"]), 16)
+            self.assertFalse(registry["engines_invoked"])
+            self.assertEqual(registry["state_counts"]["IMPLEMENTED"], 0)
+            self.assertEqual(registry["state_counts"]["PARTIAL"], 15)
+            self.assertEqual(registry["state_counts"]["POLICY_ONLY"], 1)
             self.assertFalse(result["plan"]["execution_allowed"])
             self.assertIn("source_count_below_two", result["plan"]["quality_flags"])
 
