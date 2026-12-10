@@ -1,5 +1,4 @@
 import numpy as np
-from sklearn.metrics import accuracy_score, log_loss, confusion_matrix
 
 
 def _validated_inputs(y, p):
@@ -39,10 +38,14 @@ def expected_calibration_error(y, p, bins=10):
 
 def report(y, p):
     y, p = _validated_inputs(y, p)
+    predictions = p.argmax(axis=1)
+    selected = np.clip(p[np.arange(len(y)), y], 1e-15, 1.0)
+    matrix = np.zeros((3, 3), dtype="int64")
+    np.add.at(matrix, (y, predictions), 1)
     return {
         "samples": int(len(y)),
-        "accuracy": float(accuracy_score(y, p.argmax(axis=1))),
-        "log_loss": float(log_loss(y, p, labels=[0, 1, 2])),
+        "accuracy": float(np.mean(predictions == y)),
+        "log_loss": float(-np.log(selected).mean()),
         "ece": expected_calibration_error(y, p),
-        "confusion_matrix": confusion_matrix(y, p.argmax(axis=1), labels=[0, 1, 2]).tolist(),
+        "confusion_matrix": matrix.tolist(),
     }
