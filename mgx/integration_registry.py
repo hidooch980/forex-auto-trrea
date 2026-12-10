@@ -79,7 +79,7 @@ INTEGRATION_EDGES = (
          "mgx.omnibrain_runtime:OmniBrainCoordinator.record_desk_output",
          "mgx.omnibrain_runtime:OmniBrainCoordinator.update_desk_status"),
         "SOURCE_CONNECTED_FAIL_CLOSED",
-        "C09 and C10 receive only run-bound persisted GFIMAC evidence from the same fusion snapshot. C09 records pivot/structure hypotheses; C10 records bounded order-block research. Each desk completes only when the snapshot and its report pass their gates; otherwise it is BLOCKED. C10 is only a partial SMC capability: no liquidity sweep, order-flow, entry levels, autonomous agent or execution authority."",
+        "C09 and C10 receive only run-bound persisted GFIMAC evidence from the same fusion snapshot. C09 records pivot/structure hypotheses; C10 records bounded order-block research. Each desk completes only when the snapshot and its report pass their gates; otherwise it is BLOCKED. C10 is only a partial SMC capability: no liquidity sweep, order-flow, entry levels, autonomous agent or execution authority.",
         ("mgx/tests/test_technical_research_pipeline.py", "mgx/tests/test_unified_integration.py"),
         (("mgx/tests/test_technical_research_pipeline.py", "test_discovery_reads_persisted_store_and_fuses_before_hypothesis_generation"),
          ("mgx/tests/test_unified_integration.py", "test_persisted_candle_research_completes_c09_and_c10_with_run_bound_evidence"),
