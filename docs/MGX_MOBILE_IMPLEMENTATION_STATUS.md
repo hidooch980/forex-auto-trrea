@@ -13,7 +13,7 @@
 - Set Android application identity to `com.molido.mgxmobile`; no prior GitHub Release was present at the time of this migration.
 - Added navigation surfaces for Home, Accounts, Market, Councils, Risk, and Reports.
 - Added explicit disconnected/empty states. The app does not invent prices, broker/account status, risk values, or council outputs.
-- Removed the app's network permission and all mobile HTTP/API calls. There is no live data channel and no trading command surface.
+- No live MGX Gateway/API channel or broker-data connection exists. Android network permission is limited to the signed GitHub Release updater; the app has no trading command surface.
 - Added display of app version and MGX contract version.
 - Android CI now builds the debug APK and runs `:app:testDebugUnitTest`.
 - Windows engineering CI now discovers all Control Center tests, including signed update manifest tests.
@@ -27,9 +27,9 @@
 | Mobile order submission path | NOT PRESENT IN INITIAL APP |
 | Gateway / authenticated account connection | NOT IMPLEMENTED |
 | Shared contract serialization / compatibility tests | NOT IMPLEMENTED |
-| Android unit test execution | CI IN PROGRESS at last inspection |
-| Android debug APK build | CI IN PROGRESS at last inspection |
-| Windows EXE build | CI IN PROGRESS at last inspection |
+| Android unit test execution | PASS — GitHub Actions run `48583272139` |
+| Android debug APK build | PASS — GitHub Actions run `48583272139` |
+| Windows EXE build | PASS — engineering build run `48583272097`; not runtime tested |
 | Signed Android release APK | NOT RUN; no release tag or owner-approved release |
 | Android device installation / runtime test | NOT RUN |
 | Push notifications / biometric owner approval | NOT IMPLEMENTED |
@@ -84,7 +84,7 @@ The updater now:
 - Restricts artifact URLs to approved HTTPS hosts, port 443/default, no URL credentials, and no fragment.
 - Rejects malformed numeric prerelease identifiers with leading zeroes.
 
-It still does not download, hash-check, stage, install, or roll back executable artifacts. Automatic installation remains disabled until a separately reviewed signed release pipeline and owner-controlled signing key are provisioned.
+The Windows source now includes a size-bounded HTTPS artifact downloader, SHA-256 verification, atomic staging, refusal to overwrite staged files, owner confirmation, backup-before-replacement and a local backend health gate with rollback. These paths have source-level security tests, but no end-to-end Windows update/rollback runtime test has been performed. The stable channel remains inactive until owner-managed signing keys and release configuration are provisioned.
 
 ## Engineering artifacts
 
@@ -173,3 +173,20 @@ The CI artifacts are available in the corresponding GitHub Actions runs for 14 d
 - Windows Authenticode signing and a conventional MSI/MSIX installer are not implemented. The current desktop updater replaces a writable per-user EXE; protected install directories fail closed.
 - Android system installation approval is still required; silent installation is intentionally not attempted.
 - Android device update/rollback test and Windows end-to-end update/rollback test have not been run. CI must complete on the latest PR head before these source changes are considered validated.
+
+
+## Latest PR CI verification — 2026-12-10
+
+Checked PR #245 head: `343fd559656bd61533df554d3539b8257bd69229`.
+
+- Android debug APK build and `:app:testDebugUnitTest`: **PASS** — Actions run `48583272139`.
+- Gradle dependency verification metadata generation and validation: **PASS** in the same run.
+- Both engineering artifacts were uploaded successfully; Android signed-release job was **SKIPPED** as intended because this was a pull-request run.
+- Windows engineering EXE build and checksum verification: **PASS** — run `48583272097`; this is not an installation or runtime test.
+- Python checks: **PASS** — run `48583272106`.
+- MGX MT5 EA Source Validation: **PASS** — run `48583272082`.
+- MGX Broker Intelligence Tests: **PASS** — run `48583272307`.
+- MGX Registry Tests: **PASS** — run `48583272373`.
+- Android updater source includes pinned-key RSA-SHA256 manifest verification, package/channel/version/contract checks, HTTPS redirect allowlists, bounded APK download, SHA-256 validation and Android PackageInstaller handoff. Android OS/user confirmation is required.
+- Neither Android nor Windows updater has been tested end-to-end on a physical device/computer. Signing keys remain unprovisioned; no stable release was created or published.
+- PR #245 remains **OPEN / DRAFT / UNMERGED**. No execution lock or trading permission was changed.
