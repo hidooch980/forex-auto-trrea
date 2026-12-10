@@ -59,6 +59,49 @@ jobs:
           MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64: ${{ vars.MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64 }}
         run: .\apps\control_center\desktop\build_windows.ps1
 
+      - name: Authenticode-sign and verify Windows executable
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_PFX_B64: ${{ secrets.MGX_WINDOWS_CODESIGN_PFX_BASE64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.MGX_WINDOWS_CODESIGN_PFX_PASSWORD }}
+          WINDOWS_SIGNING_CERT_SHA256: ${{ vars.MGX_WINDOWS_CODESIGN_CERT_SHA256 }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($name in @("WINDOWS_SIGNING_PFX_B64", "WINDOWS_SIGNING_PFX_PASSWORD", "WINDOWS_SIGNING_CERT_SHA256")) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Missing required protected signing setting: $name"
+            }
+          }
+          $expected = ($env:WINDOWS_SIGNING_CERT_SHA256 -replace '[^0-9A-Fa-f]', '').ToUpperInvariant()
+          if ($expected -notmatch '^[0-9A-F]{40}$|^[0-9A-F]{64}$') {
+            throw "Windows signing certificate fingerprint must be SHA-1 (40 hex) or SHA-256 (64 hex)."
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "mgx-windows-codesign.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_B64))
+            if ((Get-Item $pfxPath).Length -lt 1) { throw "Windows signing certificate file is empty." }
+            $signtoolRoot = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\\10\\bin"
+            $signtool = Get-ChildItem $signtoolRoot -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match '\\\\x64\\signtool.exe$' } |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1 -ExpandProperty FullName
+            if ([string]::IsNullOrWhiteSpace($signtool)) { throw "Windows SDK signtool.exe was not found on the hosted runner." }
+            $exe = Join-Path $PWD "apps\\control_center\\dist\\Meta_MGX_5.exe"
+            & $signtool sign /fd SHA256 /td SHA256 /tr "http://timestamp.digicert.com" /f $pfxPath /p $env:WINDOWS_SIGNING_PFX_PASSWORD /sha1 $expected $exe
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed." }
+            & $signtool verify /pa /all /v $exe
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed." }
+            $signature = Get-AuthenticodeSignature -FilePath $exe
+            if ($signature.Status -ne "Valid") { throw "Windows executable signature status is not Valid: $($signature.Status)" }
+            $actualSha256 = $signature.SignerCertificate.GetCertHashString("SHA256").ToUpperInvariant()
+            if ($expected.Length -eq 64 -and $actualSha256 -ne $expected) { throw "Signed executable certificate SHA-256 fingerprint mismatch." }
+            if ($expected.Length -eq 40 -and $signature.SignerCertificate.Thumbprint.ToUpperInvariant() -ne $expected) { throw "Signed executable certificate thumbprint mismatch." }
+            Write-Host "Authenticode signature verified."
+          }
+          finally {
+            if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
+          }
+
       - name: Create signed Windows update manifest
         shell: pwsh
         env:
