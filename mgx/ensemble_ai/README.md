@@ -24,14 +24,13 @@ pip install -r requirements.txt
 
 ## Data contract
 CSV columns: `time, open, high, low, close, tick_volume, spread, symbol`.
-The training pipeline expects one row per completed bar and precomputed numeric features.
-Do not mix symbols/timeframes without including symbol/timeframe identity features and validating each market separately.
+The pipeline requires one symbol per CSV, explicit timezone-aware bar timestamps, unique completed-bar times, positive finite OHLC values and consistent candle ranges. It computes backward-looking numeric features from the supplied bars; mixed-symbol datasets are rejected.
 
 ## Run
 ```bash
 python -m src.train --csv data/sample_features.csv --out artifacts
 python -m src.evaluate --csv data/sample_features.csv --model-dir artifacts/candidate
-python -m src.weekly_retrain --csv data/sample_features.csv --artifacts artifacts
+python -m src.weekly_retrain
 ```
 
 The sample dataset is synthetic and only verifies the pipeline. It is not suitable for trading.
@@ -42,7 +41,7 @@ Labels are generated from a future horizon in `src/data.py`; features must be st
 1. Freeze a timestamped data snapshot.
 2. Run training and walk-forward evaluation.
 3. Compare candidate against active model on an untouched, later holdout snapshot; the training split purges the forward-label horizon at train/validation boundaries.
-4. Reject if data checks, calibration, drawdown, turnover or performance gates fail.
+4. Reject if data checks, calibration, drawdown, turnover or performance gates fail. The bundled synthetic sample is never suitable for model promotion.
 5. Promote candidate atomically; retain previous version for rollback.
 6. Run shadow/paper mode on MT5 demo before considering any execution integration.
 
