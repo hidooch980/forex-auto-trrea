@@ -53,6 +53,8 @@ jobs:
         run: python -m unittest discover -s apps/control_center/tests -p 'test_windows_dpapi_key_store.py' -v
       - name: Test Windows Gateway peer process identity
         run: python -m unittest discover -s apps/control_center/tests -p 'test_windows_peer_identity.py' -v
+      - name: Test Windows Gateway storage ACL controls
+        run: python -m unittest discover -s apps/control_center/tests -p 'test_windows_storage_acl.py' -v
       - name: Build Meta MGX 5 desktop executable
         shell: pwsh
         run: .\apps\control_center\desktop\build_windows.ps1
