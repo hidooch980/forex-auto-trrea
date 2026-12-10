@@ -13,7 +13,7 @@ import json
 import re
 from typing import Any, Callable, Mapping
 
-_DOMAIN = b"MGX:MT5:SNAPSHOT:ATTESTATION:V1\\x00"
+_DOMAIN = b"MGX:MT5:SNAPSHOT:ATTESTATION:V1\x00"
 _HEX_64 = re.compile(r"^[0-9a-f]{64}$")
 _KEY_ID = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 _DEVICE_ID = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
