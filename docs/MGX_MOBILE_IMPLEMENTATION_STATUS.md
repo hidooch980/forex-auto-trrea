@@ -89,3 +89,16 @@ It still does not download, hash-check, stage, install, or roll back executable 
 ## Engineering artifacts
 
 The CI artifacts are available in the corresponding GitHub Actions runs for 14 days. The copies provided in the current ChatGPT conversation are engineering/debug builds only; do not treat them as production releases.
+
+
+## Shared MGX contract registry — 2026-12-10
+
+- Added `mgx/contracts/registry.json` as the canonical registry for contract family `MGX_SHARED_CONTRACTS`, version `1.0`.
+- Registered the six existing MT5 interchange schemas and declared the roles of MGX Core, Meta_MGX_5, MGX Mobile and the MT5 EA.
+- Android Gradle now reads `MGX_CONTRACT_VERSION` from the shared registry; Android CI triggers on shared contract changes.
+- Windows build rejects a desktop `version.json` contract version that differs from the shared registry.
+- Python cross-platform compatibility tests compare all six schema versions, desktop metadata, Android Gradle configuration and registry consumer declarations.
+- MT5 source-verification bundle now includes the registry and its compatibility policy document.
+- Documented the critical distinction: registry/version alignment is not proof of end-to-end connectivity. Existing EA CSV records do not yet serialize the registry version; secure desktop/mobile Gateway, typed event envelopes, replay protection and remaining CSV/JSONL reader bridges are still outstanding.
+- CI on the registry integration head `e470b0151b1de0d6aaae200722102b183ce6d91c`: registry tests PASS; Android debug build and Windows engineering build were still running at last check.
+- The first Python check exposed one stale hard-coded Android test expectation. It was updated to assert shared-registry consumption. A subsequent Python run is pending; no PASS claim is made for that corrected test until its workflow completes.
