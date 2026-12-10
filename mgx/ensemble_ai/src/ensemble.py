@@ -30,8 +30,13 @@ def soft_vote(probabilities, weights=(1/3,1/3,1/3)):
 def choose_weights(y, prob_list):
     """Small validation-only grid; never use test/holdout data here."""
     labels = np.asarray(y)
-    if labels.ndim != 1 or labels.size == 0 or not np.isin(labels, [0, 1, 2]).all():
-        raise ValueError("Validation labels must be a non-empty vector of classes 0, 1, 2")
+    if (labels.ndim != 1 or labels.size == 0
+            or np.issubdtype(labels.dtype, np.bool_)
+            or not np.issubdtype(labels.dtype, np.number)
+            or not np.isfinite(labels).all()
+            or not np.equal(labels, np.floor(labels)).all()
+            or not np.isin(labels, [0, 1, 2]).all()):
+        raise ValueError("Validation labels must be a non-empty vector of integer classes 0, 1, 2")
     if not isinstance(prob_list, (list, tuple)) or len(prob_list) != 3:
         raise ValueError("Expected three validation probability matrices")
     if any(np.asarray(item).shape != (labels.size, 3) for item in prob_list):
