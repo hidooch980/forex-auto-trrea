@@ -44,6 +44,28 @@ def load_frame(path):
                 raise ValueError(f"Invalid non-negative numeric values in {column}")
     return df
 
+
+def purged_temporal_boundaries(n_rows, horizon=5, train_fraction=0.70, validation_fraction=0.15):
+    """Return chronological boundaries with a horizon-sized label-leakage purge."""
+    if isinstance(n_rows, bool) or not isinstance(n_rows, int) or n_rows < 1:
+        raise ValueError("n_rows must be a positive integer")
+    if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1:
+        raise ValueError("horizon must be a positive integer")
+    if (not np.isfinite(train_fraction) or not np.isfinite(validation_fraction)
+            or not 0 < train_fraction < 1
+            or not 0 < validation_fraction < 1
+            or train_fraction + validation_fraction >= 1):
+        raise ValueError("temporal split fractions are invalid")
+    train_boundary = int(n_rows * train_fraction)
+    validation_boundary = int(n_rows * (train_fraction + validation_fraction))
+    train_end = train_boundary - horizon
+    validation_end = validation_boundary - horizon
+    test_end = n_rows - horizon
+    if train_end <= 0 or validation_end <= train_boundary or test_end <= validation_boundary:
+        raise ValueError("Not enough rows for purged train/validation/test splits")
+    return train_end, train_boundary, validation_end, validation_boundary, test_end
+
+
 def make_features(df):
     """Backward-looking features only. Fit no scaler on future rows."""
     x = pd.DataFrame(index=df.index)
