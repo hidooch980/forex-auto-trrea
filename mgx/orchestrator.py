@@ -188,9 +188,11 @@ class MGXCore:
                 for evidence in opportunity.supporting_evidence + opportunity.contradictory_evidence:
                     evidence_ids.add(evidence.evidence_id)
                     evidence_source_ids.update(evidence.source_ids)
+            if not evidence_ids:
+                return MiedsResearchResult("WAIT", "mieds_supporting_evidence_missing")
             if not evidence_ids.issubset(set(context.snapshot_record_ids)):
                 raise ValueError("mieds_evidence_not_in_gfimac_snapshot_manifest")
-            if set(source_health) != evidence_source_ids:
+            if not set(source_health).issubset(evidence_source_ids):
                 raise ValueError("mieds_source_health_manifest_mismatch")
             revision_map = {}
             for row in context.source_revisions:
