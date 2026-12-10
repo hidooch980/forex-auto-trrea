@@ -141,3 +141,10 @@ A separate implementation PR, [#244](https://github.com/hidooch980/forex-auto-tr
 At the latest refresh, the PR's Python checks, MGX Registry Tests and MGX Broker Intelligence Tests completed successfully. The PR remains Draft and unmerged. This is a source/CI validation result only; it is not MetaEditor, Strategy Tester, terminal, broker or production runtime verification.
 
 The separate trendline algorithms remain intentionally unmerged: `market_structure.detect_trendlines` uses the latest two confirmed pivots, while `chart_geometry.build_trendline_candidates` enumerates prior confirmed pivot pairs and emits richer geometry-line records. A future consolidation requires consumer-by-consumer output mapping and explicit compatibility tests.
+
+
+## 12. Trendline calculation ownership remediation
+
+The follow-up implementation in [PR #244](https://github.com/hidooch980/forex-auto-trrea/pull/244) now routes the legacy `market_structure.detect_trendlines` API through `chart_geometry.build_latest_pivot_trendlines`. The legacy latest-two-confirmed-pivots selection and dictionary output contract are preserved, while candle validation, pivot discovery, slope/projection and touch calculation are owned by chart geometry. The broader `build_trendline_candidates` all-prior-pairs research mode remains a separate selection policy; it is not falsely described as behaviorally identical. Compatibility tests compare the adapter output with the canonical helper and verify domain-error behavior.
+
+The latest follow-up commit is `b636f81a2f123d835a7cf445bb21c00b785d0c81`. Its Python push workflow is still running at the time of this update. Do not treat the additional trendline change as fully CI-verified until that run completes successfully.
