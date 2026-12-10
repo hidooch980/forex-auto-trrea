@@ -1,0 +1,54 @@
+# MGX ↔ MT5 EA file data contract
+
+**Contract catalogue version:** 1.0  
+**Source baseline:** PR #200 head `82d1f23739cc6792a371cee9472df562ff15eaf5`  
+**Scope:** observed `FileOpen`, `FileWrite`, `FileReadString`, `FileMove`, and `FileCopy` calls in the MQL5 sources. No MQL5 source was changed to invent or normalize a format.
+
+## Important versioning boundary
+
+The schemas in `mgx/contracts/` carry the catalogue metadata `x-mgx-contract-version = 1.0` and an optional `contract_version` property. The current EA records do **not** serialize a `contract_version` column. No `MGX_CONTRACT_VERSION` MQL5 constant was added, because adding it to the emitted rows would change their column layout and behavior. The version therefore identifies this external description, not a version field proven to exist in existing files.
+
+All `FILE_CSV` records are emitted using MQL5 `FILE_ANSI`. The table distinguishes terminal-local `MQL5/Files` from the shared `Common/Files` directory. MQL5 CSV writes are delimited by the separator passed to `FileOpen`; each `FileWrite` argument becomes one field.
+
+## Files written by EA, collector, exporter and scripts
+
+| File / pattern | Directory and format | Fields / time basis | Python reader | Error behavior |
+|---|---|---|---|---|
+| `MGX_RiskState_<login>_<magic>_<scope-hash>.csv` | `Common/Files`; `FILE_CSV|FILE_ANSI|FILE_COMMON`; pipe `|`; one record, no header | V3 writes 10 fields: schema tag, account login, magic, risk-scope hash, broker day `YYYYMMDD`, day-start equity, historical peak equity, daily-loss lock, lifetime drawdown lock, SHA-256 checksum. Day is derived from `TimeCurrent()` (broker-server calendar). | None found. EA reads it itself. | Read/open/size/scope/checksum failures return false and keep state unhealthy/locked. Write uses temp + flush + move; failures return false. |
+| `MGX_RiskState_...csv.tmp`, `MGX_RiskState_...csv.reset.tmp` | `Common/Files`; same pipe/ANSI V3 row; transient temp files | Same 10 fields as risk-state V3. | None found. | Removed/replaced only by the existing state-write flow; no new cleanup behavior added. |
+| `MGX_RiskState_....lock` | `Common/Files`; `FILE_BIN`, read/write lock handle | Binary lock sentinel; no CSV columns or record schema. | None. | Failure to open the lock prevents state read/write/initialization/reset. |
+| `MGX_RiskState_....csv.bak.<TimeLocal>` | `Common/Files`; byte-for-byte copy of the pre-reset snapshot | Preserves the existing V2/V3 snapshot, not a new format. Backup suffix uses local terminal time. | None. | Reset refuses to continue if backup copy cannot be created and verified. |
+| `MGX_Audit_<magic>_<symbol>_<timeframe>.csv` | `MQL5/Files`; `FILE_CSV|FILE_ANSI`; comma; header + append rows | Header and row: `time_server,symbol,magic,event,details`. `time_server` is `TimeToString(TimeCurrent(), TIME_DATE|TIME_SECONDS)`, i.e. broker-server time. | None found. | If open fails, logs the error and returns. Writes are flushed and closed; return value is not checked in this function. Disabled when `InpEnableAuditLog=false`. |
+| `MGX_DEAL_EVIDENCE_<login>_<magic>_<symbol>.csv` | `MQL5/Files`; `FILE_CSV|FILE_ANSI`; comma; append-only, no header | 13 fields: sequence, deal ticket, order ticket, position identifier, entry type, volume, symbol, magic, deal comment, intent ID, server epoch time, previous hash, record hash. Time is `TimeCurrent()` (server epoch seconds). Hash chain uses SHA-256. | None found. The EA reads/reconciles its own file. | Invalid/corrupt chain or failed hash/write returns false; the EA must not treat the evidence as valid. |
+| `MGX_ORDER_LIFECYCLE_<login>_<magic>_<symbol>_<timeframe>.csv` | `MQL5/Files`; `FILE_CSV|FILE_ANSI`; comma; append-only, no header | 20 fields: sequence, intent ID, event, account login, server, symbol, timeframe, signal-bar server epoch, magic, requested volume, filled volume, SL, TP, order ticket, deal ticket, retcode, correlation, server epoch time, previous hash, record hash. Time values are broker-server epoch seconds. | No MQL5 CSV reader found in Python. `mgx/order_lifecycle.py` is a separate JSONL reference journal, not a parser for this CSV. | File-open, checksum, state-transition or write failures make the lifecycle unhealthy/locked. |
+| `MGX/market_data/quotes.csv` | `MQL5/Files/MGX/market_data`; `FILE_CSV|FILE_ANSI|FILE_SHARE_READ`; comma; header + append rows | 18 fields in header order: `schema_version,source,symbol,calc_mode,source_time_msc,server_utc_offset_seconds,received_utc,bid,ask,last,volume,volume_real,flags,digits,point,tick_size,quality,capture_mode`. `source_time_msc` is `MqlTick.time_msc` in broker-server epoch milliseconds. `received_utc` is ISO-8601 UTC from `TimeGMT()`; per-row offset is server minus UTC seconds. | `mgx/import_mt5_quotes.py` → `mgx/market_data_ingest.py:ingest_mt5_csv`. | Open/header mismatch refuses to append. Row write failure sets `g_write_failed` and pauses capture. Python rejects malformed, stale/future, crossed or non-FX rows; no order path. |
+| `MGX/market_data/closed_ohlc_v2.csv` | `MQL5/Files/MGX/market_data`; `FILE_CSV|FILE_ANSI|FILE_SHARE_READ`; comma; header + append rows | 20 fields in header order: `schema_version,source,broker_server_id,terminal_instance_id,symbol,timeframe,bar_open_utc,server_utc_offset_seconds,offset_evidence_ref,offset_verified_at_utc,offset_valid_from_utc,offset_valid_until_utc,open,high,low,close,tick_volume,volume_kind,bar_closed,captured_at_utc`. Bar and capture timestamps are UTC ISO-8601 strings; offset is server minus UTC seconds; `bar_closed=true`, `volume_kind=BROKER_TICK`. | `mgx/mt5_ohlc_ingest.py:load_closed_ohlc_csv` and its report/provider-batch adapters. | Open/header mismatch refuses append. Write failure pauses exporter. Python quarantines v1, malformed rows, invalid offset evidence and conflicting duplicate bars. |
+
+## Field type and schema mapping
+
+The JSON Schemas define the raw CSV representation: every CSV field is a string before Python parsing. Numeric, timestamp, enum and hash constraints are expressed with per-field patterns and descriptions. The exact column order is recorded as `x-mgx-column-order`.
+
+- `risk_state_v3.schema.json`: 10 pipe-delimited fields. EA can read legacy V1 (9 fields) and V2/V3 (10 fields); current EA and both scripts write V3.
+- `audit_event.schema.json`: 5 comma-delimited fields.
+- `deal_evidence.schema.json`: 13 comma-delimited fields.
+- `order_lifecycle.schema.json`: 20 comma-delimited fields.
+- `quotes_v2.schema.json`: 18 emitted fields. The Python importer also accepts an optional legacy `broker_server` column; the current collector does not emit it.
+- `closed_ohlc_v2.schema.json`: 20 comma-delimited fields.
+
+## Confirmed integration gaps and possible mismatch
+
+1. The quote path is connected: the collector's 18-column header and row are accepted by `mgx/market_data_ingest.py`; the importer also permits a legacy optional `broker_server` column. The command-line entrypoint is manual and local.
+2. The closed-OHLC path is connected through `mgx/mt5_ohlc_ingest.py`.
+3. No Python reader was found for risk-state snapshots, audit events, deal evidence, or the MQL5 lifecycle CSV. `mgx/phase2_journal_bridge.py` accepts typed Python dataclass results; it does not read these MT5 files. `mgx/order_lifecycle.py` persists a distinct JSONL reference journal; it is not wire-compatible with the MQL5 CSV.
+4. Both market-data writers use MQL5 `FILE_ANSI`, while the Python readers open CSV as `utf-8-sig`. Current quote fields are constrained to ASCII-compatible values. In the OHLC file, `offset_evidence_ref` is only length-limited in MQL5/Python and can contain non-ASCII text; on a Windows ANSI code page this may not decode as UTF-8. This is a potential encoding incompatibility, not a proven failure on every terminal. It is documented, not silently changed.
+5. The EA's local files are not automatically uploaded or sent to a service. Import is an explicit local operator action.
+
+## Source references
+
+- `mt5/Experts/MGX_Risk_Manager.mq5`: `RiskStateFileName`, `ReadRiskSnapshotUnlocked`, `WriteRiskSnapshotUnlocked`, `AuditEvent`, `PersistDealEvidence`.
+- `mt5/Include/MGX_Order_Lifecycle.mqh`: `Open`, `AppendRecord`.
+- `mt5/Experts/MGX_TITAN_FX_Collector.mq5`: `OpenOutput`, `ExistingHeaderMatches`, `CaptureSymbol`.
+- `mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5`: `OpenOutput`, `CaptureSeries`.
+- `mt5/Scripts/MGX_Initialize_Risk_State.mq5`, `mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5`: Common risk-state writes and reset backup.
+
+No MQL5 file was modified; no runtime behavior or CSV layout was changed by this contract documentation.
