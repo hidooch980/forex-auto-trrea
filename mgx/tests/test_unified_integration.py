@@ -169,7 +169,7 @@ class UnifiedIntegrationTests(unittest.TestCase):
             self.assertFalse(result["plan"]["execution_allowed"])
             self.assertIn("source_count_below_two", result["plan"]["quality_flags"])
 
-    def test_persisted_candle_research_completes_c09_with_run_bound_evidence(self):
+    def test_persisted_candle_research_completes_c09_and_c10_with_run_bound_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             journal = Phase3Journal.create_new(Path(tmp) / "phase3.sqlite")
             coordinator = OmniBrainCoordinator(journal)
@@ -208,10 +208,16 @@ class UnifiedIntegrationTests(unittest.TestCase):
                 and e.payload.get("desk_id") == "C09"
             ]
             self.assertEqual(statuses, ["IN_PROGRESS", "COMPLETED"])
+            c10_statuses = [
+                e.payload["status"] for e in events
+                if e.event_type == "omnibrain_task_status"
+                and e.payload.get("desk_id") == "C10"
+            ]
+            self.assertEqual(c10_statuses, ["IN_PROGRESS", "COMPLETED"])
             self.assertFalse(output.payload["execution_allowed"])
             self.assertTrue(journal.verify())
 
-    def test_blocked_persisted_candle_snapshot_blocks_c09_without_fake_output(self):
+    def test_blocked_persisted_candle_snapshot_blocks_c09_and_c10_without_fake_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             journal = Phase3Journal.create_new(Path(tmp) / "phase3.sqlite")
             coordinator = OmniBrainCoordinator(journal)
