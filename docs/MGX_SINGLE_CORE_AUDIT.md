@@ -1,6 +1,6 @@
 # MGX single-core architecture audit
 
-Audit baseline: PR #245 after the MGX core/orchestration and EA source-test alignment commits on 2026-12-10 (stacked on PR #200).
+Audit baseline: PR #245 merge commit `81af13773a9cd3856fa2bc28f2dcb9a20ab0a6e7` on 2026-12-10 (stacked on PR #200).
 Status: findings only; no MQL5 source, execution behavior, broker integration, or runtime permissions changed by this audit.
 
 ## Owner-approved architectural invariant
@@ -54,13 +54,12 @@ Required disposition: define one versioned MGX↔EA protocol and a complete evid
 
 At the latest live GitHub check:
 - PR #200 head: `8cd22eb2c7a3d81ddc3d39995dd7b45406f3c3ff`.
-- PR #245 remains stacked on PR #200's older base `d1fa42f304f251f3043988bef0e57ed33e7233ea`.
-- PR #245 is 36 commits ahead and 15 behind PR #200; the branches remain diverged.
-- The Risk Manager file blob is synchronized and identical on both heads.
-- `mt5/tests/test_ea_source.py` was aligned to the current EA safety behavior and includes the two PR #200 tests that verify the event loop cannot originate strategy actions and chart controls cannot submit manual trades.
-- The PR #200/PR #245 workflow file differences still require careful reconciliation; no wholesale branch merge/rebase has been performed.
+- PR #245 merge commit: `81af13773a9cd3856fa2bc28f2dcb9a20ab0a6e7`, with PR #200 head as its second parent.
+- PR #245 is now 40 commits ahead and 0 behind PR #200; the stacked branch comparison is no longer diverged.
+- The five overlapping paths were reconciled: CI workflow retains the migrated `mgx/` paths and pytest compatibility run; MT5 EA workflow retains the stronger PowerShell parser check; Risk Manager source is blob-identical to PR #200; EA source tests include both new PR #200 authority tests and the updated Stage-A behavior checks; compile-script tests retain both structural-finally and lifecycle-include hash checks.
+- No PR was merged or closed; PR #245 remains Draft.
 
-Required disposition: reconcile the remaining stacked-branch changes, especially the workflow and all changed test contracts, then re-run checks. Do not merge either PR during this work.
+Required disposition: continue capability wiring and adapter-only EA refactor. Do not merge either PR during this work.
 
 ## Target single-core topology
 
@@ -116,10 +115,11 @@ The diagram is a target design, not a claim that the protocol or runtime is alre
 
 ## Current gate status
 
-- Python/source CI at the newly updated PR #245 head: running; the preceding push run exposed five stale source-test expectations, which were updated to the current locked/event-loop behavior. Final rerun is pending.
+- PR #245 merge commit CI: all four PR workflows passed (Python checks, MGX Registry Tests, MGX Broker Intelligence Tests, MGX MT5 EA Source Validation).
+- `mgx/tests`: 1131 passed and 98 subtests passed; Control Center: 69 passed.
 - EA execution locks: source configured closed.
 - EA event loop no longer calls local signal/entry/position-management functions, but dormant local implementations remain in the file; adapter-only architecture is not yet satisfied.
-- MGX single-core orchestration boundary: implemented as an in-process typed coordinator; full package/capability wiring is not complete.
+- MGX single-core orchestration boundary: implemented and tested as an in-process typed coordinator; full package/capability wiring is not complete.
 - MGX↔EA command protocol: not implemented/proven.
 - Full MT5 evidence loop: incomplete.
 - MetaEditor G2: not run.
