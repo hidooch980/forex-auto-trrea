@@ -434,6 +434,7 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
             closed_bars=closed_bars,
             news_dataset_id="not-supplied",
             news_articles=(),
+            market_data_max_age_seconds=float(interval_seconds[snapshot.timeframe] * 2),
             expected_interval_seconds=interval_seconds[snapshot.timeframe],
         )
         accepted_bar_count = len(closed_bars)
