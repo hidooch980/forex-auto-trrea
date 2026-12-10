@@ -107,6 +107,17 @@ def test_status_is_safe_by_default():
     assert result["integrations"]["order_execution"] == "disabled"
 
 
+def test_control_center_uses_one_canonical_mgx_core_without_execution():
+    request, _ = make_user("viewer")
+    result = app_module.mgx_core_status(request)
+    assert result["core_loaded"] is True
+    assert result["capability_count"] == 7
+    assert result["capability_ids"] == list(app_module.MGX_CORE.capability_ids)
+    assert result["research_inputs_required"] is True
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
 def test_emergency_stop_requires_authorized_role_and_csrf():
     request, _ = make_user("trader")
     request.method = "POST"
