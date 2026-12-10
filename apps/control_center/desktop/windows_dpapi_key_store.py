@@ -14,6 +14,7 @@ from ctypes import wintypes
 _PURPOSE_ENTROPY = b"MGX:LOCAL-GATEWAY:TRANSPORT-KEY:V1\x00"
 _MIN_KEY_BYTES = 32
 _MAX_KEY_BYTES = 64
+_MAX_PROTECTED_BLOB_BYTES = 4096
 _CRYPTPROTECT_UI_FORBIDDEN = 0x1
 
 
@@ -97,8 +98,12 @@ def protect_transport_key(key: bytes) -> bytes:
 
 def unprotect_transport_key(protected_blob: bytes) -> bytes:
     """Unprotect a CurrentUser DPAPI blob and validate the recovered key size."""
-    if not isinstance(protected_blob, bytes) or not protected_blob:
-        raise ValueError("protected_gateway_key_blob_must_not_be_empty_bytes")
+    if (
+        not isinstance(protected_blob, bytes)
+        or not protected_blob
+        or len(protected_blob) > _MAX_PROTECTED_BLOB_BYTES
+    ):
+        raise ValueError("protected_gateway_key_blob_size_invalid")
     crypt32, kernel32 = _windows_crypto()
     blob_buffer, input_blob = _blob(protected_blob)
     entropy_buffer, entropy_blob = _blob(_PURPOSE_ENTROPY)
