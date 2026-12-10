@@ -77,15 +77,31 @@ internal object UpdateManager {
             }
             val json = JSONObject(bytes.toString(Charsets.UTF_8))
             verifyManifest(json, pem)
+            val expectedFields = setOf(
+                "schema_version", "product", "application_id", "channel",
+                "version_name", "version_code", "minimum_version_code",
+                "contract_version", "artifact_url", "artifact_sha256",
+                "signature_algorithm", "signature"
+            )
+            val actualFields = mutableSetOf<String>()
+            val fieldIterator = json.keys()
+            while (fieldIterator.hasNext()) actualFields.add(fieldIterator.next())
+            require(actualFields == expectedFields && json.getInt("schema_version") == 1) {
+                "ساختار manifest پشتیبانی نمی‌شود."
+            }
             require(json.getString("product") == "MGX_MOBILE") { "محصول در manifest معتبر نیست." }
             require(json.getString("application_id") == context.packageName) { "شناسه برنامه مطابقت ندارد." }
             require(json.getString("channel") == "stable") { "کانال انتشار معتبر نیست." }
             val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
             val currentCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
             val newCode = json.getLong("version_code")
-            require(newCode > 0) { "versionCode نامعتبر است." }
+            val minimumCode = json.getLong("minimum_version_code")
+            require(newCode > 0 && minimumCode > 0 && minimumCode <= newCode) { "versionCode نامعتبر است." }
+            require(Regex("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$").matches(json.getString("version_name"))) {
+                "نسخه نرم‌افزار باید از الگوی MAJOR.MINOR.PATCH پیروی کند."
+            }
             if (newCode <= currentCode) return null
-            require(json.getLong("minimum_version_code") <= currentCode) {
+            require(minimumCode <= currentCode) {
                 "این نسخه نیازمند بازیابی دستی از نسخه جدیدتر است."
             }
             require(json.getString("contract_version") == BuildConfig.MGX_CONTRACT_VERSION) {
@@ -132,6 +148,9 @@ internal object UpdateManager {
         val keyBytes = Base64.getDecoder().decode(encodedKey)
         val publicKey = KeyFactory.getInstance("RSA")
             .generatePublic(X509EncodedKeySpec(keyBytes))
+        require((publicKey as java.security.interfaces.RSAPublicKey).modulus.bitLength() >= 3072) {
+            "کلید عمومی به‌روزرسانی باید حداقل RSA-3072 باشد."
+        }
         val verifier = Signature.getInstance("SHA256withRSA")
         verifier.initVerify(publicKey)
         verifier.update(canonical.toByteArray(Charsets.UTF_8))
@@ -214,8 +233,8 @@ internal object UpdateManager {
         repeat(4) { attempt ->
             val connection = (current.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
-                connectTimeout = 8000
-                readTimeout = 10000
+                connectTimeout = 15000
+                readTimeout = 30000
             }
             val code = connection.responseCode
             if (code in 300..399) {
