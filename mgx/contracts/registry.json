@@ -98,6 +98,26 @@
         "mgx_mobile",
         "mt5_ea"
       ]
+    },
+    {
+      "id": "mt5_account_snapshot_v1",
+      "path": "mgx/contracts/mt5_account_snapshot_v1.schema.json",
+      "transport": "Read-only local snapshot contract; producer/exporter integration not implemented",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
+    },
+    {
+      "id": "mt5_ingest_receipt_v1",
+      "path": "mgx/contracts/mt5_ingest_receipt_v1.schema.json",
+      "transport": "Local MGX ingestion receipt contract; transport/acknowledgement loop not implemented",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
     }
   ]
 }
