@@ -39,6 +39,8 @@ def verified(att):
         "device_id": att["device_id"],
         "identity_epoch": att["identity_epoch"],
         "key_id": att["key_id"],
+        "terminal_instance_id": att["terminal_instance_id"],
+        "account_fingerprint": att["account_fingerprint"],
         "sequence": att["sequence"],
         "snapshot_sha256": att["snapshot_sha256"],
     }
