@@ -98,6 +98,22 @@ class Mt5SnapshotIngestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "authority_fields_invalid"):
             validate_snapshot(snapshot(execution_authority="EA"))
 
+    def test_empty_file_is_not_reported_as_success(self):
+        self.write([])
+        result = ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678"
+        )
+        self.assertEqual(result.receipt["status"], "REJECTED")
+        self.assertEqual(result.rows_seen, 0)
+
+    def test_oversized_jsonl_line_is_quarantined(self):
+        self.path.write_bytes(b'{"oversized":"' + b"x" * (1024 * 1024) + b'"}\\n')
+        result = ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678"
+        )
+        self.assertEqual(result.rows_rejected, 1)
+        self.assertIn("snapshot_line_exceeds_1_mib_limit", result.rejection_reasons[0])
+
     def test_conflicting_replay_is_quarantined(self):
         first = snapshot()
         second = snapshot()
