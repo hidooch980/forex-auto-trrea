@@ -55,6 +55,13 @@ Safety boundaries enforced by the schema:
 
 This is a wire-format proposal only. It must not be interpreted as a working bridge or as authorization for owner requests. Any future authenticated variant requires a separately reviewed security design, key lifecycle, replay protection, owner approval, and independent risk/compliance veto. No order command is introduced here.
 
+
+## Core-side untrusted-envelope validator
+
+`mgx/contracts/message_envelope.py` provides `validate_untrusted_envelope` for strict field-set, version, producer/consumer, account fingerprint, terminal identity, timestamp, expiry and trust-default checks. It rejects mismatched account/terminal context, stale/expired/future messages, excessive TTL, wrong receiver, unknown fields and any message type outside the non-execution allowlist.
+
+The function deliberately returns the envelope with trust unchanged as `UNVERIFIED` / `NOT_AUTHORIZED`. It does not authenticate a sender, verify a signature, persist sequence/idempotency state, prevent replay across process restarts, authorize owner requests, or grant trading permission. Those require a separately designed authenticated transport and durable replay store. Callers must treat the result as untrusted input even after structural validation.
+
 ## CI enforcement
 
 The contract-schema test suite verifies:
