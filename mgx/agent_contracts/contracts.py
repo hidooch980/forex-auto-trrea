@@ -129,9 +129,11 @@ def validate_agent_output(
         values = payload.get(name, ())
         if not isinstance(values, (list, tuple, set)):
             raise ValueError(f"{name} must be a list of text values")
-        normalized = tuple(str(item).strip() for item in values if str(item).strip())
-        if len(normalized) != len(values):
-            raise ValueError(f"{name} cannot contain empty values")
+        if any(not isinstance(item, str) or not item.strip() for item in values):
+            raise ValueError(f"{name} must contain non-empty text values")
+        normalized = tuple(item.strip() for item in values)
+        if len(set(normalized)) != len(normalized):
+            raise ValueError(f"{name} values must be unique")
         return normalized
 
     return AgentOutput(
