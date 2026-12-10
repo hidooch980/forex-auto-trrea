@@ -202,3 +202,23 @@ The existing `mgx/economic_calendar.py` parser and event-risk evaluator are now 
 The D05 integration test suite now exercises the event-calendar boundary through the same MGXCore, not only the calendar parser in isolation. Synthetic fixtures verify: high-impact windows block; medium-impact caution is also fail-closed under the current conservative policy; stale calendar imports block; stale scheduled-event observations block; cancelled events do not create an event-window veto; currency filtering excludes unrelated events; and a fresh calendar with no active window preserves D05 quality PASS. Every path remains NO_VIEW context evidence and execution_allowed=false; no command or order is produced.
 
 Validation: Python checks run 48533849189 completed successfully on commit 4d0dcdd87b55f025e8639a76a28a5d5def47cfb7. The workflow's full Python test sequence passed, including the dedicated economic-calendar and event-risk tests, broker/governance tests, full mgx/tests pytest compatibility run, risk, account, agent, analytics, FTMO, news, broker-directory, and Control Center suites. This does not authenticate imported publishers or establish live calendar coverage, MetaEditor compilation, MT5 runtime, profitability, or production readiness.
+
+
+### MIEDS placement and safe integration boundary — 2026-12-10
+
+MIEDS is a cross-functional opportunity discovery/scanning workflow, not a thirteenth department and not an independent decision core. It must not be registered as a fabricated Dxx department (for example D01 or D02) merely to fit the current EvidencePacket department contract.
+
+Current source evidence:
+- `mgx/mieds.py::scan_opportunities` is a deterministic scanner over analyst/domain-produced `Opportunity` records. It requires explicit trigger confirmations, source-health state, surveillance state, and session context; account-risk and prop gates are either already verified or explicitly deferred for the downstream Account Survival gate. It emits research dispositions such as WAIT, REJECTED, NO_TRADE and CANDIDATE_FOR_HUMAN_REVIEW; it does not create prices or execution commands.
+- `mgx/technical_research_pipeline.py` obtains persisted GFIMAC evidence, replays technical hypotheses, and requires an analyst-authored MIEDS draft, explicit counter-evidence review, reviewer attribution, session definitions and trigger confirmation before assembly. Its later account/ranking path is persistence-backed and must not be silently invoked by the pure `MGXCore.run_research` method.
+- `MGXCore` currently owns the canonical EvidencePacket registry and central dossier synthesis. Its registered capability outputs are context/evidence only; the core always returns `execution_allowed=false` and `command=null`.
+
+Integration decision:
+1. Keep MIEDS inside the one MGX system, with no new department, service, process, or coordinator.
+2. Integrate the pure MIEDS scan as a centrally orchestrated post-evidence stage of the existing MGXCore, not as a fabricated department packet. The stage must consume an immutable, provenance-bearing, point-in-time candidate/context snapshot already validated by upstream capabilities.
+3. Keep analyst assembly, counter-evidence attestation, account survival, and persisted ranking as explicit gated transitions. They must not be auto-inferred from a scanner candidate or from a caller-supplied reviewer label.
+4. Any missing/stale source-health, surveillance, session, trigger, account/prop rule or candidate evidence must produce WAIT/NO_TRADE (or a hard rejection where the existing contract specifies it). Conflicting evidence or risk veto has precedence over a candidate ranking.
+5. The scanner's BUY/SELL direction, score, entry map and candidate rank are descriptive research fields only. They are never a command, authorization, or permission to bypass human review.
+6. Before code wiring, define a typed `MiedsResearchContext` and a typed scan result in the existing orchestrator contract; prove deterministic replay, stale/missing context fail-closed behavior, conflict/veto precedence and zero persistence side effects in `run_research`. Then add the stage to the same MGXCore and its canonical tests.
+
+Status: architecture decision recorded; the MIEDS scan is not yet wired into `build_mgx_capabilities()` or `MGXCore.run_research`. This is intentional pending the typed context/result contract above. No new department, independent core, data feed, persistence side effect, EA transport, broker adapter, or order path was added.
