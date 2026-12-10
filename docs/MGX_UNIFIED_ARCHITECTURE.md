@@ -29,14 +29,18 @@ flowchart LR
     MING["mgx/market_data_ingest.py"]
     OING["mgx/mt5_ohlc_ingest.py"]
     JOURNAL["Phase 3 journal / MGX evidence store"]
-    MGX["MGX package: GFIMAC, MIEDS, research, OMNIBRAIN, risk gates"]
+    CORE["mgx/orchestrator.py: single in-process MGXCore"]
+    MGX["MGX internal capabilities: GFIMAC, MIEDS, research, OMNIBRAIN, risk gates"]
     REPORT["Research, risk and audit reports"]
     CC["apps/control_center: local FastAPI/UI"]
   end
   QUOTE --> QING --> MING --> JOURNAL
   BARS --> OING --> JOURNAL
-  JOURNAL --> MGX --> REPORT
-  MGX --> CC
+  JOURNAL --> CORE
+  CORE --> MGX
+  MGX --> CORE
+  CORE --> REPORT
+  CORE --> CC
   JOURNAL --> CC
   AUD -. "manual review only; no Python importer found" .-> REPORT
   DEAL -. "no Python importer found" .-> REPORT
@@ -58,6 +62,8 @@ The dashed arrows are documentation of unintegrated evidence, **not implemented 
 ## Component ownership
 
 - `mgx_system.toml` is the canonical inventory for this logical system boundary: component name, path, language, role, dependencies, tests and gate state.
+- `mgx/orchestrator.py` is the only in-process coordination boundary. It invokes registered internal capability bindings, validates evidence packet identity and as-of timestamps, delegates dossier synthesis to `mgx/think_tank.py`, applies conflict/risk-veto gates, and returns research-only state. It has no broker transport, EA command writer, order API, or execution permit.
+- The current core is an implemented coordination boundary, not a fully wired runtime: the existing analysis, news, account, portfolio, broker and scanner packages still need explicit typed capability adapters registered with it.
 - `mgx/contracts/` describes the observed file formats. It does not modify MQL5 serialization.
 - `mgx/mt5_ohlc_ingest.py` is the canonical closed-OHLC parser. `mgx/market_data_ingest.py` is the quote CSV importer. No duplicate parser is introduced.
 - `mgx/order_lifecycle.py` remains a separate offline Python JSONL reference model. It is not described as an adapter for the EA's MQL5 CSV.
@@ -89,7 +95,7 @@ The script compiles the four configured sources (Risk Manager EA, TITAN collecto
 
 ## Scope of this PR
 
-This is the single Draft consolidation PR stacked on PR #200. All 16 former top-level module packages have been consolidated under `mgx/<package>/`; the top-level `modules/` directory is removed. It changes no `.mq5` or `.mqh` source files, adds no runtime order path, does not merge any PR, and leaves the demo score at 2.5/7 (35.7%). The EA/MT5 CSV and Python/MGX relationships that are not connected are explicitly listed rather than simulated.
+This is the single Draft consolidation PR stacked on PR #200. All 16 former top-level module packages have been consolidated under `mgx/<package>/`; the top-level `modules/` directory is removed. It synchronizes `mt5/Experts/MGX_Risk_Manager.mq5` byte-for-byte with the current PR #200 source (no new MQL5 logic), adds the Python single-core coordinator and tests, adds no new runtime order path, does not merge any PR, and leaves the demo score at 2.5/7 (35.7%). The EA/MT5 CSV and Python/MGX relationships that are not connected are explicitly listed rather than simulated.
 
 ## Consolidation of former top-level modules
 
@@ -153,4 +159,4 @@ MGX internal capabilities
 
 ### Current implementation status
 
-This is the owner-approved target architecture, **not a claim of completed integration**. At the current audit baseline, the EA still contains local indicator/signal/entry logic, and the complete MGX-to-EA command channel and EA-to-MGX evidence reconciliation are not implemented or proven. Existing execution locks remain closed. No MQL5 source or execution permission is changed by this documentation.
+This is the owner-approved target architecture. The Python-side single-core coordinator now exists, but the complete internal capability wiring is not finished. The EA event loop fails closed when the MGX command channel is unavailable and does not call its local signal/entry/position-management routines; dormant implementations remain in the MQL5 source and must be removed in the adapter-only refactor. The authenticated MGX-to-EA command channel and EA-to-MGX evidence reconciliation are not implemented or proven. Existing execution locks remain closed.
