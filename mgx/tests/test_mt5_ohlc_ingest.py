@@ -61,7 +61,7 @@ class ClosedOhlcIngestTests(unittest.TestCase):
             source_type="local_terminal_export", official_url="https://example.test/mt5-export",
             data_categories=("ohlc_candles",), terms_reference="owner-approved-local-export",
             cost_class=CostClass.FREE, rate_limit_reference="local file export",
-            coverage=("EURUSD",), auth_method="local_operator_supplied_file",
+            coverage=("EURUSD",), auth_method="none",
             update_cadence_seconds=3600, status=SourceStatus.REVIEWED,
             reviewed_at_utc="2025-12-31T12:00:00Z",
         )
@@ -94,7 +94,7 @@ class ClosedOhlcIngestTests(unittest.TestCase):
             source_type="local_terminal_export", official_url="https://example.test/mt5-export",
             data_categories=("ohlc_candles",), terms_reference="owner-approved-local-export",
             cost_class=CostClass.FREE, rate_limit_reference="local file export",
-            coverage=("EURUSD",), auth_method="local_operator_supplied_file",
+            coverage=("EURUSD",), auth_method="none",
             update_cadence_seconds=3600, status=SourceStatus.REVIEWED,
             reviewed_at_utc="2025-12-31T12:00:00Z",
         )
