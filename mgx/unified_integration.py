@@ -253,6 +253,7 @@ def finalize_mgx_research_decision(
             continue
         output_evidence = event.payload.get("evidence_ids")
         if (isinstance(output_evidence, list) and output_evidence
+                and all(isinstance(item, str) and item for item in output_evidence)
                 and len(output_evidence) == len(set(output_evidence))
                 and set(output_evidence).issubset(plan_evidence_ids)):
             completed_outputs.add(event.payload.get("desk_id"))
