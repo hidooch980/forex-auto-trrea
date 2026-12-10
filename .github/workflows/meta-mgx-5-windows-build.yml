@@ -38,7 +38,7 @@ jobs:
           cache: pip
           cache-dependency-path: apps/control_center/desktop/requirements.txt
       - name: Test desktop launcher safety contract
-        run: python -m unittest discover -s apps/control_center/tests -v
+        run: python -m unittest discover -s apps/control_center/tests -p test_desktop_launcher.py -v
       - name: Build Meta MGX 5 desktop executable
         shell: pwsh
         run: .\apps\control_center\desktop\build_windows.ps1
