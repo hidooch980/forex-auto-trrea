@@ -123,3 +123,14 @@ The CI artifacts are available in the corresponding GitHub Actions runs for 14 d
 - The validator returns structurally valid messages with trust unchanged as UNVERIFIED / NOT_AUTHORIZED. It does not authenticate, verify signatures, authorize owner requests, persist sequence/idempotency state, or prevent replay across restarts.
 - Added unit tests for valid untrusted envelopes, account/terminal mismatch, expiry/freshness/TTL, execution-type rejection, trust escalation and wrong receiver.
 - Latest Python checks and Windows engineering build for head `fb636340cf3f8f9b4e0c12626193cda501e593d5` were queued at last inspection. No test/build PASS is claimed for this head yet.
+
+
+## Persistent message replay guard — implementation (2026-12-10)
+
+- Added `mgx/contracts/envelope_replay_store.py`: SQLite-backed, single-host persistent ledger for consumed message IDs, idempotency keys and per-endpoint/account/terminal monotonic sequence state.
+- Uses an atomic `BEGIN IMMEDIATE` transaction, unique message/idempotency constraints, WAL and FULL synchronous mode. A process/store restart retains replay state.
+- Sequence scope binds receiver component/instance, producer component/instance, keyed account fingerprint and terminal instance.
+- Added tests for duplicate message, duplicate idempotency, non-monotonic sequence, restart persistence and in-memory-store rejection.
+- Corrected the prior expired-envelope test fixture after CI reported that the fixture itself had expiry earlier than issue time. The fixture now has a valid issue/expiry order while still being expired at validation time.
+- Latest PR head: `fcc8b1eb9337fa659fcabef7e9fdda4c83969678`. Python checks, Windows engineering build, registry, broker-intelligence, EA source validation and Android APK workflows were queued at last inspection; no PASS claim is made for this head yet.
+- This remains local single-host replay protection only. It does not provide cryptographic authentication, tamper-proof storage, distributed replay protection, secure transport, owner authorization or execution permission.
