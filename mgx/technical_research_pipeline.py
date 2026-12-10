@@ -293,6 +293,7 @@ def build_mieds_research_context(
         material_conflicts=tuple(conflict.conflict_key for conflict in snapshot.fusion.conflicts),
         max_age_seconds=max_age_seconds,
         gfimac_evidence_hash=result.evidence_hash,
+        gfimac_fusion_result=snapshot.fusion,
         snapshot_record_ids=snapshot.record_ids,
         source_revisions=tuple(sorted(
             (source_id, revisions[source_id]) for source_id in evidence_sources
