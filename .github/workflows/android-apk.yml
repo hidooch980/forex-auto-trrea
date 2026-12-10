@@ -137,14 +137,15 @@ jobs:
           KEY_PASSWORD: ${{ secrets.MGX_RELEASE_KEY_PASSWORD }}
           EXPECTED_CERT_SHA256: ${{ vars.MGX_RELEASE_CERT_SHA256 }}
           MGX_UPDATE_PUBLIC_KEY_PEM: ${{ vars.MGX_UPDATE_PUBLIC_KEY_PEM }}
+          UPDATE_SIGNING_KEY_B64: ${{ secrets.MGX_MOBILE_UPDATE_SIGNING_KEY_PEM_B64 }}
         run: |
           set -euo pipefail
           test -n "$KEYSTORE_B64" || (echo "Missing mgx-production-release environment secret MGX_RELEASE_KEYSTORE_BASE64" && exit 1)
           test -n "$STORE_PASSWORD" || (echo "Missing mgx-production-release environment secret MGX_RELEASE_KEYSTORE_PASSWORD" && exit 1)
           test -n "$KEY_ALIAS" || (echo "Missing mgx-production-release environment secret MGX_RELEASE_KEY_ALIAS" && exit 1)
           test -n "$KEY_PASSWORD" || (echo "Missing mgx-production-release environment secret MGX_RELEASE_KEY_PASSWORD" && exit 1)
-          test -n "${{ secrets.MGX_MOBILE_UPDATE_SIGNING_KEY_PEM_B64 }}" || (echo "Missing MGX_MOBILE_UPDATE_SIGNING_KEY_PEM_B64" && exit 1)
-          test -n "${{ vars.MGX_UPDATE_PUBLIC_KEY_PEM }}" || (echo "Missing MGX_UPDATE_PUBLIC_KEY_PEM" && exit 1)
+          test -n "$UPDATE_SIGNING_KEY_B64" || (echo "Missing MGX_MOBILE_UPDATE_SIGNING_KEY_PEM_B64" && exit 1)
+          test -n "$MGX_UPDATE_PUBLIC_KEY_PEM" || (echo "Missing MGX_UPDATE_PUBLIC_KEY_PEM" && exit 1)
           EXPECTED_CERT_SHA256="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
           [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9A-F]{64}$ ]] || {
             echo "Missing or invalid mgx-production-release environment variable MGX_RELEASE_CERT_SHA256"
