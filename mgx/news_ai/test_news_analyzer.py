@@ -202,7 +202,7 @@ def test_news_contract_rejects_malformed_or_credential_bearing_urls():
         "title": {"fa": "عنوان"}, "summary": {"fa": "خلاصه"},
         "analysis": {"fa": "تحلیل"},
     }
-    for url in ("https://", "https:///missing-host", "https://user:pass@example.com/story", "http://example.com/story"):
+    for url in ("https://", "https:///missing-host", "https://user:pass@example.com/story", "https://example.com:bad/story", "https://example.com:65536/story", "http://example.com/story"):
         try:
             validate_news_article(dict(base, url=url))
             assert False, f"invalid URL accepted: {url}"
