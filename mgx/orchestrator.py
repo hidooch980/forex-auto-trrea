@@ -12,7 +12,7 @@ from enum import Enum
 import hashlib
 from typing import Callable, Iterable, Mapping
 
-from mgx.mieds import Opportunity, OpportunityScanReport, scan_opportunities
+from mgx.mieds import Evidence, Opportunity, OpportunityScanReport, scan_opportunities
 
 from mgx.governance_control_plane import WorkflowAssessment, WorkflowStatus, assess_workflow
 from mgx.think_tank import (
@@ -167,6 +167,37 @@ class MGXCore:
                 raise ValueError("mieds_asof_invalid") from exc
             if asof.tzinfo is None or asof.utcoffset() != timezone.utc.utcoffset(asof):
                 raise ValueError("mieds_asof_must_be_utc")
+            for opportunity in context.opportunities:
+                evidence_rows = opportunity.supporting_evidence + opportunity.contradictory_evidence
+                if not opportunity.supporting_evidence:
+                    return MiedsResearchResult("WAIT", "mieds_supporting_evidence_missing")
+                evidence_ids = []
+                for evidence in evidence_rows:
+                    if (not isinstance(evidence, Evidence)
+                            or not isinstance(evidence.evidence_id, str)
+                            or not evidence.evidence_id.strip()
+                            or not isinstance(evidence.source_ids, tuple)
+                            or not evidence.source_ids
+                            or any(not isinstance(source_id, str) or not source_id.strip()
+                                   for source_id in evidence.source_ids)):
+                        return MiedsResearchResult("NO_TRADE", "mieds_evidence_provenance_invalid")
+                    evidence_ids.append(evidence.evidence_id)
+                    try:
+                        observed = datetime.fromisoformat(
+                            evidence.observed_at_utc.replace("Z", "+00:00")
+                        )
+                    except (AttributeError, TypeError, ValueError):
+                        return MiedsResearchResult("NO_TRADE", "mieds_evidence_timestamp_invalid")
+                    if observed.tzinfo is None or observed.utcoffset() != timezone.utc.utcoffset(observed):
+                        return MiedsResearchResult("NO_TRADE", "mieds_evidence_timestamp_must_be_utc")
+                    age_seconds = (asof - observed).total_seconds()
+                    if age_seconds < 0:
+                        return MiedsResearchResult("NO_TRADE", "mieds_evidence_timestamp_in_future")
+                    if age_seconds > context.max_age_seconds:
+                        return MiedsResearchResult("WAIT", "mieds_evidence_stale")
+                if len(evidence_ids) != len(set(evidence_ids)):
+                    return MiedsResearchResult("NO_TRADE", "mieds_evidence_ids_duplicate")
+
             digest = hashlib.sha256(repr(context).encode("utf-8")).hexdigest()
             report = scan_opportunities(
                 context.opportunities,
