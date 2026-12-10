@@ -108,6 +108,11 @@ datetime lastBarTime=0;
 datetime closeConfirmUntil=0;
 string buttonToggle="MGX_EA_TOGGLE";
 string buttonClose="MGX_EA_CLOSE";
+int mgxPanelPage=0;
+string mgxPageButtons[8]={"MGX_PAGE_DASH","MGX_PAGE_TECH","MGX_PAGE_FUND","MGX_PAGE_SCAN",
+                          "MGX_PAGE_COUNCIL","MGX_PAGE_RISK","MGX_PAGE_POS","MGX_PAGE_LOG"};
+string mgxPageLabels[8]={"DASHBOARD","TECHNICAL","FUNDAMENTAL","SCANNER",
+                         "COUNCILS","RISK / ACCOUNT","POSITIONS","REPORTS / SETTINGS"};
 string gvPrefix="MGX_EA_";
 string pauseKey="";
 string dailyLockKey="";
@@ -1918,9 +1923,39 @@ void CreateButton(string name,string label,int y,color background)
    ObjectSetString(0,name,OBJPROP_TEXT,label);
   }
 //+------------------------------------------------------------------+
+void CreatePanelNavButton(const int index)
+  {
+   int column=index%2;
+   int row=index/2;
+   string name=mgxPageButtons[index];
+   if(ObjectFind(0,name)>=0)
+      ObjectDelete(0,name);
+   if(!ObjectCreate(0,name,OBJ_BUTTON,0,0,0))
+      return;
+   ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
+   ObjectSetInteger(0,name,OBJPROP_XDISTANCE,12+column*112);
+   ObjectSetInteger(0,name,OBJPROP_YDISTANCE,82+row*30);
+   ObjectSetInteger(0,name,OBJPROP_XSIZE,104);
+   ObjectSetInteger(0,name,OBJPROP_YSIZE,24);
+   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,index==mgxPanelPage ? clrTeal : clrDarkSlateGray);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,clrWhite);
+   ObjectSetInteger(0,name,OBJPROP_BORDER_COLOR,clrDimGray);
+   ObjectSetString(0,name,OBJPROP_TEXT,mgxPageLabels[index]);
+  }
+//+------------------------------------------------------------------+
+string MGXAccountMarginModeText()
+  {
+   long mode=AccountInfoInteger(ACCOUNT_MARGIN_MODE);
+   if(mode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING) return("HEDGING");
+   if(mode==ACCOUNT_MARGIN_MODE_RETAIL_NETTING) return("NETTING");
+   if(mode==ACCOUNT_MARGIN_MODE_EXCHANGE) return("EXCHANGE");
+   return("UNKNOWN / UNVERIFIED");
+  }
+//+------------------------------------------------------------------+
 void UpdatePanel()
   {
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   double balance=AccountInfoDouble(ACCOUNT_BALANCE);
    double dailyLoss=dayStartEquity>0.0 ? (dayStartEquity-equity)/dayStartEquity*100.0 : 0.0;
    double drawdown=equityPeak>0.0 ? (equityPeak-equity)/equityPeak*100.0 : 0.0;
    bool sharedPaused=(!GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5);
@@ -1932,23 +1967,52 @@ void UpdatePanel()
                runtimeEnabled && InpStartEnabled && InpAllowNewEntries &&
                !sharedPaused && sharedDailyUnlocked &&
                sharedDrawdownUnlocked && !equityDrawdownLock ? "ARMED" : "SAFE / PAUSED";
-   Comment("MGX MT5 RISK MANAGER\\n",
-           "Mode: ",mode," | Symbol: ",_Symbol," | TF: ",EnumToString(InpSignalTimeframe),"\\n",
-           "Equity: ",DoubleToString(equity,2)," | Daily loss: ",DoubleToString(dailyLoss,2),"%\\n",
-           "Peak drawdown: ",DoubleToString(drawdown,2),"% | Positions: ",CountOwnPositions(),"\\n",
-           "Trades today: ",CountTodayEntries()," | Spread: ",DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)," points\\n",
-           "Daily lock: ",dailyLock ? "YES" : "NO",
-           " | Lifetime DD lock: ",equityDrawdownLock ? "YES" : "NO",
-           " | Magic: ",(string)InpMagicNumber,
-           "\\nReminder: test on demo; no profitability guarantee.");
-   ObjectSetString(0,buttonToggle,OBJPROP_TEXT,
-                   !MGX_EXECUTION_BUILD_ENABLED ? "EXECUTION LOCKED" :
-                   (stateHealthy && dailyStateHealthy && !sharedPaused &&
-                    sharedDailyUnlocked && sharedDrawdownUnlocked &&
-                    !equityDrawdownLock && runtimeEnabled &&
-                    InpStartEnabled && InpAllowNewEntries) ?
-                   "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES");
+   string pageText="MGX EA CONTROL CENTER\\n";
+   pageText+="Page: "+mgxPageLabels[mgxPanelPage]+"\\n";
+   pageText+="MGX CORE LINK: DISCONNECTED / NOT IMPLEMENTED\\n";
+   pageText+="Research data: NOT CONNECTED | Commands: BLOCKED\\n";
+   if(mgxPanelPage==0)
+     {
+      pageText+="Mode: "+mode+" | Symbol: "+_Symbol+" | TF: "+EnumToString(InpSignalTimeframe)+"\\n";
+      pageText+="Balance: "+DoubleToString(balance,2)+" | Equity: "+DoubleToString(equity,2)+"\\n";
+      pageText+="Daily loss: "+DoubleToString(dailyLoss,2)+"% | Peak DD: "+DoubleToString(drawdown,2)+"%\\n";
+      pageText+="Positions: "+(string)CountOwnPositions()+" | Trades today: "+(string)CountTodayEntries()+"\\n";
+      pageText+="Spread: "+DoubleToString((double)SymbolInfoInteger(_Symbol,SYMBOL_SPREAD),1)+" points";
+     }
+   else if(mgxPanelPage==1)
+      pageText+="Technical engines: NOT CONNECTED\\nTrendlines / structure / indicators / OB / FVG: DATA UNAVAILABLE\\nNo local BUY/SELL signal generation.";
+   else if(mgxPanelPage==2)
+      pageText+="Fundamental & news engines: NOT CONNECTED\\nCalendar / macro / central banks / sentiment: DATA UNAVAILABLE\\nNo live news or calendar is claimed.";
+   else if(mgxPanelPage==3)
+      pageText+="GFIMAC / MIEDS scanner: NOT CONNECTED\\nOpportunity candidates: UNAVAILABLE\\nNo invented market data or candidate ranking.";
+   else if(mgxPanelPage==4)
+      pageText+="Decision councils and agents: NOT CONNECTED\\nCouncil evidence / disagreements / vetoes: UNAVAILABLE\\nMGX Core remains the only decision authority.";
+   else if(mgxPanelPage==5)
+     {
+      pageText+="Account profile: "+EnumToString(InpAccountProfile)+"\\n";
+      pageText+="Detected margin model: "+MGXAccountMarginModeText()+"\\n";
+      pageText+="Daily lock: "+(dailyLock ? "YES" : "NO")+" | Lifetime DD lock: "+(equityDrawdownLock ? "YES" : "NO")+"\\n";
+      pageText+="Risk state: "+(stateHealthy && dailyStateHealthy ? "HEALTHY" : "BLOCKED")+
+                " | Account profile validation: "+(accountProfileAllowsValidation ? "PASS" : "BLOCKED")+"\\n";
+      pageText+="Account model adapters: HEDGING ONLY CURRENTLY VALIDATED; NETTING / EXCHANGE BLOCKED.";
+     }
+   else if(mgxPanelPage==6)
+      pageText+="Position inventory: "+(string)CountOwnPositions()+" own positions\\n";
+      pageText+="Position actions: LOCKED | No close / modify / entry action is exposed.";
+   else
+      pageText+="Audit log: "+(InpEnableAuditLog ? "LOCAL CSV ENABLED" : "DISABLED")+"\\n";
+      pageText+="Execution build: DISABLED | Start: "+(InpStartEnabled ? "INPUT TRUE (STILL BLOCKED)" : "FALSE")+
+                " | New entries: "+(InpAllowNewEntries ? "INPUT TRUE (STILL BLOCKED)" : "FALSE")+"\\n";
+      pageText+="EA / MGX synchronization: NOT IMPLEMENTED\\n";
+      pageText+="This panel is navigation and local telemetry only; it does not activate MGX services.";
+   Comment(pageText);
+   ObjectSetString(0,buttonToggle,OBJPROP_TEXT,"EXECUTION LOCKED");
+   ObjectSetString(0,buttonClose,OBJPROP_TEXT,"POSITION ACTIONS LOCKED");
+   for(int i=0;i<8;i++)
+      ObjectSetInteger(0,mgxPageButtons[i],OBJPROP_BGCOLOR,
+                       i==mgxPanelPage ? clrTeal : clrDarkSlateGray);
   }
+//+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
 int OnInit()
   {
@@ -2115,7 +2179,9 @@ int OnInit()
       ReconcileUnknownOrderEvidence();
      }
    CreateButton(buttonToggle,MGX_EXECUTION_BUILD_ENABLED ? (runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES") : "EXECUTION LOCKED",14,clrDarkSlateGray);
-   CreateButton(buttonClose,MGX_EXECUTION_BUILD_ENABLED ? "CLOSE MGX POSITIONS" : "POSITION ACTIONS LOCKED",46,clrFireBrick);
+   CreateButton(buttonClose,"POSITION ACTIONS LOCKED",46,clrFireBrick);
+   for(int page=0;page<8;page++)
+      CreatePanelNavButton(page);
    UpdatePanel();
    Print("MGX EA initialized. New entries default to disabled unless explicitly enabled.");
    return(INIT_SUCCEEDED);
@@ -2129,6 +2195,8 @@ void OnDeinit(const int reason)
    if(atrHandle!=INVALID_HANDLE) IndicatorRelease(atrHandle);
    ObjectDelete(0,buttonToggle);
    ObjectDelete(0,buttonClose);
+   for(int page=0;page<8;page++)
+      ObjectDelete(0,mgxPageButtons[page]);
    Comment("");
   }
 //+------------------------------------------------------------------+
@@ -2836,6 +2904,19 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
   {
+   if(id==CHARTEVENT_OBJECT_CLICK)
+     {
+      for(int page=0;page<8;page++)
+        {
+         if(sparam==mgxPageButtons[page])
+           {
+            mgxPanelPage=page;
+            ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
+            UpdatePanel();
+            return;
+           }
+        }
+     }
    // Chart controls are display-only in the MGX-central-authority stage.
    // No manual toggle, close request, or broker action is accepted here.
    if(id==CHARTEVENT_OBJECT_CLICK &&
