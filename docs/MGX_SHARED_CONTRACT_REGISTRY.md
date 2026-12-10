@@ -1,0 +1,58 @@
+# MGX Shared Contract Registry
+
+**Status:** implementation baseline; compatibility checks are automated in CI. This document does not authorize trading or production deployment.
+
+## Single authority
+
+`mgx/contracts/registry.json` is the canonical version registry for the shared MGX data contract family. The registry currently declares contract family `MGX_SHARED_CONTRACTS`, version `1.0`, and the six existing MT5 interchange schemas:
+
+- `audit_event`
+- `closed_ohlc_v2`
+- `deal_evidence`
+- `order_lifecycle`
+- `quotes_v2`
+- `risk_state_v3`
+
+The JSON schemas remain the field-level source of truth. The registry does not replace them or claim that all listed transports are already connected end-to-end.
+
+## Consumers and authority
+
+| Consumer | Role | Authority |
+|---|---|---|
+| MGX Core | Validate, normalize, retain evidence, synthesize decisions | Sole decision authority |
+| Meta_MGX_5 | Desktop control and monitoring | No independent decision authority |
+| MGX Mobile | Mobile monitoring and authenticated requests when a secure gateway exists | No order submission or independent decision authority |
+| MT5 EA | Terminal telemetry and constrained command adapter | No independent signal or strategy authority |
+
+All four consumers currently declare contract version `1.0`. Android reads its BuildConfig contract version directly from the shared registry. The Windows build rejects a desktop version that disagrees with the registry. Python contract tests compare the registry, all schema versions, desktop metadata and Android Gradle configuration.
+
+## Version policy
+
+- **MAJOR:** breaking field, meaning, validation, authority or transport change. All consumers must explicitly support the new major version before rollout.
+- **MINOR:** backward-compatible additive change. Optional fields must be documented and existing consumers must safely ignore them.
+- Unknown versions, invalid provenance, stale data and incompatible account identity fail closed. No silent downgrade or inferred compatibility.
+- The schema's own version and the product's app version are separate. A client may have a different app release version while implementing the same shared contract version.
+
+## Transport truth
+
+The registry records current MT5 file/CSV contracts. It does not claim that every stream is connected to desktop and mobile. The EA data contract documents the known quote and closed-OHLC ingestion paths and the remaining reader/bridge gaps for risk state, audit events, deal evidence and order lifecycle.
+
+No authenticated MGX Core-to-EA command channel or secure mobile Gateway is declared by this registry. Mobile remains offline/read-only, and the EA remains a constrained adapter. Execution locks remain disabled.
+
+## CI enforcement
+
+The contract-schema test suite verifies:
+1. Every registered schema exists and declares the registry contract version.
+2. The schema inventory matches the registry.
+3. Desktop metadata and Android BuildConfig generation use the same version.
+4. Every consumer declares the same contract version.
+
+Android CI is triggered when either the Android project or shared contract files change. Windows CI validates desktop metadata against the registry before building.
+
+## Remaining integration work
+
+- Define typed API/event envelopes for authenticated Core-to-desktop/mobile communication.
+- Add explicit account/terminal identity, request correlation, timestamps, provenance and replay protection to any future command envelope.
+- Resolve the documented CSV/JSONL lifecycle mismatch with a versioned adapter; do not silently reinterpret either format.
+- Implement secure Gateway authentication and owner authorization before mobile requests can reach Core.
+- Build end-to-end tests only after the actual transport exists. Contract registry checks are not proof of live connectivity or device runtime.
