@@ -1,0 +1,113 @@
+"""Deterministic technical and market-structure adapters for the single MGXCore.
+
+Consumes only the validated, operator-supplied closed-bar snapshot already carried
+by MarketResearchContext. Outputs descriptive evidence, never trade signals.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+
+from mgx.market_structure import (
+    Candle, confirmed_pivots, detect_order_blocks, detect_trendlines,
+)
+from mgx.technical_indicators import calculate_technical_indicators
+from mgx.orchestrator import CapabilityBinding, ResearchRequest
+from mgx.think_tank import EvidencePacket, Stance
+from mgx.capability_adapters import MarketResearchContext, _context
+
+
+def _candles(request: ResearchRequest) -> tuple[Candle, ...]:
+    context = _context(request)
+    rows = []
+    for index, raw in enumerate(context.closed_bars):
+        timestamp = raw.get("time")
+        if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)) or not math.isfinite(float(timestamp)):
+            raise ValueError(f"technical_bar_{index}_timestamp_invalid")
+        dt = datetime.fromtimestamp(float(timestamp), tz=timezone.utc)
+        rows.append(Candle(
+            timestamp_utc=dt.isoformat().replace("+00:00", "Z"),
+            open=raw["open"], high=raw["high"], low=raw["low"],
+            close=raw["close"], volume=raw.get("volume", 0.0),
+        ))
+    return tuple(rows)
+
+
+def _digest(value: object) -> str:
+    payload = json.dumps(value, sort_keys=True, ensure_ascii=False,
+                         separators=(",", ":"), default=str, allow_nan=False)
+    return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, EvidencePacket]:
+    context = _context(request)
+    candles = _candles(request)
+    pivots = confirmed_pivots(candles)
+    indicators = calculate_technical_indicators(candles, pivots)
+    if indicators.indicator_status != "AVAILABLE":
+        raise ValueError("technical_indicator_history_insufficient")
+    trendlines = detect_trendlines(candles)
+    order_blocks = detect_order_blocks(candles, as_of_index=len(candles) - 1)
+    if any(item.get("is_trade_signal") is not False for item in order_blocks):
+        raise ValueError("market_structure_output_must_remain_descriptive")
+    if any(item.get("is_trade_signal") is not False for item in trendlines):
+        raise ValueError("trendline_output_must_remain_descriptive")
+    candle_digest = _digest({
+        "dataset_id": context.market_dataset_id,
+        "bars": context.closed_bars,
+    })
+    structure_digest = _digest({
+        "candle_digest": candle_digest,
+        "pivots": pivots,
+        "trendlines": trendlines,
+        "order_blocks": order_blocks,
+    })
+    technical_digest = _digest({
+        "candle_digest": candle_digest,
+        "indicators": indicators,
+    })
+    common = dict(
+        source_ids=(context.market_source_id,),
+        as_of_utc=request.as_of_utc,
+        quality_status="PASS",
+        stance=Stance.NO_VIEW,
+    )
+    structure = EvidencePacket(
+        packet_id=f"{request.request_id}:market-structure",
+        department_id="D01",
+        specialist_role_id="T04",
+        evidence_ids=(structure_digest,),
+        dataset_id=context.market_dataset_id,
+        limitations=("order_blocks_and_trendlines_are_candidates_not_trade_signals",
+                     "pivots_are_confirmed_only_after_right_window"),
+        **common,
+    )
+    technical = EvidencePacket(
+        packet_id=f"{request.request_id}:technical-indicators",
+        department_id="D06",
+        specialist_role_id="T05",
+        evidence_ids=(technical_digest,),
+        dataset_id=context.market_dataset_id,
+        limitations=(indicators.volume_status,
+                     "ATR_uses_simple_average_true_range",
+                     "RSI_and_Fibonacci_are_descriptive_not_trade_signals"),
+        **common,
+    )
+    return structure, technical
+
+
+def _market_structure(request: ResearchRequest) -> EvidencePacket:
+    return _technical_packets(request)[0]
+
+
+def _technical_indicators(request: ResearchRequest) -> EvidencePacket:
+    return _technical_packets(request)[1]
+
+
+def build_technical_capabilities() -> tuple[CapabilityBinding, ...]:
+    return (
+        CapabilityBinding("market_structure_research", "D01", _market_structure),
+        CapabilityBinding("technical_indicator_research", "D06", _technical_indicators),
+    )
