@@ -184,7 +184,7 @@ Reviewed the current `MGX_Risk_Manager.mq5` source around `OnTick`, `PlaceEntryU
 
 ## 2026-12-10 — Bounded read-only MT5 telemetry payload contract
 
-Added `mgx/contracts/mt5_telemetry_payload.py` and focused tests in `mgx/tests/test_mt5_telemetry_payload.py`, then registered the validator in `mgx/contracts/registry.json`.
+Added `mgx/contracts/mt5_telemetry_payload.py` and focused tests in `mgx/tests/test_mt5_telemetry_payload.py`. This is a Python validator module, not a JSON Schema entry, so the shared JSON Schema registry remains unchanged.
 
 - The payload is a strict allowlist for one timestamped account snapshot, bounded position list (maximum 500), and bounded quote list (maximum 2,000).
 - Account state carries balance/equity/margin/free margin, currency, leverage, margin model, trade mode and boolean terminal/account permission observations. These are observations only, not authorization.
