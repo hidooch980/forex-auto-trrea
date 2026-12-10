@@ -1050,5 +1050,16 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertNotIn("IsNewBar()", tick)
         self.assertIn("bool mgxCommandChannelWarningReported=false;", EA)
 
+    def test_chart_controls_cannot_submit_manual_trade_actions_while_execution_locked(self):
+        start = EA.index("void OnChartEvent(")
+        handler = EA[start:]
+        guard = handler.index("if(!MGX_EXECUTION_BUILD_ENABLED")
+        guard_end = handler.index("return;", guard)
+        manual_close = handler.index("trade.PositionClose(ticket)")
+        self.assertLess(guard, manual_close)
+        self.assertLess(guard_end, manual_close)
+        self.assertIn("EXECUTION_BUILD_LOCKED", handler[guard:guard_end])
+        self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
+
 if __name__ == "__main__":
     unittest.main()
