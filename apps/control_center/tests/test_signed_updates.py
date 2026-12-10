@@ -1,4 +1,4 @@
-import base64, hashlib, io, tempfile, unittest
+import base64, hashlib, io, json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 try:
@@ -108,6 +108,32 @@ class SignedUpdateManifestTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as tmp:
    with self.assertRaisesRegex(ValueError,"no_verified_update"):
     download_verified_artifact(decision,tmp)
+
+ def test_desktop_manifest_generator_produces_verifiable_ed25519_manifest(self):
+  if not CRYPTOGRAPHY_AVAILABLE:
+   self.skipTest("cryptography unavailable")
+  root=Path(__file__).resolve().parents[3]
+  script=root / "scripts" / "create_desktop_update_manifest.py"
+  private=Ed25519PrivateKey.generate()
+  from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, NoEncryption
+  raw=private.private_bytes(Encoding.Raw,PrivateFormat.Raw,NoEncryption())
+  with tempfile.TemporaryDirectory() as tmp:
+   exe=Path(tmp)/"Meta_MGX_5.exe"
+   output=Path(tmp)/"desktop-stable.json"
+   exe.write_bytes(b"MGX Windows release payload")
+   result=subprocess.run([
+    sys.executable,str(script),"--exe",str(exe),"--version","0.2.0",
+    "--minimum-version","0.1.0",
+    "--artifact-url","https://github.com/hidooch980/forex-auto-trrea/releases/download/v0.2.0/Meta_MGX_5.exe",
+    "--private-key-b64",base64.b64encode(raw).decode("ascii"),
+    "--output",str(output),
+   ],capture_output=True,text=True)
+   self.assertEqual(result.returncode,0,result.stderr)
+   manifest=json.loads(output.read_text(encoding="utf-8"))
+   public=base64.b64encode(private.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)).decode("ascii")
+   decision=verify_release_manifest(manifest,current_version="0.1.0",public_key_b64=public,expected_channel="stable")
+   self.assertTrue(decision.update_available)
+   self.assertEqual(manifest["artifact_sha256"],hashlib.sha256(exe.read_bytes()).hexdigest())
 
  def test_manifest_url_allowlist_rejects_untrusted_host(self):
   with self.assertRaisesRegex(ValueError,"allowed HTTPS"):
