@@ -26,8 +26,8 @@ internal data class MobileUpdate(
 
 internal object UpdateManager {
     private const val MANIFEST_URL =
-        "https://raw.githubusercontent.com/hidooch980/forex-auto-trrea/main/android/releases/mobile-stable.json"
-    private val MANIFEST_HOSTS = setOf("raw.githubusercontent.com")
+        "https://github.com/hidooch980/forex-auto-trrea/releases/latest/download/mobile-stable.json"
+    private val MANIFEST_HOSTS = setOf("github.com", "release-assets.githubusercontent.com")
     private val ARTIFACT_HOSTS = setOf("github.com", "release-assets.githubusercontent.com")
     private const val MAX_MANIFEST_BYTES = 64 * 1024
     private const val MAX_APK_BYTES = 200L * 1024L * 1024L
@@ -207,9 +207,29 @@ internal object UpdateManager {
 
     private fun openHttps(url: String, allowedHosts: Set<String>): HttpURLConnection {
         validateHttps(url, allowedHosts)
-        return (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false
+        var current = URL(url)
+        repeat(4) { attempt ->
+            val connection = (current.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 8000
+                readTimeout = 10000
+            }
+            val code = connection.responseCode
+            if (code in 300..399) {
+                val location = connection.getHeaderField("Location")
+                connection.disconnect()
+                require(attempt < 3 && !location.isNullOrBlank()) {
+                    "زنجیره تغییر مسیر به‌روزرسانی نامعتبر است."
+                }
+                current = URL(current, location)
+                validateHttps(current.toString(), allowedHosts)
+            } else {
+                require(code == 200) { "دریافت منبع به‌روزرسانی ناموفق بود." }
+                validateHttps(connection.url.toString(), allowedHosts)
+                return connection
+            }
         }
+        throw IllegalStateException("تعداد تغییر مسیرهای به‌روزرسانی بیش از حد مجاز است.")
     }
 
     private fun validateHttps(value: String, hosts: Set<String>) {
