@@ -13,6 +13,10 @@ from typing import Iterable, Mapping
 from mgx.financial_intelligence_architecture import (
     ENGINE_CONTRACTS,
     ImplementationState,
+    ResearchDisposition,
+    ResearchPacket,
+    assert_no_execution_authority,
+    evaluate_research_gate,
     validate_engine_registry,
 )
 from mgx.mieds import (
@@ -180,3 +184,115 @@ def plan_fx_research_from_mt5(
         "execution_allowed": False,
     }
     return result
+
+
+
+def finalize_mgx_research_decision(
+    coordinator: OmniBrainCoordinator,
+    *,
+    run_id: str,
+    decision_id: str,
+    actor_ref: str,
+    recorded_at_utc: str,
+    packet: ResearchPacket,
+    candidate_direction: str,
+) -> dict:
+    """Persist the single MGX research decision after all declared gates.
+
+    This is a research disposition only. BUY/SELL remain candidates for human
+    review; neither this function nor its journal event can authorize an order.
+    """
+    if not isinstance(coordinator, OmniBrainCoordinator):
+        raise UnifiedIntegrationError("omnibrain_coordinator_required")
+    if not isinstance(packet, ResearchPacket):
+        raise UnifiedIntegrationError("validated_research_packet_required")
+    direction = str(candidate_direction).strip().upper()
+    if direction not in {"BUY", "SELL", "WAIT", "NO_TRADE"}:
+        raise UnifiedIntegrationError("candidate_direction_invalid")
+    for name, value in (("run_id", run_id), ("decision_id", decision_id),
+                        ("actor_ref", actor_ref)):
+        if not isinstance(value, str) or not value.strip():
+            raise UnifiedIntegrationError(f"{name}_required")
+
+    plans = [
+        event for event in coordinator._all_events()
+        if event.event_type == "omnibrain_run"
+        and event.payload.get("run_id") == run_id
+    ]
+    if len(plans) != 1:
+        raise UnifiedIntegrationError("research_run_not_found_or_ambiguous")
+    plan = plans[0].payload
+    if packet.instrument_id != plan.get("subject_id"):
+        raise UnifiedIntegrationError("decision_instrument_does_not_match_research_run")
+    if packet.timeframe != plan.get("timeframe"):
+        raise UnifiedIntegrationError("decision_timeframe_does_not_match_research_run")
+    if packet.as_of_utc != plan.get("as_of_utc"):
+        raise UnifiedIntegrationError("decision_snapshot_time_mismatch")
+    if packet.dataset_hash != plan.get("dataset_hash"):
+        raise UnifiedIntegrationError("decision_dataset_hash_mismatch")
+    if set(packet.source_ids) != set(plan.get("source_ids", ())):
+        raise UnifiedIntegrationError("decision_source_lineage_mismatch")
+    if set(packet.evidence_ids) != set(plan.get("evidence_ids", ())):
+        raise UnifiedIntegrationError("decision_evidence_lineage_mismatch")
+
+    gate = evaluate_research_gate(packet)
+    assert_no_execution_authority(gate)
+
+    if gate.disposition in {
+        ResearchDisposition.BLOCKED_BY_RISK,
+        ResearchDisposition.BLOCKED_BY_PROP_RULES,
+        ResearchDisposition.CONFLICTED_NO_TRADE,
+        ResearchDisposition.REJECT,
+    }:
+        disposition = "NO_TRADE"
+        research_direction = "NO_TRADE"
+    elif gate.disposition in {
+        ResearchDisposition.INSUFFICIENT_DATA,
+        ResearchDisposition.WAIT,
+    }:
+        disposition = "WAIT"
+        research_direction = "WAIT"
+    else:
+        disposition = "READY_FOR_HUMAN_REVIEW"
+        research_direction = direction
+
+    payload = {
+        "run_id": run_id,
+        "decision_id": decision_id,
+        "instrument_id": packet.instrument_id,
+        "timeframe": packet.timeframe,
+        "as_of_utc": packet.as_of_utc,
+        "dataset_hash": packet.dataset_hash,
+        "source_ids": list(packet.source_ids),
+        "evidence_ids": list(packet.evidence_ids),
+        "candidate_direction": direction,
+        "research_direction": research_direction,
+        "disposition": disposition,
+        "gate_disposition": gate.disposition.value,
+        "gate_reasons": list(gate.reasons),
+        "risk_disposition": packet.risk_disposition,
+        "prop_firm_account": packet.prop_firm_account,
+        "prop_compliance_disposition": packet.prop_compliance_disposition,
+        "strategy_validation": packet.strategy_validation,
+        "cost_model_complete": packet.cost_model_complete,
+        "adversarial_review_complete": packet.adversarial_review_complete,
+        "material_conflict": packet.material_conflict,
+        "human_approval_required": True,
+        "execution_allowed": False,
+    }
+    digest = _canonical_hash(payload)
+    event = coordinator.journal.append(
+        event_id=f"omnibrain-decision:{decision_id}",
+        event_type="omnibrain_final_decision",
+        subject_id=packet.instrument_id,
+        actor_ref=actor_ref,
+        recorded_at_utc=recorded_at_utc,
+        idempotency_key=f"omnibrain-decision:{decision_id}",
+        payload={**payload, "decision_hash": digest},
+    )
+    return {
+        "decision": {**payload, "decision_hash": digest},
+        "sequence": event.sequence,
+        "event_hash": event.event_hash,
+        "execution_allowed": False,
+    }
