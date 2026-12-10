@@ -1,7 +1,7 @@
 # Forex AI Hybrid Scalper — Ensemble Brain v1
 
-Research/training scaffold for an MLP + LSTM + XGBoost ensemble with weekly retraining.
-**Not a live trading system.** The MT5 adapter is read-only by default; order execution is deliberately not implemented.
+Standalone offline research/training scaffold for an MLP + LSTM + XGBoost ensemble with a manual retraining and review workflow.
+**Not connected to the canonical MGXCore, EA or a live trading system.** The MT5 adapter is read-only; order execution is deliberately not implemented. Model outputs are experimental research artifacts and cannot authorize trades.
 
 ## Design
 - Three classifiers estimate `down / flat / up` probabilities.
