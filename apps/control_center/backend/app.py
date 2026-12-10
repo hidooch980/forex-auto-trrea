@@ -400,7 +400,7 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
     This API intentionally accepts no broker command or order fields. Missing
     capability snapshots are reported as failed evidence and produce NO_TRADE.
     """
-    require_role(request, "admin", "trader", "analyst")
+    actor = require_role(request, "admin", "trader", "analyst")
     try:
         as_of = datetime.fromisoformat(payload.as_of_utc.replace("Z", "+00:00"))
     except ValueError as exc:
@@ -410,6 +410,7 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
     normalized_as_of = as_of.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
     market_context = None
     accepted_bar_count = 0
+    persisted_snapshot_event = None
     if payload.market_snapshot is not None:
         snapshot = payload.market_snapshot
         if snapshot.symbol != payload.instrument_id:
@@ -438,6 +439,31 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
             expected_interval_seconds=interval_seconds[snapshot.timeframe],
         )
         accepted_bar_count = len(closed_bars)
+        event_id = f"mt5-ohlc-snapshot:{payload.request_id}"
+        try:
+            persisted_snapshot_event = MGX_STORE.phase3.append(
+                event_id=event_id,
+                event_type="research_artifact",
+                subject_id=payload.instrument_id,
+                actor_ref=f"local-user:{actor['id']}",
+                recorded_at_utc=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                idempotency_key=event_id,
+                payload={
+                    "artifact_kind": "mt5_closed_ohlc_v2_snapshot",
+                    "trust_status": "OPERATOR_SUPPLIED_UNAUTHENTICATED",
+                    "market_source_id": snapshot.market_source_id,
+                    "market_dataset_id": snapshot.market_dataset_id,
+                    "symbol": snapshot.symbol,
+                    "timeframe": snapshot.timeframe,
+                    "as_of_utc": normalized_as_of,
+                    "raw_rows": [row.model_dump() for row in snapshot.rows],
+                    "normalized_closed_bars": list(closed_bars),
+                },
+            )
+        except IdempotencyConflict as exc:
+            raise HTTPException(status_code=409, detail="mt5_snapshot_request_id_reused_with_different_payload") from exc
+        except Phase3StoreError as exc:
+            raise HTTPException(status_code=503, detail="mt5_snapshot_persistence_failed") from exc
 
     research_request = ResearchRequest(
         request_id=payload.request_id,
@@ -454,6 +480,12 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
             if market_context is not None else "NOT_SUPPLIED"
         ),
         "accepted_closed_bar_count": accepted_bar_count,
+        "snapshot_event_sequence": (
+            persisted_snapshot_event.sequence if persisted_snapshot_event is not None else None
+        ),
+        "snapshot_event_hash": (
+            persisted_snapshot_event.event_hash if persisted_snapshot_event is not None else None
+        ),
         "canonical_state": result.canonical_state.value,
         "dossier_status": result.dossier.status.value,
         "workflow_status": result.workflow.status.value,
