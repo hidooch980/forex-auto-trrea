@@ -49,8 +49,8 @@ class ChartMarketStructurePivotParityTests(unittest.TestCase):
 
     def test_pivot_algorithms_agree_on_tied_extrema_exclusion(self):
         timestamps = [f"2026-02-01T{hour:02d}:00:00Z" for hour in range(8)]
-        highs = (10.0, 11.0, 15.0, 12.0, 15.0, 11.0, 10.0, 9.0)
-        lows = (8.0, 7.0, 5.0, 7.0, 5.0, 8.0, 9.0, 10.0)
+        highs = (10.0, 15.0, 15.0, 12.0, 11.0, 10.0, 9.0, 8.0)
+        lows = (8.0, 5.0, 5.0, 7.0, 8.0, 9.0, 10.0, 11.0)
         structure_rows = [
             Candle(ts, (hi + lo) / 2, hi, lo, (hi + lo) / 2, 100.0)
             for ts, hi, lo in zip(timestamps, highs, lows)
@@ -65,8 +65,8 @@ class ChartMarketStructurePivotParityTests(unittest.TestCase):
             tuple((x.kind.upper(), x.index, x.confirmed_index, x.price) for x in structure),
             tuple((x.kind, x.index, x.confirmed_index, x.price) for x in geometry),
         )
-        self.assertFalse(any(x.index in (2, 4) for x in structure if x.kind == "high"))
-        self.assertFalse(any(x.index in (2, 4) for x in structure if x.kind == "low"))
+        self.assertFalse(any(x.index in (1, 2) for x in structure if x.kind == "high"))
+        self.assertFalse(any(x.index in (1, 2) for x in structure if x.kind == "low"))
 
 
 if __name__ == "__main__":
