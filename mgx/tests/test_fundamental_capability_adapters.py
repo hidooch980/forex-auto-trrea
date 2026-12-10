@@ -140,7 +140,9 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
         )
 
     def test_medium_impact_caution_is_fail_closed_at_d05_boundary(self):
-        csv_text = CALENDAR_CSV.replace(",HIGH,", ",MEDIUM,")
+        csv_text = CALENDAR_CSV.replace(",HIGH,", ",MEDIUM,").replace(
+            "2026-12-10T12:30:00Z", "2026-12-10T12:10:00Z",
+        )
         req = request(context(), self._calendar_variant(csv_text))
         packet = build_fundamental_capabilities()[0].run(req)
         self.assertEqual(packet.quality_status, "FAIL")
