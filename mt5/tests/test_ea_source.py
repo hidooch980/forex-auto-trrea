@@ -1037,5 +1037,18 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("InpAllowNewEntries=false", EA)
         self.assertIn("marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", EA)
 
+    def test_ea_event_loop_cannot_originate_strategy_or_manage_positions_without_mgx_command_channel(self):
+        start = EA.index("void OnTick()")
+        end = EA.index("void OnTradeTransaction(", start)
+        tick = EA[start:end]
+        self.assertIn("MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED", tick)
+        self.assertIn("No authenticated MGX command channel is available", tick)
+        self.assertIn("Fail closed", tick)
+        self.assertNotIn("ManagePositions();", tick)
+        self.assertNotIn("GetSignal(", tick)
+        self.assertNotIn("PlaceEntry(", tick)
+        self.assertNotIn("IsNewBar()", tick)
+        self.assertIn("bool mgxCommandChannelWarningReported=false;", EA)
+
 if __name__ == "__main__":
     unittest.main()
