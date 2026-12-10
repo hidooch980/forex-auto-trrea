@@ -77,6 +77,10 @@ class Mt5SnapshotIngestTests(unittest.TestCase):
         self.write([first, second])
         result = ingest_mt5_account_snapshots(self.path, self.journal, core_instance_id="mgx-core-12345678")
         self.assertEqual(result.rows_accepted, 2)
+        self.assertEqual(result.receipt["checkpoint_sequence"], "0")
+        self.assertNotEqual(
+            result.receipt["source_snapshot_id"], "00000000-0000-0000-0000-000000000000"
+        )
 
     def test_raw_login_and_unknown_fields_are_rejected(self):
         item = snapshot()
