@@ -233,6 +233,52 @@ def build_trendline_candidates(candles: Iterable[GeometryCandle], *, symbol: str
     return tuple(output)
 
 
+
+def build_latest_pivot_trendlines(
+    candles: Iterable[GeometryCandle], *, left: int = 2, right: int = 2,
+    tolerance_fraction: float = 0.001,
+) -> tuple[dict, ...]:
+    """Compatibility candidate policy: one line per side from the latest two pivots.
+
+    This preserves the historical market-structure selection/output contract.
+    Geometry owns pivot validation and slope/projection math; the broader
+    build_trendline_candidates API remains the all-prior-pairs research mode.
+    """
+    rows = validate_candles(candles)
+    if (isinstance(tolerance_fraction, bool)
+            or not isinstance(tolerance_fraction, (int, float))
+            or not math.isfinite(tolerance_fraction)
+            or not 0 <= tolerance_fraction <= 0.05):
+        raise GeometryError("invalid_tolerance_fraction")
+    pivots = confirmed_pivots(rows, left=left, right=right)
+    output = []
+    for kind in ("LOW", "HIGH"):
+        points = [p for p in pivots if p.kind == kind and p.confirmed_index < len(rows)]
+        if len(points) < 2:
+            continue
+        first, second = points[-2], points[-1]
+        if second.index <= first.index:
+            continue
+        slope = (second.price - first.price) / (second.index - first.index)
+        touches = []
+        for point in points:
+            projected = first.price + slope * (point.index - first.index)
+            scale = max(abs(point.price), abs(projected), 1e-12)
+            if abs(point.price - projected) / scale <= tolerance_fraction:
+                touches.append(point.index)
+        output.append({
+            "kind": "support" if kind == "LOW" else "resistance",
+            "anchor_indices": (first.index, second.index),
+            "anchor_confirmed_indices": (first.confirmed_index, second.confirmed_index),
+            "slope_per_candle": slope,
+            "touch_count": len(touches),
+            "touch_indices": tuple(touches),
+            "validated_by_third_touch": len(touches) >= 3,
+            "tolerance_fraction": tolerance_fraction,
+            "is_trade_signal": False,
+        })
+    return tuple(output)
+
 def detect_horizontal_zones(pivots: Iterable[PivotPoint], *, symbol: str,
                             timeframe: str, tolerance_fraction: float = 0.001) -> tuple[dict, ...]:
     _validate_instrument_identity(symbol, timeframe)
