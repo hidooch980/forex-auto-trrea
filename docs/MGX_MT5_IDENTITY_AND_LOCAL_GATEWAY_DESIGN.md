@@ -114,10 +114,10 @@ The HMAC primitive has deterministic unit tests and is included in the Python te
 
 - Official MQL5 FileOpen documentation explicitly describes opening a local named pipe with the path `\\\\.\\pipe\\pipename`.
 - It documents calling FileFlush() and FileSeek(handle, 0, SEEK_SET) between sequential read/write operations.
-- Decision: keep the EA as a named-pipe client using the documented MQL5 file API; implement the server in the existing Windows desktop control center. Do not import Win32 DLL functions into the EA for the initial adapter.
+- Preferred candidate: keep the EA as a named-pipe client using the documented MQL5 file API and implement the server in the existing Windows desktop control center. However, FileOpen documentation does not establish bounded/non-blocking connect or read behavior. Do not commit to this client implementation until the Windows proof confirms it cannot stall the EA event loop. If the bound cannot be guaranteed, evaluate a narrowly scoped native IPC adapter only as a separately reviewed option; it must not contain Core logic or order authority.
 - The Gateway server must create the pipe with an explicit security descriptor restricted to the owner SID, use bounded message framing, and validate client PID, token SID, and process image path before accepting telemetry. A pipe name is not authentication.
 - Use a single-instance owner-scoped endpoint initially; never include raw account login in the pipe name. Bind the approved terminal instance and account only after the local handshake.
-- No blocking connect/read may execute on OnTick. The adapter must use a bounded timer/state-machine interaction or another proven non-blocking pattern. If MQL5 cannot meet the bound, telemetry remains disconnected and fail-closed.
+- No blocking connect/read may execute on OnTick or OnTimer. The documented FileOpen pipe support alone does not prove a timeout. The adapter must demonstrate a bounded non-blocking interaction under server absence, disconnect, partial frame, and crash. If MQL5 cannot meet the bound, telemetry remains disconnected and fail-closed; do not mask the problem with an arbitrary long timeout.
 - Documentation confirms API availability only. A real Windows/MetaEditor experiment is still mandatory before calling the transport implemented or production-ready.
 
 ## 12. Revised implementation gate
