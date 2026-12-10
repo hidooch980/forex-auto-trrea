@@ -292,9 +292,11 @@ class PersistentEnvelopeReplayStore:
             db.rollback()
             # Only uniqueness collisions mean replay/duplicate. Trigger aborts,
             # CHECK failures and other integrity errors indicate ledger failure.
-            if getattr(exc, "sqlite_errorcode", None) in {
-                sqlite3.SQLITE_CONSTRAINT_UNIQUE,
-                sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY,
+            # Classify by SQLite's extended error name, not the numeric code:
+            # RAISE(ABORT) triggers are ledger failures, never replay collisions.
+            if getattr(exc, "sqlite_errorname", None) in {
+                "SQLITE_CONSTRAINT_UNIQUE",
+                "SQLITE_CONSTRAINT_PRIMARYKEY",
             }:
                 raise EnvelopeReplayError("duplicate_or_conflicting_mt5_attestation") from exc
             raise EnvelopeReplayError("mt5_attestation_replay_ledger_unavailable_fail_closed") from exc
