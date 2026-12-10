@@ -1,7 +1,9 @@
 import unittest
 from datetime import datetime
 
-from mgx.capability_adapters import MarketResearchContext, build_market_capabilities
+from mgx.capability_adapters import (
+    MarketResearchContext, build_market_capabilities, build_mgx_capabilities,
+)
 from mgx.orchestrator import (
     CapabilityBinding, CanonicalState, MGXCore, MGXCoreError,
     MiedsResearchContext, ResearchRequest,
@@ -39,6 +41,29 @@ def request(**kwargs):
 
 
 class MGXCoreTests(unittest.TestCase):
+    def test_canonical_registry_wires_all_existing_research_and_risk_adapters(self):
+        bindings = build_mgx_capabilities()
+        by_id = {binding.capability_id: binding for binding in bindings}
+        self.assertEqual(
+            set(by_id),
+            {
+                "market_data_quality",
+                "news_context",
+                "market_structure_research",
+                "technical_indicator_research",
+                "macro_fundamental_context",
+                "portfolio_risk_veto",
+                "behavior_risk_veto",
+            },
+        )
+        self.assertEqual(len(bindings), len(by_id))
+        self.assertEqual(
+            {binding.capability_id for binding in bindings
+             if binding.department_id == "D10"},
+            {"portfolio_risk_veto", "behavior_risk_veto"},
+        )
+        self.assertTrue(all(callable(binding.run) for binding in bindings))
+
     def core(self):
         return MGXCore((
             CapabilityBinding("technical", "D01", lambda req: packet("p1", "D01")),
