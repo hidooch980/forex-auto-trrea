@@ -186,6 +186,16 @@ def test_mgx_research_ingests_typed_mt5_closed_ohlc_snapshot_into_core():
     assert stored.payload["trust_status"] == "OPERATOR_SUPPLIED_UNAUTHENTICATED"
     assert len(stored.payload["raw_rows"]) == 1
     assert "market_data_quality" not in result["failed_capabilities"]
+    replay = app_module.mgx_research_run(payload, request)
+    assert replay["snapshot_event_sequence"] == result["snapshot_event_sequence"]
+    changed = payload.model_dump()
+    changed["market_snapshot"]["rows"][0]["close"] = "1.0820"
+    conflicting_payload = app_module.MGXResearchRunPayload(**changed)
+    try:
+        app_module.mgx_research_run(conflicting_payload, request)
+        assert False, "reusing a request id with different snapshot data must conflict"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 409
     assert result["execution_allowed"] is False
     assert result["command"] is None
 
