@@ -165,3 +165,19 @@ The Python CI run `48588887464` completed successfully, including the MGX MT5 EA
 - This primitive does not generate or protect keys, read terminal data, authenticate a producer, or establish a Gateway. No DPAPI custody, owner pairing, named pipe, process/terminal binding, Core attestation verification, or EA exporter exists yet.
 - Fingerprint keys must be purpose-specific and must not be reused as message-attestation keys. The deterministic test key is public fixture material only.
 - Latest Python and Windows CI runs for these changes are in progress; no result is claimed yet.
+
+
+## 2026-12-10 — Focused EA call-graph and legacy-path review
+
+Reviewed the current `MGX_Risk_Manager.mq5` source around `OnTick`, `PlaceEntryUnderLock`, `PlaceEntry` and `ManagePositions`:
+
+- `OnTick` refreshes local risk state and the panel, emits `MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED` once, then returns. It does not call `GetSignal`, `PlaceEntry`, `ManagePositions` or `IsNewBar`.
+- `PlaceEntryUnderLock` has an explicit `MGX_EXECUTION_BUILD_ENABLED=false` early return before broker order preparation/submission.
+- `ManagePositions` has an explicit compile-constant guard and returns before reading or modifying positions.
+- `PlaceEntry` remains in source and can reach `PlaceEntryUnderLock` if called by future code; it is currently unreachable from `OnTick`. This is dormant legacy code, not a Core adapter. It should be removed only in a dedicated cleanup after the full call graph and lifecycle dependencies are reviewed.
+- `CTrade` buy/sell code and order lifecycle routines remain present in the source file. Their presence is not evidence of an active path or a working Core connection.
+- Added source-regression tests to assert the `OnTick` no-op boundary and the independent execution guards on the dormant helpers. These tests are static source checks, not MQL5 compilation or terminal execution.
+
+**Current integration state:** HMAC identity primitive + offline UNVERIFIED snapshot importer exist; Gateway, DPAPI key custody, EA exporter, authenticated transport, Core attestation verification and live receipt loop remain NOT IMPLEMENTED. No code change in this increment enables execution or changes the EA source.
+
+**Verification boundary:** Python checks on the preceding HEAD `bebddb079195dfe27fafd4a79bbf8a8fabf1262e` succeeded. The tests added in this increment require a new CI run. MetaEditor compile and Windows terminal verification remain NOT RUN.
