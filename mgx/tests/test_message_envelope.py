@@ -124,6 +124,7 @@ class MessageEnvelopeValidationTests(unittest.TestCase):
                     receiver_component="MGX_CORE", now=NOW,
                 )
             older = valid_envelope()
+            older["idempotency_key"] = "message-key-000002"
             older["sequence"] = 1
             with self.assertRaisesRegex(EnvelopeReplayError, "non_monotonic"):
                 store.validate_and_record(
@@ -153,6 +154,7 @@ class MessageEnvelopeValidationTests(unittest.TestCase):
             )
             reopened = PersistentEnvelopeReplayStore(path)
             second = valid_envelope()
+            second["idempotency_key"] = "message-key-000002"
             second["sequence"] = 1
             with self.assertRaisesRegex(EnvelopeReplayError, "non_monotonic"):
                 reopened.validate_and_record(
