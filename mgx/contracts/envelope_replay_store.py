@@ -62,6 +62,22 @@ class PersistentEnvelopeReplayStore:
                         consumer_component, producer_instance_id,
                         account_fingerprint, terminal_instance_id
                     );
+                CREATE TABLE IF NOT EXISTS mgx_mt5_attestation_consumed (
+                    attestation_id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+                    identity_epoch TEXT NOT NULL, key_id TEXT NOT NULL,
+                    terminal_instance_id TEXT NOT NULL, account_fingerprint TEXT NOT NULL,
+                    nonce TEXT NOT NULL, sequence INTEGER NOT NULL CHECK(sequence > 0),
+                    snapshot_sha256 TEXT NOT NULL, issued_at_utc TEXT NOT NULL,
+                    recorded_at_utc INTEGER NOT NULL,
+                    UNIQUE(device_id, identity_epoch, nonce)
+                );
+                CREATE TABLE IF NOT EXISTS mgx_mt5_attestation_sequence (
+                    device_id TEXT NOT NULL, identity_epoch TEXT NOT NULL,
+                    terminal_instance_id TEXT NOT NULL, account_fingerprint TEXT NOT NULL,
+                    last_sequence INTEGER NOT NULL CHECK(last_sequence > 0),
+                    updated_at_utc INTEGER NOT NULL,
+                    PRIMARY KEY(device_id, identity_epoch, terminal_instance_id, account_fingerprint)
+                );
             """)
 
     def _connect(self):
@@ -184,5 +200,105 @@ class PersistentEnvelopeReplayStore:
                     producer_instance_id, account_fingerprint.casefold(),
                     terminal_instance_id,
                 ),
+            ).fetchone()
+        return None if row is None else int(row["last_sequence"])
+
+
+    def record_verified_mt5_attestation(self, attestation, verification, *, now=None):
+        """Atomically consume a MAC-verified attestation; never authorize execution."""
+        required = {
+            "contract_family", "contract_version", "algorithm", "attestation_id",
+            "device_id", "identity_epoch", "key_id", "terminal_instance_id",
+            "account_fingerprint", "sequence", "nonce", "issued_at_utc",
+            "expires_at_utc", "snapshot_sha256", "mac",
+        }
+        if not isinstance(attestation, Mapping) or set(attestation) != required:
+            raise EnvelopeReplayError("attestation_field_set_invalid")
+        if not isinstance(verification, Mapping) or any((
+            verification.get("verification_status") != "MAC_VERIFIED",
+            verification.get("authorization_status") != "NOT_AUTHORIZED",
+            verification.get("execution_allowed") is not False,
+            verification.get("attestation_id") != attestation.get("attestation_id"),
+            verification.get("device_id") != attestation.get("device_id"),
+            verification.get("identity_epoch") != attestation.get("identity_epoch"),
+            verification.get("key_id") != attestation.get("key_id"),
+            verification.get("sequence") != attestation.get("sequence"),
+            verification.get("snapshot_sha256") != attestation.get("snapshot_sha256"),
+        )):
+            raise EnvelopeReplayError("attestation_not_verified_or_binding_mismatch")
+        for field in ("attestation_id", "device_id", "identity_epoch", "key_id",
+                      "terminal_instance_id", "account_fingerprint", "nonce",
+                      "snapshot_sha256", "issued_at_utc"):
+            value = attestation.get(field)
+            if not isinstance(value, str) or not value:
+                raise EnvelopeReplayError(f"attestation_{field}_invalid")
+        seq = attestation.get("sequence")
+        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 1:
+            raise EnvelopeReplayError("attestation_sequence_invalid")
+        stamp = int(time.time()) if now is None else int(now.timestamp())
+        if stamp < 0:
+            raise EnvelopeReplayError("invalid_replay_record_timestamp")
+        scope = (attestation["device_id"], attestation["identity_epoch"],
+                 attestation["terminal_instance_id"], attestation["account_fingerprint"].casefold())
+        db = self._connect()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            duplicate = db.execute(
+                """SELECT 1 FROM mgx_mt5_attestation_consumed
+                   WHERE attestation_id=? OR (device_id=? AND identity_epoch=? AND nonce=?)""",
+                (attestation["attestation_id"], attestation["device_id"],
+                 attestation["identity_epoch"], attestation["nonce"]),
+            ).fetchone()
+            if duplicate:
+                raise EnvelopeReplayError("duplicate_mt5_attestation_or_nonce")
+            state = db.execute(
+                """SELECT last_sequence FROM mgx_mt5_attestation_sequence
+                   WHERE device_id=? AND identity_epoch=? AND terminal_instance_id=?
+                     AND account_fingerprint=?""", scope,
+            ).fetchone()
+            if state is not None and seq <= int(state["last_sequence"]):
+                raise EnvelopeReplayError("mt5_attestation_sequence_replay")
+            db.execute(
+                """INSERT INTO mgx_mt5_attestation_consumed(
+                   attestation_id,device_id,identity_epoch,key_id,terminal_instance_id,
+                   account_fingerprint,nonce,sequence,snapshot_sha256,issued_at_utc,recorded_at_utc
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (attestation["attestation_id"], attestation["device_id"],
+                 attestation["identity_epoch"], attestation["key_id"],
+                 attestation["terminal_instance_id"], scope[3], attestation["nonce"],
+                 seq, attestation["snapshot_sha256"], attestation["issued_at_utc"], stamp),
+            )
+            db.execute(
+                """INSERT INTO mgx_mt5_attestation_sequence(
+                   device_id,identity_epoch,terminal_instance_id,account_fingerprint,
+                   last_sequence,updated_at_utc
+                ) VALUES(?,?,?,?,?,?)
+                ON CONFLICT(device_id,identity_epoch,terminal_instance_id,account_fingerprint)
+                DO UPDATE SET last_sequence=excluded.last_sequence, updated_at_utc=excluded.updated_at_utc""",
+                (*scope, seq, stamp),
+            )
+            db.commit()
+        except EnvelopeReplayError:
+            db.rollback()
+            raise
+        except sqlite3.IntegrityError as exc:
+            db.rollback()
+            raise EnvelopeReplayError("duplicate_or_conflicting_mt5_attestation") from exc
+        except sqlite3.Error as exc:
+            db.rollback()
+            raise EnvelopeReplayError("mt5_attestation_replay_ledger_unavailable_fail_closed") from exc
+        finally:
+            db.close()
+        return {"replay_status": "RECORDED", "attestation_id": attestation["attestation_id"],
+                "sequence": seq, "authorization_status": "NOT_AUTHORIZED", "execution_allowed": False}
+
+    def last_mt5_attestation_sequence(self, *, device_id, identity_epoch,
+                                      terminal_instance_id, account_fingerprint):
+        with closing(self._connect()) as db:
+            row = db.execute(
+                """SELECT last_sequence FROM mgx_mt5_attestation_sequence
+                   WHERE device_id=? AND identity_epoch=? AND terminal_instance_id=?
+                     AND account_fingerprint=?""",
+                (device_id, identity_epoch, terminal_instance_id, account_fingerprint.casefold()),
             ).fetchone()
         return None if row is None else int(row["last_sequence"])
