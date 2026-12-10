@@ -4,7 +4,13 @@ def soft_vote(probabilities, weights=(1/3,1/3,1/3)):
     """Combine exactly three finite [n,3] probability matrices."""
     if not isinstance(probabilities, (list, tuple)) or len(probabilities) != 3:
         raise ValueError("Expected MLP, LSTM and XGBoost probabilities")
-    w = np.asarray(weights, dtype=float)
+    if (not isinstance(weights, (list, tuple, np.ndarray))
+            or any(isinstance(value, (bool, np.bool_)) for value in weights)):
+        raise ValueError("Weights must be three finite non-negative values summing to one")
+    try:
+        w = np.asarray(weights, dtype=float)
+    except (TypeError, ValueError):
+        raise ValueError("Weights must be three finite non-negative values summing to one") from None
     if w.shape != (3,) or not np.isfinite(w).all() or np.any(w < 0) or not np.isclose(w.sum(), 1):
         raise ValueError("Weights must be three finite non-negative values summing to one")
     arrays = [np.asarray(item, dtype=float) for item in probabilities]
