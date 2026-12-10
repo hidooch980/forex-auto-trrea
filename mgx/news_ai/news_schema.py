@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 from typing import Any
+from urllib.parse import urlsplit
 
 SUPPORTED_LOCALES = ("fa", "en", "ar", "tr")
 REQUIRED_LOCALIZED_FIELDS = ("title", "summary", "analysis")
@@ -38,8 +39,18 @@ def validate_news_article(article: dict[str, Any]) -> dict[str, Any]:
     article_id = str(article.get("id", "")).strip()
     source = str(article.get("source", "")).strip()
     url = str(article.get("url", "")).strip()
-    if not article_id or not source or not url.startswith("https://"):
-        raise ValueError("article requires id, source and an https url")
+    try:
+        parsed_url = urlsplit(url)
+        valid_url = (
+            parsed_url.scheme == "https"
+            and bool(parsed_url.hostname)
+            and parsed_url.username is None
+            and parsed_url.password is None
+        )
+    except ValueError:
+        valid_url = False
+    if not article_id or not source or not valid_url:
+        raise ValueError("article requires id, source and a valid credential-free https url")
     published_at = article.get("published_at")
     if not isinstance(published_at, datetime) or published_at.tzinfo is None or published_at.utcoffset() is None:
         raise ValueError("published_at must be a timezone-aware datetime")
@@ -59,7 +70,12 @@ def validate_news_article(article: dict[str, Any]) -> dict[str, Any]:
     currencies = article.get("currencies", [])
     if not isinstance(currencies, (list, tuple, set)):
         raise ValueError("currencies must be a list")
-    normalized_currencies = sorted({str(x).strip().upper() for x in currencies if str(x).strip()})
+    if any(not isinstance(item, str) or not item.strip() for item in currencies):
+        raise ValueError("currencies must contain non-empty text codes")
+    normalized_currencies = sorted({item.strip().upper() for item in currencies})
+    if any(not item.isascii() or not item.isalnum() or not 2 <= len(item) <= 12
+           for item in normalized_currencies):
+        raise ValueError("currencies must contain 2-12 character alphanumeric codes")
     available = sorted(set.intersection(*(set(v) for v in localized.values())))
     return {
         "id": article_id,
