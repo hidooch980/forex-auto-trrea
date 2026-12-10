@@ -35,7 +35,16 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
     def test_android_identity_and_contract_version_are_explicit(self):
         gradle = ANDROID_GRADLE.read_text(encoding="utf-8")
         self.assertIn('applicationId = "com.molido.mgxmobile"', gradle)
-        self.assertIn('orElse("0.1.0")', gradle)
+        version_file = ROOT / "android" / "version.properties"
+        version = dict(
+            line.split("=", 1)
+            for line in version_file.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")
+        )
+        self.assertRegex(version["versionName"], r"^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+        self.assertGreater(int(version["versionCode"]), 0)
+        self.assertIn("versionCode = mobileVersionCode", gradle)
+        self.assertIn("versionName = mobileVersionName", gradle)
         registry = json.loads(CONTRACT_REGISTRY.read_text(encoding="utf-8"))
         self.assertEqual(registry["contract_version"], "1.0")
         self.assertIn('rootProject.file("../mgx/contracts/registry.json")', gradle)
@@ -97,6 +106,25 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn('git cat-file -t "$GITHUB_REF"', WORKFLOW)
         self.assertIn('git show-ref --verify --quiet refs/remotes/origin/main', WORKFLOW)
         self.assertIn('git merge-base --is-ancestor "$TAG_COMMIT" origin/main', WORKFLOW)
+
+    def test_release_build_is_actually_wired_to_environment_keystore(self):
+        gradle = ANDROID_GRADLE.read_text(encoding="utf-8")
+        self.assertIn('create("release")', gradle)
+        self.assertIn('signingConfig = signingConfigs.getByName("release")', gradle)
+        self.assertIn('environmentVariable("ANDROID_KEYSTORE_PATH")', gradle)
+        self.assertIn('environmentVariable("ANDROID_KEYSTORE_PASSWORD")', gradle)
+        self.assertIn('environmentVariable("ANDROID_KEY_ALIAS")', gradle)
+        self.assertIn('environmentVariable("ANDROID_KEY_PASSWORD")', gradle)
+        self.assertIn('name == "validateSigningRelease"', gradle)
+        self.assertIn("Release signing keystore is missing", gradle)
+
+    def test_release_tag_matches_canonical_mobile_version_and_uses_stable_code(self):
+        self.assertIn('source android/version.properties', WORKFLOW)
+        self.assertIn('test "$GITHUB_REF_NAME" = "v$versionName"', WORKFLOW)
+        self.assertIn('test "$VERSION" = "$versionName"', WORKFLOW)
+        self.assertNotIn('git rev-list --count HEAD', WORKFLOW)
+        self.assertIn('release/MGX-Mobile-v*.apk', WORKFLOW)
+        self.assertIn('release/RELEASE_INFO.txt', WORKFLOW)
 
     def test_release_uses_only_environment_scoped_secret_names(self):
         expected = (
