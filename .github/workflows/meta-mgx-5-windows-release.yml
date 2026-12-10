@@ -1,0 +1,76 @@
+name: Meta MGX 5 Signed Windows Release
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: mgx-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  signed-windows-release:
+    environment:
+      name: mgx-production-release
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate stable release tag and update signing material
+        shell: pwsh
+        env:
+          UPDATE_PRIVATE_KEY_B64: ${{ secrets.MGX_DESKTOP_UPDATE_PRIVATE_KEY_B64 }}
+          UPDATE_PUBLIC_KEY_B64: ${{ vars.MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64 }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:GITHUB_REF_NAME -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw "Release tag must use vMAJOR.MINOR.PATCH"
+          }
+          $tagObject = git cat-file -t $env:GITHUB_REF
+          if ($tagObject -ne "tag") { throw "Release requires an annotated tag" }
+          $version = Get-Content "apps/control_center/desktop/version.json" -Raw | ConvertFrom-Json
+          if ($version.channel -ne "stable") { throw "Desktop version channel must be stable for a public release" }
+          if ("v$($version.version)" -ne $env:GITHUB_REF_NAME) { throw "Tag and desktop version.json do not match" }
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_PRIVATE_KEY_B64)) { throw "Missing MGX_DESKTOP_UPDATE_PRIVATE_KEY_B64" }
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_PUBLIC_KEY_B64)) { throw "Missing MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64" }
+          $key = [Convert]::FromBase64String($env:UPDATE_PRIVATE_KEY_B64)
+          if ($key.Length -ne 32) { throw "Ed25519 update private key must be 32 raw bytes" }
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+
+      - name: Build Windows executable with pinned update key
+        shell: pwsh
+        env:
+          MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64: ${{ vars.MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64 }}
+        run: .\apps\control_center\desktop\build_windows.ps1
+
+      - name: Create signed Windows update manifest
+        shell: pwsh
+        env:
+          UPDATE_PRIVATE_KEY_B64: ${{ secrets.MGX_DESKTOP_UPDATE_PRIVATE_KEY_B64 }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = Get-Content "apps/control_center/desktop/version.json" -Raw | ConvertFrom-Json
+          $artifactUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/Meta_MGX_5.exe"
+          python scripts/create_desktop_update_manifest.py --exe "apps/control_center/dist/Meta_MGX_5.exe" --version "$($version.version)" --minimum-version "$($version.minimum_version)" --artifact-url "$artifactUrl" --private-key-b64 "$env:UPDATE_PRIVATE_KEY_B64" --output "apps/control_center/dist/desktop-stable.json"
+
+      - name: Publish signed Windows release assets
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        with:
+          files: |
+            apps/control_center/dist/Meta_MGX_5.exe
+            apps/control_center/dist/desktop-stable.json
+            apps/control_center/dist/SHA256SUMS.txt
+            apps/control_center/dist/BUILD_INFO.txt
+          generate_release_notes: true
