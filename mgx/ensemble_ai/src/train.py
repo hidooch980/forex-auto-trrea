@@ -1,4 +1,4 @@
-import argparse, json
+import argparse, json, os, shutil, tempfile
 from pathlib import Path
 import joblib, numpy as np
 from sklearn.impute import SimpleImputer
@@ -48,10 +48,30 @@ def main():
     p_test=[mlp.predict_proba(X.iloc[test_idx]),lstm.predict(seq_x[temask],verbose=0),
             xgb.predict_proba(X.iloc[test_idx])]
     p=soft_vote(p_test,weights); metrics=report(y[test_idx],p)
-    out=Path(args.out)/"candidate"; out.mkdir(parents=True,exist_ok=True)
-    joblib.dump(mlp,out/"mlp.joblib"); joblib.dump(xgb,out/"xgb.joblib")
-    joblib.dump(imp,out/"imputer.joblib"); joblib.dump(sc,out/"scaler.joblib")
-    lstm.save(out/"lstm.keras")
-    write_manifest(out,metrics,X.columns.tolist(),weights)
+    output_root=Path(args.out)
+    output_root.mkdir(parents=True,exist_ok=True)
+    out=Path(tempfile.mkdtemp(prefix=".candidate-",dir=output_root))
+    candidate=output_root/"candidate"
+    backup=output_root/".candidate.previous"
+    try:
+        joblib.dump(mlp,out/"mlp.joblib"); joblib.dump(xgb,out/"xgb.joblib")
+        joblib.dump(imp,out/"imputer.joblib"); joblib.dump(sc,out/"scaler.joblib")
+        lstm.save(out/"lstm.keras")
+        write_manifest(out,metrics,X.columns.tolist(),weights)
+        if backup.exists():
+            shutil.rmtree(backup)
+        if candidate.exists():
+            os.replace(candidate,backup)
+        try:
+            os.replace(out,candidate)
+        except Exception:
+            if backup.exists() and not candidate.exists():
+                os.replace(backup,candidate)
+            raise
+        if backup.exists():
+            shutil.rmtree(backup)
+    finally:
+        if out.exists():
+            shutil.rmtree(out,ignore_errors=True)
     print(json.dumps(metrics,indent=2))
 if __name__=="__main__": main()
