@@ -139,11 +139,13 @@ def build_mgx_capabilities() -> tuple[CapabilityBinding, ...]:
     Keep the registry composition here; risk adapters remain subordinate modules
     and are invoked by the same MGXCore, never by a parallel coordinator.
     """
+    from mgx.fundamental_capability_adapters import build_fundamental_capabilities
     from mgx.risk_capability_adapters import build_risk_capabilities
     from mgx.technical_capability_adapters import build_technical_capabilities
 
     return (
         *build_market_capabilities(),
         *build_technical_capabilities(),
+        *build_fundamental_capabilities(),
         *build_risk_capabilities(),
     )
