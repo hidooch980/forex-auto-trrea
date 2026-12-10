@@ -156,22 +156,22 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         risk = risk_context()
         req = ResearchRequest(
             "full-core-req", "EURUSD", "H01", ASOF,
-            required_departments=("D01", "D03", "D06", "D07", "D10", "D12"),
-            minimum_evidence_packets=6,
+            required_departments=("D01", "D03", "D05", "D06", "D07", "D10", "D12"),
+            minimum_evidence_packets=7,
             market_context=market,
             risk_context=risk,
         )
         core = MGXCore(build_mgx_capabilities())
         self.assertEqual(
             core.capability_ids,
-            ("behavior_risk_veto", "market_data_quality",
+            ("behavior_risk_veto", "macro_fundamental_context", "market_data_quality",
              "market_structure_research", "news_context",
              "portfolio_risk_veto", "technical_indicator_research"),
         )
         result = core.run_research(req)
         self.assertEqual(result.failed_capabilities, ())
         self.assertEqual(result.dossier.status, DossierStatus.READY_FOR_HUMAN_REVIEW)
-        self.assertEqual(result.dossier.packet_count, 6)
+        self.assertEqual(result.dossier.packet_count, 7)
         self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
         self.assertFalse(result.execution_allowed)
         self.assertIsNone(result.command)
@@ -196,7 +196,7 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         core = MGXCore(build_mgx_capabilities())
         self.assertEqual(
             core.capability_ids,
-            ("behavior_risk_veto", "market_data_quality",
+            ("behavior_risk_veto", "macro_fundamental_context", "market_data_quality",
              "market_structure_research", "news_context",
              "portfolio_risk_veto", "technical_indicator_research"),
         )
@@ -204,7 +204,7 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertEqual(
             result.failed_capabilities,
-            ("behavior_risk_veto", "market_data_quality",
+            ("behavior_risk_veto", "macro_fundamental_context", "market_data_quality",
              "market_structure_research", "news_context",
              "portfolio_risk_veto", "technical_indicator_research"),
         )
