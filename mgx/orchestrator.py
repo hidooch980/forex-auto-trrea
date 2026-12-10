@@ -30,6 +30,8 @@ class ResearchRequest:
     # Typed by mgx.capability_adapters.MarketResearchContext; kept optional so
     # empty/missing operator inputs fail closed inside registered capabilities.
     market_context: object | None = None
+    # Typed by mgx.risk_capability_adapters.RiskResearchContext.
+    risk_context: object | None = None
 
 
 @dataclass(frozen=True)
