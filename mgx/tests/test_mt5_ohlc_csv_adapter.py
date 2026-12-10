@@ -57,12 +57,13 @@ def csv_text(**overrides):
 
 
 class MT5OHLCAdapterTests(unittest.TestCase):
-    def normalize(self, text=None, **kwargs):
+    def normalize(self, text=None, *, source_override=None, request_override=None):
         return normalize_mt5_ohlc_csv_v2(
             csv_text() if text is None else text,
-            request=request(), source=source(), source_revision=1,
+            request=request_override or request(),
+            source=source_override or source(), source_revision=1,
             received_at_utc="2026-12-10T10:00:01Z",
-            rights_basis="owner-authorized-local-terminal-export", **kwargs,
+            rights_basis="owner-authorized-local-terminal-export",
         )
 
     def test_valid_closed_bar_normalizes_to_reviewed_provider_batch(self):
@@ -86,8 +87,8 @@ class MT5OHLCAdapterTests(unittest.TestCase):
 
     def test_unreviewed_source_is_rejected(self):
         with self.assertRaisesRegex(MT5OHLCAdapterError, "must_be_reviewed"):
-            self.normalize(source=replace(source(), status=SourceStatus.REGISTERED_UNVERIFIED,
-                                          reviewed_at_utc=None))
+            self.normalize(source_override=replace(source(), status=SourceStatus.REGISTERED_UNVERIFIED,
+                                                   reviewed_at_utc=None))
 
     def test_open_bar_is_rejected(self):
         with self.assertRaisesRegex(MT5OHLCAdapterError, "only_closed_bars"):
@@ -101,7 +102,7 @@ class MT5OHLCAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(MT5OHLCAdapterError, "row_symbol"):
             self.normalize(csv_text(symbol="GBPUSD"))
         with self.assertRaisesRegex(MT5OHLCAdapterError, "market_scope"):
-            self.normalize(csv_text(), market_scope="OTHER")
+            self.normalize(request_override=request(market_scope="OTHER"))
 
     def test_invalid_ohlc_geometry_and_duplicate_bars_are_rejected(self):
         with self.assertRaisesRegex(MT5OHLCAdapterError, "ohlc_price_geometry"):
