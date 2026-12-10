@@ -32,9 +32,13 @@ from mgx.portfolio_risk_guard import (
 )
 from mgx.erp_api.router import build_erp_router, default_ledger_path
 from mgx.risk_state_store import PersistentRiskLedger
+from mgx.capability_adapters import create_mgx_core
 
 app = FastAPI(title="Meta MGX 5", version="5.2.0")
 cfg = AppConfig()
+
+# One canonical, in-process MGX research core; it has no order-submission interface.
+MGX_CORE = create_mgx_core()
 if os.getenv("AUTH_BOOTSTRAP_EMPTY_DB", "").strip().lower() == "true" and not auth.DB_PATH.expanduser().exists():
     auth.init_auth(initialize=True)
 else:
@@ -294,6 +298,20 @@ def mgx_live_report(request: Request, max_age_seconds: int = 30):
             status_code=503,
             detail="Local market report unavailable; verify journal integrity and collector ingestion.",
         ) from exc
+
+
+@app.get("/api/mgx/core/status")
+def mgx_core_status(request: Request):
+    """Expose the canonical local research registry; this endpoint never runs trades."""
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    return {
+        "core_loaded": True,
+        "capability_ids": list(MGX_CORE.capability_ids),
+        "capability_count": len(MGX_CORE.capability_ids),
+        "research_inputs_required": True,
+        "execution_allowed": False,
+        "command": None,
+    }
 
 
 @app.get("/api/mgx/integrity")
