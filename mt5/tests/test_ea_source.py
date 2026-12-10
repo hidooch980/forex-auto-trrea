@@ -1120,6 +1120,27 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("input bool               InpStartEnabled=false", EA)
         self.assertIn("input bool               InpAllowNewEntries=false", EA)
 
+    def test_dormant_legacy_trade_helpers_are_individually_compile_locked(self):
+        start = EA.index("bool PlaceEntryUnderLock(")
+        end = EA.index("bool PlaceEntry(", start)
+        submit = EA[start:end]
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", submit)
+        self.assertIn('"EXECUTION_BUILD_LOCKED"', submit)
+
+        start = EA.index("void ManagePositions()")
+        end = EA.index("//+------------------------------------------------------------------+", start)
+        manage = EA[start:end]
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", manage)
+        self.assertIn("return; // Stage A must not modify or close broker positions.", manage)
+
+    def test_on_tick_is_a_terminal_noop_after_core_channel_diagnostic(self):
+        start = EA.index("void OnTick()")
+        end = EA.index("//| Persist idempotent raw deal evidence before risk-state handling.", start)
+        tick = EA[start:end]
+        self.assertTrue(tick.rstrip().endswith("return;\n  }\n//+------------------------------------------------------------------+"))
+        for forbidden in ("GetSignal(", "PlaceEntry(", "ManagePositions(", "trade.Buy(", "trade.Sell("):
+            self.assertNotIn(forbidden, tick)
+
 
 if __name__ == "__main__":
     unittest.main()
