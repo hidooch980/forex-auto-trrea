@@ -86,7 +86,7 @@ def fundamental_context():
 def request(context=None):
     return ResearchRequest(
         "risk-req", "EURUSD", "H01", ASOF,
-        required_departments=("D10", "D12"),
+        required_departments=("D10",),
         minimum_evidence_packets=2,
         risk_context=context,
     )
