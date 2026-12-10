@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val mgxContractRegistry = groovy.json.JsonSlurper().parse(rootProject.file("../mgx/contracts/registry.json")) as Map<*, *>
+val mgxContractVersion = mgxContractRegistry["contract_version"] as String
+require(mgxContractVersion.isNotBlank()) { "Invalid shared MGX contract version" }
+
 android {
     namespace = "com.molido.mgxmobile"
     compileSdk = 35
@@ -12,7 +16,7 @@ android {
         targetSdk = 35
         versionCode = providers.gradleProperty("appVersionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("appVersionName").orElse("0.1.0").get()
-        buildConfigField("String", "MGX_CONTRACT_VERSION", "\"1.0\"")
+        buildConfigField("String", "MGX_CONTRACT_VERSION", "\"$mgxContractVersion\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
