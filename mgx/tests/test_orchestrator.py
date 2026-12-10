@@ -235,6 +235,15 @@ class MGXCoreTests(unittest.TestCase):
         self.assertEqual(result.mieds_result.status, "NO_TRADE")
         self.assertEqual(result.mieds_result.reason, "mieds_gfimac_fusion_not_acceptable")
 
+
+    def test_mieds_snapshot_records_must_be_accepted_by_gfimac(self):
+        context = self.mieds_context(
+            gfimac_fusion_result=FusionResult((), (), ("evidence-1",), (), "INSUFFICIENT_DATA", "a" * 64)
+        )
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "NO_TRADE")
+        self.assertEqual(result.mieds_result.reason, "mieds_gfimac_fusion_not_acceptable")
+
     def test_mieds_gfimac_manifest_missing_fails_closed(self):
         context = self.mieds_context(gfimac_evidence_hash=None)
         result = self.core().run_research(request(mieds_context=context))
