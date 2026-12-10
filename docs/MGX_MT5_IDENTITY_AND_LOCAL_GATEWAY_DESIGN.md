@@ -123,3 +123,48 @@ The HMAC primitive has deterministic unit tests and is included in the Python te
 ## 12. Revised implementation gate
 
 The named-pipe API availability review is complete. Remaining transport gates are a Windows/MetaEditor proof of framing, partial reads/writes, bounded connect/read behavior, reconnect, terminal identity binding, ACL enforcement, and crash recovery. Until those pass, no authenticated telemetry status is claimed.
+## 13. Read-only Gateway handshake protocol V1 (specification only)
+
+**Status:** This section specifies a future protocol. It does not implement a live pipe, Gateway listener, EA client, or authenticated session.
+
+### Message sequence
+
+1. `GATEWAY_HELLO`: protocol version, random session ID, supported limits, and Gateway build identity. No account data.
+2. `CLIENT_HELLO`: EA protocol version and a fresh client-generated random value. No credentials.
+3. `CHALLENGE`: Gateway-generated cryptographically random nonce of at least 256 bits, challenge ID, issue time, short expiry, session ID, and server nonce.
+4. `CLIENT_PROOF`: echoes challenge ID, session ID, server nonce, client nonce, and a bounded terminal-instance claim. Echoing a challenge is not authentication.
+5. `PAIRING_REQUIRED` or `PAIRING_ACCEPTED`: first pairing and every terminal/identity change require explicit owner confirmation.
+6. `READ_ONLY_SESSION`: Gateway announces read-only capabilities and a new session-scoped sequence origin.
+7. `TELEMETRY`: only allowlisted observation fields from the snapshot contract. No commands or order acknowledgements.
+
+### Peer validation
+
+Before accepting a handshake, the Windows Gateway must derive the connecting PID from the pipe handle, inspect the process token SID, and resolve the executable image identity from the OS. Compare these values with the owner-approved terminal installation/instance record. Caller-supplied PID, path, SID, terminal ID, or fingerprint are claims only. Reject inaccessible tokens, ambiguous image paths, process-exit races, SID mismatch, and unapproved terminal instances. A pipe name or ACL alone is not peer authentication.
+
+### Challenge and proof
+
+- Generate nonce material using the operating system cryptographic random generator; minimum 256 bits.
+- Use a dedicated transport HMAC-SHA-256 key protected by DPAPI. Do not reuse the account-fingerprint key or snapshot-attestation key.
+- MAC input uses domain separation `MGX:LOCAL-GATEWAY:HANDSHAKE:V1\0`, then fixed-order 4-byte big-endian length-prefixed UTF-8 fields: protocol version, Gateway session ID, challenge ID, server nonce, client nonce, OS-validated owner SID, OS-derived terminal process image identity, owner-approved terminal instance ID, identity epoch, and fixed capability `READ_ONLY_TELEMETRY`.
+- Publish independent canonical-MAC test vectors and cross-language verification before implementation.
+- Challenge state is single-use: ISSUED → CONSUMED or ISSUED → EXPIRED. Persist challenge ID, nonce digest, device ID, identity epoch, terminal instance ID, expiry metadata, and outcome; never persist raw login or key material.
+- Transcript verification and challenge consumption must occur in one durable atomic transaction. Concurrent proofs for one challenge must yield at most one accepted result.
+- Expire outstanding challenges on Gateway restart. Require a fresh handshake after restart.
+- Use a monotonic clock for expiry enforcement; wall-clock timestamps are audit metadata only.
+
+### Bounds and failure behavior
+
+- Maximum frame body: 1 MiB; enforce a maximum nesting depth, rate limit, handshake deadline, and one active client initially.
+- Framing uses a 4-byte unsigned big-endian body length and exactly one UTF-8 JSON object. Duplicate keys, non-finite numbers, invalid UTF-8, truncated frames, unknown required fields, and oversized bodies are rejected.
+- A framing/protocol error poisons the connection; close it without attempting byte-stream resynchronization.
+- All pipe operations must be bounded and cancellable outside EA event callbacks. No blocking connect/read/write is permitted in `OnTick` or `OnTimer`. If bounded I/O cannot be proven, do not connect the EA.
+- EOF, partial frame at EOF, process exit, timeout, malformed proof, replay, key loss, identity mismatch, or replay-ledger failure ends the session and fails closed.
+- No fallback to unauthenticated files, CSV, localhost HTTP, or another local decision engine.
+
+### Prohibited capabilities
+
+V1 has no `EXECUTE_ORDER`, `MODIFY_ORDER`, `CANCEL_ORDER`, `CLOSE_POSITION`, `SET_RISK_OVERRIDE`, or approval-command message. Gateway cannot create decisions or grant trade permission. MGX Core remains the only decision authority; all execution locks remain disabled.
+
+### Required verification gates
+
+Independent MAC test vectors; atomic concurrent challenge-consumption and restart tests; expired/replayed/wrong-session/wrong-epoch/wrong-terminal/wrong-SID/wrong-process rejection tests; Windows ACL and OS-derived PID/token/image validation; MetaEditor/MT5 partial-read/write, server-absent, reconnect, crash-recovery, and bounded-I/O proof; static proof that EA event callbacks never perform blocking IPC; and security review of DPAPI, pairing, rotation, audit, and process identity. This protocol must not be described as implemented or authenticated until those gates pass.
