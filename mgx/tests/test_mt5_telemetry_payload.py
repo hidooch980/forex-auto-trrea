@@ -144,6 +144,16 @@ class MT5TelemetryPayloadTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported_telemetry_schema_version"):
             self.validate(value)
 
+
+    def test_rejects_naive_clock_and_invalid_freshness_limits(self):
+        value = payload()
+        with self.assertRaisesRegex(ValueError, "now_must_be_timezone_aware"):
+            validate_mt5_telemetry_payload(value, now=datetime(2026, 12, 10, 12, 0))
+        with self.assertRaisesRegex(ValueError, "max_age_seconds_invalid"):
+            validate_mt5_telemetry_payload(value, now=NOW, max_age_seconds=float("nan"))
+        with self.assertRaisesRegex(ValueError, "max_future_skew_seconds_invalid"):
+            validate_mt5_telemetry_payload(value, now=NOW, max_future_skew_seconds=-1)
+
     def test_rejects_unbounded_batches_and_invalid_time_values(self):
         value = payload()
         value["positions"] = [{}] * 501
