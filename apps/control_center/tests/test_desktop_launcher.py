@@ -1,0 +1,40 @@
+from pathlib import Path
+import unittest
+
+
+LAUNCHER = Path(__file__).parents[1] / "desktop" / "app.py"
+
+
+class DesktopLauncherContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = LAUNCHER.read_text(encoding="utf-8")
+
+    def test_local_service_binds_only_to_loopback(self):
+        self.assertIn('host="127.0.0.1"', self.source)
+        self.assertNotIn('host="0.0.0.0"', self.source)
+
+    def test_first_run_requires_owner_supplied_admin_credentials(self):
+        self.assertIn("provision_first_admin", self.source)
+        self.assertIn("ADMIN_USERNAME", self.source)
+        self.assertIn("ADMIN_PASSWORD", self.source)
+        self.assertIn("len(password) < 14", self.source)
+        self.assertNotIn('password = "admin"', self.source.lower())
+
+    def test_local_data_is_outside_the_bundled_application(self):
+        self.assertIn('LOCALAPPDATA', self.source)
+        self.assertIn('AUTH_DB_PATH', self.source)
+        self.assertIn('MGX_JOURNAL_PATH', self.source)
+
+    def test_backend_readiness_is_checked_before_window_opens(self):
+        self.assertIn("/api/health", self.source)
+        self.assertIn("wait_for_backend", self.source)
+        self.assertIn("webview.start()", self.source)
+
+    def test_backend_is_stopped_when_desktop_window_closes(self):
+        self.assertIn("server.should_exit = True", self.source)
+        self.assertIn("server_thread.join(timeout=10)", self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()
