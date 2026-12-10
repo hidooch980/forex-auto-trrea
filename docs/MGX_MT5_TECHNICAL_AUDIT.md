@@ -181,3 +181,18 @@ Reviewed the current `MGX_Risk_Manager.mq5` source around `OnTick`, `PlaceEntryU
 **Current integration state:** HMAC identity primitive + offline UNVERIFIED snapshot importer exist; Gateway, DPAPI key custody, EA exporter, authenticated transport, Core attestation verification and live receipt loop remain NOT IMPLEMENTED. No code change in this increment enables execution or changes the EA source.
 
 **Verification boundary:** Python checks on the preceding HEAD `bebddb079195dfe27fafd4a79bbf8a8fabf1262e` succeeded. The tests added in this increment require a new CI run. MetaEditor compile and Windows terminal verification remain NOT RUN.
+
+## 2026-12-10 — Bounded read-only MT5 telemetry payload contract
+
+Added `mgx/contracts/mt5_telemetry_payload.py` and focused tests in `mgx/tests/test_mt5_telemetry_payload.py`, then registered the validator in `mgx/contracts/registry.json`.
+
+- The payload is a strict allowlist for one timestamped account snapshot, bounded position list (maximum 500), and bounded quote list (maximum 2,000).
+- Account state carries balance/equity/margin/free margin, currency, leverage, margin model, trade mode and boolean terminal/account permission observations. These are observations only, not authorization.
+- Position records are scoped by broker ticket and position identifier; quote records require finite positive bid/ask and reject crossed quotes. Duplicate identities/symbols are rejected.
+- Numeric values must be finite and correctly typed; booleans are not accepted as numbers. Timestamps must be timezone-aware, fresh, and not materially future-dated.
+- Exact field sets reject raw login/password, unexpected broker credentials, order requests, execution permission, and owner-approval fields. The payload does not contain a command type or an execution pathway.
+- The validator is Core-side structural/freshness validation only. It does not authenticate the EA or Gateway, prove account/terminal identity, persist replay state, or elevate trust. The outer shared message envelope remains `UNVERIFIED` / `NOT_AUTHORIZED`.
+
+**Integration boundary:** No MQL5 payload exporter, named-pipe transport, authenticated Gateway session, or live Core ingress/acknowledgement loop was added. This is the data contract and validator needed before connecting the existing EA. It does not make the EA integrated or change the execution locks.
+
+**Verification:** Focused Python tests were added, but no CI run had yet been observed for the new commits at the time this note was authored. MetaEditor compilation and MT5 terminal testing remain NOT RUN.
