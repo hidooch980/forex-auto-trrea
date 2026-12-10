@@ -36,6 +36,7 @@ android {
         versionCode = mobileVersionCode
         versionName = mobileVersionName
         buildConfigField("String", "MGX_CONTRACT_VERSION", "\"$mgxContractVersion\"")
+        buildConfigField("String", "MGX_UPDATE_PUBLIC_KEY_PEM", "\"$updatePublicKeyPem\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
