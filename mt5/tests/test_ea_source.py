@@ -1039,7 +1039,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
 
     def test_ea_event_loop_cannot_originate_strategy_or_manage_positions_without_mgx_command_channel(self):
         start = EA.index("void OnTick()")
-        end = EA.index("void OnTradeTransaction(", start)
+        end = EA.index("//| Persist idempotent raw deal evidence before risk-state handling.", start)
         tick = EA[start:end]
         self.assertIn("MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED", tick)
         self.assertIn("No authenticated MGX command channel is available", tick)
