@@ -125,6 +125,8 @@ def verify_mt5_snapshot_attestation(
         raise ValueError("snapshot_terminal_identity_mismatch")
     if snapshot.get("account_fingerprint") != expected_account_fingerprint:
         raise ValueError("snapshot_account_identity_mismatch")
+    if snapshot.get("sequence") != str(attestation["sequence"]):
+        raise ValueError("snapshot_sequence_mismatch")
     digest = hashlib.sha256(canonical_snapshot_bytes(snapshot)).hexdigest()
     if not hmac.compare_digest(digest, attestation["snapshot_sha256"]):
         raise ValueError("snapshot_digest_mismatch")
