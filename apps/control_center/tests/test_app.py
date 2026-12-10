@@ -828,123 +828,163 @@ def test_specialist_council_payload_rejects_unrecognized_fields():
         pass
 
 
-# HTTP-level tests exercise FastAPI routing, request parsing, cookies, headers,
-# authentication and CSRF through ASGI rather than calling endpoint functions.
-def _http_client_with_role(role):
-    from fastapi.testclient import TestClient
+# HTTP-level tests exercise the ASGI application without introducing an
+# unpinned test-client dependency into the hash-locked CI environment.
+def _asgi_request(method, path, *, payload=None, token=None, csrf=None):
+    import asyncio
+    import json
+    from urllib.parse import urlsplit
 
+    parsed = urlsplit(path)
+    body = b"" if payload is None else json.dumps(payload).encode("utf-8")
+    headers = [(b"host", b"testserver"), (b"content-length", str(len(body)).encode())]
+    if payload is not None:
+        headers.append((b"content-type", b"application/json"))
+    if token:
+        headers.append((b"cookie", ("forex_session=" + token).encode()))
+    if csrf:
+        headers.append((b"x-csrf-token", csrf.encode()))
+
+    messages = []
+    sent_body = False
+
+    async def receive():
+        nonlocal sent_body
+        if not sent_body:
+            sent_body = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        messages.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": method.upper(),
+        "scheme": "http",
+        "path": parsed.path,
+        "raw_path": parsed.path.encode(),
+        "query_string": parsed.query.encode(),
+        "root_path": "",
+        "headers": headers,
+        "client": ("127.0.0.1", 54321),
+        "server": ("testserver", 80),
+    }
+    asyncio.run(app_module.app(scope, receive, send))
+    start = next(message for message in messages if message["type"] == "http.response.start")
+    response_body = b"".join(
+        message.get("body", b"")
+        for message in messages
+        if message["type"] == "http.response.body"
+    )
+    decoded_headers = {
+        key.decode("latin-1").lower(): value.decode("latin-1")
+        for key, value in start.get("headers", [])
+    }
+    try:
+        decoded_body = json.loads(response_body) if response_body else None
+    except (ValueError, UnicodeDecodeError):
+        decoded_body = response_body.decode("utf-8", errors="replace")
+    return SimpleNamespace(
+        status_code=start["status"],
+        headers=decoded_headers,
+        json=lambda: decoded_body,
+        text=decoded_body if isinstance(decoded_body, str) else response_body.decode("utf-8", errors="replace"),
+    )
+
+
+def _http_identity(role):
     user = auth.add_user(
         "http_" + role + "_" + secrets.token_hex(4),
         "a-long-http-test-password-2026",
         role,
     )
     token, csrf, _ = auth.create_session(user["id"])
-    client = TestClient(app_module.app)
-    # Set the cookie directly so the test is independent of COOKIE_SECURE and
-    # the test client's HTTP/HTTPS transport choice.
-    client.cookies.set("forex_session", token)
-    return client, csrf
+    return token, csrf
 
 
 def test_http_api_health_and_core_status_are_served_through_asgi():
-    from fastapi.testclient import TestClient
+    health = _asgi_request("GET", "/api/health")
+    assert health.status_code == 200
+    assert health.json()["ok"] is True
+    assert health.headers["x-content-type-options"] == "nosniff"
+    assert health.headers["cache-control"] == "no-store"
 
-    with TestClient(app_module.app) as client:
-        health = client.get("/api/health")
-        assert health.status_code == 200
-        assert health.json()["ok"] is True
-        assert health.headers["x-content-type-options"] == "nosniff"
-        assert health.headers["cache-control"] == "no-store"
-
-        authed, _ = _http_client_with_role("viewer")
-        try:
-            status = authed.get("/api/mgx/core/status")
-            assert status.status_code == 200
-            body = status.json()
-            assert body["core_loaded"] is True
-            assert body["execution_allowed"] is False
-            assert body["command"] is None
-        finally:
-            authed.close()
+    token, _ = _http_identity("viewer")
+    status = _asgi_request("GET", "/api/mgx/core/status", token=token)
+    assert status.status_code == 200
+    body = status.json()
+    assert body["core_loaded"] is True
+    assert body["execution_allowed"] is False
+    assert body["command"] is None
 
 
 def test_http_research_endpoint_enforces_session_role_csrf_and_schema():
-    client, csrf = _http_client_with_role("analyst")
-    try:
-        unauthenticated = __import__("fastapi.testclient", fromlist=["TestClient"]).TestClient(app_module.app)
-        try:
-            response = unauthenticated.post("/api/mgx/research/run", json={})
-            assert response.status_code == 401
-        finally:
-            unauthenticated.close()
+    token, csrf = _http_identity("analyst")
+    unauthenticated = _asgi_request(
+        "POST", "/api/mgx/research/run", payload={},
+    )
+    assert unauthenticated.status_code == 401
 
-        payload = {
-            "request_id": "http-research-" + secrets.token_hex(8),
-            "instrument_id": "EURUSD",
-            "hall_id": "forex-research",
-            "as_of_utc": "2026-12-10T20:00:00Z",
-        }
-        no_csrf = client.post("/api/mgx/research/run", json=payload)
-        assert no_csrf.status_code == 403
+    payload = {
+        "request_id": "http-research-" + secrets.token_hex(8),
+        "instrument_id": "EURUSD",
+        "hall_id": "forex-research",
+        "as_of_utc": "2026-12-10T20:00:00Z",
+    }
+    no_csrf = _asgi_request(
+        "POST", "/api/mgx/research/run", payload=payload, token=token,
+    )
+    assert no_csrf.status_code == 403
 
-        forbidden_field = dict(payload, order_send=True)
-        invalid = client.post(
-            "/api/mgx/research/run",
-            json=forbidden_field,
-            headers={"x-csrf-token": csrf},
-        )
-        assert invalid.status_code == 422
+    invalid = _asgi_request(
+        "POST", "/api/mgx/research/run",
+        payload=dict(payload, order_send=True), token=token, csrf=csrf,
+    )
+    assert invalid.status_code == 422
 
-        accepted = client.post(
-            "/api/mgx/research/run",
-            json=payload,
-            headers={"x-csrf-token": csrf},
-        )
-        assert accepted.status_code == 200
-        body = accepted.json()
-        assert body["canonical_state"] == "NO_TRADE"
-        assert body["execution_allowed"] is False
-        assert body["command"] is None
-    finally:
-        client.close()
+    accepted = _asgi_request(
+        "POST", "/api/mgx/research/run",
+        payload=payload, token=token, csrf=csrf,
+    )
+    assert accepted.status_code == 200
+    body = accepted.json()
+    assert body["canonical_state"] == "NO_TRADE"
+    assert body["execution_allowed"] is False
+    assert body["command"] is None
 
 
 def test_http_research_endpoint_denies_viewer_write_role():
-    client, csrf = _http_client_with_role("viewer")
-    try:
-        response = client.post(
-            "/api/mgx/research/run",
-            json={
-                "request_id": "http-viewer-" + secrets.token_hex(8),
-                "instrument_id": "EURUSD",
-                "hall_id": "forex-research",
-                "as_of_utc": "2026-12-10T20:00:00Z",
-            },
-            headers={"x-csrf-token": csrf},
-        )
-        assert response.status_code == 403
-    finally:
-        client.close()
+    token, csrf = _http_identity("viewer")
+    response = _asgi_request(
+        "POST", "/api/mgx/research/run",
+        payload={
+            "request_id": "http-viewer-" + secrets.token_hex(8),
+            "instrument_id": "EURUSD",
+            "hall_id": "forex-research",
+            "as_of_utc": "2026-12-10T20:00:00Z",
+        },
+        token=token, csrf=csrf,
+    )
+    assert response.status_code == 403
 
 
 def test_http_specialist_council_endpoint_returns_human_review_not_execution():
     from datetime import datetime, timezone
 
-    client, csrf = _http_client_with_role("trader")
-    try:
-        as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        payload = _specialist_council_payload(as_of)
-        payload["request_id"] = "http-council-" + secrets.token_hex(8)
-        response = client.post(
-            "/api/mgx/agents/council/assess",
-            json=payload,
-            headers={"x-csrf-token": csrf},
-        )
-        assert response.status_code == 200
-        body = response.json()
-        assert body["status"] == "WAIT_HUMAN_REVIEW"
-        assert len(body["specialist_ids"]) == 5
-        assert body["execution_allowed"] is False
-        assert body["command"] is None
-    finally:
-        client.close()
+    token, csrf = _http_identity("trader")
+    as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    payload = _specialist_council_payload(as_of)
+    payload["request_id"] = "http-council-" + secrets.token_hex(8)
+    response = _asgi_request(
+        "POST", "/api/mgx/agents/council/assess",
+        payload=payload, token=token, csrf=csrf,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "WAIT_HUMAN_REVIEW"
+    assert len(body["specialist_ids"]) == 5
+    assert body["execution_allowed"] is False
+    assert body["command"] is None
