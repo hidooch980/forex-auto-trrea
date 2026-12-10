@@ -6,6 +6,7 @@ from mgx.orchestrator import (
     CapabilityBinding, CanonicalState, MGXCore, MGXCoreError,
     MiedsResearchContext, ResearchRequest,
 )
+from mgx.gfimac import FusionResult
 from mgx.mieds import (
     DataVerdict, EntryMap, Evidence, MarketKind, Opportunity,
     OpportunityScore,
@@ -199,6 +200,7 @@ class MGXCoreTests(unittest.TestCase):
             material_conflicts=(),
             max_age_seconds=300,
             gfimac_evidence_hash="a" * 64,
+            gfimac_fusion_result=FusionResult(("evidence-1",), (), (), (), "VALID", "a" * 64),
             snapshot_record_ids=("evidence-1",),
             source_revisions=(("source-1", 1),),
             counter_evidence_reviewed=True,
@@ -209,6 +211,29 @@ class MGXCoreTests(unittest.TestCase):
         values.update(overrides)
         return MiedsResearchContext(**values)
 
+
+
+    def test_mieds_requires_typed_gfimac_fusion_result(self):
+        context = self.mieds_context(gfimac_fusion_result=None)
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "NO_TRADE")
+        self.assertEqual(result.mieds_result.reason, "mieds_gfimac_fusion_result_missing_or_invalid")
+
+    def test_mieds_gfimac_fusion_hash_must_match(self):
+        context = self.mieds_context(
+            gfimac_fusion_result=FusionResult(("evidence-1",), (), (), (), "VALID", "b" * 64)
+        )
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "NO_TRADE")
+        self.assertEqual(result.mieds_result.reason, "mieds_gfimac_fusion_hash_mismatch")
+
+    def test_mieds_gfimac_conflicted_fusion_fails_closed(self):
+        context = self.mieds_context(
+            gfimac_fusion_result=FusionResult(("evidence-1",), (), (), (), "CONFLICTED", "a" * 64)
+        )
+        result = self.core().run_research(request(mieds_context=context))
+        self.assertEqual(result.mieds_result.status, "NO_TRADE")
+        self.assertEqual(result.mieds_result.reason, "mieds_gfimac_fusion_not_acceptable")
 
     def test_mieds_gfimac_manifest_missing_fails_closed(self):
         context = self.mieds_context(gfimac_evidence_hash=None)
