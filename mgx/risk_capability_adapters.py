@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
-from math import isfinite
+from math import isclose, isfinite
 
 from mgx.orchestrator import CapabilityBinding, ResearchRequest
 from mgx.portfolio_risk_guard import (
@@ -91,6 +91,28 @@ def _validate_context(request: ResearchRequest) -> RiskResearchContext:
         raise ValueError("portfolio_snapshot_missing")
     if not isinstance(context.trade_intent, TradeIntent):
         raise ValueError("trade_intent_missing")
+    # Both guards must evaluate the same proposed risk. Otherwise one guard
+    # could approve a smaller percentage while the portfolio guard evaluates
+    # a materially larger USD stop-risk (or vice versa).
+    equity = context.portfolio_snapshot.equity_usd
+    stop_risk_usd = context.trade_intent.stop_risk_usd
+    proposal_risk_pct = context.trade_proposal.risk_pct
+    if (not isinstance(equity, (int, float)) or isinstance(equity, bool)
+            or not isfinite(float(equity)) or equity <= 0):
+        raise ValueError("portfolio_equity_invalid")
+    if (not isinstance(stop_risk_usd, (int, float)) or isinstance(stop_risk_usd, bool)
+            or not isfinite(float(stop_risk_usd)) or stop_risk_usd < 0):
+        raise ValueError("proposed_stop_risk_invalid")
+    if (not isinstance(proposal_risk_pct, (int, float)) or isinstance(proposal_risk_pct, bool)
+            or not isfinite(float(proposal_risk_pct)) or proposal_risk_pct < 0):
+        raise ValueError("proposed_risk_pct_invalid")
+    calculated_risk_pct = float(stop_risk_usd) / float(equity) * 100.0
+    if not isclose(float(proposal_risk_pct), calculated_risk_pct, rel_tol=1e-6, abs_tol=1e-6):
+        raise ValueError("risk_percentage_usd_amount_mismatch")
+    if context.trade_proposal.has_stop_loss is not (stop_risk_usd > 0):
+        raise ValueError("stop_loss_and_stop_risk_mismatch")
+    if context.trade_proposal.market_data_valid != context.trade_intent.market_data_valid:
+        raise ValueError("risk_guards_market_data_state_mismatch")
     age_limit = context.max_snapshot_age_seconds
     if not isinstance(age_limit, (int, float)) or not isfinite(float(age_limit)) or age_limit <= 0:
         raise ValueError("max_snapshot_age_seconds_invalid")
@@ -101,7 +123,7 @@ def _validate_context(request: ResearchRequest) -> RiskResearchContext:
             raise ValueError(f"{field}_stale_or_future")
     # Reject unsafe or nonsensical policy values rather than trusting dataclass defaults.
     for field, value in vars(context.portfolio_limits).items():
-        if not isinstance(value, (int, float)) or not isfinite(float(value)) or value < 0:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)) or value < 0:
             raise ValueError(f"portfolio_policy_{field}_invalid")
     for field, value in vars(context.behavior_limits).items():
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)) or value < 0:
