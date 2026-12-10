@@ -1,8 +1,6 @@
 import numpy as np
 import pandas as pd
 
-META = {"time", "symbol", "open", "high", "low", "close", "tick_volume", "spread"}
-
 def load_frame(path):
     df = pd.read_csv(path)
     required = {"time", "symbol", "timeframe", "open", "high", "low", "close"}
