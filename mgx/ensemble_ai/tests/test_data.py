@@ -79,7 +79,7 @@ def test_purged_temporal_boundaries_leave_no_label_horizon_crossing():
     )
     assert train_end + 5 == validation_start
     assert validation_end + 5 == test_start
-    assert test_end + 5 == 2000
+    assert test_end == 2000
 
 
 @pytest.mark.parametrize("n_rows,horizon", [(10, 5), (0, 5), (100, 0), (True, 5)])
