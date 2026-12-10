@@ -18,6 +18,7 @@ def make_snapshot(account="a" * 64):
     return {
         "terminal_instance_id": "terminal-instance-001",
         "account_fingerprint": account,
+        "sequence": "1",
         "trust_status": "UNVERIFIED",
         "execution_authority": "MGX_CORE_ONLY",
     }
@@ -25,6 +26,7 @@ def make_snapshot(account="a" * 64):
 
 def make_pair(sequence=1, *, nonce=None, attestation_id=None, account="a" * 64):
     snap = make_snapshot(account)
+    snap["sequence"] = str(sequence)
     att = {
         "contract_family": "MGX_MT5_SNAPSHOT_ATTESTATION",
         "contract_version": "1.0", "algorithm": "HMAC-SHA-256",
