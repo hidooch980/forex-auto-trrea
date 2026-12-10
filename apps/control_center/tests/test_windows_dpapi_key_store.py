@@ -17,7 +17,7 @@ class WindowsDpapiTransportKeyTests(unittest.TestCase):
                     protect_transport_key(key)
 
     def test_rejects_empty_or_wrong_type_protected_blob(self):
-        for blob in (b"", "", None):
+        for blob in (b"", b"x" * 4097, "", None):
             with self.subTest(blob_type=type(blob).__name__):
                 with self.assertRaises(ValueError):
                     unprotect_transport_key(blob)
