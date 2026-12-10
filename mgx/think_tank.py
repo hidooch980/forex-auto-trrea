@@ -119,7 +119,7 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
     if not all(isinstance(value, str) and value.strip()
                for value in (dossier_id, instrument_id, hall_id, as_of_utc)):
         flags.append("missing_dossier_identity_or_asof")
-    if hall_id not in known_halls:
+    if not isinstance(hall_id, str) or hall_id not in known_halls:
         flags.append("unknown_market_hall")
     if not isinstance(minimum_evidence_packets, int) or isinstance(minimum_evidence_packets, bool) or minimum_evidence_packets < 1:
         flags.append("minimum_evidence_packets_invalid")
@@ -138,9 +138,9 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
             if p.packet_id in packet_ids:
                 flags.append(f"duplicate_packet_id:{p.packet_id}")
             packet_ids.add(p.packet_id)
-        if p.department_id not in known_depts:
+        if not isinstance(p.department_id, str) or p.department_id not in known_depts:
             flags.append(f"unknown_department:{p.department_id}")
-        if p.specialist_role_id not in known_roles:
+        if not isinstance(p.specialist_role_id, str) or p.specialist_role_id not in known_roles:
             flags.append(f"unknown_specialist_role:{p.specialist_role_id}")
         if p.as_of_utc != as_of_utc:
             flags.append(f"packet_asof_mismatch:{packet_id}")
@@ -175,16 +175,21 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
         p.department_id for p in rows
         if isinstance(p.department_id, str) and p.department_id in known_depts
     }))
+    if (not isinstance(required_departments, tuple)
+            or any(not isinstance(value, str) or not value.strip() for value in required_departments)
+            or len(set(required_departments)) != len(required_departments)):
+        flags.append("required_departments_invalid")
+        required_departments = ()
     missing = sorted(set(required_departments) - set(covered))
     if missing:
         flags.extend(f"required_department_missing:{d}" for d in missing)
-    evidence = tuple(sorted({e for p in rows for e in p.evidence_ids}))
-    sources = tuple(sorted({s for p in rows for s in p.source_ids}))
-    limitations = tuple(sorted({x for p in rows for x in p.limitations}))
+    evidence = tuple(sorted({e for p in rows if isinstance(p.evidence_ids, tuple) for e in p.evidence_ids if isinstance(e, str)}))
+    sources = tuple(sorted({s for p in rows if isinstance(p.source_ids, tuple) for s in p.source_ids if isinstance(s, str)}))
+    limitations = tuple(sorted({x for p in rows if isinstance(p.limitations, tuple) for x in p.limitations if isinstance(x, str)}))
     stances = tuple(sorted({p.stance.value for p in rows if isinstance(p.stance, Stance) and p.stance != Stance.NO_VIEW}))
     if ("independent_veto" in flags or "hard_risk_flag" in flags\n            or "invalid_governance_flag_type" in flags):
         status, disposition = DossierStatus.BLOCKED_BY_RISK_OR_AUDIT, "STOP_AND_ESCALATE"
-    elif flags or len(rows) < minimum_evidence_packets or len(evidence) == 0:
+    elif flags or len(rows) < (minimum_evidence_packets if isinstance(minimum_evidence_packets, int) and not isinstance(minimum_evidence_packets, bool) and minimum_evidence_packets > 0 else 1) or len(evidence) == 0:
         status, disposition = DossierStatus.INSUFFICIENT_EVIDENCE, "INSUFFICIENT_EVIDENCE"
     elif Stance.BULLISH.value in stances and Stance.BEARISH.value in stances:
         status, disposition = DossierStatus.CONFLICTED_NO_TRADE, "NO_TRADE_PENDING_RESOLUTION"
