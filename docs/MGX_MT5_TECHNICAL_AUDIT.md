@@ -125,3 +125,15 @@ Added and registered two strict V1 schemas:
 - `mgx/contracts/mt5_ingest_receipt_v1.schema.json`: MGX ingestion outcome with source hash, row counts, checkpoint and ACCEPTED/QUARANTINED/REJECTED status; it cannot represent an order command.
 
 The registry and `mt5/tests/test_mgx_ea_contract_schemas.py` now require both schemas and assert their non-authoritative shape. These are **contract definitions only**: no EA snapshot writer, authenticated transport, receipt publisher/consumer, or runtime integration has been implemented by this increment. GitHub Actions/check-runs had not appeared for the latest head when checked, so this change is not reported as CI-tested. The EA's existing execution locks remain unchanged and closed.
+
+## 2026-12-10 — Core-side MT5 account snapshot ingestion (source implementation)
+
+Implemented the first Core-side consumer for the V1 read-only account snapshot contract:
+
+- `mgx/mt5_snapshot_ingest.py` validates exact top-level and position field sets, timestamp format, identifiers, numeric finiteness/ranges, position counts, account/margin modes and fixed non-authoritative trust fields.
+- Input is explicit JSONL file ingestion only; file size is bounded to 64 MiB and each line to 1 MiB. No socket, HTTP listener, polling daemon, or broker connection is created.
+- Valid snapshots are appended to the existing MGX Phase 3 journal as `account_twin_snapshot` events. The journal's idempotency key scopes the snapshot by terminal, opaque account fingerprint and sequence. Batch-local sequence monotonicity is checked.
+- The result emits the registered V1 ingestion receipt; empty batches are rejected. The CLI is `python -m mgx.import_mt5_account_snapshots --jsonl <file> --journal <existing-journal> --core-instance-id <stable-id>`.
+- Tests cover valid ingest, replay idempotency, batch sequence rollback, account scope, unknown/raw-login fields, non-finite numbers, position count mismatch, authority lock, empty input and oversized lines.
+
+**Important boundary:** this consumer does not establish that the producer is MT5 or authenticate the claimed broker, terminal or account identity. `trust_status` remains `UNVERIFIED`; a local JSONL file can be forged or replaced. It is not a secure live Core↔EA channel, does not yet enforce sequence monotonicity across separate import invocations, and does not create an order/command pathway. The EA has not yet been modified to emit this account snapshot JSONL. CI and runtime results must be checked on the current PR head before calling this source implementation tested.
