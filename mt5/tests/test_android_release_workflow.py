@@ -142,6 +142,23 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn('release/MGX-Mobile-v*.apk', WORKFLOW)
         self.assertIn('release/RELEASE_INFO.txt', WORKFLOW)
 
+    def test_mobile_release_publishes_rsa_signed_update_manifest(self):
+        script = (ROOT / "scripts" / "create_mobile_update_manifest.py").read_text(encoding="utf-8")
+        version = dict(
+            line.split("=", 1)
+            for line in (ROOT / "android" / "version.properties").read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")
+        )
+        self.assertIn('MGX_MOBILE_UPDATE_SIGNING_KEY_PEM_B64', WORKFLOW)
+        self.assertIn('MGX_UPDATE_PUBLIC_KEY_PEM', WORKFLOW)
+        self.assertIn('release/mobile-stable.json', WORKFLOW)
+        self.assertIn('SHA256withRSA', script)
+        self.assertIn('artifact_sha256', script)
+        self.assertGreater(int(version["minimumVersionCode"]), 0)
+        self.assertIn('releases/latest/download/mobile-stable.json', (
+            ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "UpdateManager.kt"
+        ).read_text(encoding="utf-8"))
+
     def test_release_uses_only_environment_scoped_secret_names(self):
         expected = (
             "MGX_RELEASE_KEYSTORE_BASE64",
