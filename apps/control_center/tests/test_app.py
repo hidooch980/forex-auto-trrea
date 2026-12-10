@@ -994,3 +994,46 @@ def test_http_specialist_council_endpoint_returns_human_review_not_execution():
     assert len(body["specialist_ids"]) == 5
     assert body["execution_allowed"] is False
     assert body["command"] is None
+
+
+def test_http_research_endpoint_rejects_timezone_naive_timestamp_with_400():
+    token, csrf = _http_identity("analyst")
+    response = _asgi_request(
+        "POST", "/api/mgx/research/run",
+        payload={
+            "request_id": "http-naive-" + secrets.token_hex(8),
+            "instrument_id": "EURUSD",
+            "hall_id": "forex-research",
+            "as_of_utc": "2026-12-10T20:00:00.000",
+        },
+        token=token, csrf=csrf,
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "research_as_of_must_include_timezone"
+
+
+def test_http_service_output_idempotency_conflict_returns_409():
+    token, csrf = _http_identity("analyst")
+    event_id = "http-idempotency-" + secrets.token_hex(8)
+    recorded_at = "2026-12-10T20:00:00Z"
+    payload = {
+        "service": "asset_lifecycle",
+        "event_id": event_id,
+        "subject_id": "EURUSD",
+        "recorded_at_utc": recorded_at,
+        "idempotency_key": event_id,
+        "result": {"state": "RESEARCH_ONLY"},
+    }
+    first = _asgi_request(
+        "POST", "/api/mgx/service-outputs",
+        payload=payload, token=token, csrf=csrf,
+    )
+    assert first.status_code == 200
+    assert first.json()["execution_allowed"] is False
+
+    conflicting = dict(payload, result={"state": "UNEXPECTED_DIFFERENT_PAYLOAD"})
+    second = _asgi_request(
+        "POST", "/api/mgx/service-outputs",
+        payload=conflicting, token=token, csrf=csrf,
+    )
+    assert second.status_code == 409
