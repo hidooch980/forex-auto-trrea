@@ -59,7 +59,9 @@ def purged_temporal_boundaries(n_rows, horizon=5, train_fraction=0.70, validatio
         raise ValueError("n_rows must be a positive integer")
     if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1:
         raise ValueError("horizon must be a positive integer")
-    if (not np.isfinite(train_fraction) or not np.isfinite(validation_fraction)
+    fractions = (train_fraction, validation_fraction)
+    if (any(isinstance(value, bool) or not isinstance(value, (int, float))
+            or not np.isfinite(value) for value in fractions)
             or not 0 < train_fraction < 1
             or not 0 < validation_fraction < 1
             or train_fraction + validation_fraction >= 1):
