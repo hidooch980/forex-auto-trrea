@@ -147,6 +147,20 @@ def test_mgx_research_payload_rejects_unrecognized_snapshot_fields():
         pass
 
 
+def test_mgx_research_accepts_timezone_aware_offset_and_fails_closed():
+    request, csrf = make_user("analyst")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    payload = app_module.MGXResearchRunPayload(
+        request_id="offset-asof-test", instrument_id="EURUSD",
+        hall_id="forex-research", as_of_utc="2026-12-10T22:00:00+02:00",
+    )
+    result = app_module.mgx_research_run(payload, request)
+    assert result["canonical_state"] == "NO_TRADE"
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
 def test_mgx_research_rejects_invalid_or_timezone_naive_asof():
     for value in ("not-a-date", "2026-12-10T20:00:00"):
         request, _ = make_user("analyst")
