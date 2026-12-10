@@ -173,6 +173,53 @@ def plan_fx_research_from_mt5(
         recorded_at_utc=recorded_at_utc, envelope=envelope,
         requested_desk_ids=requested_desk_ids,
     )
+    # C03 has a real, bounded intake capability today: persist the validated
+    # quote observations as partial research. This is not a completed FX
+    # dossier, independent-source comparison, or autonomous desk execution.
+    assigned_desk_ids = {
+        item["desk_id"] for item in result["plan"]["desk_assignments"]
+    }
+    if "C03" in assigned_desk_ids:
+        quote_observations = []
+        for quote, evidence_id in zip(quotes, evidence_ids):
+            quote_observations.append({
+                "evidence_id": evidence_id,
+                "source_id": quote["source"]["source_id"],
+                "generated_at_utc": quote["source"]["generated_at_utc"],
+                "received_at_utc": quote["source"]["received_at_utc"],
+                "bid": quote["bid"],
+                "ask": quote["ask"],
+                "mid": (quote["bid"] + quote["ask"]) / 2,
+                "spread": quote["ask"] - quote["bid"],
+            })
+        coordinator.record_desk_output(
+            run_id=run_id, desk_id="C03", actor_ref=actor_ref,
+            recorded_at_utc=recorded_at_utc,
+            output_id=f"fx-quote-intake:{run_id}",
+            evidence_ids=evidence_ids,
+            result={
+                "observation_type": "validated_fx_quote_intake",
+                "instrument_id": envelope.subject_id,
+                "venue": venue,
+                "timeframe": timeframe,
+                "as_of_utc": as_of_utc,
+                "quote_count": len(quote_observations),
+                "quotes": quote_observations,
+                "interpretation": "OBSERVATION_ONLY",
+            },
+            limitations=(
+                "partial quote intake only; not a completed FX research dossier",
+                "no OHLC history, technical structure, or candle-derived levels",
+                "no configured independent-source reference or divergence threshold",
+                "no autonomous agent or execution authority",
+            ),
+        )
+        coordinator.update_desk_status(
+            run_id=run_id, desk_id="C03", status="IN_PROGRESS",
+            transition_id=f"fx-quote-intake:{run_id}:in-progress",
+            actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
+            note="validated quote observations persisted; full FX dossier remains incomplete",
+        )
     result["integration"] = {
         "path": ["PHASE3_JOURNAL", "MIEDS", "OMNIBRAIN"],
         "validated_quote_count": len(loaded.quotes),
