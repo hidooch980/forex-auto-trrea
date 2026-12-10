@@ -1,0 +1,90 @@
+import unittest
+
+from mgx.fundamental_capability_adapters import (
+    FundamentalResearchContext, build_fundamental_capabilities,
+)
+from mgx.orchestrator import CanonicalState, MGXCore, ResearchRequest
+from mgx.think_tank import DossierStatus, Stance
+
+ASOF = "2026-12-10T12:00:00Z"
+
+
+def context(**overrides):
+    observation = {
+        "event_id": "TEST-EUR-001",
+        "event_name": "Test-only policy release",
+        "currency": "EUR",
+        "importance": "medium",
+        "published_at_utc": "2026-12-10T11:55:00Z",
+        "event_time_utc": "2026-12-10T12:30:00Z",
+        "actual": 2.5,
+        "forecast": 2.4,
+        "previous": 2.3,
+    }
+    observation.update(overrides)
+    return FundamentalResearchContext(
+        source_id="operator-import:test-source",
+        dataset_id="macro-test-fixture-1",
+        observations=(observation,),
+    )
+
+
+def request(fundamental=None):
+    return ResearchRequest(
+        "macro-test", "EURUSD", "H01", ASOF,
+        required_departments=("D05",),
+        minimum_evidence_packets=1,
+        fundamental_context=fundamental,
+    )
+
+
+class FundamentalCapabilityAdapterTests(unittest.TestCase):
+    def test_valid_snapshot_enters_one_core_as_context_only(self):
+        result = MGXCore(build_fundamental_capabilities()).run_research(
+            request(context())
+        )
+        self.assertEqual(result.failed_capabilities, ())
+        self.assertEqual(result.dossier.status, DossierStatus.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
+        self.assertEqual(result.dossier.packet_count, 1)
+        self.assertFalse(result.execution_allowed)
+        self.assertIsNone(result.command)
+
+    def test_packet_never_claims_direction(self):
+        packet = build_fundamental_capabilities()[0].run(request(context()))
+        self.assertEqual(packet.stance, Stance.NO_VIEW)
+        self.assertIn("macro_context_is_not_a_standalone_trade_signal", packet.limitations)
+
+    def test_missing_context_fails_closed(self):
+        result = MGXCore(build_fundamental_capabilities()).run_research(request())
+        self.assertEqual(result.failed_capabilities, ("macro_fundamental_context",))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_stale_release_fails_closed(self):
+        result = MGXCore(build_fundamental_capabilities()).run_research(
+            request(context(published_at_utc="2026-12-08T11:00:00Z"))
+        )
+        self.assertEqual(result.failed_capabilities, ("macro_fundamental_context",))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_naive_timestamp_fails_closed(self):
+        result = MGXCore(build_fundamental_capabilities()).run_research(
+            request(context(event_time_utc="2026-12-10T12:30:00"))
+        )
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_boolean_macro_value_is_not_numeric_evidence(self):
+        result = MGXCore(build_fundamental_capabilities()).run_research(
+            request(context(actual=True))
+        )
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_no_reported_values_are_not_imputed(self):
+        result = MGXCore(build_fundamental_capabilities()).run_research(
+            request(context(actual=None, forecast=None, previous=None))
+        )
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+
+if __name__ == "__main__":
+    unittest.main()
