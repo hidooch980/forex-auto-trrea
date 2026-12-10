@@ -180,11 +180,11 @@ def test_mgx_research_ingests_typed_mt5_closed_ohlc_snapshot_into_core():
     assert result["snapshot_event_sequence"] is not None
     assert result["snapshot_event_hash"]
     stored = app_module.MGX_STORE.phase3.get_event(
-        "mt5-ohlc-snapshot:typed-mt5-ingestion-test"
+        "mgx-research-inputs:typed-mt5-ingestion-test"
     )
     assert stored is not None
     assert stored.payload["trust_status"] == "OPERATOR_SUPPLIED_UNAUTHENTICATED"
-    assert len(stored.payload["raw_rows"]) == 1
+    assert len(stored.payload["market_snapshot"]["raw_rows"]) == 1
     assert "market_data_quality" not in result["failed_capabilities"]
     replay = app_module.mgx_research_run(payload, request)
     assert replay["snapshot_event_sequence"] == result["snapshot_event_sequence"]
@@ -196,6 +196,43 @@ def test_mgx_research_ingests_typed_mt5_closed_ohlc_snapshot_into_core():
         assert False, "reusing a request id with different snapshot data must conflict"
     except app_module.HTTPException as exc:
         assert exc.status_code == 409
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_mgx_research_ingests_typed_news_snapshot_and_persists_provenance():
+    request, csrf = make_user("analyst")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    payload = app_module.MGXResearchRunPayload(
+        request_id="typed-news-ingestion-test",
+        instrument_id="EURUSD",
+        hall_id="forex-research",
+        as_of_utc="2026-12-10T11:01:00Z",
+        news_snapshot={
+            "news_dataset_id": "eurusd-news-test-001",
+            "articles": [{
+                "article_id": "synthetic-article-001",
+                "url": "https://example.invalid/research/article-001",
+                "title": "Synthetic test headline",
+                "summary": "Synthetic test summary",
+                "currencies": ["EUR", "USD"],
+                "published_at_utc": "2026-12-10T10:50:00Z",
+                "impact": "high",
+                "source_id": "synthetic-test-source",
+            }],
+        },
+    )
+    result = app_module.mgx_research_run(payload, request)
+    assert result["news_snapshot_ingestion"] == "STRUCTURED_OPERATOR_SUPPLIED_UNAUTHENTICATED"
+    assert result["market_snapshot_ingestion"] == "NOT_SUPPLIED"
+    assert "news_context" not in result["failed_capabilities"]
+    stored = app_module.MGX_STORE.phase3.get_event(
+        "mgx-research-inputs:typed-news-ingestion-test"
+    )
+    assert stored is not None
+    assert stored.payload["trust_status"] == "OPERATOR_SUPPLIED_UNAUTHENTICATED"
+    assert stored.payload["news_snapshot"]["articles"][0]["source_id"] == "synthetic-test-source"
     assert result["execution_allowed"] is False
     assert result["command"] is None
 
