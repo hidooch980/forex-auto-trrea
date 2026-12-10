@@ -1098,5 +1098,16 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("InpAllowNewEntries=false", EA)
 
 
+    def test_netting_and_exchange_accounts_can_initialize_read_only_but_not_validate_execution(self):
+        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", EA)
+        self.assertIn("Netting margin model detected; read-only account telemetry only", EA)
+        self.assertIn("Exchange margin model detected; read-only account telemetry only", EA)
+        self.assertIn("else if(!accountMarginModelValidated)", EA)
+        self.assertNotIn("this build requires a retail hedging account; netting/exchange modes are blocked", EA)
+        self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
+        self.assertIn("input bool               InpStartEnabled=false", EA)
+        self.assertIn("input bool               InpAllowNewEntries=false", EA)
+
+
 if __name__ == "__main__":
     unittest.main()
