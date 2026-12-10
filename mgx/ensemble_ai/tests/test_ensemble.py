@@ -53,3 +53,13 @@ def test_choose_weights_returns_simplex_weights():
     assert len(weights) == 3
     assert all(value >= 0 for value in weights)
     assert np.isclose(sum(weights), 1.0)
+
+
+@pytest.mark.parametrize("labels", [
+    np.array([True, False]),
+    np.array([0.0, 1.5]),
+    np.array([0, 3]),
+])
+def test_choose_weights_rejects_invalid_class_labels(labels):
+    with pytest.raises(ValueError, match="labels"):
+        choose_weights(labels, _probabilities())
