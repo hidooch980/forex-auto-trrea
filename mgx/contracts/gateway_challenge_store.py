@@ -61,7 +61,7 @@ def compute_gateway_handshake_mac(key: bytes, fields: Mapping[str, str]) -> str:
 
 
 class PersistentGatewayChallengeStore:
-    """Single-host SQLite store; constructing a new instance invalidates pending challenges."""
+    """Single-host SQLite store; startup invalidation is an explicit lifecycle operation."""
 
     def __init__(self, db_path: str | Path):
         self.db_path = str(db_path)
@@ -93,12 +93,32 @@ class PersistentGatewayChallengeStore:
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_mgx_gateway_one_issued_per_session
                     ON mgx_gateway_challenges(session_id) WHERE status='ISSUED';
             """)
-            # A new store instance represents a Gateway process restart.
-            db.execute("""
+    def invalidate_pending_challenges_on_startup(self, *, now_wall: int | None = None) -> int:
+        """Invalidate prior-process challenges exactly once during Gateway startup.
+
+        The application must call this once per Gateway process, before accepting
+        clients. It must not be called when merely constructing another store handle.
+        """
+        wall = int(time.time()) if now_wall is None else now_wall
+        if isinstance(wall, bool) or not isinstance(wall, int) or wall < 0:
+            raise GatewayChallengeError("challenge_wall_clock_invalid")
+        db = self._connect()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute("""
                 UPDATE mgx_gateway_challenges
                    SET status='INVALIDATED', outcome_at_utc=?
                  WHERE status='ISSUED'
-            """, (int(time.time()),))
+            """, (wall,))
+            count = changed.rowcount
+            db.commit()
+            return count
+        except sqlite3.Error as exc:
+            if db.in_transaction:
+                db.rollback()
+            raise GatewayChallengeError("challenge_store_unavailable_fail_closed") from exc
+        finally:
+            db.close()
 
     def _connect(self):
         db = sqlite3.connect(self.db_path, timeout=15, isolation_level=None)
