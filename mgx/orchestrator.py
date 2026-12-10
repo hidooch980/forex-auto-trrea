@@ -324,6 +324,29 @@ class MGXCore:
             raise MGXCoreError("duplicate_capability_id")
         self._capabilities[capability.capability_id] = capability
 
+    def assess_specialist_council(
+        self,
+        payloads,
+        *,
+        expected_scope: str,
+        as_of: datetime,
+        now: datetime | None = None,
+        max_age_seconds: float = 900.0,
+    ):
+        """Assess the five specialist reports through this canonical core.
+
+        This is a research-only gate. It has no execution or command interface.
+        """
+        from mgx.agent_contracts.council import assess_specialist_council
+
+        return assess_specialist_council(
+            payloads,
+            expected_scope=expected_scope,
+            as_of=as_of,
+            now=now,
+            max_age_seconds=max_age_seconds,
+        )
+
     def run_research(self, request: ResearchRequest) -> MGXCoreResult:
         if not isinstance(request, ResearchRequest):
             raise MGXCoreError("research_request_type_invalid")
