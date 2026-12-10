@@ -1,0 +1,25 @@
+[project]
+name = "mgx-unified"
+version = "0.1.0"
+description = "Local, offline MGX research, evidence and risk-governance package"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+# Core numerical dependencies used by selected Python modules.
+core = ["numpy>=1.26", "pandas>=2.1"]
+# Mirrors apps/control_center/requirements.txt; that existing file is retained.
+control_center = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.27",
+  "pydantic>=2.0",
+  "pandas>=2.0",
+  "numpy>=1.24",
+]
+# Reserved: no desktop/requirements.txt or desktop/pyproject.toml was found at the audited source head.
+desktop = []
+dev = ["pytest>=8.0"]
+
+[tool.mgx]
+contract_catalogue_version = "1.0"
+execution_enabled = false
