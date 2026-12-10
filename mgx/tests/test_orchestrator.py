@@ -1,5 +1,7 @@
 import unittest
+from datetime import datetime
 
+from mgx.capability_adapters import MarketResearchContext, build_market_capabilities
 from mgx.orchestrator import (
     CapabilityBinding, CanonicalState, MGXCore, MGXCoreError, ResearchRequest,
 )
@@ -108,6 +110,54 @@ class MGXCoreTests(unittest.TestCase):
         core = MGXCore((CapabilityBinding("a", "D01", lambda req: packet("p1", "D01")),))
         with self.assertRaisesRegex(MGXCoreError, "duplicate_capability_id"):
             core.register(CapabilityBinding("a", "D02", lambda req: packet("p2", "D02")))
+
+
+    def test_existing_market_quality_and_news_packages_are_wired_through_one_core(self):
+        context = MarketResearchContext(
+            market_source_id="operator-import:mt5-closed-bars",
+            market_dataset_id="local-bars-2026-12-10",
+            closed_bars=(
+                {"time": datetime.fromisoformat("2026-12-10T11:58:00+00:00").timestamp(),
+                 "open": 1.10, "high": 1.11, "low": 1.09, "close": 1.105},
+                {"time": datetime.fromisoformat("2026-12-10T11:59:00+00:00").timestamp(),
+                 "open": 1.105, "high": 1.12, "low": 1.10, "close": 1.115},
+            ),
+            news_dataset_id="local-news-2026-12-10",
+            news_articles=(
+                {"id": "article-1", "source": "TEST_SOURCE",
+                 "title": "Central bank publishes statement",
+                 "summary": "Policy outlook remains uncertain",
+                 "currencies": ["EUR", "USD"], "impact": "medium",
+                 "published_at": "2026-12-10T11:50:00+00:00"},
+            ),
+            market_data_max_age_seconds=180,
+            expected_interval_seconds=60,
+            news_max_age_hours=24,
+        )
+        req = request(
+            required_departments=("D03", "D07"),
+            minimum_evidence_packets=2,
+            market_context=context,
+        )
+        result = MGXCore(build_market_capabilities()).run_research(req)
+        self.assertEqual(result.failed_capabilities, ())
+        self.assertEqual(result.dossier.status, DossierStatus.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(result.dossier.packet_count, 2)
+        self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
+        self.assertFalse(result.execution_allowed)
+        self.assertIsNone(result.command)
+
+    def test_market_capability_bindings_fail_closed_without_operator_context(self):
+        result = MGXCore(build_market_capabilities()).run_research(
+            request(required_departments=("D03", "D07"), minimum_evidence_packets=2)
+        )
+        self.assertEqual(
+            result.failed_capabilities,
+            ("market_data_quality", "news_context"),
+        )
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertFalse(result.execution_allowed)
+        self.assertIsNone(result.command)
 
     def test_empty_registry_does_not_create_decision(self):
         result = MGXCore().run_research(request())
