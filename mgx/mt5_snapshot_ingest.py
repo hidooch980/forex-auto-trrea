@@ -218,7 +218,7 @@ def ingest_mt5_account_snapshots(
     if rows_seen == 0:
         reasons.append("empty_snapshot_batch")
     status = "REJECTED" if rows_seen == 0 or rows_accepted == 0 else ("ACCEPTED" if rows_rejected == 0 else "QUARANTINED")
-    source_snapshot_id = "00000000-0000-0000-0000-000000000000"
+    source_snapshot_id = str(uuid5(NAMESPACE_URL, f"mgx-mt5-source-batch:{source_hash}"))
     if rows_seen == 1:
         try:
             only = json.loads(next(line for line in raw.splitlines() if line.strip()))
@@ -227,6 +227,8 @@ def ingest_mt5_account_snapshots(
                 source_snapshot_id = candidate
         except (StopIteration, json.JSONDecodeError):
             pass
+    if len(seen_keys) > 1:
+        checkpoint = "0"  # A single scalar checkpoint cannot represent multiple account streams.
     receipt_id = str(uuid5(NAMESPACE_URL, f"mgx-mt5-receipt:{source_hash}:{core_instance_id}"))
     receipt = {
         "contract_version": "1.0", "record_type": "MT5_INGEST_RECEIPT",
