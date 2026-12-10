@@ -4,11 +4,22 @@ This module coordinates evidence packets; it does not instantiate AI agents,
 fetch data, predict profit, approve capital deployment, or execute orders.
 """
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from typing import Iterable
 
 from mgx.departments import DEPARTMENTS
 from mgx.market_halls import HALLS
+
+
+def _is_utc_timestamp(value: object) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None and parsed.utcoffset() is not None and parsed.utcoffset().total_seconds() == 0
 
 
 class Stance(str, Enum):
@@ -119,6 +130,8 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
     if not all(isinstance(value, str) and value.strip()
                for value in (dossier_id, instrument_id, hall_id, as_of_utc)):
         flags.append("missing_dossier_identity_or_asof")
+    if not _is_utc_timestamp(as_of_utc):
+        flags.append("invalid_dossier_asof_utc")
     if not isinstance(hall_id, str) or hall_id not in known_halls:
         flags.append("unknown_market_hall")
     if not isinstance(minimum_evidence_packets, int) or isinstance(minimum_evidence_packets, bool) or minimum_evidence_packets < 1:
@@ -142,6 +155,8 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
             flags.append(f"unknown_department:{p.department_id}")
         if not isinstance(p.specialist_role_id, str) or p.specialist_role_id not in known_roles:
             flags.append(f"unknown_specialist_role:{p.specialist_role_id}")
+        if not _is_utc_timestamp(p.as_of_utc):
+            flags.append(f"invalid_packet_asof_utc:{packet_id}")
         if p.as_of_utc != as_of_utc:
             flags.append(f"packet_asof_mismatch:{packet_id}")
         if not isinstance(p.stance, Stance):
