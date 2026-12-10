@@ -292,7 +292,7 @@ def plan_fx_candle_research_from_store(
         raise UnifiedIntegrationError("candle_snapshot_evidence_ids_not_unique")
 
     ready = snapshot.disposition == "READY_FOR_ANALYST_ASSEMBLY"
-    quality = "PASS" if ready and snapshot.fusion.status == "VALID" else "BLOCKED"
+    quality = "PASS" if ready and snapshot.fusion.status == "VALID" else "QUARANTINED"
     envelope = EvidenceEnvelope.from_mapping({
         "subject_id": symbol,
         "asset_class": "forex",
