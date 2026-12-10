@@ -16,8 +16,10 @@ class BuildMgxBundleTests(unittest.TestCase):
         self.repo.mkdir()
         (self.repo / "mgx" / "contracts").mkdir(parents=True)
         (self.repo / "mgx" / "contracts" / "quotes_v2.schema.json").write_text("{}", encoding="utf-8")
+        (self.repo / "mgx" / "contracts" / "registry.json").write_text('{"contract_version":"1.0"}', encoding="utf-8")
         (self.repo / "docs").mkdir()
         (self.repo / "docs" / "MGX_UNIFIED_ARCHITECTURE.md").write_text("# architecture\n", encoding="utf-8")
+        (self.repo / "docs" / "MGX_SHARED_CONTRACT_REGISTRY.md").write_text("# shared contracts\n", encoding="utf-8")
         (self.repo / "mt5" / "docs").mkdir(parents=True)
         (self.repo / "mt5" / "docs" / "MGX_EA_DATA_CONTRACT.md").write_text("# contract\n", encoding="utf-8")
         self.dist.mkdir()
@@ -34,6 +36,8 @@ class BuildMgxBundleTests(unittest.TestCase):
         self.assertIn("G2 NOT RUN", status)
         self.assertTrue((result["bundle"] / "SHA256SUMS").is_file())
         self.assertTrue((result["bundle"] / "project" / "mgx" / "contracts" / "quotes_v2.schema.json").is_file())
+        self.assertTrue((result["bundle"] / "project" / "mgx" / "contracts" / "registry.json").is_file())
+        self.assertTrue((result["bundle"] / "project" / "docs" / "MGX_SHARED_CONTRACT_REGISTRY.md").is_file())
 
     def test_only_existing_ex5_and_manifests_are_copied_without_compilation(self):
         for name in ("EA1.ex5", "EA2.ex5", "EA3.ex5", "EA4.ex5"):
