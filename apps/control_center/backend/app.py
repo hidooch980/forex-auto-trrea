@@ -60,11 +60,49 @@ async def apply_security_headers(request: Request, call_next):
 
 
 
+class MGXClosedOhlcRowPayload(BaseModel):
+    schema_version: str = Field(pattern="^2$")
+    source: str = Field(pattern="^MT5_TERMINAL$")
+    broker_server_id: str = Field(min_length=1, max_length=160)
+    terminal_instance_id: str = Field(min_length=1, max_length=160)
+    symbol: str = Field(min_length=1, max_length=32)
+    timeframe: str = Field(pattern="^(M5|M15|M30|H1|H4|D1|W1)$")
+    bar_open_utc: str = Field(min_length=20, max_length=40)
+    server_utc_offset_seconds: str = Field(pattern="^-?[0-9]{1,6}$")
+    offset_evidence_ref: str = Field(min_length=1, max_length=200)
+    offset_verified_at_utc: str = Field(min_length=20, max_length=40)
+    offset_valid_from_utc: str = Field(min_length=20, max_length=40)
+    offset_valid_until_utc: str = Field(min_length=20, max_length=40)
+    open: str = Field(min_length=1, max_length=40)
+    high: str = Field(min_length=1, max_length=40)
+    low: str = Field(min_length=1, max_length=40)
+    close: str = Field(min_length=1, max_length=40)
+    tick_volume: str = Field(pattern="^[0-9]{1,20}$")
+    volume_kind: str = Field(pattern="^BROKER_TICK$")
+    bar_closed: str = Field(pattern="^true$")
+    captured_at_utc: str = Field(min_length=20, max_length=40)
+
+    class Config:
+        extra = "forbid"
+
+
+class MGXClosedOhlcSnapshotPayload(BaseModel):
+    market_source_id: str = Field(min_length=1, max_length=200)
+    market_dataset_id: str = Field(min_length=1, max_length=200)
+    symbol: str = Field(min_length=1, max_length=32)
+    timeframe: str = Field(pattern="^(M5|M15|M30|H1|H4|D1|W1)$")
+    rows: list[MGXClosedOhlcRowPayload] = Field(min_length=1, max_length=500)
+
+    class Config:
+        extra = "forbid"
+
+
 class MGXResearchRunPayload(BaseModel):
     request_id: str = Field(min_length=1, max_length=128)
     instrument_id: str = Field(min_length=1, max_length=64)
     hall_id: str = Field(min_length=1, max_length=64)
     as_of_utc: str = Field(min_length=20, max_length=40)
+    market_snapshot: MGXClosedOhlcSnapshotPayload | None = None
 
     class Config:
         # Never silently discard caller-supplied snapshot fields; until a typed,
@@ -369,15 +407,52 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
         raise HTTPException(status_code=400, detail="research_as_of_must_be_iso8601") from exc
     if as_of.tzinfo is None or as_of.utcoffset() is None:
         raise HTTPException(status_code=400, detail="research_as_of_must_include_timezone")
+    normalized_as_of = as_of.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    market_context = None
+    accepted_bar_count = 0
+    if payload.market_snapshot is not None:
+        snapshot = payload.market_snapshot
+        if snapshot.symbol != payload.instrument_id:
+            raise HTTPException(status_code=400, detail="mt5_snapshot_instrument_mismatch")
+        from mgx.data_pipeline.mt5_closed_ohlc import parse_mt5_closed_ohlc_v2
+        from mgx.capability_adapters import MarketResearchContext
+        interval_seconds = {"M5": 300, "M15": 900, "M30": 1800,
+                            "H1": 3600, "H4": 14400, "D1": 86400,
+                            "W1": 604800}
+        try:
+            closed_bars = parse_mt5_closed_ohlc_v2(
+                [row.model_dump() for row in snapshot.rows],
+                expected_symbol=snapshot.symbol,
+                expected_timeframe=snapshot.timeframe,
+                as_of_utc=normalized_as_of,
+            )
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="mt5_closed_ohlc_snapshot_invalid") from exc
+        market_context = MarketResearchContext(
+            market_source_id=snapshot.market_source_id,
+            market_dataset_id=snapshot.market_dataset_id,
+            closed_bars=closed_bars,
+            news_dataset_id="not-supplied",
+            news_articles=(),
+            expected_interval_seconds=interval_seconds[snapshot.timeframe],
+        )
+        accepted_bar_count = len(closed_bars)
+
     research_request = ResearchRequest(
         request_id=payload.request_id,
         instrument_id=payload.instrument_id,
         hall_id=payload.hall_id,
-        as_of_utc=as_of.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        as_of_utc=normalized_as_of,
+        market_context=market_context,
     )
     result = MGX_CORE.run_research(research_request)
     return {
         "request_id": result.request_id,
+        "market_snapshot_ingestion": (
+            "VALIDATED_OPERATOR_SUPPLIED_UNAUTHENTICATED"
+            if market_context is not None else "NOT_SUPPLIED"
+        ),
+        "accepted_closed_bar_count": accepted_bar_count,
         "canonical_state": result.canonical_state.value,
         "dossier_status": result.dossier.status.value,
         "workflow_status": result.workflow.status.value,
