@@ -9,10 +9,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
-import unicodedata
 
 _DOMAIN = b"MGX:MT5:ACCOUNT:FINGERPRINT:V1\x00"
 _LOGIN = re.compile(r"^[0-9]{1,20}$")
+_SERVER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .:_-]{1,127}$")
 
 
 def canonical_account_identity_message(
@@ -25,10 +25,8 @@ def canonical_account_identity_message(
     """
     if not isinstance(broker_server_id, str):
         raise ValueError("broker_server_id_must_be_text")
-    if not broker_server_id or len(broker_server_id.encode("utf-8")) > 128:
-        raise ValueError("broker_server_id_length_invalid")
-    if any(unicodedata.category(char) == "Cc" for char in broker_server_id):
-        raise ValueError("broker_server_id_control_character")
+    if not _SERVER.fullmatch(broker_server_id):
+        raise ValueError("broker_server_id_format_invalid")
     if not isinstance(account_login, str) or not _LOGIN.fullmatch(account_login):
         raise ValueError("account_login_must_be_1_to_20_digits")
 
