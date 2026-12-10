@@ -71,7 +71,7 @@ def _normalized_windows_path(value: str) -> str:
         raise WindowsAclError("storage_final_path_must_be_local")
     if normalized.startswith("\\\\?\\"):
         normalized = normalized[4:]
-    if normalized.startswith("\\\\\\\\"):
+    if normalized.startswith("\\"):
         raise WindowsAclError("storage_final_path_must_be_local")
     return os.path.normcase(os.path.normpath(normalized))
 
