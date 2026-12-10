@@ -290,7 +290,14 @@ class PersistentEnvelopeReplayStore:
             raise
         except sqlite3.IntegrityError as exc:
             db.rollback()
-            raise EnvelopeReplayError("duplicate_or_conflicting_mt5_attestation") from exc
+            # Only uniqueness collisions mean replay/duplicate. Trigger aborts,
+            # CHECK failures and other integrity errors indicate ledger failure.
+            if getattr(exc, "sqlite_errorcode", None) in {
+                sqlite3.SQLITE_CONSTRAINT_UNIQUE,
+                sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY,
+            }:
+                raise EnvelopeReplayError("duplicate_or_conflicting_mt5_attestation") from exc
+            raise EnvelopeReplayError("mt5_attestation_replay_ledger_unavailable_fail_closed") from exc
         except sqlite3.Error as exc:
             db.rollback()
             raise EnvelopeReplayError("mt5_attestation_replay_ledger_unavailable_fail_closed") from exc
