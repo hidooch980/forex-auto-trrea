@@ -11,6 +11,10 @@ import os
 from pathlib import Path
 
 
+# FILE_ALL_ACCESS from the Win32 SDK; pywin32 does not export this constant.
+_FILE_ALL_ACCESS = 0x001F01FF
+
+
 class WindowsAclError(RuntimeError):
     """Storage ACL could not be established or verified."""
 
@@ -136,9 +140,9 @@ def _verify_open_handle(handle, is_directory: bool, owner_sid, win32con, win32se
         if is_directory:
             expected_flags = win32con.OBJECT_INHERIT_ACE | win32con.CONTAINER_INHERIT_ACE
         expected = {
-            (expected_flags, win32con.FILE_ALL_ACCESS,
+            (expected_flags, _FILE_ALL_ACCESS,
              win32security.ConvertSidToStringSid(owner_sid).casefold()),
-            (expected_flags, win32con.FILE_ALL_ACCESS, "s-1-5-18"),
+            (expected_flags, _FILE_ALL_ACCESS, "s-1-5-18"),
         }
         actual = set(_ace_signature(dacl, win32con, win32security))
         if len(actual) != 2 or actual != expected:
