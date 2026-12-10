@@ -204,7 +204,7 @@ class GatewayChallengeStoreTests(unittest.TestCase):
             compute_gateway_handshake_mac(KEY, fields),
             compute_gateway_handshake_mac(KEY, changed_device),
         )
-        invalid_unicode = {**fields, "owner_sid": "\\ud800"}
+        invalid_unicode = {**fields, "owner_sid": "\ud800"}
         with self.assertRaisesRegex(GatewayChallengeError, "transcript_value_invalid"):
             compute_gateway_handshake_mac(KEY, invalid_unicode)
 
