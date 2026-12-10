@@ -28,6 +28,32 @@ class _FixtureHypothesis:
     timeframe: str
 
 
+@dataclass(frozen=True)
+class _FixtureStructuralHypothesis:
+    hypothesis_id: str
+    instrument_id: str
+    asset_class: str
+    market_scope: str
+    timeframe: str
+    side_bias: str
+    status: str
+    as_of_utc: str
+    displacement_time_utc: str
+    origin_time_utc: str
+    zone_low: float
+    zone_high: float
+    supporting_source_ids: tuple[str, ...]
+    supporting_evidence_ids: tuple[str, ...]
+    counter_structure_refs: tuple[str, ...]
+    structure_ref: str
+    explanation: str
+    score: None = None
+    entry_map: None = None
+    is_trade_signal: bool = False
+    human_review_required: bool = True
+    execution_allowed: bool = False
+
+
 def _technical_intake(*, disposition="READY_FOR_ANALYST_ASSEMBLY"):
     record = SimpleNamespace(source_id="mt5-reviewed", rights_basis="owner-approved-local-export")
     snapshot = SimpleNamespace(
@@ -41,7 +67,27 @@ def _technical_intake(*, disposition="READY_FOR_ANALYST_ASSEMBLY"):
         hypotheses=(_FixtureHypothesis("hyp-1", "BUY", "EURUSD", "M15"),)
                     if disposition == "READY_FOR_ANALYST_ASSEMBLY" else (),
     )
-    structural = SimpleNamespace(hypotheses=())
+    structural = (
+        SimpleNamespace(
+            hypotheses=(_FixtureStructuralHypothesis(
+                hypothesis_id="ob-hyp-1", instrument_id="EURUSD",
+                asset_class="FX", market_scope="Demo-Server/terminal-01",
+                timeframe="M15", side_bias="BUY", status="RESEARCH_CANDIDATE",
+                as_of_utc="2026-12-10T10:00:00Z",
+                displacement_time_utc="2026-12-10T09:45:00Z",
+                origin_time_utc="2026-12-10T09:30:00Z",
+                zone_low=1.099, zone_high=1.100,
+                supporting_source_ids=("mt5-reviewed",),
+                supporting_evidence_ids=("mt5ohlc:record-1",),
+                counter_structure_refs=(), structure_ref="b" * 64,
+                explanation="Confirmed swing break; research only.",
+            ),),
+            rejected_structure_count=0,
+            limitations=("fixture structure only",),
+            execution_allowed=False, human_review_required=True,
+        )
+        if disposition == "READY_FOR_ANALYST_ASSEMBLY" else None
+    )
     return SimpleNamespace(snapshot=snapshot, generation=generation,
                            structural_generation=structural)
 
@@ -139,13 +185,23 @@ class UnifiedIntegrationTests(unittest.TestCase):
                     policies={"ohlc_candles": object()},
                 )
             self.assertEqual(result["desk_status"], "COMPLETED")
+            self.assertEqual(result["desk_statuses"], {"C09": "COMPLETED", "C10": "COMPLETED"})
             self.assertEqual(result["plan"]["evidence_ids"], ["mt5ohlc:record-1"])
+            self.assertEqual(result["liquidity_smc_research"]["hypothesis_count"], 1)
             self.assertEqual(result["technical_research"]["hypothesis_status"],
                              "HYPOTHESES_FOR_HUMAN_REVIEW")
             events = journal.list_events(after_sequence=0, limit=100)
             output = next(e for e in events if e.event_type == "omnibrain_desk_output")
             self.assertEqual(output.payload["desk_id"], "C09")
             self.assertEqual(output.payload["evidence_ids"], ["mt5ohlc:record-1"])
+            c10_output = next(
+                e for e in events if e.event_type == "omnibrain_desk_output"
+                and e.payload["desk_id"] == "C10"
+            )
+            self.assertEqual(c10_output.payload["evidence_ids"], ["mt5ohlc:record-1"])
+            self.assertEqual(c10_output.payload["result"]["hypotheses"][0]["hypothesis_id"],
+                             "ob-hyp-1")
+            self.assertFalse(c10_output.payload["result"]["execution_allowed"])
             statuses = [
                 e.payload["status"] for e in events
                 if e.event_type == "omnibrain_task_status"
@@ -171,6 +227,7 @@ class UnifiedIntegrationTests(unittest.TestCase):
                     policies={"ohlc_candles": object()},
                 )
             self.assertEqual(result["desk_status"], "BLOCKED")
+            self.assertEqual(result["desk_statuses"], {"C09": "BLOCKED", "C10": "BLOCKED"})
             events = journal.list_events(after_sequence=0, limit=100)
             self.assertFalse(any(
                 e.event_type == "omnibrain_desk_output"
@@ -182,6 +239,12 @@ class UnifiedIntegrationTests(unittest.TestCase):
                 and e.payload.get("desk_id") == "C09"
             ]
             self.assertEqual(statuses, ["IN_PROGRESS", "BLOCKED"])
+            c10_statuses = [
+                e.payload["status"] for e in events
+                if e.event_type == "omnibrain_task_status"
+                and e.payload.get("desk_id") == "C10"
+            ]
+            self.assertEqual(c10_statuses, ["IN_PROGRESS", "BLOCKED"])
             self.assertTrue(journal.verify())
 
     def test_empty_or_unmapped_feed_fails_closed(self):
