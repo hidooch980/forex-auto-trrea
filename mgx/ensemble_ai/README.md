@@ -7,7 +7,7 @@ Standalone offline research/training scaffold for an MLP + LSTM + XGBoost ensemb
 - Three classifiers estimate `down / flat / up` probabilities.
 - A validation-only soft-voting layer combines their probabilities.
 - Walk-forward evaluation uses chronological splits; no random shuffling.
-- The training command writes a candidate model atomically. `weekly_retrain.py` is a manual checklist only; it is not a scheduler. Promotion requires passing configured gates.
+- The training command writes a candidate model atomically. `weekly_retrain.py` is a manual checklist only; it is not a scheduler. Promotion validates metrics, schema and SHA-256 hashes, and requires a trusted application-supplied approval verifier; no built-in verifier or automatic promotion is provided.
 - Model artifacts are versioned and accompanied by metrics and feature schema.
 - Risk checks are separate from model inference.
 - MT5 integration is read-only and rejects trade requests.
