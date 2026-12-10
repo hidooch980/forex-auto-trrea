@@ -29,7 +29,7 @@ def main():
     mlp=joblib.load(d/"mlp.joblib"); xgb=joblib.load(d/"xgb.joblib")
     imp=joblib.load(d/"imputer.joblib"); sc=joblib.load(d/"scaler.joblib")
     z=sc.transform(imp.transform(X))
-    sx,sy,idx=sequences(z,y,64); mask=idx>=start
+    sx,_,idx=sequences(z,y,64); mask=idx>=start
     if not mask.any():
         raise ValueError("No complete sequence windows in the later holdout")
     lstm=keras.models.load_model(d/"lstm.keras")
