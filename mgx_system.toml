@@ -13,7 +13,7 @@ language = "MQL5"
 role = "Single EA: risk checks, account profile validation, audit and guarded order lifecycle"
 dependencies = ["Trade/Trade.mqh","mt5/Include/MGX_Order_Lifecycle.mqh","MT5 terminal APIs"]
 tests = ["mt5/tests/test_ea_source.py","mt5/tests/test_risk_state_initializer.py","mt5/tests/test_risk_state_reset_script.py"]
-gate = "SOURCE_TESTS_ONLY; G2 NOT RUN"
+gate = "PYTHON_CI_PASS_AT_bb1c077; G2 NOT RUN; MT5 RUNTIME NOT TESTED"
 execution_path_enabled = false
 
 [[component]]
