@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from modules.agent_contracts import validate_agent_output
+from mgx.agent_contracts import validate_agent_output
 
 
 NOW = datetime(2026, 11, 2, 12, 0, tzinfo=timezone.utc)

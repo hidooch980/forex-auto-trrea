@@ -1,5 +1,5 @@
 import pytest
-from modules.cognitive_cells import CellularLearning, analyze_market_affect
+from mgx.cognitive_cells import CellularLearning, analyze_market_affect
 
 
 def test_cells_are_isolated_and_weights_wait_for_minimum_samples(tmp_path):

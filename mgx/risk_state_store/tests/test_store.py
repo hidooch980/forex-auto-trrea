@@ -1,6 +1,6 @@
 import pytest
 
-from modules.risk_state_store import (
+from mgx.risk_state_store import (
     PersistentRiskLedger, RiskLimitError, RiskStateError, RiskLimits,
 )
 

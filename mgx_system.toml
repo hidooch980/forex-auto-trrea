@@ -3,7 +3,7 @@
 contract_catalogue_version = "1.0"
 system_name = "MGX"
 root = "."
-files_moved = false
+files_moved = true
 execution_authority = false
 
 [[component]]
@@ -88,161 +88,161 @@ execution_path_enabled = false
 
 [[component]]
 name = "risk-behavior-guard"
-path = "modules/risk_behavior_guard/"
+path = "mgx/risk_behavior_guard/"
 language = "Python"
 role = "Behavioral risk guard"
 dependencies = ["mgx contracts","Python"]
-tests = ["modules/risk_behavior_guard/tests"]
+tests = ["mgx/risk_behavior_guard/tests"]
 gate = "PYTHON_CI"
 execution_path_enabled = false
 
 [[component]]
 name = "portfolio-risk-guard"
-path = "modules/portfolio_risk_guard/"
+path = "mgx/portfolio_risk_guard/"
 language = "Python"
 role = "Portfolio-level risk veto"
 dependencies = ["mgx contracts","Python"]
-tests = ["modules/portfolio_risk_guard/tests"]
+tests = ["mgx/portfolio_risk_guard/tests"]
 gate = "PYTHON_CI"
 execution_path_enabled = false
 
 [[component]]
 name = "risk-state-store"
-path = "modules/risk_state_store/"
+path = "mgx/risk_state_store/"
 language = "Python"
 role = "Persistent local risk-state storage"
 dependencies = ["Python standard library","SQLite"]
-tests = ["modules/risk_state_store/tests"]
+tests = ["mgx/risk_state_store/tests"]
 gate = "PYTHON_CI"
 execution_path_enabled = false
 
 [[component]]
 name = "data-pipeline"
-path = "modules/data_pipeline/"
+path = "mgx/data_pipeline/"
 language = "Python"
 role = "Local data validation and transformation"
 dependencies = ["Python","MGX contracts"]
-tests = ["modules/data_pipeline/tests"]
+tests = ["mgx/data_pipeline/tests"]
 gate = "PYTHON_CI"
 execution_path_enabled = false
 
 [[component]]
 name = "performance-memory"
-path = "modules/performance_memory/"
+path = "mgx/performance_memory/"
 language = "Python"
 role = "Performance history and memory"
 dependencies = ["Python","MGX journal"]
-tests = ["modules/performance_memory/tests"]
+tests = ["mgx/performance_memory/tests"]
 gate = "PYTHON_CI"
 execution_path_enabled = false
 
 [[component]]
 name = "cognitive-cells"
-path = "modules/cognitive_cells/"
+path = "mgx/cognitive_cells/"
 language = "Python"
 role = "Cognitive/learning component"
 dependencies = ["Python","MGX contracts"]
-tests = ["modules/cognitive_cells/tests"]
+tests = ["mgx/cognitive_cells/tests"]
 gate = "PYTHON_CI"
 execution_path_enabled = false
 
 [[component]]
 name = "erp-api"
-path = "modules/erp_api/"
+path = "mgx/erp_api/"
 language = "Python"
 role = "Internal ERP API module"
 dependencies = ["FastAPI/Pydantic as imported"]
-tests = ["modules/erp_api/tests"]
+tests = ["mgx/erp_api/tests"]
 gate = "PYTHON_CI"
 execution_path_enabled = false
 
 [[component]]
 name = "xauusd-phantom"
-path = "modules/xauusd_phantom/"
+path = "mgx/xauusd_phantom/"
 language = "Python"
 role = "XAUUSD research/engine module"
 dependencies = ["Python","PYTHONPATH=modules"]
-tests = ["modules/xauusd_phantom/tests"]
+tests = ["mgx/xauusd_phantom/tests"]
 gate = "PYTHON_CI; research only"
 execution_path_enabled = false
 
 [[component]]
 name = "smart-exit"
-path = "modules/smart_exit/"
+path = "mgx/smart_exit/"
 language = "Python"
 role = "Exit research and management component"
 dependencies = ["Python"]
-tests = ["modules/smart_exit (pytest)"]
+tests = ["mgx/smart_exit (pytest)"]
 gate = "PYTHON_CI; no EA execution link proven"
 execution_path_enabled = false
 
 [[component]]
 name = "market-data-quality"
-path = "modules/market_data_quality/"
+path = "mgx/market_data_quality/"
 language = "Python"
 role = "Market-data quality controls"
 dependencies = ["Python","MGX data contracts"]
-tests = ["modules/market_data_quality/tests"]
+tests = ["mgx/market_data_quality/tests"]
 gate = "PYTHON_CI"
 execution_path_enabled = false
 
 [[component]]
 name = "agent-contracts"
-path = "modules/agent_contracts/"
+path = "mgx/agent_contracts/"
 language = "Python"
 role = "Agent input/output contracts; not proof of deployed agents"
 dependencies = ["Python","Pydantic where imported"]
-tests = ["modules/agent_contracts/tests"]
+tests = ["mgx/agent_contracts/tests"]
 gate = "PYTHON_CI; no autonomous runtime"
 execution_path_enabled = false
 
 [[component]]
 name = "ensemble-ai"
-path = "modules/ensemble_ai/"
+path = "mgx/ensemble_ai/"
 language = "Python"
 role = "Ensemble model research"
 dependencies = ["NumPy>=1.26","pandas>=2.1","scikit-learn>=1.4","xgboost>=2.0","tensorflow>=2.15","joblib>=1.3","pydantic>=2.6"]
-tests = ["modules/ensemble_ai/tests"]
+tests = ["mgx/ensemble_ai/tests"]
 gate = "PYTHON_CI; optional heavy dependencies not in requirements-ci lock"
 execution_path_enabled = false
 
 [[component]]
 name = "analytics"
-path = "modules/analytics/"
+path = "mgx/analytics/"
 language = "Python"
 role = "Analytics and reporting"
 dependencies = ["Python","pandas/NumPy where imported"]
-tests = ["modules/analytics (pytest)"]
+tests = ["mgx/analytics (pytest)"]
 gate = "PYTHON_CI"
 execution_path_enabled = false
 
 [[component]]
 name = "ftmo-compliance"
-path = "modules/ftmo_compliance/"
+path = "mgx/ftmo_compliance/"
 language = "Python"
 role = "Offline prop-rule compliance checks"
 dependencies = ["Python","MGX account/risk contracts"]
-tests = ["modules/ftmo_compliance (pytest)"]
+tests = ["mgx/ftmo_compliance (pytest)"]
 gate = "PYTHON_CI; imported rule evidence remains owner-reviewed"
 execution_path_enabled = false
 
 [[component]]
 name = "news-ai"
-path = "modules/news_ai/"
+path = "mgx/news_ai/"
 language = "Python"
 role = "News research/analysis"
 dependencies = ["Python","offline source snapshots"]
-tests = ["modules/news_ai (pytest)"]
+tests = ["mgx/news_ai (pytest)"]
 gate = "PYTHON_CI; no live feed"
 execution_path_enabled = false
 
 [[component]]
 name = "broker-directory"
-path = "modules/broker_directory/"
+path = "mgx/broker_directory/"
 language = "Python"
 role = "Offline broker metadata directory"
 dependencies = ["Python"]
-tests = ["modules/broker_directory/tests"]
+tests = ["mgx/broker_directory/tests"]
 gate = "PYTHON_CI; no broker connection"
 execution_path_enabled = false
 

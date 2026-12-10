@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from modules.risk_behavior_guard import AccountRisk, BehaviorMetrics, TradeProposal, evaluate_trade
+from mgx.risk_behavior_guard import AccountRisk, BehaviorMetrics, TradeProposal, evaluate_trade
 
 
 ACCOUNT = AccountRisk(0.2, 0.5, 1.0, 2, 0)

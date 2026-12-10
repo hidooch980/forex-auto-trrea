@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules.erp_api.router import build_erp_router
-from modules.risk_state_store import PersistentRiskLedger, RiskLimits
+from mgx.erp_api.router import build_erp_router
+from mgx.risk_state_store import PersistentRiskLedger, RiskLimits
 
 
 def _router(tmp_path, monkeypatch=None):
@@ -45,7 +45,7 @@ def test_catalog_and_overview_expose_truthful_integration_states(tmp_path):
 
 
 def test_erp_risk_api_persists_equity_and_reservations(tmp_path):
-    from modules.erp_api.router import EquityMarkPayload, ReservationPayload, ReservationTransitionPayload
+    from mgx.erp_api.router import EquityMarkPayload, ReservationPayload, ReservationTransitionPayload
 
     router, ledger, _ = _router(tmp_path)
     request = SimpleNamespace()
@@ -69,7 +69,7 @@ def test_erp_risk_api_persists_equity_and_reservations(tmp_path):
 
 def test_erp_risk_api_rejects_over_budget_and_requires_admin_for_unlock(tmp_path):
     from fastapi import HTTPException
-    from modules.erp_api.router import ReservationPayload, UnlockPayload
+    from mgx.erp_api.router import ReservationPayload, UnlockPayload
 
     router, _, calls = _router(tmp_path)
     request = SimpleNamespace()
@@ -86,7 +86,7 @@ def test_erp_risk_api_rejects_over_budget_and_requires_admin_for_unlock(tmp_path
 
 def test_brain_pipeline_builds_mgx_dossier_without_approval_or_reservation(tmp_path, monkeypatch):
     from datetime import datetime, timezone, timedelta
-    from modules.erp_api.router import BrainPipelinePayload, AgentEvidencePayload
+    from mgx.erp_api.router import BrainPipelinePayload, AgentEvidencePayload
 
     router, ledger, _ = _router(tmp_path, monkeypatch)
     now = datetime.now(timezone.utc)
@@ -120,7 +120,7 @@ def test_brain_pipeline_builds_mgx_dossier_without_approval_or_reservation(tmp_p
 
 def test_brain_pipeline_quarantines_stale_or_bad_market_data(tmp_path, monkeypatch):
     from datetime import datetime, timezone
-    from modules.erp_api.router import BrainPipelinePayload, AgentEvidencePayload
+    from mgx.erp_api.router import BrainPipelinePayload, AgentEvidencePayload
 
     router, _, _ = _router(tmp_path, monkeypatch)
     now = datetime.now(timezone.utc)
@@ -147,7 +147,7 @@ def test_brain_pipeline_quarantines_stale_or_bad_market_data(tmp_path, monkeypat
 
 
 def test_performance_api_records_outcomes_and_reports_walk_forward(tmp_path, monkeypatch):
-    from modules.erp_api.router import ClosedTradeOutcomePayload, AgentForecastPayload
+    from mgx.erp_api.router import ClosedTradeOutcomePayload, AgentForecastPayload
 
     router, _, _ = _router(tmp_path, monkeypatch)
     endpoint = _endpoint(router, "/api/erp/performance/closed-trade", "POST")
@@ -168,7 +168,7 @@ def test_performance_api_records_outcomes_and_reports_walk_forward(tmp_path, mon
 
 
 def test_closed_trade_updates_shadow_cells_and_cognition_routes(tmp_path, monkeypatch):
-    from modules.erp_api.router import ClosedTradeOutcomePayload, AgentForecastPayload, MarketAffectPayload
+    from mgx.erp_api.router import ClosedTradeOutcomePayload, AgentForecastPayload, MarketAffectPayload
 
     router, _, _ = _router(tmp_path, monkeypatch)
     saved = _endpoint(router, "/api/erp/performance/closed-trade", "POST")(
@@ -197,7 +197,7 @@ def test_closed_trade_updates_shadow_cells_and_cognition_routes(tmp_path, monkey
 
 
 def test_trading_behavior_api_flags_revenge_and_fomo_proxies(tmp_path):
-    from modules.erp_api.router import TradingBehaviorPayload
+    from mgx.erp_api.router import TradingBehaviorPayload
 
     router, _, _ = _router(tmp_path)
     result = _endpoint(router, "/api/erp/cognition/trading-behavior", "POST")(

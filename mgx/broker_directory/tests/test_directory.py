@@ -1,6 +1,6 @@
 import pytest
 
-from modules.broker_directory.directory import list_servers, save_server, search_brokers
+from mgx.broker_directory.directory import list_servers, save_server, search_brokers
 
 
 def test_catalog_search_finds_known_broker():
@@ -10,7 +10,7 @@ def test_catalog_search_finds_known_broker():
 
 
 def test_user_can_save_and_autocomplete_demo_and_live_servers(tmp_path, monkeypatch):
-    from modules.broker_directory import directory
+    from mgx.broker_directory import directory
     monkeypatch.setattr(directory, "DB_PATH", tmp_path / "brokers.sqlite3")
     demo = save_server(7, "My Local Broker", "mt5", "demo", "MyBroker-Demo02")
     live = save_server(7, "My Local Broker", "mt5", "live", "MyBroker-Live01")
@@ -22,7 +22,7 @@ def test_user_can_save_and_autocomplete_demo_and_live_servers(tmp_path, monkeypa
 
 
 def test_server_entries_are_isolated_by_user(tmp_path, monkeypatch):
-    from modules.broker_directory import directory
+    from mgx.broker_directory import directory
     monkeypatch.setattr(directory, "DB_PATH", tmp_path / "brokers.sqlite3")
     save_server(1, "Broker", "mt5", "demo", "Broker-Demo")
     assert list_servers(2, "Broker") == []

@@ -1,6 +1,6 @@
 import pytest
 
-from modules.data_pipeline import PersistentPipeline, PipelineError
+from mgx.data_pipeline import PersistentPipeline, PipelineError
 
 
 def test_run_state_events_and_restart_persistence(tmp_path):

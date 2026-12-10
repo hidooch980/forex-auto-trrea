@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from modules.market_data_quality import validate_bars
+from mgx.market_data_quality import validate_bars
 
 
 NOW = datetime(2026, 11, 2, 12, 0, tzinfo=timezone.utc)

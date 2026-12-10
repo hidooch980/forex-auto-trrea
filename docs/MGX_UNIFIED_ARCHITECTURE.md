@@ -71,7 +71,7 @@ Observed requirements files at the PR #200 source head:
 |---|---|---|
 | `requirements-ci.txt` | Exact pins with SHA-256 hashes, including FastAPI 0.165.2, Pydantic 2.14.4, pandas 3.1.2, NumPy 2.4.6, pytest 9.2.0 | CI lock; must remain byte-for-byte unchanged. |
 | `apps/control_center/requirements.txt` | FastAPI >=0.110, uvicorn[standard] >=0.27, Pydantic >=2.0, pandas >=2.0, NumPy >=1.24 | Lower bounds are compatible with the observed CI pins; uvicorn is not in the CI lock. |
-| `modules/ensemble_ai/requirements.txt` | NumPy >=1.26, pandas >=2.1, scikit-learn >=1.4, xgboost >=2.0, TensorFlow >=2.15, joblib >=1.3, Pydantic >=2.6, pytest >=8.0 | Lower bounds for NumPy/pandas/Pydantic/pytest are compatible with the CI pins. scikit-learn, xgboost, TensorFlow and joblib are module extras absent from the CI lock. |
+| `mgx/ensemble_ai/requirements.txt` | NumPy >=1.26, pandas >=2.1, scikit-learn >=1.4, xgboost >=2.0, TensorFlow >=2.15, joblib >=1.3, Pydantic >=2.6, pytest >=8.0 | Lower bounds for NumPy/pandas/Pydantic/pytest are compatible with the CI pins. scikit-learn, xgboost, TensorFlow and joblib are module extras absent from the CI lock. |
 
 No root `requirements.txt`, `desktop/requirements.txt`, or `desktop/pyproject.toml` was found at this source head. No exact-version conflict was observed among the three requirements files above. Missing optional extras in the CI lock are a coverage/dependency-installation gap, not a version conflict. The empty `desktop` optional group is reserved until an actual desktop dependency manifest is found.
 
@@ -89,4 +89,8 @@ The script compiles the four configured sources (Risk Manager EA, TITAN collecto
 
 ## Scope of this PR
 
-This PR is intended to be a single Draft PR based on PR #200. It changes no `.mq5` or `.mqh` files, adds no runtime order path, does not merge any PR, and leaves the demo score at 2.5/7 (35.7%). The EA/MT5 CSV and Python/MGX relationships that are not connected are explicitly listed rather than simulated.
+This PR is intended to be a single Draft PR based on PR #200. All 16 former top-level module packages have been consolidated under mgx/<package>/; the top-level modules/ directory is removed. It changes no `.mq5` or `.mqh` files, adds no runtime order path, does not merge any PR, and leaves the demo score at 2.5/7 (35.7%). The EA/MT5 CSV and Python/MGX relationships that are not connected are explicitly listed rather than simulated.
+
+## Consolidation of former top-level modules
+
+The 16 former packages now live under `mgx/<package>/`: `agent_contracts`, `analytics`, `broker_directory`, `cognitive_cells`, `data_pipeline`, `ensemble_ai`, `erp_api`, `ftmo_compliance`, `market_data_quality`, `news_ai`, `performance_memory`, `portfolio_risk_guard`, `risk_behavior_guard`, `risk_state_store`, `smart_exit`, and `xauusd_phantom`. Their source, test, config, model and local requirements files were moved with blob-identical contents. Cross-package imports in the ERP facade and tests were changed from `modules.*` to `mgx.*`; CI test working directories and paths were updated. No module was deleted because every package contains source code and a test suite (the ensemble AI test scope is guard-only and does not prove model training/runtime readiness).

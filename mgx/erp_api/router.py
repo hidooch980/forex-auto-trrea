@@ -14,16 +14,16 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from modules.risk_state_store import (
+from mgx.risk_state_store import (
     PersistentRiskLedger, RiskLimitError, RiskStateError,
 )
-from modules.data_pipeline import PersistentPipeline, PipelineError
-from modules.agent_contracts import validate_agent_output
-from modules.market_data_quality import validate_bars
+from mgx.data_pipeline import PersistentPipeline, PipelineError
+from mgx.agent_contracts import validate_agent_output
+from mgx.market_data_quality import validate_bars
 from mgx.think_tank import EvidencePacket, Stance, synthesize_dossier
-from modules.performance_memory import PerformanceMemory
-from modules.cognitive_cells import CellularLearning, analyze_market_affect
-from modules.risk_behavior_guard import AccountRisk, BehaviorMetrics, TradeProposal, RiskLimits, evaluate_trade
+from mgx.performance_memory import PerformanceMemory
+from mgx.cognitive_cells import CellularLearning, analyze_market_affect
+from mgx.risk_behavior_guard import AccountRisk, BehaviorMetrics, TradeProposal, RiskLimits, evaluate_trade
 
 class AgentEvidencePayload(BaseModel):
     agent_id: str = Field(min_length=1, max_length=80)

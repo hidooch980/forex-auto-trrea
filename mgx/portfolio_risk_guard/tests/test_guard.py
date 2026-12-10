@@ -1,6 +1,6 @@
 import pytest
 
-from modules.portfolio_risk_guard import (
+from mgx.portfolio_risk_guard import (
     PortfolioSnapshot, Position, TradeIntent, evaluate_portfolio,
 )
 

@@ -1,5 +1,5 @@
 import pytest
-from modules.performance_memory import PerformanceMemory
+from mgx.performance_memory import PerformanceMemory
 
 
 def test_closed_trade_memory_and_chronological_walk_forward(tmp_path):
