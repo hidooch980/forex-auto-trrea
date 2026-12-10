@@ -108,3 +108,37 @@ def test_context_rejects_naive_timestamp():
     )
     with pytest.raises(AgentRuntimeError, match="timezone_aware"):
         SpecialistRuntime().run(invalid, now=NOW)
+
+
+def test_context_requires_evidence_for_every_declared_source():
+    invalid = ResearchContext(
+        scope="EURUSD:M15", as_of=NOW, source_ids=(SOURCE, "fixture:news"),
+        evidence=({"source_id": SOURCE},),
+    )
+    with pytest.raises(AgentRuntimeError, match="source_ids_must_match_evidence"):
+        SpecialistRuntime().run(invalid, now=NOW)
+
+
+def test_context_rejects_empty_evidence_even_when_source_ids_exist():
+    invalid = ResearchContext(
+        scope="EURUSD:M15", as_of=NOW, source_ids=(SOURCE,), evidence=(),
+    )
+    with pytest.raises(AgentRuntimeError, match="evidence_must_be_nonempty"):
+        SpecialistRuntime().run(invalid, now=NOW)
+
+
+def test_provider_cannot_mutate_nested_context_evidence():
+    runtime = SpecialistRuntime()
+    mutation_results = []
+
+    def provider(ctx):
+        try:
+            ctx.evidence[0]["metadata"]["quality"] = "forged"
+        except TypeError:
+            mutation_results.append("blocked")
+        return output("market_data_sentinel")
+
+    runtime.register("market_data_sentinel", provider)
+    result = runtime.run(context(), now=NOW)
+    assert mutation_results == ["blocked"]
+    assert result.council.status == "NO_TRADE"
