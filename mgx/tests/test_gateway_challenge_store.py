@@ -98,6 +98,12 @@ class GatewayChallengeStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(GatewayChallengeError, "challenge_not_issuable"):
             self.consume(challenge)
 
+    def test_key_id_mismatch_rejects_challenge_binding(self):
+        challenge = self.issue()
+        with self.assertRaisesRegex(GatewayChallengeError, "challenge_peer_binding_mismatch"):
+            self.consume(challenge, key_id="unpaired-key")
+        self.assertEqual(self.store.status(challenge["challenge_id"]), "REJECTED")
+
     def test_bad_proof_consumes_challenge_and_fails_closed(self):
         challenge = self.issue()
         with self.assertRaisesRegex(GatewayChallengeError, "challenge_proof_mismatch"):
@@ -196,6 +202,10 @@ class GatewayChallengeStoreTests(unittest.TestCase):
         })
         with self.assertRaisesRegex(GatewayChallengeError, "transcript_fields_invalid"):
             compute_gateway_handshake_mac(KEY, {**fields, "unexpected": "field"})
+        missing = dict(fields)
+        missing.pop("device_id")
+        with self.assertRaisesRegex(GatewayChallengeError, "transcript_fields_invalid"):
+            compute_gateway_handshake_mac(KEY, missing)
         with self.assertRaisesRegex(GatewayChallengeError, "handshake_key_invalid"):
             compute_gateway_handshake_mac(b"short", fields)
         changed_device = {**fields, "device_id": "another-device"}
