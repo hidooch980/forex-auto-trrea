@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MGX MQL5 order lifecycle append-only CSV row",
+  "type": "object",
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Schema package version; not emitted in the legacy MQL5 CSV record."
+    },
+    "sequence": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "Monotonic sequence"
+    },
+    "intent_id": {
+      "type": "string",
+      "pattern": ".*",
+      "description": "Intent ID"
+    },
+    "event": {
+      "type": "string",
+      "pattern": ".*",
+      "description": "Lifecycle event"
+    },
+    "account_login": {
+      "type": "string",
+      "pattern": ".*",
+      "description": "Account login"
+    },
+    "server": {
+      "type": "string",
+      "pattern": ".*",
+      "description": "Broker server name"
+    },
+    "symbol": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "Symbol"
+    },
+    "timeframe": {
+      "type": "string",
+      "pattern": ".*",
+      "description": "EnumToString timeframe"
+    },
+    "signal_bar_server_epoch": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Signal bar TimeCurrent/server epoch"
+    },
+    "magic_number": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Magic Number"
+    },
+    "requested_volume": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Requested lots"
+    },
+    "filled_volume": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Filled lots"
+    },
+    "stop_loss": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Stop-loss price"
+    },
+    "take_profit": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Take-profit price"
+    },
+    "order_ticket": {
+      "type": "string",
+      "pattern": "^[0-9]*$",
+      "description": "Order ticket"
+    },
+    "deal_ticket": {
+      "type": "string",
+      "pattern": "^[0-9]*$",
+      "description": "Deal ticket"
+    },
+    "retcode": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Trade retcode"
+    },
+    "correlation": {
+      "type": "string",
+      "pattern": ".*",
+      "description": "Correlation reference"
+    },
+    "time_server_epoch": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "TimeCurrent server epoch seconds"
+    },
+    "previous_hash": {
+      "type": "string",
+      "pattern": "^(GENESIS|[A-F0-9]{64})$",
+      "description": "GENESIS or previous SHA-256"
+    },
+    "record_hash": {
+      "type": "string",
+      "pattern": "^[A-F0-9]{64}$",
+      "description": "Current SHA-256"
+    }
+  },
+  "required": [
+    "sequence",
+    "intent_id",
+    "event",
+    "account_login",
+    "server",
+    "symbol",
+    "timeframe",
+    "signal_bar_server_epoch",
+    "magic_number",
+    "requested_volume",
+    "filled_volume",
+    "stop_loss",
+    "take_profit",
+    "order_ticket",
+    "deal_ticket",
+    "retcode",
+    "correlation",
+    "time_server_epoch",
+    "previous_hash",
+    "record_hash"
+  ],
+  "additionalProperties": false,
+  "x-mgx-contract-version": "1.0",
+  "x-mgx-column-order": [
+    "sequence",
+    "intent_id",
+    "event",
+    "account_login",
+    "server",
+    "symbol",
+    "timeframe",
+    "signal_bar_server_epoch",
+    "magic_number",
+    "requested_volume",
+    "filled_volume",
+    "stop_loss",
+    "take_profit",
+    "order_ticket",
+    "deal_ticket",
+    "retcode",
+    "correlation",
+    "time_server_epoch",
+    "previous_hash",
+    "record_hash"
+  ]
+}
