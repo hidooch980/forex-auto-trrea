@@ -107,3 +107,50 @@ The source requirements files are retained and are inventoried in mgx_system.tom
 | mgx/ensemble_ai/requirements.txt | NumPy, pandas, scikit-learn, XGBoost, TensorFlow, joblib, Pydantic, pytest minimums | Optional model package; not in CI lock. |
 
 The root pyproject.toml exposes optional groups: core, control_center, desktop, dev, and ensemble_ai. No mutually exclusive version bounds were found in the declared ranges. Control Center and desktop intentionally share their five base dependencies; desktop adds pywebview. Ensemble lower bounds (NumPy >=1.26, pandas >=2.1, Pydantic >=2.6) are stricter than Control Center minimums, but not contradictory. The CI lock pins newer concrete versions for overlapping libraries (NumPy 2.4.6, pandas 3.1.2, Pydantic 2.14.4, FastAPI 0.165.2, pytest 9.2.0), but omits desktop-only pywebview and the ensemble model stack; a green CI run therefore does not mean every optional runtime has been installed or exercised.
+
+## Owner-approved target: engines and agents are consumed through MGX
+
+The EA must use the analytical engines, specialist agents, research capabilities and councils that belong to MGX. It must **not** load, call, or coordinate those capabilities as independent EA-side modules.
+
+The required direction is:
+
+```text
+MGX internal capabilities
+  technical / market structure / fundamental / news / sentiment
+  scanners / strategy research / specialist agents / councils
+  risk / prop rules / compliance / portfolio / account context
+                  |
+                  v
+       MGX CENTRAL ORCHESTRATOR
+       - shared market/account context
+       - provenance and data-quality checks
+       - aggregates capability proposals
+       - resolves conflicts and WAIT / NO-TRADE
+       - applies independent risk/compliance vetoes
+       - records owner approval and decision evidence
+                  |
+                  v
+       one canonical MGX decision + command
+                  |
+                  v
+       MGX MT5 EA adapter
+       - validates command/account/expiry/replay state
+       - enforces local safety limits
+       - executes only an authorized command
+       - returns execution evidence and outcomes
+                  |
+                  +------> MGX reconciliation and lifecycle
+```
+
+### Ownership rules
+
+- All engines and agents are internal MGX capabilities. They produce typed analysis, evidence, proposals, confidence/quality metadata, or vetoes; they do not place orders or independently authorize trading.
+- The MGX central orchestrator is the only component that aggregates these outputs and owns the final decision state.
+- The EA consumes only the canonical MGX command. It does not consume raw agent messages, choose an engine, select a strategy, derive a signal, or invent fallback parameters.
+- The EA may reject a command for local safety, malformed/stale/replayed/wrong-account state, but may not relax MGX risk limits or override a veto.
+- All EA execution results, rejections, retcodes, fills, deals, positions and reconciliation evidence return to MGX.
+- If MGX or its decision service is unavailable, no new entry is permitted. No independent EA mode is allowed.
+
+### Current implementation status
+
+This is the owner-approved target architecture, **not a claim of completed integration**. At the current audit baseline, the EA still contains local indicator/signal/entry logic, and the complete MGX-to-EA command channel and EA-to-MGX evidence reconciliation are not implemented or proven. Existing execution locks remain closed. No MQL5 source or execution permission is changed by this documentation.
