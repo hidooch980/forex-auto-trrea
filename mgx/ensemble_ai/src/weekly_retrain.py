@@ -1,10 +1,19 @@
-import argparse, json
-from pathlib import Path
-from .train import main as train_main
-# Orchestrator intentionally does not promote automatically.
-# Schedule this command weekly; evaluate candidate, inspect gates, then explicitly promote.
+"""Manual weekly retraining checklist entry point; not a scheduler."""
+import argparse
+
+
 def main():
-    print("Run: python -m src.train --csv SNAPSHOT.csv --out artifacts")
-    print("Then evaluate on an untouched holdout snapshot.")
-    print("Promotion is a separate, explicit operation after review.")
-if __name__=="__main__": main()
+    parser = argparse.ArgumentParser(
+        description="Print the manual MGX model retraining and review checklist."
+    )
+    parser.parse_args()
+    print("1. Freeze a timestamped, single-symbol historical data snapshot.")
+    print("2. Run: python -m src.train --csv SNAPSHOT.csv --out artifacts")
+    print("3. Run evaluation on an untouched, later holdout snapshot.")
+    print("4. Inspect data quality, calibration, drawdown, turnover and costs.")
+    print("5. Promote only after independent human review and explicit approval.")
+    print("This command does not schedule, train, promote or deploy models.")
+
+
+if __name__ == "__main__":
+    main()
