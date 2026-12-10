@@ -43,7 +43,7 @@ jobs:
           "$GRADLE_HOME/bin/gradle" --version
       - name: Build debug APK
         run: |
-          "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleDebug
+          "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleDebug :app:testDebugUnitTest
       - name: Generate candidate Gradle dependency verification metadata
         run: |
           set -euo pipefail
