@@ -34,7 +34,7 @@ if (Test-Path .\build) { Remove-Item .\build -Recurse -Force }
 if (Test-Path .\dist) { Remove-Item .\dist -Recurse -Force }
 if (Test-Path .\Meta_MGX_5.spec) { Remove-Item .\Meta_MGX_5.spec -Force }
 
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name Meta_MGX_5 --paths . --paths $RepoRoot --collect-submodules backend --collect-submodules mgx --collect-all uvicorn --collect-all webview --collect-all pandas --add-data "data;data" --add-data ".\desktop\version.json;." .\desktop\app.py
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name Meta_MGX_5 --paths . --paths $RepoRoot --collect-submodules backend --collect-submodules mgx --collect-all uvicorn --collect-all webview --collect-all pandas --add-data "data;data" --add-data "$BundledVersionPath;." .\desktop\app.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
 
 $Exe = Join-Path $AppRoot "dist\Meta_MGX_5.exe"
