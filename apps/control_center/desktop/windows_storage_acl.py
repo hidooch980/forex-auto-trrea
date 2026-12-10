@@ -100,9 +100,15 @@ def _ace_signature(acl, win32con, win32security):
     entries = []
     for index in range(acl.GetAceCount()):
         ace = acl.GetAce(index)
-        if len(ace) != 4 or ace[0] != win32con.ACCESS_ALLOWED_ACE_TYPE:
+        if ace[0] != win32con.ACCESS_ALLOWED_ACE_TYPE:
             raise WindowsAclError("storage_acl_contains_unexpected_ace")
-        _, flags, mask, sid = ace
+        if len(ace) == 3 and isinstance(ace[2], tuple) and len(ace[2]) == 2:
+            _, flags, access = ace
+            mask, sid = access
+        elif len(ace) == 4:
+            _, flags, mask, sid = ace
+        else:
+            raise WindowsAclError("storage_acl_ace_shape_invalid")
         entries.append((flags, mask, win32security.ConvertSidToStringSid(sid).casefold()))
     return tuple(entries)
 
