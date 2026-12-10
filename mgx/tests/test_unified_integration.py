@@ -216,6 +216,46 @@ class UnifiedIntegrationTests(unittest.TestCase):
             self.assertEqual(len(events), 1)
             self.assertEqual(events[0].payload["decision_hash"], decision["decision_hash"])
 
+    def test_candidate_wait_and_no_trade_never_become_review_ready(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = self._journal(Path(tmp) / "phase3.sqlite")
+            coordinator = OmniBrainCoordinator(journal)
+            planned = plan_fx_research_from_mt5(
+                coordinator, journal, run_id="decision-nonaction-run",
+                actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:02Z",
+                as_of_utc="2026-12-10T10:00:02Z",
+                venue="Demo-Server", timeframe="M15",
+                feed_contracts={
+                    "Demo-Server:EURUSD": MarketFeedContract(
+                        "FX:EURUSD", MarketKind.SPOT_FX, "EURUSD-SPOT",
+                        "mt5-csv-v1", "owner-approved-local-terminal",
+                    )
+                },
+                max_age_seconds=5,
+            )
+            self._complete_all_desks(coordinator, planned["plan"], "decision-nonaction-run")
+            wait_result = finalize_mgx_research_decision(
+                coordinator, run_id="decision-nonaction-run",
+                decision_id="decision-candidate-wait", actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:04Z",
+                packet=self._research_packet(planned["plan"]),
+                candidate_direction="WAIT",
+            )
+            no_trade_result = finalize_mgx_research_decision(
+                coordinator, run_id="decision-nonaction-run",
+                decision_id="decision-candidate-no-trade", actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:05Z",
+                packet=self._research_packet(planned["plan"]),
+                candidate_direction="NO_TRADE",
+            )
+            self.assertEqual(wait_result["decision"]["disposition"], "WAIT")
+            self.assertEqual(wait_result["decision"]["research_direction"], "WAIT")
+            self.assertEqual(no_trade_result["decision"]["disposition"], "NO_TRADE")
+            self.assertEqual(no_trade_result["decision"]["research_direction"], "NO_TRADE")
+            self.assertFalse(wait_result["execution_allowed"])
+            self.assertFalse(no_trade_result["execution_allowed"])
+
     def test_missing_desk_outputs_force_wait_even_with_valid_gate_packet(self):
         with tempfile.TemporaryDirectory() as tmp:
             journal = self._journal(Path(tmp) / "phase3.sqlite")
