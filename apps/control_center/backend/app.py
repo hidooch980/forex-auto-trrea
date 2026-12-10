@@ -99,7 +99,7 @@ class MGXClosedOhlcSnapshotPayload(BaseModel):
 
 class MGXNewsArticlePayload(BaseModel):
     article_id: str = Field(min_length=1, max_length=200)
-    url: str = Field(min_length=8, max_length=1000)
+    url: str = Field(min_length=8, max_length=1000, pattern="^https://")
     title: str = Field(min_length=1, max_length=500)
     summary: str = Field(default="", max_length=4000)
     currencies: list[str] = Field(min_length=1, max_length=20)
