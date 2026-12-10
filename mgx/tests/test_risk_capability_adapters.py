@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 
 from mgx.capability_adapters import MarketResearchContext, build_market_capabilities, build_mgx_capabilities
 from mgx.orchestrator import CanonicalState, MGXCore, ResearchRequest
@@ -116,6 +117,87 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         result = MGXCore(build_risk_capabilities()).run_research(request(invalid))
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertIn("portfolio_risk_veto", result.failed_capabilities)
+
+
+    def test_all_four_capabilities_complete_one_central_dossier(self):
+        market = MarketResearchContext(
+            market_source_id="operator-import:closed-bars",
+            market_dataset_id="bars-fixture-1",
+            closed_bars=(
+                {"time": datetime.fromisoformat("2026-12-10T11:58:00+00:00").timestamp(),
+                 "open": 1.10, "high": 1.11, "low": 1.09, "close": 1.105},
+                {"time": datetime.fromisoformat("2026-12-10T11:59:00+00:00").timestamp(),
+                 "open": 1.105, "high": 1.12, "low": 1.10, "close": 1.115},
+            ),
+            news_dataset_id="news-fixture-1",
+            news_articles=(
+                {"id": "article-1", "source": "TEST_SOURCE",
+                 "title": "Central bank publishes statement",
+                 "summary": "Policy outlook remains uncertain",
+                 "currencies": ["EUR", "USD"], "impact": "medium",
+                 "published_at": "2026-12-10T11:50:00+00:00"},
+            ),
+            market_data_max_age_seconds=180,
+            expected_interval_seconds=60,
+            news_max_age_hours=24,
+        )
+        risk = risk_context()
+        req = ResearchRequest(
+            "full-core-req", "EURUSD", "H01", ASOF,
+            required_departments=("D03", "D07", "D10", "D12"),
+            minimum_evidence_packets=4,
+            market_context=market,
+            risk_context=risk,
+        )
+        core = MGXCore(build_mgx_capabilities())
+        self.assertEqual(
+            core.capability_ids,
+            ("behavior_risk_veto", "market_data_quality",
+             "news_context", "portfolio_risk_veto"),
+        )
+        result = core.run_research(req)
+        self.assertEqual(result.failed_capabilities, ())
+        self.assertEqual(result.dossier.status, DossierStatus.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(result.dossier.packet_count, 4)
+        self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
+        self.assertFalse(result.execution_allowed)
+        self.assertIsNone(result.command)
+
+    def test_full_core_risk_veto_overrides_valid_market_and_news(self):
+        market = MarketResearchContext(
+            market_source_id="operator-import:closed-bars",
+            market_dataset_id="bars-fixture-1",
+            closed_bars=(
+                {"time": datetime.fromisoformat("2026-12-10T11:58:00+00:00").timestamp(),
+                 "open": 1.10, "high": 1.11, "low": 1.09, "close": 1.105},
+                {"time": datetime.fromisoformat("2026-12-10T11:59:00+00:00").timestamp(),
+                 "open": 1.105, "high": 1.12, "low": 1.10, "close": 1.115},
+            ),
+            news_dataset_id="news-fixture-1",
+            news_articles=(
+                {"id": "article-1", "source": "TEST_SOURCE",
+                 "title": "Central bank publishes statement",
+                 "summary": "Policy outlook remains uncertain",
+                 "currencies": ["EUR", "USD"], "impact": "medium",
+                 "published_at": "2026-12-10T11:50:00+00:00"},
+            ),
+            market_data_max_age_seconds=180,
+            expected_interval_seconds=60,
+            news_max_age_hours=24,
+        )
+        req = ResearchRequest(
+            "full-core-veto-req", "EURUSD", "H01", ASOF,
+            required_departments=("D03", "D07", "D10", "D12"),
+            minimum_evidence_packets=4,
+            market_context=market,
+            risk_context=risk_context(veto=True),
+        )
+        result = MGXCore(build_mgx_capabilities()).run_research(req)
+        self.assertEqual(result.failed_capabilities, ())
+        self.assertEqual(result.dossier.status, DossierStatus.BLOCKED_BY_RISK_OR_AUDIT)
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertFalse(result.execution_allowed)
+        self.assertIsNone(result.command)
 
     def test_single_registry_contains_market_and_both_risk_capabilities(self):
         core = MGXCore(build_mgx_capabilities())
