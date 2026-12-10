@@ -256,6 +256,64 @@ class UnifiedIntegrationTests(unittest.TestCase):
             self.assertFalse(wait_result["execution_allowed"])
             self.assertFalse(no_trade_result["execution_allowed"])
 
+    def test_unbound_historical_desk_output_cannot_complete_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = self._journal(Path(tmp) / "phase3.sqlite")
+            coordinator = OmniBrainCoordinator(journal)
+            planned = plan_fx_research_from_mt5(
+                coordinator, journal, run_id="decision-unbound-evidence-run",
+                actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:02Z",
+                as_of_utc="2026-12-10T10:00:02Z",
+                venue="Demo-Server", timeframe="M15",
+                feed_contracts={
+                    "Demo-Server:EURUSD": MarketFeedContract(
+                        "FX:EURUSD", MarketKind.SPOT_FX, "EURUSD-SPOT",
+                        "mt5-csv-v1", "owner-approved-local-terminal",
+                    )
+                },
+                max_age_seconds=5,
+                requested_desk_ids=("C03",),
+            )
+            journal.append(
+                event_id="legacy-unbound-output", event_type="omnibrain_desk_output",
+                subject_id="decision-unbound-evidence-run", actor_ref="legacy-import",
+                recorded_at_utc="2026-12-10T10:00:03Z",
+                idempotency_key="legacy-unbound-output",
+                payload={
+                    "run_id": "decision-unbound-evidence-run", "desk_id": "C03",
+                    "evidence_ids": ["evidence-from-another-run"],
+                    "result": {"finding": "untrusted legacy record"},
+                    "limitations": ["evidence lineage not bound"],
+                    "execution_allowed": False,
+                },
+            )
+            coordinator.update_desk_status(
+                run_id="decision-unbound-evidence-run", desk_id="C03",
+                status="IN_PROGRESS", transition_id="unbound-start",
+                actor_ref="test-owner", recorded_at_utc="2026-12-10T10:00:03Z",
+                note="legacy output is present but unbound",
+            )
+            coordinator.update_desk_status(
+                run_id="decision-unbound-evidence-run", desk_id="C03",
+                status="COMPLETED", transition_id="unbound-complete",
+                actor_ref="test-owner", recorded_at_utc="2026-12-10T10:00:04Z",
+                note="status completion must not override evidence lineage",
+            )
+            result = finalize_mgx_research_decision(
+                coordinator, run_id="decision-unbound-evidence-run",
+                decision_id="decision-unbound-evidence", actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:05Z",
+                packet=self._research_packet(planned["plan"]),
+                candidate_direction="BUY",
+            )
+            decision = result["decision"]
+            self.assertIn("C03", decision["missing_desk_ids"])
+            self.assertNotIn("C03", decision["completed_desk_ids"])
+            self.assertEqual(decision["disposition"], "WAIT")
+            self.assertFalse(result["execution_allowed"])
+            self.assertTrue(journal.verify())
+
     def test_missing_desk_outputs_force_wait_even_with_valid_gate_packet(self):
         with tempfile.TemporaryDirectory() as tmp:
             journal = self._journal(Path(tmp) / "phase3.sqlite")
