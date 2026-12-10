@@ -31,18 +31,23 @@ class GatewayChallengeError(ValueError):
 def canonical_handshake_bytes(fields: Mapping[str, str]) -> bytes:
     """Encode the fixed V1 transcript using 4-byte big-endian UTF-8 lengths."""
     names = (
-        "protocol_version", "session_id", "challenge_id", "server_nonce",
-        "client_nonce", "owner_sid", "process_image_identity",
-        "terminal_instance_id", "identity_epoch", "capability",
+        "protocol_version", "session_id", "challenge_id", "device_id", "key_id",
+        "identity_epoch", "server_nonce", "client_nonce", "owner_sid",
+        "process_image_identity", "terminal_instance_id", "capability",
     )
     if not isinstance(fields, Mapping) or set(fields) != set(names):
         raise GatewayChallengeError("handshake_transcript_fields_invalid")
     output = bytearray(DOMAIN)
     for name in names:
         value = fields[name]
-        if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 4096:
+        if not isinstance(value, str) or not value:
             raise GatewayChallengeError("handshake_transcript_value_invalid")
-        encoded = value.encode("utf-8", errors="strict")
+        try:
+            encoded = value.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise GatewayChallengeError("handshake_transcript_value_invalid") from exc
+        if len(encoded) > 4096:
+            raise GatewayChallengeError("handshake_transcript_value_invalid")
         output.extend(len(encoded).to_bytes(4, "big"))
         output.extend(encoded)
     return bytes(output)
@@ -85,6 +90,8 @@ class PersistentGatewayChallengeStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_mgx_gateway_challenge_session
                     ON mgx_gateway_challenges(session_id, status);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_mgx_gateway_one_issued_per_session
+                    ON mgx_gateway_challenges(session_id) WHERE status='ISSUED';
             """)
             # A new store instance represents a Gateway process restart.
             db.execute("""
@@ -103,7 +110,13 @@ class PersistentGatewayChallengeStore:
 
     @staticmethod
     def _required_text(value, field):
-        if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 4096:
+        if not isinstance(value, str) or not value:
+            raise GatewayChallengeError(f"{field}_invalid")
+        try:
+            encoded = value.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise GatewayChallengeError(f"{field}_invalid") from exc
+        if len(encoded) > 4096:
             raise GatewayChallengeError(f"{field}_invalid")
         return value
 
@@ -136,6 +149,11 @@ class PersistentGatewayChallengeStore:
         try:
             db.execute("BEGIN IMMEDIATE")
             db.execute("""
+                UPDATE mgx_gateway_challenges
+                   SET status='EXPIRED', outcome_at_utc=?
+                 WHERE status='ISSUED' AND expires_monotonic_ns<=?
+            """, (wall, mono))
+            db.execute("""
                 INSERT INTO mgx_gateway_challenges(
                     challenge_id,session_id,device_id,identity_epoch,key_id,
                     terminal_instance_id,owner_sid,process_image_identity,
@@ -149,6 +167,11 @@ class PersistentGatewayChallengeStore:
                 wall, wall + ttl_seconds, mono + ttl_seconds * 1_000_000_000,
             ))
             db.commit()
+        except sqlite3.IntegrityError as exc:
+            db.rollback()
+            if getattr(exc, "sqlite_errorname", None) == "SQLITE_CONSTRAINT_UNIQUE":
+                raise GatewayChallengeError("challenge_active_for_session") from exc
+            raise GatewayChallengeError("challenge_store_unavailable_fail_closed") from exc
         except sqlite3.Error as exc:
             db.rollback()
             raise GatewayChallengeError("challenge_store_unavailable_fail_closed") from exc
@@ -225,12 +248,14 @@ class PersistentGatewayChallengeStore:
                     "protocol_version": PROTOCOL_VERSION,
                     "session_id": row["session_id"],
                     "challenge_id": row["challenge_id"],
+                    "device_id": row["device_id"],
+                    "key_id": row["key_id"],
+                    "identity_epoch": row["identity_epoch"],
                     "server_nonce": server_nonce,
                     "client_nonce": client_nonce,
                     "owner_sid": row["owner_sid"],
                     "process_image_identity": row["process_image_identity"],
                     "terminal_instance_id": row["terminal_instance_id"],
-                    "identity_epoch": row["identity_epoch"],
                     "capability": CAPABILITY,
                 }
                 try:
