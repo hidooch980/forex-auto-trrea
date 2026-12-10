@@ -20,6 +20,7 @@ from mgx.technical_hypothesis_generator import StructureHypothesis
 from mgx.technical_research_pipeline import (
     TechnicalResearchPipelineError,
     assemble_structure_hypothesis_for_mieds,
+    build_mieds_research_context,
     discover_persisted_structure_hypotheses,
     persist_technical_research_assembly,
 )
@@ -271,6 +272,73 @@ class TechnicalResearchPipelineTests(unittest.TestCase):
         self.assertTrue(result.counter_evidence_reviewed)
         self.assertFalse(result.execution_allowed)
         self.assertTrue(result.human_review_required)
+
+
+    def test_gfimac_assembly_builds_immutable_mieds_context_without_persistence(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        result = assemble_structure_hypothesis_for_mieds(
+            self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+            supporting_record_ids=hypothesis.supporting_record_ids,
+            counter_record_ids=("ohlc-3",), counter_evidence_reviewed=True,
+            reviewer_ref="analyst:review-17", session_definitions=session_defs(),
+            now_utc=AS_OF, trigger_confirmed=True,
+        )
+        events_before = tuple(self.store.events)
+        context = build_mieds_research_context(
+            result,
+            surveillance_state_by_opportunity={
+                result.assembly.opportunity.opportunity_id:
+                    "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED"
+            },
+        )
+        self.assertEqual(context.opportunities, (result.assembly.opportunity,))
+        self.assertEqual(context.gfimac_evidence_hash, result.evidence_hash)
+        self.assertEqual(context.dataset_id, result.evidence_hash)
+        self.assertEqual(context.snapshot_record_ids, result.snapshot_record_ids)
+        self.assertEqual(context.source_revisions, (("src-ohlc", 1),))
+        self.assertEqual(context.source_health_states,
+                         (("src-ohlc", "RECENT_SUCCESS_REPORTED"),))
+        self.assertEqual(context.trigger_confirmations,
+                         ((result.assembly.opportunity.opportunity_id, True),))
+        self.assertEqual(context.counter_evidence_reviewed, True)
+        self.assertEqual(context.reviewer_ref, "analyst:review-17")
+        self.assertFalse(context.execution_allowed)
+        self.assertEqual(tuple(self.store.events), events_before)
+
+    def test_gfimac_to_mieds_adapter_requires_explicit_surveillance_state(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        result = assemble_structure_hypothesis_for_mieds(
+            self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+            supporting_record_ids=hypothesis.supporting_record_ids,
+            counter_record_ids=("ohlc-3",), counter_evidence_reviewed=True,
+            reviewer_ref="analyst:review-17", session_definitions=session_defs(),
+            now_utc=AS_OF, trigger_confirmed=True,
+        )
+        with self.assertRaisesRegex(
+            TechnicalResearchPipelineError, "explicit_mieds_surveillance_state_required"
+        ):
+            build_mieds_research_context(result, surveillance_state_by_opportunity={})
+
+    def test_gfimac_to_mieds_adapter_rejects_tampered_snapshot_hash(self):
+        hypothesis = self.intake.generation.hypotheses[0]
+        result = assemble_structure_hypothesis_for_mieds(
+            self.store, self.intake, hypothesis, analyst_draft(hypothesis),
+            supporting_record_ids=hypothesis.supporting_record_ids,
+            counter_record_ids=("ohlc-3",), counter_evidence_reviewed=True,
+            reviewer_ref="analyst:review-17", session_definitions=session_defs(),
+            now_utc=AS_OF, trigger_confirmed=True,
+        )
+        forged = dataclasses.replace(result, evidence_hash="b" * 64)
+        with self.assertRaisesRegex(
+            TechnicalResearchPipelineError, "mieds_context_gfimac_snapshot_not_valid"
+        ):
+            build_mieds_research_context(
+                forged,
+                surveillance_state_by_opportunity={
+                    result.assembly.opportunity.opportunity_id:
+                        "RESEARCH_CONTINUE_NO_PATTERN_FLAGGED"
+                },
+            )
 
     def test_persistence_records_discovered_event_without_granting_authority(self):
         hypothesis = self.intake.generation.hypotheses[0]
