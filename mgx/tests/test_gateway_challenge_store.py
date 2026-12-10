@@ -1,3 +1,5 @@
+import os
+import stat
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -66,6 +68,23 @@ class GatewayChallengeStoreTests(unittest.TestCase):
         return self.store.consume_challenge(
             **args, now_wall=1001, now_monotonic_ns=11_000
         )
+
+    def test_database_file_is_owner_only_on_posix(self):
+        if os.name != "posix":
+            self.skipTest("POSIX mode bits are not portable to Windows ACLs")
+        mode = stat.S_IMODE(self.path.stat().st_mode)
+        self.assertEqual(mode, 0o600)
+
+    def test_database_symlink_path_is_rejected(self):
+        link = Path(self.temp.name) / "challenge-link.sqlite3"
+        target = Path(self.temp.name) / "unrelated.sqlite3"
+        target.write_bytes(b"not a database")
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation unavailable")
+        with self.assertRaisesRegex(GatewayChallengeError, "database_path_not_regular"):
+            PersistentGatewayChallengeStore(link)
 
     def test_issue_and_consume_read_only_handshake(self):
         challenge = self.issue()
