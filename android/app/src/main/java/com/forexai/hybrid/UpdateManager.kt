@@ -103,6 +103,9 @@ internal object UpdateManager {
     }
 
     private fun verifyManifest(json: JSONObject, pem: String) {
+        require(json.getString("signature_algorithm") == "SHA256withRSA") {
+            "الگوریتم امضای manifest پشتیبانی نمی‌شود."
+        }
         val signatureText = json.getString("signature")
         val keys = mutableListOf<String>()
         val iterator = json.keys()
