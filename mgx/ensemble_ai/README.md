@@ -45,7 +45,7 @@ Labels are generated from a future horizon in `src/data.py`; features must be st
 6. Run shadow/paper mode on MT5 demo before considering any execution integration.
 
 ## MT5
-`src/mt5_readonly.py` only reads terminal/account/market data. It never calls `order_send`.
+`src/mt5_readonly.py` only reads terminal/account/market data and requests MT5 bar position 1 onward, excluding the still-forming candle. It never calls `order_send`.
 Live execution is out of scope for this scaffold and must be implemented separately with explicit safeguards, broker-specific symbol/volume checks, idempotency, stop-loss validation and demo sign-off.
 
 ## Important
