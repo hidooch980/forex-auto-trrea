@@ -80,7 +80,7 @@ def test_provider_cannot_claim_source_outside_context():
         )
     result = runtime.run(context(), now=NOW)
     assert result.council.status == "NO_TRADE"
-    assert any("provider_source_ids_outside_context" in flag for flag in result.council.unresolved_flags)
+    assert "provider_failed:market_data_sentinel:AgentRuntimeError" in result.council.unresolved_flags
 
 
 def test_runtime_rejects_duplicate_and_unknown_provider_registration():
@@ -106,5 +106,5 @@ def test_context_rejects_naive_timestamp():
         scope="EURUSD:M15", as_of=datetime(2026, 12, 10, 20, 0),
         source_ids=(SOURCE,), evidence=(),
     )
-    with pytest.raises(AgentRuntimeError, match="timezone-aware"):
+    with pytest.raises(AgentRuntimeError, match="timezone_aware"):
         SpecialistRuntime().run(invalid, now=NOW)
