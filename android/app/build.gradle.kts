@@ -7,6 +7,23 @@ val mgxContractRegistry = groovy.json.JsonSlurper().parse(rootProject.file("../m
 val mgxContractVersion = mgxContractRegistry["contract_version"] as String
 require(mgxContractVersion.isNotBlank()) { "Invalid shared MGX contract version" }
 
+val mobileVersion = java.util.Properties().apply {
+    rootProject.file("version.properties").inputStream().use(::load)
+}
+val mobileVersionName = mobileVersion.getProperty("versionName")
+    ?: error("android/version.properties must define versionName")
+val mobileVersionCode = mobileVersion.getProperty("versionCode")?.toIntOrNull()
+    ?: error("android/version.properties must define integer versionCode")
+require(Regex("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$").matches(mobileVersionName)) {
+    "MGX Mobile versionName must use MAJOR.MINOR.PATCH"
+}
+require(mobileVersionCode > 0) { "MGX Mobile versionCode must be positive" }
+
+val releaseStorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull.orEmpty()
+val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull.orEmpty()
+val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull.orEmpty()
+val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull.orEmpty()
+
 android {
     namespace = "com.molido.mgxmobile"
     compileSdk = 35
@@ -14,14 +31,25 @@ android {
         applicationId = "com.molido.mgxmobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = providers.gradleProperty("appVersionCode").orElse("1").get().toInt()
-        versionName = providers.gradleProperty("appVersionName").orElse("0.1.0").get()
+        versionCode = mobileVersionCode
+        versionName = mobileVersionName
         buildConfigField("String", "MGX_CONTRACT_VERSION", "\"$mgxContractVersion\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    signingConfigs {
+        create("release") {
+            storeFile = releaseStorePath.takeIf { it.isNotBlank() }?.let { file(it) }
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
     buildTypes {
         debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -38,4 +66,17 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+}
+
+tasks.configureEach {
+    if (name == "validateSigningRelease") {
+        doFirst {
+            check(releaseStorePath.isNotBlank() && file(releaseStorePath).isFile) {
+                "Release signing keystore is missing; configure the protected mgx-production-release environment"
+            }
+            check(releaseStorePassword.isNotBlank() && releaseKeyAlias.isNotBlank() && releaseKeyPassword.isNotBlank()) {
+                "Release signing credentials are incomplete"
+            }
+        }
+    }
 }
