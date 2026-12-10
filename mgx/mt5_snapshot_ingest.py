@@ -156,6 +156,36 @@ def ingest_mt5_account_snapshots(
     reasons: list[str] = []
     checkpoint = "0"
     seen_keys: dict[str, str] = {}
+    # Rebuild durable per-account/terminal sequence heads from the append-only
+    # journal. The CLI is an offline single-writer importer; this prevents an
+    # older snapshot from being accepted by a later invocation after restart.
+    persisted_heads: dict[str, int] = {}
+    cursor = 0
+    while True:
+        page = journal.list_events(after_sequence=cursor, limit=1000)
+        if not page:
+            break
+        for event in page:
+            if event.event_type != "account_twin_snapshot":
+                continue
+            payload = event.payload
+            terminal = payload.get("terminal_instance_id")
+            fingerprint = payload.get("account_fingerprint")
+            sequence_value = payload.get("sequence")
+            if isinstance(terminal, str) and isinstance(fingerprint, str):
+                try:
+                    head = int(sequence_value)
+                except (TypeError, ValueError):
+                    continue
+                identity_key = hashlib.sha256(
+                    f"{terminal}:{fingerprint}".encode("utf-8")
+                ).hexdigest()
+                persisted_heads[identity_key] = max(
+                    persisted_heads.get(identity_key, 0), head
+                )
+        cursor = page[-1].sequence
+        if len(page) < 1000:
+            break
     received = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
     for line_number, raw_line in enumerate(raw.splitlines(), start=1):
@@ -177,6 +207,9 @@ def ingest_mt5_account_snapshots(
             prior = seen_keys.get(identity)
             if prior is not None and sequence <= int(prior):
                 raise ValueError("sequence_not_strictly_increasing_in_batch")
+            durable_head = persisted_heads.get(identity, 0)
+            if sequence < durable_head:
+                raise ValueError("sequence_older_than_persisted_journal_head")
             seen_keys[identity] = data["sequence"]
             event_key = f'mt5-snapshot:{identity}:{data["sequence"]}'
             event_payload = {
