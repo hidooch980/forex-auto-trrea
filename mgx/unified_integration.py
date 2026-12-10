@@ -1,0 +1,131 @@
+"""First unified MGX research entrypoint: validated MT5 quotes -> MIEDS -> OMNIBRAIN.
+
+This is an integration slice, not a live agent runtime or an execution bridge.
+It deliberately fails closed on empty, mixed-instrument, or non-FX input.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict
+from hashlib import sha256
+import json
+from typing import Iterable, Mapping
+
+from mgx.mieds import (
+    DataVerdict,
+    MarketFeedContract,
+    MarketKind,
+    load_quotes_from_phase3_journal,
+)
+from mgx.omnibrain_runtime import (
+    EvidenceEnvelope,
+    OmniBrainCoordinator,
+)
+from mgx.phase3_runtime import Phase3Journal
+
+
+class UnifiedIntegrationError(ValueError):
+    """Invalid or incomplete input at the unified research boundary."""
+
+
+def _canonical_hash(value: object) -> str:
+    payload = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+    return sha256(payload).hexdigest()
+
+
+def plan_fx_research_from_mt5(
+    coordinator: OmniBrainCoordinator,
+    journal: Phase3Journal,
+    *,
+    run_id: str,
+    actor_ref: str,
+    recorded_at_utc: str,
+    as_of_utc: str,
+    venue: str,
+    timeframe: str,
+    feed_contracts: Mapping[str, MarketFeedContract],
+    max_age_seconds: int,
+    requested_desk_ids: Iterable[str] = (),
+) -> dict:
+    """Load verified local MT5 quotes through MIEDS and create one OMNIBRAIN run.
+
+    No agent is fabricated or invoked here. OMNIBRAIN receives a provenance-
+    carrying envelope and creates auditable desk assignments. A single source
+    remains insufficient for independent-source review and is flagged by the
+    existing OMNIBRAIN quality gate.
+    """
+    if not isinstance(coordinator, OmniBrainCoordinator):
+        raise UnifiedIntegrationError("omnibrain_coordinator_required")
+    if not isinstance(journal, Phase3Journal):
+        raise UnifiedIntegrationError("phase3_journal_required")
+    for name, value in (("run_id", run_id), ("actor_ref", actor_ref),
+                        ("venue", venue), ("timeframe", timeframe)):
+        if not isinstance(value, str) or not value.strip():
+            raise UnifiedIntegrationError(f"{name}_required")
+    if not feed_contracts:
+        raise UnifiedIntegrationError("explicit_feed_contracts_required")
+
+    loaded = load_quotes_from_phase3_journal(
+        journal, feed_contracts=feed_contracts, now_utc=as_of_utc,
+        max_age_seconds=max_age_seconds,
+    )
+    if not loaded.quotes:
+        raise UnifiedIntegrationError("no_validated_quotes_available")
+    instruments = {quote.instrument_id for quote in loaded.quotes}
+    if len(instruments) != 1:
+        raise UnifiedIntegrationError("one_instrument_per_research_run_required")
+    if any(quote.market_kind is not MarketKind.SPOT_FX for quote in loaded.quotes):
+        raise UnifiedIntegrationError("fx_spot_quotes_required")
+    if any(quote.quality is not DataVerdict.PASS or not quote.complete
+           for quote in loaded.quotes):
+        raise UnifiedIntegrationError("mieds_quote_validation_not_passed")
+
+    quotes = sorted(
+        (asdict(quote) for quote in loaded.quotes),
+        key=lambda item: (
+            item["source"]["source_id"],
+            item["source"]["generated_at_utc"],
+            item["bid"],
+            item["ask"],
+        ),
+    )
+    source_ids = tuple(sorted({
+        quote["source"]["source_id"] for quote in quotes
+    }))
+    evidence_ids = tuple(
+        "mt5-quote:" + _canonical_hash(quote) for quote in quotes
+    )
+    rights = {quote["source"]["rights_basis"] for quote in quotes}
+    if len(rights) != 1:
+        raise UnifiedIntegrationError("mixed_data_rights_basis_not_allowed")
+
+    envelope = EvidenceEnvelope.from_mapping({
+        "subject_id": next(iter(instruments)),
+        "asset_class": "forex",
+        "venue": venue,
+        "timeframe": timeframe,
+        "as_of_utc": as_of_utc,
+        "source_ids": list(source_ids),
+        "evidence_ids": list(evidence_ids),
+        "dataset_hash": _canonical_hash(quotes),
+        "quality_status": "PASS",
+        "license_basis": next(iter(rights)),
+        "fact_interpretation_separated": True,
+    })
+    result = coordinator.plan_research(
+        run_id=run_id, actor_ref=actor_ref,
+        recorded_at_utc=recorded_at_utc, envelope=envelope,
+        requested_desk_ids=requested_desk_ids,
+    )
+    result["integration"] = {
+        "path": ["PHASE3_JOURNAL", "MIEDS", "OMNIBRAIN"],
+        "validated_quote_count": len(loaded.quotes),
+        "skipped_quote_count": loaded.rows_skipped,
+        "last_sequence": loaded.last_sequence,
+        "source_count": len(source_ids),
+        "agents_invoked": False,
+        "execution_allowed": False,
+    }
+    return result
