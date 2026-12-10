@@ -27,6 +27,9 @@ class ResearchRequest:
     as_of_utc: str
     required_departments: tuple[str, ...] = ()
     minimum_evidence_packets: int = 3
+    # Typed by mgx.capability_adapters.MarketResearchContext; kept optional so
+    # empty/missing operator inputs fail closed inside registered capabilities.
+    market_context: object | None = None
 
 
 @dataclass(frozen=True)
