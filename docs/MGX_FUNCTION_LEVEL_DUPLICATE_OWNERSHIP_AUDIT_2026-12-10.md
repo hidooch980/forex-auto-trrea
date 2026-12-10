@@ -132,3 +132,12 @@ The backup module imports and verifies the primary registry; it is not a duplica
 - This audit does not establish that autonomous agents, live feeds, workers or broker connections are deployed.
 - It does not establish MetaEditor compilation, Strategy Tester validation or live/demonstration trading readiness.
 - Exact duplicate-blob scans do not detect semantic duplication; this document records the source-level overlaps inspected here.
+
+
+## 11. Remediation progress recorded after this audit
+
+A separate implementation PR, [#244](https://github.com/hidooch980/forex-auto-trrea/pull/244), now makes `chart_geometry` the canonical candle-validation and confirmed-pivot implementation. `market_structure` retains its public candle/pivot/error APIs as compatibility adapters, and order-block/trendline candidate APIs remain present. Cross-module parity tests cover multiple pivot windows and point-in-time cutoffs.
+
+At the latest refresh, the PR's Python checks, MGX Registry Tests and MGX Broker Intelligence Tests completed successfully. The PR remains Draft and unmerged. This is a source/CI validation result only; it is not MetaEditor, Strategy Tester, terminal, broker or production runtime verification.
+
+The separate trendline algorithms remain intentionally unmerged: `market_structure.detect_trendlines` uses the latest two confirmed pivots, while `chart_geometry.build_trendline_candidates` enumerates prior confirmed pivot pairs and emits richer geometry-line records. A future consolidation requires consumer-by-consumer output mapping and explicit compatibility tests.
