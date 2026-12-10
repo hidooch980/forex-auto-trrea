@@ -79,6 +79,22 @@ These results validate source contracts and Python reference models only. They d
 
 10. **Audit checkpoint identity corrected.** The source checkpoint at the top of this document now identifies the actual PR #238 head reviewed for this follow-up, rather than the earlier intermediate commit.
 
+
+
+### Position-management and restart-recovery review
+
+11. **Stage A deliberately disables all position management.** `ManagePositions()` returns before reading ATR or enumerating positions while `MGX_EXECUTION_BUILD_ENABLED=false`. Thus break-even and trailing-stop behavior below the guard is source-present but dormant and unverified. This Stage A artifact does not protect an already-open position, including positions opened manually or by another EA.
+
+12. **Missing original-R baseline fails closed rather than guessing.** When a managed position has no persisted `PositionRiskKey`, `ManagePositions()` writes a negative sentinel where possible, sets `stateHealthy=false`, and skips R-based management. It does not infer the original risk distance from a potentially tightened current SL. The trade-transaction path can establish a baseline from the opening deal's live position and initial SL; if no SL exists or persistence fails, it latches the EA unhealthy. This is conservative, but must be exercised through restart and partial-fill scenarios in MT5 before execution authorization.
+
+13. **Position-modification confirmation is checked, but broker-runtime semantics remain unverified.** `ManagePositions()` checks the `CTrade` boolean and requires `TRADE_RETCODE_DONE` before recording `SL_MODIFIED`. It also checks the maximum of stop and freeze levels. Whether those checks behave correctly across symbol tick sizes, market gaps, changing freeze levels, and broker-specific retcodes requires terminal/broker tests; static source inspection cannot establish that.
+
+14. **Close requests are not equivalent to confirmed closure.** The chart close path treats `DONE`, `DONE_PARTIAL`, and `PLACED` as accepted request outcomes, not proof the position is flat. The transaction/lifecycle reconciliation path must complete before a close is considered terminal. Test partial close, delayed deal history, duplicate callbacks, and restart between request and confirmation.
+
+15. **No dedicated partial-close management feature was found in the reviewed `ManagePositions()` path.** The visible manager implements break-even and trailing-stop modification only. Any future partial-close requirement must be separately specified and tested; do not infer it from the close button or order-lifecycle partial-fill handling.
+
+16. **No restart/concurrency proof.** Global-variable persistence, terminal shutdown timing, multiple chart instances, position identifier stability, and event ordering remain runtime-only verification items. The existing fail-closed paths reduce risk but do not replace crash/restart tests.
+
 ## Decision
 
 The reviewed source is **Stage A source-review complete for the scope above**, with the broker-mutation guard and hedging-only initializer correction included. It is **not a compiled EA and not approved for live or demo execution**. Keep the execution lock closed. Keep PR #238 Draft and unmerged until the owner completes later Windows/MetaTrader verification and explicitly decides the PR disposition.
