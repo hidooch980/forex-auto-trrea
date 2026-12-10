@@ -1,15 +1,15 @@
 # MGX single-core architecture audit
 
-Audit baseline: PR #245 head `c1bf234742ebe7a56fd8745f22363a1e95fb0ae2` (stacked on PR #200).
+Audit baseline: PR #245 head `da19d06a108e083d837d76044660bd1d26a9e22a` (stacked on PR #200).
 Status: findings only; no MQL5 source, execution behavior, broker integration, or runtime permissions changed by this audit.
 
 ## Owner-approved architectural invariant
 
 MGX is one logical system with exactly one central authority for orchestration, analysis aggregation, decision state, risk governance, account state, order lifecycle, evidence, and reporting.
 
-All engines, agents, councils, departments, scanners, research packages, risk guards, and account profiles are subordinate capabilities inside that one MGX system. They may return typed proposals or vetoes, but they do not own an independent decision loop or execution authority.
+All engines, agents, councils, departments, scanners, research packages, risk guards, and account profiles are subordinate capabilities inside that one MGX system. They may return typed proposals or vetoes, but they do not own an independent decision loop or execution authority. The EA consumes only the canonical command produced by the MGX central orchestrator after it has consumed and reconciled the internal engines' and agents' outputs; the EA does not connect to agents or engines directly.
 
-The MT5 EA is a subordinate execution adapter only. It must not create signals, choose strategies, determine direction, entry, stop loss, take profit, size, or independently manage the order lifecycle. It may enforce local fail-closed safety constraints and reject invalid MGX commands. MGX remains the sole decision and lifecycle authority.
+The MT5 EA is a subordinate execution adapter only. It must use MGX's internal engines and agents indirectly through the central orchestrator's canonical decision and command. It must not create signals, choose strategies, determine direction, entry, stop loss, take profit, size, or independently manage the order lifecycle. It may enforce local fail-closed safety constraints and reject invalid MGX commands. MGX remains the sole decision and lifecycle authority.
 
 No order execution is authorized by this document. The existing execution locks remain closed.
 
