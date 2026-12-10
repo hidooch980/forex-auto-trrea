@@ -9,9 +9,11 @@ from __future__ import annotations
 from contextlib import closing
 import hashlib
 import hmac
+import os
 import re
 import secrets
 import sqlite3
+import stat
 import time
 from pathlib import Path
 from typing import Callable, Mapping
@@ -69,6 +71,20 @@ class PersistentGatewayChallengeStore:
             raise ValueError("persistent_file_required_for_gateway_challenges")
         target = Path(self.db_path).expanduser()
         target.parent.mkdir(parents=True, exist_ok=True)
+        # Refuse symlinks and non-regular database paths. On POSIX, restrict the
+        # database file to its owner; Windows ACL hardening remains a separate gate.
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            descriptor = os.open(
+                str(target), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600
+            )
+            os.close(descriptor)
+        metadata = target.lstat()
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+            raise GatewayChallengeError("challenge_database_path_not_regular")
+        if os.name == "posix":
+            os.chmod(target, 0o600)
         with closing(self._connect()) as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS mgx_gateway_challenges (
