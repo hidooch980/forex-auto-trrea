@@ -125,6 +125,25 @@ class MT5TelemetryPayloadTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate_quote_symbol"):
             self.validate(value)
 
+
+    def test_rejects_non_string_enums_and_overflowing_numbers(self):
+        value = payload()
+        value["account_state"]["margin_mode"] = []
+        with self.assertRaisesRegex(ValueError, "margin_mode_invalid"):
+            self.validate(value)
+        value = payload()
+        value["positions"][0]["side"] = []
+        with self.assertRaisesRegex(ValueError, "side_invalid"):
+            self.validate(value)
+        value = payload()
+        value["account_state"]["equity"] = 10 ** 10000
+        with self.assertRaisesRegex(ValueError, "must_be_finite"):
+            self.validate(value)
+        value = payload()
+        value["schema_version"] = 1.0
+        with self.assertRaisesRegex(ValueError, "unsupported_telemetry_schema_version"):
+            self.validate(value)
+
     def test_rejects_unbounded_batches_and_invalid_time_values(self):
         value = payload()
         value["positions"] = [{}] * 501
