@@ -76,7 +76,7 @@ class Mt5ClosedOhlcIngestionTests(unittest.TestCase):
     def test_rejects_invalid_offset_evidence_window(self):
         with self.assertRaisesRegex(ValueError, "offset_evidence_outside"):
             parse_mt5_closed_ohlc_v2(
-                [row(offset_valid_until_utc="2026-12-10T10:30:00Z")],
+                [row(offset_valid_until_utc="2026-12-10T09:30:00Z")],
                 expected_symbol="EURUSD", expected_timeframe="H1",
                 as_of_utc=AS_OF,
             )
