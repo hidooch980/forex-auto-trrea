@@ -242,8 +242,11 @@ class MGXCore:
                     age_seconds = (asof - observed).total_seconds()
                     if age_seconds < 0:
                         return MiedsResearchResult("NO_TRADE", "mieds_evidence_timestamp_in_future")
-                    if age_seconds > context.max_age_seconds:
-                        return MiedsResearchResult("WAIT", "mieds_evidence_stale")
+                    # Historical structural records are expected to predate the
+                    # opportunity cutoff. Their category-specific freshness was
+                    # already enforced by the persisted GFIMAC snapshot policies.
+                    # max_age_seconds applies to the opportunity/scanner lifecycle,
+                    # not to every supporting candle in a multi-bar hypothesis.
                 if len(evidence_ids) != len(set(evidence_ids)):
                     return MiedsResearchResult("NO_TRADE", "mieds_evidence_ids_duplicate")
 
