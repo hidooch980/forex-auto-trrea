@@ -149,3 +149,27 @@ The CI artifacts are available in the corresponding GitHub Actions runs for 14 d
 - CI verifies the APK signature and pinned certificate fingerprint before publishing a version-named `MGX-Mobile-vX.Y.Z.apk`, SHA-256 checksum and release provenance record.
 - No keystore/private key has been generated, uploaded or configured; no signing secret was added; no release tag was created; no APK was published. These require owner-controlled key generation, secure offline backup and explicit release approval.
 - The signed-release pipeline is configured in source but remains unverified until the owner provisions the protected environment and a release tag is deliberately created. The current debug APK remains debug-signed and is not a production APK.
+
+
+## Automatic update implementation — 2026-12-10
+
+### Android
+- Added `UpdateManager.kt` and an update action in the mobile UI. Stable update checks run once on app launch and can also be requested manually, but only when a pinned RSA public key is embedded in the build.
+- The client fetches `mobile-stable.json` from the latest GitHub Release, verifies the RSA-SHA256 signature, exact package ID, stable channel, monotonic versionCode, minimum supported versionCode, shared MGX contract version, allowed HTTPS redirects and APK SHA-256.
+- APK download is size-bounded and staged in app cache. Android PackageInstaller receives the verified APK; Android's own system confirmation is required. The OS enforces package signing-certificate continuity.
+- Added a release manifest generator and workflow integration. The workflow verifies that the configured public key matches the private signing key before publishing the manifest.
+- Debug builds without the release public key keep the update action disabled.
+
+### Windows
+- Added a verified artifact downloader with HTTPS host/redirect allowlists, size bounds, SHA-256 verification, atomic staging and refusal to overwrite an existing staged file.
+- The frozen desktop app checks the stable GitHub Release manifest on startup, requires an embedded Ed25519 public key and owner confirmation, then stages the EXE.
+- Added a replacement helper that backs up the old EXE, waits for process exit, launches the new version, waits for the local backend health gate and restores the backup if startup fails.
+- Added a Windows stable-release workflow and Ed25519 manifest generator. The release key pair is checked for consistency before publishing.
+
+### Not yet activated / verified
+- No update signing private keys or public-key variables have been provisioned; no production signing secrets have been configured.
+- Desktop channel remains `preview`; Android updater key is blank in ordinary/debug builds. Automatic checks therefore remain inactive until owner-managed key provisioning and a stable release.
+- No stable tag was created and no release was published.
+- Windows Authenticode signing and a conventional MSI/MSIX installer are not implemented. The current desktop updater replaces a writable per-user EXE; protected install directories fail closed.
+- Android system installation approval is still required; silent installation is intentionally not attempted.
+- Android device update/rollback test and Windows end-to-end update/rollback test have not been run. CI must complete on the latest PR head before these source changes are considered validated.
