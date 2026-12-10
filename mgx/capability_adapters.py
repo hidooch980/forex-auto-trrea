@@ -149,3 +149,10 @@ def build_mgx_capabilities() -> tuple[CapabilityBinding, ...]:
         *build_fundamental_capabilities(),
         *build_risk_capabilities(),
     )
+
+
+def create_mgx_core():
+    """Create the one MGXCore with the canonical, currently wired capability set."""
+    from mgx.orchestrator import MGXCore
+
+    return MGXCore(build_mgx_capabilities())
