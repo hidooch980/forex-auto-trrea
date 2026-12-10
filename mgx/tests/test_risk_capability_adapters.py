@@ -175,7 +175,7 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         risk = risk_context()
         req = ResearchRequest(
             "full-core-req", "EURUSD", "H01", ASOF,
-            required_departments=("D01", "D03", "D05", "D06", "D07", "D10", "D12"),
+            required_departments=("D01", "D03", "D05", "D06", "D07", "D10"),
             minimum_evidence_packets=7,
             market_context=market,
             risk_context=risk,
@@ -200,7 +200,7 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         market = market_context()
         req = ResearchRequest(
             "full-core-veto-req", "EURUSD", "H01", ASOF,
-            required_departments=("D01", "D03", "D05", "D06", "D07", "D10", "D12"),
+            required_departments=("D01", "D03", "D05", "D06", "D07", "D10"),
             minimum_evidence_packets=7,
             market_context=market,
             risk_context=risk_context(veto=True),
@@ -212,6 +212,12 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertFalse(result.execution_allowed)
         self.assertIsNone(result.command)
+
+    def test_behavior_risk_veto_does_not_impersonate_independent_governance_department(self):
+        core = MGXCore(build_mgx_capabilities())
+        bindings = {item.capability_id: item.department_id for item in build_mgx_capabilities()}
+        self.assertEqual(bindings["behavior_risk_veto"], "D10")
+        self.assertNotIn("D12", bindings.values())
 
     def test_single_registry_contains_market_and_both_risk_capabilities(self):
         core = MGXCore(build_mgx_capabilities())
