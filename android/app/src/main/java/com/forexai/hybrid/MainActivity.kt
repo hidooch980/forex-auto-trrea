@@ -1,174 +1,154 @@
-package com.forexai.hybrid
+package com.molido.mgxmobile
 
-import android.app.Activity
-import android.app.AlertDialog
-import android.app.DownloadManager
-import android.content.*
-import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
-import android.provider.Settings
-import android.webkit.*
-import android.widget.*
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-class MainActivity : Activity() {
-    private lateinit var web: WebView
-    private lateinit var status: TextView
-    private val prefs by lazy { getSharedPreferences("forexai", MODE_PRIVATE) }
-    private val owner = "hidooch980"
-    private val repo = "forex-auto-trrea"
-    private var pendingDownload = -1L
+private val MgxBackground = Color(0xFF080D18)
+private val MgxSurface = Color(0xFF111B2B)
+private val MgxAccent = Color(0xFF35D6B0)
+private val MgxMuted = Color(0xFF9BAAC0)
 
-    private val downloadReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != pendingDownload) return
-            val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-            val uri = manager.getUriForDownloadedFile(pendingDownload)
-            if (uri == null) { status.text = "دریافت APK ناموفق بود؛ دوباره تلاش کن."; return }
-            installDownloaded(uri)
-        }
-    }
+private data class MobileSection(val title: String, val marker: String)
 
+private val sections = listOf(
+    MobileSection("خانه", "⌂"),
+    MobileSection("حساب‌ها", "◎"),
+    MobileSection("بازار", "◈"),
+    MobileSection("شوراها", "◇"),
+    MobileSection("ریسک", "△"),
+    MobileSection("گزارش‌ها", "▤")
+)
+
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        buildScreen()
-        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED)
-        else registerReceiver(downloadReceiver, filter)
-        val base = prefs.getString("base_url", null)
-        if (base.isNullOrBlank()) showServerDialog() else loadServer(base)
-        checkForUpdate()
+        setContent { MgxMobileApp() }
     }
+}
 
-    private fun buildScreen() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF0B1020.toInt()) }
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(14, 12, 14, 12); gravity = android.view.Gravity.CENTER_VERTICAL }
-        val title = TextView(this).apply { text = "FOREX AI"; textSize = 18f; setTextColor(0xFF54DDB0.toInt()) }
-        val settingsButton = Button(this).apply { text = "تنظیم سرور"; setOnClickListener { showServerDialog() } }
-        val update = Button(this).apply { text = "بررسی آپدیت"; setOnClickListener { checkForUpdate() } }
-        bar.addView(title, LinearLayout.LayoutParams(0, -2, 1f)); bar.addView(settingsButton); bar.addView(update)
-        status = TextView(this).apply { text = "آماده"; textSize = 12f; setTextColor(0xFFB9C5D8.toInt()); setPadding(16, 4, 16, 8) }
-        web = WebView(this).apply {
-            this.settings.javaScriptEnabled = true
-            this.settings.domStorageEnabled = true
-            this.settings.allowFileAccess = false
-            this.settings.allowContentAccess = false
-            this.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            this.settings.javaScriptCanOpenWindowsAutomatically = false
-            this.settings.setSupportMultipleWindows(false)
-            if (android.os.Build.VERSION.SDK_INT >= 26) this.settings.safeBrowsingEnabled = true
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val uri = request?.url ?: return false
-                    val current = Uri.parse(prefs.getString("base_url", "") ?: "")
-                    if (uri.scheme != "https") {
-                        status.text = "برای امنیت، فقط پیوند HTTPS باز می‌شود."
-                        return true
+@Composable
+private fun MgxMobileApp() {
+    var selected by remember { mutableIntStateOf(0) }
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = MgxAccent,
+        background = MgxBackground,
+        surface = MgxSurface,
+        onBackground = Color.White,
+        onSurface = Color.White
+    )) {
+        Scaffold(
+            containerColor = MgxBackground,
+            topBar = {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text("MGX", color = MgxAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("مرکز کنترل همراه", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("یک هسته مرکزی • یکپارچه با Meta_MGX_5", color = MgxMuted, fontSize = 11.sp)
+                }
+            },
+            bottomBar = {
+                NavigationBar(containerColor = MgxSurface) {
+                    sections.forEachIndexed { index, section ->
+                        NavigationBarItem(
+                            selected = selected == index,
+                            onClick = { selected = index },
+                            icon = { Text(section.marker, fontSize = 17.sp) },
+                            label = { Text(section.title, fontSize = 10.sp) }
+                        )
                     }
-                    if (uri.host == current.host && uri.scheme == current.scheme) return false
-                    startActivity(Intent(Intent.ACTION_VIEW, uri)); return true
                 }
-                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    if (request?.isForMainFrame == true) status.text = "اتصال به سایت برقرار نشد؛ آدرس سرور را بررسی کن."
-                }
-                override fun onPageFinished(view: WebView?, url: String?) { status.text = "اتصال وب برقرار است" }
+            }
+        ) { padding ->
+            Surface(Modifier.fillMaxSize().padding(padding), color = MgxBackground) {
+                SectionContent(selected)
             }
         }
-        root.addView(bar); root.addView(status); root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(root)
     }
+}
 
-    private fun showServerDialog() {
-        val input = EditText(this).apply {
-            hint = "https://your-domain.example"; setSingleLine(true)
-            setText(prefs.getString("base_url", ""))
-            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+@Composable
+private fun SectionContent(index: Int) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            StatusCard()
         }
-        AlertDialog.Builder(this).setTitle("آدرس امن وب‌سایت")
-            .setMessage("آدرس HTTPS وب‌سایت Forex AI را وارد کن. رمز MT5 را اینجا وارد نکن.")
-            .setView(input).setPositiveButton("ذخیره و اتصال") { _, _ ->
-                val value = input.text.toString().trim().trimEnd('/')
-                val uri = runCatching { Uri.parse(value) }.getOrNull()
-                if (uri?.scheme != "https" || uri.host.isNullOrBlank()) status.text = "فقط آدرس معتبر HTTPS پذیرفته می‌شود."
-                else { prefs.edit().putString("base_url", value).apply(); loadServer(value) }
-            }.setNegativeButton("بعداً", null).show()
-    }
-
-    private fun loadServer(base: String) { web.loadUrl("$base/app") }
-
-    private fun checkForUpdate() {
-        status.text = "در حال بررسی نسخه جدید…"
-        Thread {
-            try {
-                val connection = (URL("https://api.github.com/repos/$owner/$repo/releases/latest").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10000; readTimeout = 10000
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "ForexAI-Android")
-                }
-                val body = connection.inputStream.bufferedReader().use { it.readText() }; connection.disconnect()
-                val release = JSONObject(body)
-                val tag = release.optString("tag_name").removePrefix("v")
-                val assets = release.optJSONArray("assets")
-                var apkUrl: String? = null
-                if (assets != null) for (i in 0 until assets.length()) {
-                    val asset = assets.getJSONObject(i)
-                    val candidate = Uri.parse(asset.optString("browser_download_url"))
-                    if (asset.optString("name") == "forex-ai-release.apk" &&
-                        candidate.scheme == "https" && candidate.host == "github.com") {
-                        apkUrl = candidate.toString()
-                    }
-                }
-                val latest = tag.split(".").mapNotNull { it.toIntOrNull() }
-                val current = BuildConfig.VERSION_NAME.removeSuffix("-debug").split(".").mapNotNull { it.toIntOrNull() }
-                val newer = compareVersions(latest, current) > 0
-                runOnUiThread {
-                    if (newer && !apkUrl.isNullOrBlank()) {
-                        status.text = "نسخه $tag آماده است."
-                        AlertDialog.Builder(this).setTitle("به‌روزرسانی Forex AI")
-                            .setMessage("نسخه $tag منتشر شده است. فایل APK رسمی دریافت شود؟")
-                            .setPositiveButton("دریافت") { _, _ -> downloadUpdate(apkUrl!!) }
-                            .setNegativeButton("بعداً", null).show()
-                    } else status.text = "برنامه به‌روز است."
-                }
-            } catch (_: Exception) { runOnUiThread { status.text = "بررسی آپدیت انجام نشد؛ اینترنت را بررسی کن." } }
-        }.start()
-    }
-
-    private fun compareVersions(a: List<Int>, b: List<Int>): Int {
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
-            if (x != y) return x.compareTo(y)
+        when (index) {
+            0 -> {
+                item { InfoCard("هسته مرکزی MGX", "وضعیت: متصل نیست", "تا زمان راه‌اندازی Gateway امن، داده زنده‌ای دریافت نمی‌شود.") }
+                item { InfoCard("تصمیم‌گیری و شوراها", "در انتظار داده معتبر", "خروجی ایجنت‌ها و شوراها فقط پس از دریافت شواهد معتبر نمایش داده می‌شود.") }
+                item { InfoCard("مجوز معاملات", "قفل‌شده", "این نسخه موبایل سفارش معاملاتی ارسال نمی‌کند.") }
+            }
+            1 -> item { InfoCard("حساب‌ها و بروکرها", "هنوز متصل نشده", "فهرست حساب‌ها پس از اتصال امن به MGX Core نمایش داده خواهد شد.") }
+            2 -> item { InfoCard("بازار و تحلیل", "داده‌ای دریافت نشده", "قیمت، کندل و تحلیل بدون منبع و زمان دریافت نمایش داده نخواهد شد.") }
+            3 -> item { InfoCard("ایجنت‌ها و شوراها", "در انتظار MGX Core", "موبایل هسته تصمیم‌گیری جداگانه ندارد؛ فقط نتایج هسته مرکزی را مشاهده می‌کند.") }
+            4 -> item { InfoCard("ریسک و Drawdown", "در انتظار داده حساب", "هیچ حد ریسک یا وضعیت حسابی به‌صورت ساختگی نمایش داده نمی‌شود.") }
+            else -> item { InfoCard("گزارش‌ها و شواهد", "هنوز گزارشی دریافت نشده", "گزارش‌ها پس از اتصال و دریافت سوابق امضاشده/قابل‌اعتبارسنجی در دسترس خواهند بود.") }
         }
-        return 0
+        item { Spacer(Modifier.height(12.dp)) }
     }
+}
 
-    private fun downloadUpdate(url: String) {
-        try {
-            val request = DownloadManager.Request(Uri.parse(url)).setTitle("Forex AI update")
-                .setDescription("دریافت نسخه امضاشده برنامه")
-                .setMimeType("application/vnd.android.package-archive")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "forex-ai-update.apk")
-            pendingDownload = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-            status.text = "دریافت نسخه جدید آغاز شد…"
-        } catch (_: Exception) { status.text = "امکان دریافت فایل به‌روزرسانی وجود ندارد." }
-    }
-
-    private fun installDownloaded(uri: Uri) {
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-            status.text = "اجازه نصب از این منبع را فعال کن و دوباره آپدیت را بررسی کن."; return
+@Composable
+private fun StatusCard() {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MgxSurface)
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("●", color = Color(0xFFFFB454))
+                Text("آفلاین / بدون اتصال Gateway", color = Color(0xFFFFD18A), fontWeight = FontWeight.SemiBold)
+            }
+            Text("هیچ داده زنده‌ای در دسترس نیست", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("این وضعیت به معنی خطا یا قطعی بروکر نیست؛ هنوز مسیر امن اتصال MGX پیاده‌سازی نشده است.", color = MgxMuted, fontSize = 12.sp)
         }
-        startActivity(Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        })
     }
+}
 
-    override fun onDestroy() {
-        runCatching { unregisterReceiver(downloadReceiver) }; web.destroy(); super.onDestroy()
+@Composable
+private fun InfoCard(title: String, status: String, detail: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MgxSurface)
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(title, color = MgxAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(status, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = MgxMuted, fontSize = 12.sp)
+        }
     }
 }
