@@ -194,5 +194,5 @@ def build_risk_capabilities() -> tuple[CapabilityBinding, ...]:
     """Register both independent risk vetoes inside the one MGXCore."""
     return (
         CapabilityBinding("portfolio_risk_veto", "D10", _portfolio_risk),
-        CapabilityBinding("behavior_risk_veto", "D12", _behavior_risk),
+        CapabilityBinding("behavior_risk_veto", "D10", _behavior_risk),
     )
