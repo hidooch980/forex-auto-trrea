@@ -286,6 +286,9 @@ def plan_fx_candle_research_from_store(
     evidence_ids = tuple(snapshot.record_ids)
     rights = {item.rights_basis for item in records}
     timeframe = intake.generation.timeframe
+    fusion = snapshot.fusion
+    if fusion is None:
+        raise UnifiedIntegrationError("candle_snapshot_fusion_unavailable")
     if not evidence_ids or not source_ids or len(rights) != 1 or timeframe is None:
         raise UnifiedIntegrationError("candle_snapshot_provenance_incomplete")
     if len(evidence_ids) != len(set(evidence_ids)):
