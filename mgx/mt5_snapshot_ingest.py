@@ -224,7 +224,7 @@ def ingest_mt5_account_snapshots(
         "core_instance_id": core_instance_id, "status": status,
         "rows_seen": rows_seen, "rows_accepted": rows_accepted,
         "rows_rejected": rows_rejected, "checkpoint_sequence": checkpoint,
-        "reason_codes": [reason.split(":", 1)[-1][:96].upper().replace(" ", "_") for reason in reasons],
+        "reason_codes": [re.sub(r"[^A-Z0-9_:-]", "_", reason.split(":", 1)[-1].upper())[:96] or "SNAPSHOT_INVALID" for reason in reasons],
         "trust_status": "UNVERIFIED", "execution_authority": "MGX_CORE_ONLY",
     }
     return SnapshotIngestResult(rows_seen, rows_accepted, rows_rejected, source_hash, receipt, tuple(reasons))
