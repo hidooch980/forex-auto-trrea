@@ -1,18 +1,33 @@
 import numpy as np
 
 def soft_vote(probabilities, weights=(1/3,1/3,1/3)):
-    """Inputs are arrays [n,3] in fixed class order down/flat/up."""
-    if len(probabilities) != 3:
+    """Combine exactly three finite [n,3] probability matrices."""
+    if not isinstance(probabilities, (list, tuple)) or len(probabilities) != 3:
         raise ValueError("Expected MLP, LSTM and XGBoost probabilities")
     w = np.asarray(weights, dtype=float)
-    if np.any(w < 0) or not np.isclose(w.sum(), 1):
-        raise ValueError("Weights must be non-negative and sum to one")
-    p = sum(wi*np.asarray(pi) for wi,pi in zip(w, probabilities))
-    p = np.clip(p, 1e-9, 1)
+    if w.shape != (3,) or not np.isfinite(w).all() or np.any(w < 0) or not np.isclose(w.sum(), 1):
+        raise ValueError("Weights must be three finite non-negative values summing to one")
+    arrays = [np.asarray(item, dtype=float) for item in probabilities]
+    shape = arrays[0].shape
+    if len(shape) != 2 or shape[0] == 0 or shape[1] != 3:
+        raise ValueError("Each probability matrix must have non-empty shape [n,3]")
+    for item in arrays:
+        if item.shape != shape or not np.isfinite(item).all() or np.any(item < 0):
+            raise ValueError("Probability matrices must have matching shapes and finite non-negative values")
+        if not np.allclose(item.sum(axis=1), 1.0, atol=1e-5, rtol=1e-5):
+            raise ValueError("Each probability row must sum to one")
+    p = sum(wi*pi for wi, pi in zip(w, arrays))
     return p / p.sum(axis=1, keepdims=True)
 
 def choose_weights(y, prob_list):
     """Small validation-only grid; never use test/holdout data here."""
+    labels = np.asarray(y)
+    if labels.ndim != 1 or labels.size == 0 or not np.isin(labels, [0, 1, 2]).all():
+        raise ValueError("Validation labels must be a non-empty vector of classes 0, 1, 2")
+    if not isinstance(prob_list, (list, tuple)) or len(prob_list) != 3:
+        raise ValueError("Expected three validation probability matrices")
+    if any(np.asarray(item).shape != (labels.size, 3) for item in prob_list):
+        raise ValueError("Validation labels and probability matrices must align")
     best, best_loss = (1/3,1/3,1/3), float("inf")
     candidates = [(a,b,1-a-b) for a in (0.2,0.4,0.6)
                   for b in (0.2,0.4,0.6) if 1-a-b >= 0.1]
