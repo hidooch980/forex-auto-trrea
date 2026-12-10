@@ -24,7 +24,7 @@ val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSW
 val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull.orEmpty()
 val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull.orEmpty()
 val updatePublicKeyPem = providers.gradleProperty("mgxUpdatePublicKeyPem").orElse("").get()
-    .replace("\\", "\\\\").replace("\\"", "\\\\\"").replace("\n", "\\n")
+    .replace("\n", "\\n")
 
 android {
     namespace = "com.molido.mgxmobile"
