@@ -165,5 +165,5 @@ def test_provider_source_ids_must_be_ordered_unique_sequence():
             )
         result = runtime.run(context(), now=NOW)
         assert result.council.status == "NO_TRADE"
-        assert any("provider_source_ids_outside_context_or_duplicate" in flag
-                   for flag in result.council.unresolved_flags)
+        assert all(status == "FAILED" for _, status in result.provider_status)
+        assert any(flag.startswith("provider_failed:") for flag in result.council.unresolved_flags)
