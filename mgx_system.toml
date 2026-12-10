@@ -1,4 +1,4 @@
-# Canonical logical inventory. Paths are intentionally unchanged.
+# Canonical logical inventory. MT5/app paths remain; former modules/ packages now live under mgx/.
 # Gate values describe evidence at the PR #200 source baseline, not deployment.
 contract_catalogue_version = "1.0"
 system_name = "MGX"
@@ -290,3 +290,53 @@ execution_path_enabled = false
 standard_library = ["Trade/Trade.mqh"]
 project_local_includes = ["mt5/Include/MGX_Order_Lifecycle.mqh"]
 no_other_external_mql5_libraries = true
+
+[[component]]
+name = "root-ci-requirements-lock"
+path = "requirements-ci.txt"
+language = "requirements"
+role = "Hash-pinned Linux x86_64 CPython 3.11 CI dependency lock"
+dependencies = []
+tests = ["CI dependency installation with --require-hashes"]
+gate = "LOCKFILE PRESERVED; no dependency hash edits"
+execution_path_enabled = false
+
+[[component]]
+name = "control-center-requirements"
+path = "apps/control_center/requirements.txt"
+language = "requirements"
+role = "FastAPI control-center runtime dependencies"
+dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "pydantic>=2.0", "pandas>=2.0", "numpy>=1.24"]
+tests = ["apps/control_center/tests"]
+gate = "CONTROL_CENTER_CI_TESTS"
+execution_path_enabled = false
+
+[[component]]
+name = "control-center-desktop-requirements"
+path = "apps/control_center/desktop/requirements.txt"
+language = "requirements"
+role = "Desktop wrapper requirements extending control-center runtime"
+dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "pydantic>=2.0", "pandas>=2.0", "numpy>=1.24", "pywebview>=5.0"]
+tests = ["apps/control_center/tests"]
+gate = "DESKTOP_RUNTIME_NOT_DEVICE_VERIFIED"
+execution_path_enabled = false
+
+[[component]]
+name = "ensemble-ai-requirements"
+path = "mgx/ensemble_ai/requirements.txt"
+language = "requirements"
+role = "Optional ensemble/model dependencies"
+dependencies = ["numpy>=1.26", "pandas>=2.1", "scikit-learn>=1.4", "xgboost>=2.0", "tensorflow>=2.15", "joblib>=1.3", "pydantic>=2.6", "pytest>=8.0"]
+tests = ["mgx/ensemble_ai/tests"]
+gate = "PACKAGE_TESTS_PASS; model training/runtime deployment not established"
+execution_path_enabled = false
+
+[[component]]
+name = "unified-python-project-metadata"
+path = "pyproject.toml"
+language = "TOML"
+role = "Optional dependency groups for core, control_center, desktop, dev and ensemble_ai"
+dependencies = ["requirements-ci.txt", "apps/control_center/requirements.txt", "apps/control_center/desktop/requirements.txt", "mgx/ensemble_ai/requirements.txt"]
+tests = ["mt5/tests/test_mgx_ea_contract_schemas.py"]
+gate = "METADATA_TESTS_PASS; requirements source files retained"
+execution_path_enabled = false

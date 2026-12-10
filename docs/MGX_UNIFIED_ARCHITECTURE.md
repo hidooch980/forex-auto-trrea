@@ -94,3 +94,16 @@ This PR is intended to be a single Draft PR based on PR #200. All 16 former top-
 ## Consolidation of former top-level modules
 
 The 16 former packages now live under `mgx/<package>/`: `agent_contracts`, `analytics`, `broker_directory`, `cognitive_cells`, `data_pipeline`, `ensemble_ai`, `erp_api`, `ftmo_compliance`, `market_data_quality`, `news_ai`, `performance_memory`, `portfolio_risk_guard`, `risk_behavior_guard`, `risk_state_store`, `smart_exit`, and `xauusd_phantom`. Their source, test, config, model and local requirements files were moved with blob-identical contents. Cross-package imports in the ERP facade and tests were changed from `modules.*` to `mgx.*`; CI test working directories and paths were updated. No module was deleted because every package contains source code and a test suite (the ensemble AI test scope is guard-only and does not prove model training/runtime readiness).
+
+## Python dependency inventory and compatibility
+
+The source requirements files are retained and are inventoried in mgx_system.toml:
+
+| Source | Declared constraints | Notes |
+|---|---|---|
+| requirements-ci.txt | Exact pinned packages with SHA-256 hashes (Linux x86_64, CPython 3.11) | CI lock; unchanged. |
+| apps/control_center/requirements.txt | FastAPI, Uvicorn, Pydantic, pandas, NumPy minimums | Control Center runtime. |
+| apps/control_center/desktop/requirements.txt | Same five packages plus pywebview>=5.0 | Desktop wrapper. |
+| mgx/ensemble_ai/requirements.txt | NumPy, pandas, scikit-learn, XGBoost, TensorFlow, joblib, Pydantic, pytest minimums | Optional model package; not in CI lock. |
+
+The root pyproject.toml exposes matching optional groups: core, control_center, desktop, dev, and ensemble_ai. No mutually exclusive version bounds were found in the declared ranges. Control Center and desktop intentionally share their five base dependencies; desktop adds pywebview. Ensemble lower bounds (NumPy >=1.26, pandas >=2.1, Pydantic >=2.6) are stricter than Control Center minimums, but not contradictory. The CI lock pins newer concrete versions for overlapping libraries (NumPy 2.4.6, pandas 3.1.2, Pydantic 2.14.4, FastAPI 0.165.2, pytest 9.2.0), but omits desktop-only pywebview and the ensemble model stack; a green CI run therefore does not mean every optional runtime has been installed or exercised.

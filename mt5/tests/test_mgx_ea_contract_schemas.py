@@ -114,7 +114,8 @@ class MgxEaContractSchemaTests(unittest.TestCase):
             set(pyproject["project"]["optional-dependencies"]),
             {"core", "control_center", "desktop", "dev", "ensemble_ai"},
         )
-        self.assertEqual(pyproject["project"]["optional-dependencies"]["desktop"], [])
+        self.assertIn("pywebview>=5.0", pyproject["project"]["optional-dependencies"]["desktop"])
+        self.assertIn("pydantic>=2.6", pyproject["project"]["optional-dependencies"]["ensemble_ai"])
 
     def test_existing_quote_and_ohlc_test_fixtures_validate(self):
         quote_schema = self.load_schema("quotes_v2.schema.json")
