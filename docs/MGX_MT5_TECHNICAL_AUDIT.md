@@ -139,3 +139,18 @@ Implemented the first Core-side consumer for the V1 read-only account snapshot c
 **Important boundary:** this consumer does not establish that the producer is MT5 or authenticate the claimed broker, terminal or account identity. `trust_status` remains `UNVERIFIED`; a local JSONL file can be forged or replaced. It is not a secure live Core↔EA channel, enforces cross-invocation sequence monotonicity for the offline single-writer importer, but this check is not an atomic multi-process transport-level replay guard. It does not create an order/command pathway. The EA has not yet been modified to emit this account snapshot JSONL. CI and runtime results must be checked on the current PR head before calling this source implementation tested.
 
 Implementation follow-up: the importer is available through `mgx/import_mt5_account_snapshots.py` and validates a complete JSONL batch before ingesting it. It rejects files above 64 MiB, lines above 1 MiB and batches above the configured row limit rather than silently truncating them. Account/terminal idempotency scope is represented by a SHA-256 digest; the original opaque fingerprint and terminal ID remain in the journal payload. Multi-account receipts deliberately report checkpoint `0` because one scalar checkpoint cannot safely represent multiple independent account streams. The receipt's source ID is deterministic for the file batch when the file contains multiple snapshots. These are source-level safeguards; no live producer or authenticated transport exists.
+
+
+## 2026-12-10 — MT5 account identity and local Gateway architecture decision
+
+Added `docs/MGX_MT5_IDENTITY_AND_LOCAL_GATEWAY_DESIGN.md` as an explicit design gate:
+
+- The EA must not generate the account fingerprint with an unkeyed hash or contain a reusable secret in its inputs/source/files.
+- A future local Gateway owns a device-scoped HMAC-SHA-256 key protected by Windows DPAPI; raw login is transient input to local fingerprint derivation only.
+- The proposed EA boundary is an owner-SID-restricted Windows named pipe with process and owner-approved terminal binding, fresh challenge, replay protection, bounded messages and audit events.
+- This is a proposed architecture only. MQL5 named-pipe compatibility, process binding and Windows ACL behavior have not been verified in MetaEditor/runtime.
+- V1 JSONL remains UNVERIFIED. A future Core-verified attestation contract is required before any telemetry can be labeled authenticated.
+- Missing Gateway, pairing, key, valid attestation, fresh nonce or monotonic sequence must fail closed. No fallback to plain files, unauthenticated localhost HTTP, or unkeyed hashes.
+- No EA source, production key, Gateway, live transport, or order path was added by this design increment.
+
+The Python CI run `48588887464` completed successfully, including the MGX MT5 EA source-safety contracts and the full listed Python test steps. The Windows engineering build run `48588807147` completed successfully, including launcher/updater source tests and artifact checksum verification. These results do not compile MQL5 or validate the proposed Gateway on a Windows terminal.
