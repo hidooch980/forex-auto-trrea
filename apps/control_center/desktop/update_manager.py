@@ -18,7 +18,7 @@ _VERSION = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z.-]+))?$"
 )
 _ALLOWED_ARTIFACT_HOSTS = {"github.com", "release-assets.githubusercontent.com"}
-_ALLOWED_MANIFEST_HOSTS = {"github.com", "raw.githubusercontent.com"}
+_ALLOWED_MANIFEST_HOSTS = {"github.com", "raw.githubusercontent.com", "release-assets.githubusercontent.com"}
 
 
 def _version(value: str):
