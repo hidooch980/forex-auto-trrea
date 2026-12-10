@@ -28,13 +28,12 @@ The pipeline requires one symbol per CSV, explicit timezone-aware bar timestamps
 
 ## Run
 ```bash
-python -m src.train --csv data/sample_features.csv --out artifacts
-python -m src.evaluate --csv data/sample_features.csv --model-dir artifacts/candidate
+python -m src.train --csv data/EURUSD_M15.csv --out artifacts
+python -m src.evaluate --csv data/EURUSD_M15_LATER_HOLDOUT.csv --model-dir artifacts/candidate
 python -m src.weekly_retrain
 ```
 
-The sample dataset is synthetic and only verifies the pipeline. It is not suitable for trading.
-Use broker-quality historical bid/ask data, realistic commissions, swaps, spread and slippage.
+No sample market dataset is bundled. Supply a licensed, broker-quality historical dataset and a separate later holdout file. Include realistic commissions, swaps, spread and slippage in any subsequent strategy validation; the classifier scaffold alone does not model all trading costs.
 Labels are generated from a future horizon in `src/data.py`; features must be strictly backward-looking.
 
 ## Weekly deployment protocol
