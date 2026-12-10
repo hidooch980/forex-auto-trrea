@@ -1,6 +1,6 @@
 import unittest
 
-from mgx.capability_adapters import MarketResearchContext, build_market_capabilities
+from mgx.capability_adapters import MarketResearchContext, build_market_capabilities, build_mgx_capabilities
 from mgx.orchestrator import CanonicalState, MGXCore, ResearchRequest
 from mgx.portfolio_risk_guard import PortfolioLimits, PortfolioSnapshot, Position, TradeIntent
 from mgx.risk_behavior_guard import AccountRisk, BehaviorMetrics, RiskLimits, TradeProposal
@@ -102,6 +102,21 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         result = MGXCore(build_risk_capabilities()).run_research(request(invalid))
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertIn("portfolio_risk_veto", result.failed_capabilities)
+
+    def test_single_registry_contains_market_and_both_risk_capabilities(self):
+        core = MGXCore(build_mgx_capabilities())
+        self.assertEqual(
+            core.capability_ids,
+            ("behavior_risk_veto", "market_data_quality",
+             "news_context", "portfolio_risk_veto"),
+        )
+        result = core.run_research(request())
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertEqual(
+            result.failed_capabilities,
+            ("behavior_risk_veto", "market_data_quality",
+             "news_context", "portfolio_risk_veto"),
+        )
 
 
 if __name__ == "__main__":
