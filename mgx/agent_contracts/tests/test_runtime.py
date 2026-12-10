@@ -151,3 +151,19 @@ def test_provider_cannot_mutate_nested_context_evidence():
     result = runtime.run(context(), now=NOW)
     assert mutation_results == ["blocked"]
     assert result.council.status == "NO_TRADE"
+
+
+def test_provider_source_ids_must_be_ordered_unique_sequence():
+    for invalid_sources in ({SOURCE}, [SOURCE, SOURCE]):
+        runtime = SpecialistRuntime()
+        for specialist_id in REQUIRED_SPECIALISTS:
+            runtime.register(
+                specialist_id,
+                lambda ctx, agent_id=specialist_id, sources=invalid_sources: dict(
+                    output(agent_id), source_ids=sources
+                ),
+            )
+        result = runtime.run(context(), now=NOW)
+        assert result.council.status == "NO_TRADE"
+        assert any("provider_source_ids_outside_context_or_duplicate" in flag
+                   for flag in result.council.unresolved_flags)
