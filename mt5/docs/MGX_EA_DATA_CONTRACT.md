@@ -1,7 +1,7 @@
 # MGX ↔ MT5 EA file data contract
 
 **Contract catalogue version:** 1.0  
-**Source baseline:** PR #200 head `82d1f23739cc6792a371cee9472df562ff15eaf5`  
+**Source baseline:** current PR #200 head `d1fa42f304f251f3043988bef0e57ed33e7233ea` (the earlier `82d1f23739cc6792a371cee9472df562ff15eaf5` is an ancestor)  
 **Scope:** observed `FileOpen`, `FileWrite`, `FileReadString`, `FileMove`, and `FileCopy` calls in the MQL5 sources. No MQL5 source was changed to invent or normalize a format.
 
 ## Important versioning boundary
