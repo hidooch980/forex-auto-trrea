@@ -62,6 +62,20 @@ def _reject_reparse_components(candidate: Path, win32con) -> None:
             raise WindowsAclError("storage_reparse_component_rejected")
 
 
+def _normalized_windows_path(value: str) -> str:
+    """Normalize a local DOS path and the equivalent extended-length form."""
+    if not isinstance(value, str) or not value or "\\x00" in value:
+        raise WindowsAclError("storage_final_path_invalid")
+    normalized = value.replace("/", "\\\\")
+    if normalized.casefold().startswith("\\\\\\\\?\\\\unc\\\\"):
+        raise WindowsAclError("storage_final_path_must_be_local")
+    if normalized.startswith("\\\\\\\\?\\\\"):
+        normalized = normalized[4:]
+    if normalized.startswith("\\\\\\\\"):
+        raise WindowsAclError("storage_final_path_must_be_local")
+    return os.path.normcase(os.path.normpath(normalized))
+
+
 def _open_local_object(path: str | os.PathLike[str], *, is_directory: bool | None):
     win32api, win32con, win32file, win32security = _win32()
     raw = os.fspath(path)
@@ -99,6 +113,15 @@ def _open_local_object(path: str | os.PathLike[str], *, is_directory: bool | Non
         if not isinstance(final_path, str) or not final_path:
             handle.Close()
             raise WindowsAclError("storage_final_path_unavailable")
+        try:
+            expected_path = _normalized_windows_path(str(candidate.resolve(strict=True)))
+            opened_path = _normalized_windows_path(final_path)
+        except WindowsAclError:
+            handle.Close()
+            raise
+        if opened_path != expected_path:
+            handle.Close()
+            raise WindowsAclError("storage_final_path_mismatch")
         return handle, actual_directory, (win32api, win32con, win32file, win32security)
     except WindowsAclError:
         raise
