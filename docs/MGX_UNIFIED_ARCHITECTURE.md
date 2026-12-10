@@ -2,7 +2,7 @@
 
 ## Objective and boundary
 
-MGX is the single coordination, evidence, research, risk-governance and reporting environment. This change creates a **logical ownership/contract layer** around the existing files. It does not move or rename files, replace existing modules, alter trade logic, or create a new broker execution adapter.
+MGX is the single coordination, evidence, research, risk-governance and reporting environment. This change consolidates the 16 previously top-level Python packages from `modules/` into `mgx/<package>/`, updates affected imports and CI paths, and records the existing MT5/MGX data boundaries. The top-level `modules/` directory is intentionally absent in the final tree. No package was discarded: all 16 contain source code and tests. No `.mq5` or `.mqh` source, trading logic, or broker execution adapter is changed or added.
 
 All modules are local/offline unless explicitly stated otherwise. The MT5 terminal is the only runtime for the EA. MGX Python tools are operator-invoked local processes; the Control Center is a local application surface. GitHub Actions provides source tests only.
 
@@ -73,7 +73,7 @@ Observed requirements files at the PR #200 source head:
 | `apps/control_center/requirements.txt` | FastAPI >=0.110, uvicorn[standard] >=0.27, Pydantic >=2.0, pandas >=2.0, NumPy >=1.24 | Lower bounds are compatible with the observed CI pins; uvicorn is not in the CI lock. |
 | `mgx/ensemble_ai/requirements.txt` | NumPy >=1.26, pandas >=2.1, scikit-learn >=1.4, xgboost >=2.0, TensorFlow >=2.15, joblib >=1.3, Pydantic >=2.6, pytest >=8.0 | Lower bounds for NumPy/pandas/Pydantic/pytest are compatible with the CI pins. scikit-learn, xgboost, TensorFlow and joblib are module extras absent from the CI lock. |
 
-No root `requirements.txt`, `desktop/requirements.txt`, or `desktop/pyproject.toml` was found at this source head. No exact-version conflict was observed among the three requirements files above. Missing optional extras in the CI lock are a coverage/dependency-installation gap, not a version conflict. The empty `desktop` optional group is reserved until an actual desktop dependency manifest is found.
+No root `requirements.txt`, root `desktop/requirements.txt`, or `desktop/pyproject.toml` was found at this source head. The actual desktop manifest is `apps/control_center/desktop/requirements.txt` and is listed below. No exact-version conflict was observed among the four retained requirements files. Missing optional extras in the CI lock are a coverage/dependency-installation gap, not a version conflict.
 
 ## G2 — Windows MetaEditor operator procedure
 
@@ -89,7 +89,7 @@ The script compiles the four configured sources (Risk Manager EA, TITAN collecto
 
 ## Scope of this PR
 
-This PR is intended to be a single Draft PR based on PR #200. All 16 former top-level module packages have been consolidated under mgx/<package>/; the top-level modules/ directory is removed. It changes no `.mq5` or `.mqh` files, adds no runtime order path, does not merge any PR, and leaves the demo score at 2.5/7 (35.7%). The EA/MT5 CSV and Python/MGX relationships that are not connected are explicitly listed rather than simulated.
+This is the single Draft consolidation PR stacked on PR #200. All 16 former top-level module packages have been consolidated under `mgx/<package>/`; the top-level `modules/` directory is removed. It changes no `.mq5` or `.mqh` source files, adds no runtime order path, does not merge any PR, and leaves the demo score at 2.5/7 (35.7%). The EA/MT5 CSV and Python/MGX relationships that are not connected are explicitly listed rather than simulated.
 
 ## Consolidation of former top-level modules
 
@@ -106,4 +106,4 @@ The source requirements files are retained and are inventoried in mgx_system.tom
 | apps/control_center/desktop/requirements.txt | Same five packages plus pywebview>=5.0 | Desktop wrapper. |
 | mgx/ensemble_ai/requirements.txt | NumPy, pandas, scikit-learn, XGBoost, TensorFlow, joblib, Pydantic, pytest minimums | Optional model package; not in CI lock. |
 
-The root pyproject.toml exposes matching optional groups: core, control_center, desktop, dev, and ensemble_ai. No mutually exclusive version bounds were found in the declared ranges. Control Center and desktop intentionally share their five base dependencies; desktop adds pywebview. Ensemble lower bounds (NumPy >=1.26, pandas >=2.1, Pydantic >=2.6) are stricter than Control Center minimums, but not contradictory. The CI lock pins newer concrete versions for overlapping libraries (NumPy 2.4.6, pandas 3.1.2, Pydantic 2.14.4, FastAPI 0.165.2, pytest 9.2.0), but omits desktop-only pywebview and the ensemble model stack; a green CI run therefore does not mean every optional runtime has been installed or exercised.
+The root pyproject.toml exposes optional groups: core, control_center, desktop, dev, and ensemble_ai. No mutually exclusive version bounds were found in the declared ranges. Control Center and desktop intentionally share their five base dependencies; desktop adds pywebview. Ensemble lower bounds (NumPy >=1.26, pandas >=2.1, Pydantic >=2.6) are stricter than Control Center minimums, but not contradictory. The CI lock pins newer concrete versions for overlapping libraries (NumPy 2.4.6, pandas 3.1.2, Pydantic 2.14.4, FastAPI 0.165.2, pytest 9.2.0), but omits desktop-only pywebview and the ensemble model stack; a green CI run therefore does not mean every optional runtime has been installed or exercised.
