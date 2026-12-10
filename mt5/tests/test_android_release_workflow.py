@@ -36,10 +36,12 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         updater = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "UpdateManager.kt").read_text(encoding="utf-8")
         self.assertIn('require(pem.isNotBlank())', updater)
         self.assertIn('json.getString("contract_version") == BuildConfig.MGX_CONTRACT_VERSION', updater)
-        self.assertIn('json.getLong("minimum_version_code") <= currentCode', updater)
+        self.assertIn('minimumCode <= currentCode', updater)
         self.assertIn('instanceFollowRedirects = false', updater)
         self.assertIn('context.packageManager.canRequestPackageInstalls()', updater)
         self.assertIn('session.commit(pending.intentSender)', updater)
+        self.assertIn('modulus.bitLength() >= 3072', updater)
+        self.assertIn('LaunchedEffect(Unit)', ANDROID_SOURCE.read_text(encoding="utf-8"))
 
     def test_mobile_app_has_no_broker_order_execution_surface(self):
         source = ANDROID_SOURCE.read_text(encoding="utf-8")
