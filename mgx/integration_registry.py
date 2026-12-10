@@ -169,7 +169,8 @@ INTEGRATION_EDGES = (
         ("mgx/tests/test_unified_integration.py",),
         (("mgx/tests/test_unified_integration.py", "test_canonical_decision_is_persisted_but_not_execution_authorized"),
          ("mgx/tests/test_unified_integration.py", "test_missing_desk_outputs_force_wait_even_with_valid_gate_packet"),
-         ("mgx/tests/test_unified_integration.py", "test_risk_or_prop_veto_forces_no_trade")),
+         ("mgx/tests/test_unified_integration.py", "test_risk_or_prop_veto_forces_no_trade"),
+         ("mgx/tests/test_unified_integration.py", "test_candidate_wait_and_no_trade_never_become_review_ready")),
     )
 )
 
