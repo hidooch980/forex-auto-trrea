@@ -161,6 +161,26 @@ class MgxEaContractSchemaTests(unittest.TestCase):
         self.assertIn("expires_at_utc", schema["required"])
         self.assertEqual(schema["properties"]["account_context"]["additionalProperties"], False)
 
+    def test_mt5_snapshot_and_ingest_receipt_are_read_only_and_non_authoritative(self):
+        snapshot = self.load_schema("mt5_account_snapshot_v1.schema.json")
+        receipt = self.load_schema("mt5_ingest_receipt_v1.schema.json")
+        self.assertEqual(snapshot["properties"]["record_type"]["const"], "MT5_ACCOUNT_SNAPSHOT")
+        self.assertEqual(snapshot["properties"]["trust_status"]["const"], "UNVERIFIED")
+        self.assertEqual(snapshot["properties"]["execution_authority"]["const"], "MGX_CORE_ONLY")
+        self.assertIn("account_fingerprint", snapshot["required"])
+        self.assertNotIn("account_login", snapshot["properties"])
+        self.assertNotIn("password", snapshot["properties"])
+        self.assertNotIn("api_key", snapshot["properties"])
+        self.assertEqual(receipt["properties"]["record_type"]["const"], "MT5_INGEST_RECEIPT")
+        self.assertEqual(receipt["properties"]["trust_status"]["const"], "UNVERIFIED")
+        self.assertEqual(receipt["properties"]["execution_authority"]["const"], "MGX_CORE_ONLY")
+        self.assertEqual(
+            receipt["properties"]["status"]["enum"],
+            ["ACCEPTED", "QUARANTINED", "REJECTED"],
+        )
+        self.assertNotIn("execute_order", receipt["properties"])
+        self.assertNotIn("order_command", receipt["properties"])
+
     def test_existing_quote_and_ohlc_test_fixtures_validate(self):
         quote_schema = self.load_schema("quotes_v2.schema.json")
         ohlc_schema = self.load_schema("closed_ohlc_v2.schema.json")
