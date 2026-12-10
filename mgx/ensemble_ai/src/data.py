@@ -60,7 +60,7 @@ def purged_temporal_boundaries(n_rows, horizon=5, train_fraction=0.70, validatio
     validation_boundary = int(n_rows * (train_fraction + validation_fraction))
     train_end = train_boundary - horizon
     validation_end = validation_boundary - horizon
-    test_end = n_rows - horizon
+    test_end = n_rows
     if train_end <= 0 or validation_end <= train_boundary or test_end <= validation_boundary:
         raise ValueError("Not enough rows for purged train/validation/test splits")
     return train_end, train_boundary, validation_end, validation_boundary, test_end
