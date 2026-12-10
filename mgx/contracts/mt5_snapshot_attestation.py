@@ -157,6 +157,8 @@ def verify_mt5_snapshot_attestation(
         "device_id": attestation["device_id"],
         "identity_epoch": attestation["identity_epoch"],
         "key_id": attestation["key_id"],
+        "terminal_instance_id": attestation["terminal_instance_id"],
+        "account_fingerprint": attestation["account_fingerprint"],
         "sequence": attestation["sequence"],
         "snapshot_sha256": digest,
     }
