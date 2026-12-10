@@ -220,7 +220,7 @@ internal object UpdateManager {
             val pending = android.app.PendingIntent.getBroadcast(
                 context, sessionId, callback,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or
-                    if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0
+                    (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
             )
             session.commit(pending.intentSender)
         }
