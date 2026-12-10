@@ -222,6 +222,8 @@ class PersistentEnvelopeReplayStore:
             verification.get("device_id") != attestation.get("device_id"),
             verification.get("identity_epoch") != attestation.get("identity_epoch"),
             verification.get("key_id") != attestation.get("key_id"),
+            verification.get("terminal_instance_id") != attestation.get("terminal_instance_id"),
+            verification.get("account_fingerprint") != attestation.get("account_fingerprint"),
             verification.get("sequence") != attestation.get("sequence"),
             verification.get("snapshot_sha256") != attestation.get("snapshot_sha256"),
         )):
