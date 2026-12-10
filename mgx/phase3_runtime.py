@@ -23,7 +23,7 @@ ALLOWED_EVENT_TYPES = {
     "asset_transition", "portfolio_snapshot", "stress_test",
     "execution_cost_estimate", "model_risk_transition",
     "research_artifact", "analysis_run", "decision_review", "security_event",
-    "omnibrain_run", "omnibrain_desk_output",
+    "omnibrain_run", "omnibrain_desk_output", "omnibrain_final_decision",
     "omnibrain_forecast", "omnibrain_forecast_resolution",
     "omnibrain_task_status", "market_data_quote", "market_data_rejected", "market_data_batch",
     "account_twin_snapshot", "account_guard_decision", "account_ruleset_registered",
