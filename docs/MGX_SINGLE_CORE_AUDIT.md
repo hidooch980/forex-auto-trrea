@@ -1,6 +1,6 @@
 # MGX single-core architecture audit
 
-Audit baseline: PR #245 head `da19d06a108e083d837d76044660bd1d26a9e22a` (stacked on PR #200).
+Audit baseline: PR #245 after the MGX core/orchestration and EA source-test alignment commits on 2026-12-10 (stacked on PR #200).
 Status: findings only; no MQL5 source, execution behavior, broker integration, or runtime permissions changed by this audit.
 
 ## Owner-approved architectural invariant
@@ -19,24 +19,25 @@ No order execution is authorized by this document. The existing execution locks 
 
 File: `mt5/Experts/MGX_Risk_Manager.mq5`
 
-- The EA owns indicator handles for EMA, RSI, and ATR.
-- `GetSignal()` computes BUY/SELL conditions locally (around lines 1346–1361).
-- `OnTick()` invokes `GetSignal()` and then calls `PlaceEntry(true/false, atr)` (around lines 2158–2175).
-- The EA contains `CTrade` and broker order submission calls `trade.Buy()` / `trade.Sell()` inside its local entry path (around lines 1661–1663).
-- The source also contains local position management and `trade.PositionModify()`.
-- The compile-time execution flag is false and both new-entry input gates default false. These locks prevent the dormant path from being enabled in this source configuration, but do not make the EA architecturally subordinate.
+- The current PR #245 Risk Manager source blob is now identical to PR #200 (`f7cd0f0a0688bb5785f5b0ccaed31dd73acf61c3`); this was a content-only synchronization, not a new trading-logic change.
+- `OnTick()` now fails closed with `MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED`; the event-loop source test verifies it does not call `GetSignal()`, `PlaceEntry()`, `ManagePositions()`, or `IsNewBar()`.
+- The source still contains dormant local `GetSignal()`, `PlaceEntry()`, `ManagePositions()`, indicator handles, `CTrade`, `trade.Buy()`, `trade.Sell()`, and `trade.PositionModify()` implementations. The compile-time execution flag is false and both new-entry input gates default false.
+- Manual chart trade actions and `trade.PositionClose()` are absent from the current source; chart events are display-only and fail closed.
+- The dormant local signal/entry/position-management implementation remains architectural debt even though the current event loop does not invoke it and execution locks remain closed.
 
-Required disposition: remove EA-owned signal/strategy/entry/SL/TP decision logic from the eventual execution adapter and replace it with a strict MGX command consumer. Preserve independent local safety rejection. Do not modify the Risk Manager source until the owner-approved source-version synchronization decision is resolved.
+Required disposition: remove the dormant EA-owned strategy, signal, entry-parameter and position-management code in a separately reviewed adapter-only refactor. Then implement the authenticated MGX command consumer and evidence return path. No execution enablement is part of that work.
 
-### 2. MGX has useful local components, but a single runtime orchestrator is not proven
+### 2. MGX now has a single-core orchestration boundary, but capability wiring is incomplete
 
-- The former 16 top-level packages have been moved under `mgx/<package>/`; this is namespace consolidation, not proof that all capabilities are orchestrated by one central runtime.
-- `mgx_system.toml` inventories many components independently and marks execution paths disabled.
-- `mgx/phase2_journal_bridge.py` records typed service outputs; it does not run services or approve decisions.
+- `mgx/orchestrator.py` implements one in-process `MGXCore` coordinator with a typed capability registry, shared research request, packet identity/timestamp validation, central dossier synthesis, risk-veto/conflict handling and fail-closed capability errors.
+- The core returns a canonical research state only; `execution_allowed` is always false and `command` is always null. Independent human review is never asserted by an AI capability.
+- `mgx/think_tank.py` remains the central synthesis implementation; `mgx/governance_control_plane.py` supplies the fail-closed workflow gate.
+- The new orchestrator currently accepts injected capability bindings. Existing technical, news, fundamental, scanner, broker, account and portfolio packages have **not yet all been registered and wired** to this core. No autonomous agent fleet is implied.
+- `mgx/phase2_journal_bridge.py` records typed service outputs; it is not the central orchestrator or an execution authority.
 - `mgx/phase3_runtime.py` is a local append-only SQLite research/evidence journal, not an identity provider, authenticated command authority, remote service, broker adapter, or execution service.
 - `actor_ref` is caller-supplied attribution and is not proof of identity or approval.
 
-Required disposition: establish one MGX orchestration boundary and explicit capability registration, typed input/output contracts, shared decision context, provenance, risk/compliance veto, and owner-approval state. Packages remain internal capabilities, not independent systems.
+Required disposition: wire the existing internal capability packages into the single core with explicit typed adapters and shared provenance/account context; do not create independent processes or parallel decision loops. Owner approval and authenticated EA command authority remain unimplemented.
 
 ### 3. MT5-to-MGX evidence loop is incomplete
 
@@ -51,13 +52,15 @@ Required disposition: define one versioned MGX↔EA protocol and a complete evid
 
 ### 4. Branch synchronization remains a prerequisite
 
-At the last live GitHub check:
+At the latest live GitHub check:
 - PR #200 head: `8cd22eb2c7a3d81ddc3d39995dd7b45406f3c3ff`.
-- PR #245 head: `c1bf234742ebe7a56fd8745f22363a1e95fb0ae2`.
-- Comparing PR #200 head to PR #245 head returned `diverged`, 26 commits ahead and 15 behind.
-- The Risk Manager file blob differs between the two heads. The current PR #245 copy is not synchronized to the current PR #200 head.
+- PR #245 remains stacked on PR #200's older base `d1fa42f304f251f3043988bef0e57ed33e7233ea`.
+- PR #245 is 36 commits ahead and 15 behind PR #200; the branches remain diverged.
+- The Risk Manager file blob is synchronized and identical on both heads.
+- `mt5/tests/test_ea_source.py` was aligned to the current EA safety behavior and includes the two PR #200 tests that verify the event loop cannot originate strategy actions and chart controls cannot submit manual trades.
+- The PR #200/PR #245 workflow file differences still require careful reconciliation; no wholesale branch merge/rebase has been performed.
 
-Required disposition: resolve the owner decision about synchronizing `mt5/Experts/MGX_Risk_Manager.mq5`, then reconcile the stacked PR base and re-run all relevant checks. Do not merge either PR during this work.
+Required disposition: reconcile the remaining stacked-branch changes, especially the workflow and all changed test contracts, then re-run checks. Do not merge either PR during this work.
 
 ## Target single-core topology
 
@@ -102,20 +105,21 @@ The diagram is a target design, not a claim that the protocol or runtime is alre
 ## Ordered remediation plan
 
 1. Resolve PR #200 / PR #245 source divergence and the pending Risk Manager version decision.
-2. Define MGX central-core interfaces and ownership map; classify every package as an internal capability, adapter, evidence store, or operator UI.
-3. Identify and remove duplicated decision logic and stale import/config references without deleting valid capability code.
-4. Implement one shared MGX decision context and typed internal proposal/veto contracts.
-5. Define the authenticated MGX-to-EA command protocol and EA-to-MGX evidence protocol; retain local fail-closed enforcement.
-6. Connect all required MT5 evidence streams to MGX with schema/version validation, idempotency, provenance, and reconciliation.
+2. Wire existing internal analysis/risk/account capabilities to `MGXCore` through typed adapters and one shared context; do not create independent engines or runtimes.
+3. Remove dormant EA-owned signal/strategy/entry/position-management code and keep the EA as a command consumer only.
+4. Define the authenticated MGX-to-EA command protocol and EA-to-MGX evidence protocol; retain local fail-closed enforcement.
+5. Connect all required MT5 evidence streams to MGX with schema/version validation, idempotency, provenance, and reconciliation.
+6. Reconcile PR #245's remaining 15-commit divergence and workflow differences with PR #200.
 7. Add architecture tests proving there is one decision authority and that the EA cannot generate a signal or submit a locally derived trade.
 8. Re-run Python/Control Center/source CI; G2 remains separate and requires the owner's Windows MetaEditor evidence.
 9. Keep both PRs Draft and unmerged until all required gates and owner reviews pass.
 
 ## Current gate status
 
-- Python/source CI at PR #245 head: passed in the last observed run set.
+- Python/source CI at the newly updated PR #245 head: running; the preceding push run exposed five stale source-test expectations, which were updated to the current locked/event-loop behavior. Final rerun is pending.
 - EA execution locks: source configured closed.
-- EA subordinate-only architecture: not satisfied.
+- EA event loop no longer calls local signal/entry/position-management functions, but dormant local implementations remain in the file; adapter-only architecture is not yet satisfied.
+- MGX single-core orchestration boundary: implemented as an in-process typed coordinator; full package/capability wiring is not complete.
 - MGX↔EA command protocol: not implemented/proven.
 - Full MT5 evidence loop: incomplete.
 - MetaEditor G2: not run.
