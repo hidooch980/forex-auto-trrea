@@ -31,7 +31,7 @@ def main() -> int:
             or parsed_url.port not in (None, 443) or parsed_url.username
             or parsed_url.password or not parsed_url.path or parsed_url.fragment):
         raise SystemExit("artifact URL must use the approved GitHub HTTPS host")
-    semver = re.compile(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)")
+    semver = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
     if not semver.fullmatch(args.version) or not semver.fullmatch(args.minimum_version):
         raise SystemExit("versions must use MAJOR.MINOR.PATCH")
     if tuple(map(int, args.minimum_version.split("."))) > tuple(map(int, args.version.split("."))):
