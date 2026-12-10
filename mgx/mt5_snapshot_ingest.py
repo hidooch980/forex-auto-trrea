@@ -149,6 +149,9 @@ def ingest_mt5_account_snapshots(
         raise ValueError("snapshot_file_exceeds_64_mib_limit")
     raw = path.read_bytes()
     source_hash = hashlib.sha256(raw).hexdigest()
+    nonempty_lines = [line for line in raw.splitlines() if line.strip()]
+    if len(nonempty_lines) > max_rows:
+        raise ValueError("snapshot_batch_exceeds_max_rows")
     rows_seen = rows_accepted = rows_rejected = 0
     reasons: list[str] = []
     checkpoint = "0"
@@ -158,8 +161,6 @@ def ingest_mt5_account_snapshots(
     for line_number, raw_line in enumerate(raw.splitlines(), start=1):
         if not raw_line.strip():
             continue
-        if rows_seen >= max_rows:
-            break
         rows_seen += 1
         if len(raw_line) > 1024 * 1024:
             rows_rejected += 1
@@ -170,7 +171,9 @@ def ingest_mt5_account_snapshots(
             data = validate_snapshot(json.loads(raw_line))
             observed = _utc(data["observed_at_utc"])
             sequence = int(data["sequence"])
-            identity = f'{data["terminal_instance_id"]}:{data["account_fingerprint"]}'
+            identity = hashlib.sha256(
+                f'{data["terminal_instance_id"]}:{data["account_fingerprint"]}'.encode("utf-8")
+            ).hexdigest()
             prior = seen_keys.get(identity)
             if prior is not None and sequence <= int(prior):
                 raise ValueError("sequence_not_strictly_increasing_in_batch")
