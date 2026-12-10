@@ -33,6 +33,7 @@ from mgx.portfolio_risk_guard import (
 from mgx.erp_api.router import build_erp_router, default_ledger_path
 from mgx.risk_state_store import PersistentRiskLedger
 from mgx.capability_adapters import create_mgx_core
+from mgx.orchestrator import ResearchRequest
 
 app = FastAPI(title="Meta MGX 5", version="5.2.0")
 cfg = AppConfig()
@@ -57,6 +58,13 @@ async def apply_security_headers(request: Request, call_next):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
+
+
+class MGXResearchRunPayload(BaseModel):
+    request_id: str = Field(min_length=1, max_length=128)
+    instrument_id: str = Field(min_length=1, max_length=64)
+    hall_id: str = Field(min_length=1, max_length=64)
+    as_of_utc: str = Field(min_length=20, max_length=40)
 
 
 class LoginPayload(BaseModel):
@@ -309,6 +317,32 @@ def mgx_core_status(request: Request):
         "capability_ids": list(MGX_CORE.capability_ids),
         "capability_count": len(MGX_CORE.capability_ids),
         "research_inputs_required": True,
+        "execution_allowed": False,
+        "command": None,
+    }
+
+
+@app.post("/api/mgx/research/run")
+def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
+    """Run the canonical research core against explicitly supplied local snapshots only.
+
+    This API intentionally accepts no broker command or order fields. Missing
+    capability snapshots are reported as failed evidence and produce NO_TRADE.
+    """
+    require_role(request, "admin", "trader", "analyst")
+    research_request = ResearchRequest(
+        request_id=payload.request_id,
+        instrument_id=payload.instrument_id,
+        hall_id=payload.hall_id,
+        as_of_utc=payload.as_of_utc,
+    )
+    result = MGX_CORE.run_research(research_request)
+    return {
+        "request_id": result.request_id,
+        "canonical_state": result.canonical_state.value,
+        "dossier_status": result.dossier.status.value,
+        "workflow_status": result.workflow.status.value,
+        "failed_capabilities": list(result.failed_capabilities),
         "execution_allowed": False,
         "command": None,
     }
