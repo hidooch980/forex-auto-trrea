@@ -114,8 +114,10 @@ def test_promote_restores_previous_if_active_backup_move_fails(tmp_path, monkeyp
     real_replace = os.replace
 
     def flaky_replace(source, destination):
+        destination_path = __import__("pathlib").Path(destination)
         if (os.fspath(source) == os.fspath(active)
-                and os.path.dirname(os.fspath(destination)) == os.fspath(tmp_path)):
+                and destination_path.name == "active"
+                and destination_path.parent.parent == tmp_path):
             raise OSError("simulated active backup failure")
         return real_replace(source, destination)
 
