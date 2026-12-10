@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import re
 import unittest
+import tomllib
 
 from mgx.tests.test_market_data_ingest import row as quote_fixture
 from mgx.tests.test_mt5_ohlc_ingest import row as ohlc_fixture
@@ -88,6 +89,24 @@ def literal_string(value):
 class MgxEaContractSchemaTests(unittest.TestCase):
     def load_schema(self, name):
         return json.loads((CONTRACTS / name).read_text(encoding="utf-8"))
+
+    def test_inventory_and_pyproject_are_valid_toml_with_required_groups(self):
+        inventory = tomllib.loads((ROOT / "mgx_system.toml").read_text(encoding="utf-8"))
+        self.assertEqual(inventory["system_name"], "MGX")
+        self.assertFalse(inventory["files_moved"])
+        self.assertFalse(inventory["execution_authority"])
+        required = {"name", "path", "language", "role", "dependencies", "tests", "gate", "execution_path_enabled"}
+        self.assertTrue(inventory["component"])
+        for component in inventory["component"]:
+            self.assertTrue(required.issubset(component), component["name"])
+            self.assertFalse(component["execution_path_enabled"], component["name"])
+        self.assertEqual(inventory["mql5_dependencies"]["standard_library"], ["Trade/Trade.mqh"])
+        pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(
+            set(pyproject["project"]["optional-dependencies"]),
+            {"core", "control_center", "desktop", "dev"},
+        )
+        self.assertEqual(pyproject["project"]["optional-dependencies"]["desktop"], [])
 
     def test_existing_quote_and_ohlc_test_fixtures_validate(self):
         quote_schema = self.load_schema("quotes_v2.schema.json")
