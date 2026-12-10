@@ -63,11 +63,12 @@ jobs:
         shell: pwsh
         env:
           UPDATE_PRIVATE_KEY_B64: ${{ secrets.MGX_DESKTOP_UPDATE_PRIVATE_KEY_B64 }}
+          UPDATE_PUBLIC_KEY_B64: ${{ vars.MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64 }}
         run: |
           $ErrorActionPreference = "Stop"
           $version = Get-Content "apps/control_center/desktop/version.json" -Raw | ConvertFrom-Json
           $artifactUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/Meta_MGX_5.exe"
-          python scripts/create_desktop_update_manifest.py --exe "apps/control_center/dist/Meta_MGX_5.exe" --version "$($version.version)" --minimum-version "$($version.minimum_version)" --artifact-url "$artifactUrl" --private-key-b64 "$env:UPDATE_PRIVATE_KEY_B64" --output "apps/control_center/dist/desktop-stable.json"
+          python scripts/create_desktop_update_manifest.py --exe "apps/control_center/dist/Meta_MGX_5.exe" --version "$($version.version)" --minimum-version "$($version.minimum_version)" --artifact-url "$artifactUrl" --private-key-b64 "$env:UPDATE_PRIVATE_KEY_B64" --public-key-b64 "$env:UPDATE_PUBLIC_KEY_B64" --output "apps/control_center/dist/desktop-stable.json"
 
       - name: Publish signed Windows release assets
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
