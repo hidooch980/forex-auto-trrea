@@ -9,12 +9,20 @@ def load_frame(path):
     missing = required - set(df.columns)
     if missing:
         raise ValueError(f"Missing columns: {sorted(missing)}")
-    df["time"] = pd.to_datetime(df["time"], errors="coerce")
-    if df["time"].isna().any():
-        raise ValueError("Invalid timestamps are not allowed")
-    if df["time"].dt.tz is None:
-        raise ValueError("Timestamps must include an explicit timezone")
-    df["time"] = df["time"].dt.tz_convert("UTC")
+    try:
+        parsed_times = pd.to_datetime(df["time"], errors="coerce")
+        if parsed_times.isna().any():
+            raise ValueError("Invalid timestamps are not allowed")
+        if parsed_times.dt.tz is None:
+            raise ValueError("Timestamps must include an explicit timezone")
+        df["time"] = parsed_times.dt.tz_convert("UTC")
+    except (AttributeError, TypeError, ValueError) as exc:
+        if isinstance(exc, ValueError) and str(exc) in {
+            "Invalid timestamps are not allowed",
+            "Timestamps must include an explicit timezone",
+        }:
+            raise
+        raise ValueError("Timestamps must use one consistent explicit timezone") from exc
     symbols = df["symbol"]
     if symbols.isna().any() or (symbols.astype(str).str.strip() == "").any():
         raise ValueError("Null/empty symbol identity is not allowed")
