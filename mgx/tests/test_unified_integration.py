@@ -352,6 +352,52 @@ class UnifiedIntegrationTests(unittest.TestCase):
             self.assertFalse(result["execution_allowed"])
             self.assertTrue(journal.verify())
 
+    def test_chart_desk_stays_pending_without_ohlc_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = self._journal(Path(tmp) / "phase3.sqlite")
+            coordinator = OmniBrainCoordinator(journal)
+            planned = plan_fx_research_from_mt5(
+                coordinator, journal, run_id="chart-without-ohlc-run",
+                actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:02Z",
+                as_of_utc="2026-12-10T10:00:02Z",
+                venue="Demo-Server", timeframe="M15",
+                feed_contracts={
+                    "Demo-Server:EURUSD": MarketFeedContract(
+                        "FX:EURUSD", MarketKind.SPOT_FX, "EURUSD-SPOT",
+                        "mt5-csv-v1", "owner-approved-local-terminal",
+                    )
+                },
+                max_age_seconds=5,
+                requested_desk_ids=("C09",),
+            )
+            events = journal.list_events(after_sequence=0, limit=100)
+            chart_outputs = [
+                event for event in events
+                if event.event_type == "omnibrain_desk_output"
+                and event.payload.get("run_id") == "chart-without-ohlc-run"
+                and event.payload.get("desk_id") == "C09"
+            ]
+            self.assertEqual(chart_outputs, [])
+            chart_statuses = [
+                event.payload["status"] for event in events
+                if event.event_type == "omnibrain_task_status"
+                and event.payload.get("run_id") == "chart-without-ohlc-run"
+                and event.payload.get("desk_id") == "C09"
+            ]
+            self.assertEqual(chart_statuses, [])
+            decision = finalize_mgx_research_decision(
+                coordinator, run_id="chart-without-ohlc-run",
+                decision_id="chart-without-ohlc-decision", actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:03Z",
+                packet=self._research_packet(planned["plan"]),
+                candidate_direction="BUY",
+            )["decision"]
+            self.assertEqual(decision["disposition"], "WAIT")
+            self.assertIn("C09", decision["missing_desk_ids"])
+            self.assertFalse(decision["desk_coverage_complete"])
+            self.assertFalse(journal.verify())
+
     def test_missing_desk_outputs_force_wait_even_with_valid_gate_packet(self):
         with tempfile.TemporaryDirectory() as tmp:
             journal = self._journal(Path(tmp) / "phase3.sqlite")
