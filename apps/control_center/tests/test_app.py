@@ -1050,7 +1050,7 @@ def test_mgx_news_article_payload_rejects_malformed_or_credential_urls():
         "impact": "medium",
         "source_id": "fixture-source",
     }
-    for url in ("https://", "https:///missing-host", "https://user:pass@example.com/story", "http://example.com/story"):
+    for url in ("https://", "https:///missing-host", "https://user:pass@example.com/story", "https://example.com:bad/story", "https://example.com:65536/story", "http://example.com/story"):
         try:
             app_module.MGXNewsArticlePayload(**dict(base, url=url))
             assert False, f"invalid article URL accepted: {url}"
