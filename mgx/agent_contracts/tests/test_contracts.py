@@ -112,3 +112,8 @@ def test_unknown_execution_fields_are_rejected_from_specialist_output():
 def test_review_text_fields_require_ordered_list_or_tuple():
     with pytest.raises(ValueError, match="invalidations"):
         validate_agent_output(payload(invalidations={"set-based", "unordered"}), now=NOW)
+
+
+def test_string_confidence_is_not_coerced_to_numeric():
+    with pytest.raises(ValueError, match="confidence"):
+        validate_agent_output(payload(confidence="0.72"), now=NOW)
