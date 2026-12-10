@@ -60,9 +60,11 @@ def _open_local_object(path: str | os.PathLike[str], *, is_directory: bool | Non
     actual_directory = candidate.is_dir()
     if is_directory is not None and actual_directory != is_directory:
         raise WindowsAclError("storage_object_type_mismatch")
-    flags = win32con.FILE_FLAG_OPEN_REPARSE_POINT
+    # These CreateFile flags are not exported consistently by win32con
+    # across pywin32 releases; use the documented Win32 SDK constants.
+    flags = 0x00200000  # FILE_FLAG_OPEN_REPARSE_POINT
     if actual_directory:
-        flags |= win32con.FILE_FLAG_BACKUP_SEMANTICS
+        flags |= 0x02000000  # FILE_FLAG_BACKUP_SEMANTICS
     access = win32con.READ_CONTROL | win32con.WRITE_DAC | win32con.WRITE_OWNER
     try:
         handle = win32file.CreateFile(
