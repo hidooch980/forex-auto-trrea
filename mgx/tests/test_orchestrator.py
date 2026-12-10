@@ -420,5 +420,26 @@ class MGXCoreTests(unittest.TestCase):
         self.assertIsNone(result.command)
 
 
+    def test_research_request_rejects_naive_timestamp(self):
+        with self.assertRaisesRegex(MGXCoreError, "research_asof_must_be_utc"):
+            self.core().run_research(request(as_of_utc="2026-12-10T12:00:00"))
+
+    def test_research_request_rejects_malformed_timestamp(self):
+        with self.assertRaisesRegex(MGXCoreError, "research_asof_must_be_iso8601_utc"):
+            self.core().run_research(request(as_of_utc="not-a-timestamp"))
+
+    def test_research_request_rejects_non_utc_timestamp(self):
+        with self.assertRaisesRegex(MGXCoreError, "research_asof_must_be_utc"):
+            self.core().run_research(request(as_of_utc="2026-12-10T12:00:00+02:00"))
+
+    def test_research_request_rejects_boolean_minimum_packet_count(self):
+        with self.assertRaisesRegex(MGXCoreError, "minimum_evidence_packets_must_be_positive_integer"):
+            self.core().run_research(request(minimum_evidence_packets=True))
+
+    def test_research_request_rejects_non_tuple_required_departments(self):
+        with self.assertRaisesRegex(MGXCoreError, "required_departments_must_be_unique_text_tuple"):
+            self.core().run_research(request(required_departments=["D01", "D02"]))
+
+
 if __name__ == "__main__":
     unittest.main()
