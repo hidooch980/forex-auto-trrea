@@ -45,7 +45,10 @@ This is the execution control document for completing MGX. A stage is not comple
 ## Current verified checkpoint
 
 - Commit `eb904dad3ce4f3baff1b64d320a1b9eb9cb385de`: HTTP API tests expanded to cover a timezone-naive timestamp (400) and conflicting idempotency key (409), in addition to the existing 401/403/422 and research-only response checks.
-- Python checks on commit `395acc1`: the contract hardening change is under CI validation. Earlier Python checks on commit `eb904da` passed 108 tests, with 29 skipped, 7 warnings, and 27 subtests passed.
+- Latest Python checks on commit `ab195d3`: **1,270 MGX tests passed with 101 subtests passed**; Control Center suite **110 passed, 29 skipped, 27 subtests passed**. Registry, broker-intelligence, and source-validation checks also passed. Pydantic request models now use `ConfigDict`; the earlier Pydantic deprecation warnings are no longer present in the latest test log.
+- Specialist contract validation now rejects boolean/non-finite policy values, malformed source identifiers and invalid timestamps; the fail-closed specialist runtime has regression coverage for missing, failed, and out-of-scope providers.
+- News article validation now rejects credential-bearing, hostless, malformed-port and out-of-range-port HTTPS URLs, plus malformed/duplicate currency identifiers. API payload validation has matching strict checks and regression tests.
+- Latest Windows engineering build and Android debug APK workflows for `ab195d3` are still running at this checkpoint; earlier Windows and Android engineering artifacts are unsigned/debug only. Signed production release remains skipped/gated.
 - Commit `156beaf` hardens specialist input validation against boolean/non-finite policy values and malformed source IDs; `395acc1` adds regression tests.
 - Commits `7cbcdcc` and `6576ffc` add a fail-closed specialist provider runtime and tests. It has no production providers configured; missing providers deliberately produce `NO_TRADE`.
 - Windows engineering build on commit `785270080399f558266e987bd0a6f663485e747d`: completed successfully; this is an unsigned engineering build, not a signed production installer.
