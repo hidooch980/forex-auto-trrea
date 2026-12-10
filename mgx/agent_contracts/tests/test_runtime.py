@@ -1,0 +1,110 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from mgx.agent_contracts.council import REQUIRED_SPECIALISTS
+from mgx.agent_runtime import AgentRuntimeError, ResearchContext, SpecialistRuntime
+
+
+NOW = datetime(2026, 12, 10, 20, 0, tzinfo=timezone.utc)
+SOURCE = "fixture:EURUSD:M15:closed-bars"
+
+
+def context():
+    return ResearchContext(
+        scope="EURUSD:M15",
+        as_of=NOW,
+        source_ids=(SOURCE,),
+        evidence=({"source_id": SOURCE, "kind": "closed_ohlc_fixture"},),
+    )
+
+
+def output(agent_id):
+    return {
+        "agent_id": agent_id,
+        "schema_version": "1.0",
+        "scope": "EURUSD:M15",
+        "as_of": NOW.isoformat(),
+        "source_ids": [SOURCE],
+        "data_quality": "valid",
+        "confidence": 0.5,
+        "stance": "neutral",
+        "rationale": "Contract fixture only; not market analysis.",
+        "invalidations": ["Evidence invalidation condition"] if agent_id == "independent_critic" else [],
+        "limitations": ["Synthetic test fixture."],
+    }
+
+
+def configured_runtime():
+    runtime = SpecialistRuntime()
+    for specialist_id in REQUIRED_SPECIALISTS:
+        runtime.register(specialist_id, lambda ctx, agent_id=specialist_id: output(agent_id))
+    return runtime
+
+
+def test_unconfigured_runtime_fails_closed_without_fabricating_agents():
+    result = SpecialistRuntime().run(context(), now=NOW)
+    assert result.council.status == "NO_TRADE"
+    assert result.council.disposition == "WAIT / NO_TRADE"
+    assert all(status == "NOT_CONFIGURED" for _, status in result.provider_status)
+    assert result.execution_allowed is False
+    assert result.command is None
+
+
+def test_fully_configured_provider_contract_reaches_human_review_only():
+    result = configured_runtime().run(context(), now=NOW)
+    assert result.council.status == "WAIT_HUMAN_REVIEW"
+    assert set(result.council.specialist_ids) == REQUIRED_SPECIALISTS
+    assert all(status == "OUTPUT_RECEIVED" for _, status in result.provider_status)
+    assert result.execution_allowed is False
+    assert result.command is None
+
+
+def test_provider_failure_forces_no_trade_even_if_other_reports_are_valid():
+    runtime = configured_runtime()
+    runtime._providers["news_intelligence"] = lambda ctx: (_ for _ in ()).throw(RuntimeError("offline"))
+    result = runtime.run(context(), now=NOW)
+    assert result.council.status == "NO_TRADE"
+    assert "provider_failed:news_intelligence:RuntimeError" in result.council.unresolved_flags
+    assert result.execution_allowed is False
+
+
+def test_provider_cannot_claim_source_outside_context():
+    runtime = SpecialistRuntime()
+    for specialist_id in REQUIRED_SPECIALISTS:
+        runtime.register(
+            specialist_id,
+            lambda ctx, agent_id=specialist_id: dict(
+                output(agent_id), source_ids=["unregistered:source"]
+            ),
+        )
+    result = runtime.run(context(), now=NOW)
+    assert result.council.status == "NO_TRADE"
+    assert any("provider_source_ids_outside_context" in flag for flag in result.council.unresolved_flags)
+
+
+def test_runtime_rejects_duplicate_and_unknown_provider_registration():
+    runtime = SpecialistRuntime()
+    runtime.register("news_intelligence", lambda ctx: output("news_intelligence"))
+    with pytest.raises(AgentRuntimeError, match="already_registered"):
+        runtime.register("news_intelligence", lambda ctx: output("news_intelligence"))
+    with pytest.raises(AgentRuntimeError, match="unknown_specialist"):
+        runtime.register("order_executor", lambda ctx: {})
+
+
+def test_context_rejects_unregistered_evidence_source():
+    invalid = ResearchContext(
+        scope="EURUSD:M15", as_of=NOW, source_ids=(SOURCE,),
+        evidence=({"source_id": "unregistered:source"},),
+    )
+    with pytest.raises(AgentRuntimeError, match="source_not_in_context"):
+        SpecialistRuntime().run(invalid, now=NOW)
+
+
+def test_context_rejects_naive_timestamp():
+    invalid = ResearchContext(
+        scope="EURUSD:M15", as_of=datetime(2026, 12, 10, 20, 0),
+        source_ids=(SOURCE,), evidence=(),
+    )
+    with pytest.raises(AgentRuntimeError, match="timezone-aware"):
+        SpecialistRuntime().run(invalid, now=NOW)
