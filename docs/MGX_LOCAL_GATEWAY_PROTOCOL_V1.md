@@ -117,3 +117,12 @@ Until these gates pass, this document is a design contract only. Do not claim th
 ## 9. Core-side single-use challenge proof binding
 
 The Core persistence primitive binds the canonical HMAC transcript to the following exact fixed order: protocol version, Gateway session ID, challenge ID, device ID, key ID, identity epoch, server nonce, client nonce, OS-validated owner SID, OS-derived process image identity, owner-approved terminal instance ID, and the fixed `READ_ONLY_TELEMETRY` capability. Each field is UTF-8 encoded and prefixed by a 4-byte unsigned big-endian byte length after the domain separator. Device ID, key ID, and identity epoch are included in the MAC, not merely used to select a key. The stored key ID must also match the independently supplied handshake binding. Only one outstanding challenge is permitted per session; issuance expires any already-dead challenge before inserting a replacement. This is Core-side persistence logic only and does not prove that the Windows process identity values were derived from the OS.
+
+
+## 10. Windows process identity primitive — source added, not integrated
+
+The desktop package now contains `windows_peer_identity.py`, which uses Windows process/token APIs to read a PID's primary token SID and OS-reported executable image path. Its validator requires an exact owner-SID match and an exact canonical local image-path allowlist. It rejects malformed PIDs, malformed SIDs, unavailable/non-regular paths, reparse-point image paths, and UNC image paths.
+
+The associated tests are Windows-only and cover the current process identity, exact allowlist acceptance, wrong SID, wrong image, and malformed inputs. They are skipped on non-Windows runners.
+
+**Important boundary:** this primitive is not yet called by a named-pipe server. A future server must obtain the client PID from the OS named-pipe API and pass that PID directly; it must never accept a PID supplied by an EA frame. Exact path allowlisting is not code-signature verification and does not protect against a privileged local attacker replacing an executable at the same path. Terminal/account binding, file identity/signature validation, pipe ACL enforcement, DPAPI blob persistence, and end-to-end handshake remain unimplemented. This addition does not create a Gateway, authenticate telemetry, or authorize execution.
