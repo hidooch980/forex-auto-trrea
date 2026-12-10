@@ -78,3 +78,30 @@ def test_promote_rejects_invalid_weights(tmp_path):
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError, match="weights"):
         registry.promote(candidate, tmp_path / "active")
+
+
+def test_promote_requires_trusted_approval_verifier(tmp_path):
+    candidate = _model_dir(tmp_path / "candidate", "new")
+    active = _model_dir(tmp_path / "active", "old")
+    with pytest.raises(PermissionError, match="trusted"):
+        registry.promote(candidate, active)
+    assert (active / "mlp.joblib").read_text() == "old"
+
+
+def test_promote_rejects_unverified_approval(tmp_path):
+    candidate = _model_dir(tmp_path / "candidate", "new")
+    active = _model_dir(tmp_path / "active", "old")
+    with pytest.raises(PermissionError, match="not verified"):
+        registry.promote(candidate, active, approval={"review_id": "bad"},
+                         approval_verifier=lambda approval, digest: False)
+    assert (active / "mlp.joblib").read_text() == "old"
+
+
+def test_promote_rejects_tampered_model_artifact(tmp_path):
+    candidate = _model_dir(tmp_path / "candidate", "new")
+    active = _model_dir(tmp_path / "active", "old")
+    (candidate / "xgb.joblib").write_text("tampered", encoding="utf-8")
+    with pytest.raises(ValueError, match="integrity"):
+        registry.promote(candidate, active, approval={"review_id": "test"},
+                         approval_verifier=lambda approval, digest: True)
+    assert (active / "mlp.joblib").read_text() == "old"
