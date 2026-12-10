@@ -88,12 +88,22 @@ def test_purged_temporal_boundaries_reject_invalid_or_too_small_data(n_rows, hor
         purged_temporal_boundaries(n_rows, horizon=horizon)
 
 
-def test_load_frame_rejects_mixed_timezone_offsets(tmp_path):
+def test_load_frame_normalizes_valid_mixed_timezone_offsets(tmp_path):
+    path = _write_csv(tmp_path, [
+        _row(time="2026-12-01T10:00:00Z"),
+        _row(time="2026-12-01T12:00:00+01:00"),
+    ])
+    frame = load_frame(path)
+    assert str(frame["time"].dt.tz) == "UTC"
+    assert frame["time"].iloc[1] - frame["time"].iloc[0] == pd.Timedelta(hours=1)
+
+
+def test_load_frame_rejects_duplicate_instants_with_different_offsets(tmp_path):
     path = _write_csv(tmp_path, [
         _row(time="2026-12-01T10:00:00Z"),
         _row(time="2026-12-01T11:00:00+01:00"),
     ])
-    with pytest.raises(ValueError, match="timezone"):
+    with pytest.raises(ValueError, match="Duplicate bar timestamps"):
         load_frame(path)
 
 
