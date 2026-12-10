@@ -924,7 +924,13 @@ def test_http_api_health_and_core_status_are_served_through_asgi():
 def test_http_research_endpoint_enforces_session_role_csrf_and_schema():
     token, csrf = _http_identity("analyst")
     unauthenticated = _asgi_request(
-        "POST", "/api/mgx/research/run", payload={},
+        "POST", "/api/mgx/research/run",
+        payload={
+            "request_id": "http-unauth-" + secrets.token_hex(8),
+            "instrument_id": "EURUSD",
+            "hall_id": "forex-research",
+            "as_of_utc": "2026-12-10T20:00:00Z",
+        },
     )
     assert unauthenticated.status_code == 401
 
