@@ -42,6 +42,20 @@ class WindowsStorageAclTests(unittest.TestCase):
             with self.assertRaisesRegex(WindowsAclError, "reparse_point_rejected"):
                 secure_and_verify_windows_storage_acl(link, is_directory=True)
 
+    @unittest.skipUnless(os.name == "nt", "Windows security APIs require Windows")
+    def test_reparse_parent_component_is_rejected(self):
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other:
+            target = Path(other) / "storage"
+            target.mkdir()
+            linked_parent = Path(root) / "linked-parent"
+            try:
+                os.symlink(other, linked_parent, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Runner does not permit creating directory symlinks")
+            candidate = linked_parent / "storage"
+            with self.assertRaisesRegex(WindowsAclError, "reparse_component_rejected"):
+                secure_and_verify_windows_storage_acl(candidate, is_directory=True)
+
     def test_non_windows_fails_closed(self):
         if os.name == "nt":
             self.skipTest("Non-Windows behavior only")
