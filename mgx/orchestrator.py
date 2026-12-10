@@ -13,6 +13,7 @@ import hashlib
 import re
 from typing import Callable, Iterable, Mapping
 
+from mgx.gfimac import FusionResult
 from mgx.mieds import Evidence, Opportunity, OpportunityScanReport, scan_opportunities
 
 from mgx.governance_control_plane import WorkflowAssessment, WorkflowStatus, assess_workflow
@@ -40,6 +41,7 @@ class MiedsResearchContext:
     material_conflicts: tuple[str, ...] = ()
     max_age_seconds: int = 300
     gfimac_evidence_hash: str | None = None
+    gfimac_fusion_result: FusionResult | None = None
     snapshot_record_ids: tuple[str, ...] = ()
     source_revisions: tuple[tuple[str, int], ...] = ()
     counter_evidence_reviewed: bool = False
@@ -144,6 +146,19 @@ class MGXCore:
             return MiedsResearchResult("NO_TRADE", "mieds_gfimac_evidence_hash_missing")
         if not re.fullmatch(r"[0-9a-f]{64}", context.gfimac_evidence_hash):
             return MiedsResearchResult("NO_TRADE", "mieds_gfimac_evidence_hash_invalid")
+        fusion = context.gfimac_fusion_result
+        if not isinstance(fusion, FusionResult):
+            return MiedsResearchResult("NO_TRADE", "mieds_gfimac_fusion_result_missing_or_invalid")
+        if fusion.evidence_hash != context.gfimac_evidence_hash:
+            return MiedsResearchResult("NO_TRADE", "mieds_gfimac_fusion_hash_mismatch")
+        if fusion.status not in {"VALID", "VALID_WITH_WARNINGS"}:
+            return MiedsResearchResult("NO_TRADE", "mieds_gfimac_fusion_not_acceptable")
+        if fusion.conflicts or fusion.rejected_record_ids:
+            return MiedsResearchResult("NO_TRADE", "mieds_gfimac_fusion_contains_conflict_or_rejection")
+        if (not isinstance(fusion.accepted_record_ids, tuple)
+                or any(not isinstance(item, str) or not item.strip() for item in fusion.accepted_record_ids)
+                or len(fusion.accepted_record_ids) != len(set(fusion.accepted_record_ids))):
+            return MiedsResearchResult("NO_TRADE", "mieds_gfimac_accepted_record_manifest_invalid")
         if (not isinstance(context.snapshot_record_ids, tuple)
                 or not context.snapshot_record_ids
                 or any(not isinstance(item, str) or not item.strip()
