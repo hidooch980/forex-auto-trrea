@@ -113,10 +113,19 @@ class GatewayFrameDecoder:
             self._buffer.clear()
             self._expected_length = None
             raise
-        except (json.JSONDecodeError, RecursionError) as exc:
+        except (json.JSONDecodeError, RecursionError, ValueError) as exc:
             self._fail("invalid_json")
         if not isinstance(value, dict):
             self._fail("json_root_must_be_object")
+        try:
+            _validate_json_value(value)
+        except GatewayFrameError as exc:
+            self._failed = True
+            self._buffer.clear()
+            self._expected_length = None
+            raise
+        except RecursionError as exc:
+            self._fail("json_nesting_too_deep")
         return value
 
     def feed(self, chunk: bytes | bytearray | memoryview) -> list[dict[str, Any]]:
