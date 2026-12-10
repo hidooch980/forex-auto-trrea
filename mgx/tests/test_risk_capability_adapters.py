@@ -64,6 +64,24 @@ def market_context():
         news_max_age_hours=24,
     )
 
+
+def fundamental_context():
+    return {
+        "source_id": "operator-import:official-release",
+        "dataset_id": "macro-fixture-1",
+        "observations": ({
+            "event_id": "TEST-EUR-001",
+            "event_name": "Test-only policy release",
+            "currency": "EUR",
+            "importance": "medium",
+            "published_at_utc": "2026-12-10T11:55:00Z",
+            "event_time_utc": "2026-12-10T12:30:00Z",
+            "actual": 2.5,
+            "forecast": 2.4,
+            "previous": 2.3,
+        },),
+    }
+
 def request(context=None):
     return ResearchRequest(
         "risk-req", "EURUSD", "H01", ASOF,
@@ -151,7 +169,7 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         self.assertIn("portfolio_risk_veto", result.failed_capabilities)
 
 
-    def test_all_four_capabilities_complete_one_central_dossier(self):
+    def test_all_seven_capabilities_complete_one_central_dossier(self):
         market = market_context()
         risk = risk_context()
         req = ResearchRequest(
@@ -160,6 +178,7 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
             minimum_evidence_packets=7,
             market_context=market,
             risk_context=risk,
+            fundamental_context=__import__("mgx.fundamental_capability_adapters", fromlist=["FundamentalResearchContext"]).FundamentalResearchContext(**fundamental_context()),
         )
         core = MGXCore(build_mgx_capabilities())
         self.assertEqual(
@@ -180,10 +199,11 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         market = market_context()
         req = ResearchRequest(
             "full-core-veto-req", "EURUSD", "H01", ASOF,
-            required_departments=("D01", "D03", "D06", "D07", "D10", "D12"),
-            minimum_evidence_packets=6,
+            required_departments=("D01", "D03", "D05", "D06", "D07", "D10", "D12"),
+            minimum_evidence_packets=7,
             market_context=market,
             risk_context=risk_context(veto=True),
+            fundamental_context=__import__("mgx.fundamental_capability_adapters", fromlist=["FundamentalResearchContext"]).FundamentalResearchContext(**fundamental_context()),
         )
         result = MGXCore(build_mgx_capabilities()).run_research(req)
         self.assertEqual(result.failed_capabilities, ())
