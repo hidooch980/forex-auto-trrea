@@ -102,3 +102,15 @@ The CI artifacts are available in the corresponding GitHub Actions runs for 14 d
 - Documented the critical distinction: registry/version alignment is not proof of end-to-end connectivity. Existing EA CSV records do not yet serialize the registry version; secure desktop/mobile Gateway, typed event envelopes, replay protection and remaining CSV/JSONL reader bridges are still outstanding.
 - CI on the registry integration head `e470b0151b1de0d6aaae200722102b183ce6d91c`: registry tests PASS; Android debug build and Windows engineering build were still running at last check.
 - The first Python check exposed one stale hard-coded Android test expectation. It was updated to assert shared-registry consumption. A subsequent Python run is pending; no PASS claim is made for that corrected test until its workflow completes.
+
+
+## Shared message envelope V1 — schema-only milestone (2026-12-10)
+
+- Added `mgx/contracts/message_envelope_v1.schema.json` and registered it for MGX Core, Meta_MGX_5, MGX Mobile and the MT5 EA.
+- Envelope covers informational message classes only: market telemetry/evidence, research output, risk state, decision proposal, owner-approval request metadata, health and audit. It does not define an executable order message.
+- Trust defaults are deliberately fixed to `UNVERIFIED` authentication, `UNVERIFIED` integrity and `NOT_AUTHORIZED` authorization. This schema cannot be used as proof of identity or permission.
+- Required metadata includes broker/server ID, opaque keyed account fingerprint, terminal instance ID, UTC timestamps, expiry, sequence, correlation UUID and idempotency key. Raw account credentials and raw login are not fields.
+- Runtime enforcement still needs to check expiry ordering/lifetime, clock skew, sequence monotonicity, duplicate idempotency, exact account/terminal binding and authenticated sender identity. JSON Schema alone does not provide these controls.
+- No network/file transport, sender, receiver, authenticated Gateway, runtime validator or command bridge was implemented. This is a shared wire-format definition only.
+- Added CI assertions to prohibit execution message types and require the unverified/not-authorized trust defaults. Fresh workflow on head `4a88af1b7397cfba4edd5de35972e5c79d3a32f2` was queued at the time of this update; no PASS claim is made for this latest change until the run completes.
+- Trading locks remain disabled; no MetaEditor compilation, MT5 runtime, Strategy Tester, broker demo, or production deployment is claimed.
