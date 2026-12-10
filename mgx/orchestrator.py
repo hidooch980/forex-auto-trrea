@@ -90,6 +90,7 @@ class MGXCore:
 
         packets: list[EvidencePacket] = []
         failures: list[str] = []
+        seen_packet_ids: set[str] = set()
         for capability_id in sorted(self._capabilities):
             binding = self._capabilities[capability_id]
             try:
@@ -98,6 +99,11 @@ class MGXCore:
                     raise TypeError("capability_output_type_invalid")
                 if packet.department_id != binding.department_id:
                     raise ValueError("capability_department_mismatch")
+                if not packet.packet_id or packet.packet_id in seen_packet_ids:
+                    raise ValueError("packet_identity_missing_or_duplicate")
+                if packet.as_of_utc != request.as_of_utc:
+                    raise ValueError("packet_asof_mismatch")
+                seen_packet_ids.add(packet.packet_id)
                 packets.append(packet)
             except Exception:
                 # Do not let a failed capability silently disappear from the dossier.
