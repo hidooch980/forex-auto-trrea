@@ -13,7 +13,7 @@ def build_mlp():
         ("scale", StandardScaler()),
         ("model", MLPClassifier(hidden_layer_sizes=(128,64,32,16),
           activation="relu", alpha=1e-4, learning_rate_init=3e-4,
-          early_stopping=True, validation_fraction=0.15,
+          early_stopping=False,
           max_iter=250, random_state=42))
     ])
 
@@ -29,6 +29,11 @@ def build_xgb():
     ])
 
 def build_lstm(sequence_length, n_features):
+    if (isinstance(sequence_length, bool) or not isinstance(sequence_length, int)
+            or sequence_length < 1):
+        raise ValueError("sequence_length must be a positive integer")
+    if isinstance(n_features, bool) or not isinstance(n_features, int) or n_features < 1:
+        raise ValueError("n_features must be a positive integer")
     tf.keras.utils.set_random_seed(42)
     model = keras.Sequential([
         keras.layers.Input(shape=(sequence_length, n_features)),
@@ -44,10 +49,25 @@ def build_lstm(sequence_length, n_features):
     return model
 
 def sequences(x, y, length=64):
-    xs, ys, end_idx = [], [], []
+    if isinstance(length, bool) or not isinstance(length, int) or length < 1:
+        raise ValueError("sequence length must be a positive integer")
     a = np.asarray(x, dtype="float32")
-    b = np.asarray(y, dtype="int64")
-    for i in range(length-1, len(a)):
+    raw_y = np.asarray(y)
+    if a.ndim != 2 or raw_y.ndim != 1 or len(a) != len(raw_y):
+        raise ValueError("sequence features and labels must be aligned 2D/1D arrays")
+    if (not np.issubdtype(raw_y.dtype, np.number)
+            or not np.isfinite(raw_y).all()
+            or not np.isin(raw_y, [0, 1, 2]).all()):
+        raise ValueError("sequence labels must be finite classes 0, 1, 2")
+    b = raw_y.astype("int64")
+    xs, ys, end_idx = [], [], []
+    for i in range(length - 1, len(a)):
         if np.isfinite(a[i-length+1:i+1]).all():
-            xs.append(a[i-length+1:i+1]); ys.append(b[i]); end_idx.append(i)
+            xs.append(a[i-length+1:i+1])
+            ys.append(b[i])
+            end_idx.append(i)
+    if not xs:
+        return (np.empty((0, length, a.shape[1]), dtype="float32"),
+                np.empty((0,), dtype="int64"),
+                np.empty((0,), dtype="int64"))
     return np.asarray(xs), np.asarray(ys), np.asarray(end_idx)
