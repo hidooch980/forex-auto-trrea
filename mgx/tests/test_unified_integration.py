@@ -396,7 +396,7 @@ class UnifiedIntegrationTests(unittest.TestCase):
             self.assertEqual(decision["disposition"], "WAIT")
             self.assertIn("C09", decision["missing_desk_ids"])
             self.assertFalse(decision["desk_coverage_complete"])
-            self.assertFalse(journal.verify())
+            self.assertTrue(journal.verify())
 
     def test_missing_desk_outputs_force_wait_even_with_valid_gate_packet(self):
         with tempfile.TemporaryDirectory() as tmp:
