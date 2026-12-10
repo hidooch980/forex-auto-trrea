@@ -21,7 +21,7 @@ if __name__ == "__main__":
     # Give the local server a moment to bind before opening the desktop window.
     time.sleep(1.0)
     webview.create_window(
-        "Forex AI Hybrid Scalper",
+        "Meta MGX 5",
         "http://127.0.0.1:8000",
         width=1360,
         height=900,
