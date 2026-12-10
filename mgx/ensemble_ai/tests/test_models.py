@@ -35,7 +35,7 @@ def test_sequences_skips_non_finite_feature_windows():
     (np.ones((3, 2)), np.array([[0], [1], [2]]), 2),
     (np.ones((3, 2)), np.array([0, 1]), 2),
     (np.ones((3, 2)), np.array([0, 1, 3]), 2),
-    (np.ones((3, 2)), np.array([0, True, 2]), 2),
+    (np.ones((3, 2)), np.array([False, True, False]), 2),
     (np.ones((3, 2)), np.array([0, 1, 2]), 0),
 ])
 def test_sequences_rejects_invalid_shapes_labels_or_length(x, y, length):
