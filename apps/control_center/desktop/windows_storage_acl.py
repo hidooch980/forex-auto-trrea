@@ -107,19 +107,22 @@ def _ace_signature(acl, win32con, win32security):
     entries = []
     for index in range(acl.GetAceCount()):
         ace = acl.GetAce(index)
-        if ace[0] != win32con.ACCESS_ALLOWED_ACE_TYPE:
-            raise WindowsAclError(
-                "storage_acl_contains_unexpected_ace:"
-                f"type={ace[0]!r},expected={win32con.ACCESS_ALLOWED_ACE_TYPE!r},"
-                f"shape={len(ace)}"
-            )
-        if len(ace) == 3 and isinstance(ace[2], tuple) and len(ace[2]) == 2:
-            _, flags, access = ace
-            mask, sid = access
+        # pywin32 GetAce returns ACCESS_ALLOWED_ACE as
+        # ((ace_type, ace_flags), access_mask, sid). Some compatible
+        # implementations expose the flattened four-item representation.
+        if len(ace) == 3 and isinstance(ace[0], tuple) and len(ace[0]) == 2:
+            ace_type, flags = ace[0]
+            mask, sid = ace[1], ace[2]
         elif len(ace) == 4:
-            _, flags, mask, sid = ace
+            ace_type, flags, mask, sid = ace
         else:
             raise WindowsAclError("storage_acl_ace_shape_invalid")
+        if ace_type != win32con.ACCESS_ALLOWED_ACE_TYPE:
+            raise WindowsAclError(
+                "storage_acl_contains_unexpected_ace:"
+                f"type={ace_type!r},expected={win32con.ACCESS_ALLOWED_ACE_TYPE!r},"
+                f"shape={len(ace)}"
+            )
         entries.append((flags, mask, win32security.ConvertSidToStringSid(sid).casefold()))
     return tuple(entries)
 
