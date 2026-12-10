@@ -1069,5 +1069,34 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertNotIn("runtimeEnabled=!runtimeEnabled", handler)
 
 
+    def test_control_center_exposes_all_read_only_mgx_navigation_pages(self):
+        for token in (
+            "MGX_PAGE_DASH", "MGX_PAGE_TECH", "MGX_PAGE_FUND",
+            "MGX_PAGE_SCAN", "MGX_PAGE_COUNCIL", "MGX_PAGE_RISK",
+            "MGX_PAGE_POS", "MGX_PAGE_LOG",
+            "CreatePanelNavButton(page)", "mgxPanelPage=page",
+        ):
+            self.assertIn(token, EA)
+
+    def test_control_center_never_claims_unavailable_mgx_services_are_connected(self):
+        for token in (
+            "MGX CORE LINK: DISCONNECTED / NOT IMPLEMENTED",
+            "Technical engines: NOT CONNECTED",
+            "Fundamental & news engines: NOT CONNECTED",
+            "GFIMAC / MIEDS scanner: NOT CONNECTED",
+            "Decision councils and agents: NOT CONNECTED",
+            "EA / MGX synchronization: NOT IMPLEMENTED",
+        ):
+            self.assertIn(token, EA)
+
+    def test_control_center_keeps_trade_actions_locked_and_labels_account_model_support(self):
+        self.assertIn('ObjectSetString(0,buttonToggle,OBJPROP_TEXT,"EXECUTION LOCKED")', EA)
+        self.assertIn('ObjectSetString(0,buttonClose,OBJPROP_TEXT,"POSITION ACTIONS LOCKED")', EA)
+        self.assertIn("HEDGING ONLY CURRENTLY VALIDATED; NETTING / EXCHANGE BLOCKED", EA)
+        self.assertIn("MGX_EXECUTION_BUILD_ENABLED false", EA)
+        self.assertIn("InpStartEnabled=false", EA)
+        self.assertIn("InpAllowNewEntries=false", EA)
+
+
 if __name__ == "__main__":
     unittest.main()
