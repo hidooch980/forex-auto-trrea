@@ -44,6 +44,24 @@ def _current_sid(win32api, win32con, win32security):
         token.Close()
 
 
+def _reject_reparse_components(candidate: Path, win32con) -> None:
+    """Reject reparse points in the target and every existing parent component.
+
+    This is a fail-closed preflight; it does not eliminate a hostile concurrent
+    rename race in an untrusted parent directory. Callers must keep the storage
+    root under an owner-controlled location and must not treat this as a
+    substitute for handle-relative native path opening.
+    """
+    for component in (candidate, *candidate.parents):
+        try:
+            metadata = component.lstat()
+        except OSError as exc:
+            raise WindowsAclError("storage_path_component_unavailable") from exc
+        attrs = getattr(metadata, "st_file_attributes", 0)
+        if attrs & win32con.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise WindowsAclError("storage_reparse_component_rejected")
+
+
 def _open_local_object(path: str | os.PathLike[str], *, is_directory: bool | None):
     win32api, win32con, win32file, win32security = _win32()
     raw = os.fspath(path)
@@ -54,13 +72,11 @@ def _open_local_object(path: str | os.PathLike[str], *, is_directory: bool | Non
     candidate = Path(raw)
     if not candidate.is_absolute():
         raise WindowsAclError("storage_path_must_be_absolute")
+    _reject_reparse_components(candidate, win32con)
     try:
         metadata = candidate.lstat()
     except OSError as exc:
         raise WindowsAclError("storage_path_unavailable") from exc
-    attrs = getattr(metadata, "st_file_attributes", 0)
-    if attrs & win32con.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise WindowsAclError("storage_reparse_point_rejected")
     actual_directory = candidate.is_dir()
     if is_directory is not None and actual_directory != is_directory:
         raise WindowsAclError("storage_object_type_mismatch")
