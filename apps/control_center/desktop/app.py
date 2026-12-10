@@ -79,7 +79,7 @@ def offer_verified_desktop_update() -> bool:
     target = Path(sys.executable).resolve()
     if not os.access(target.parent, os.W_OK):
         raise RuntimeError("محل نصب اجازه نوشتن ندارد؛ نصب به‌روزرسانی باید با دسترسی مالک انجام شود.")
-    staging = MGX_HOME / "updates"
+    staging = MGX_HOME / "updates" / str(decision.latest_version)
     staged = download_verified_artifact(decision, staging)
     if staged.name.lower() != "meta_mgx_5.exe":
         raise RuntimeError("فایل به‌روزرسانی نام و نوع مورد انتظار Meta_MGX_5.exe را ندارد.")
@@ -96,9 +96,13 @@ def offer_verified_desktop_update() -> bool:
         "  Wait-Process -Id $oldPid -ErrorAction SilentlyContinue\n"
         "  Copy-Item -LiteralPath $target -Destination $backup -Force\n"
         "  Move-Item -LiteralPath $staged -Destination $target -Force\n"
-        "  Start-Process -FilePath $target\n"
+        "  $newProcess = Start-Process -FilePath $target -PassThru\n"
+        "  $deadline = (Get-Date).AddSeconds(60)\n"
+        "  while ((Test-Path -LiteralPath $backup) -and -not $newProcess.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1; $newProcess.Refresh() }\n"
+        "  if (Test-Path -LiteralPath $backup) { throw 'Updated MGX did not pass startup health gate; rolling back.' }\n"
         "} catch {\n"
-        "  if (Test-Path -LiteralPath $backup) { Copy-Item -LiteralPath $backup -Destination $target -Force }\n"
+        "  if ($newProcess -and -not $newProcess.HasExited) { Stop-Process -Id $newProcess.Id -Force -ErrorAction SilentlyContinue }\n"
+        "  if (Test-Path -LiteralPath $backup) { Copy-Item -LiteralPath $backup -Destination $target -Force; Start-Process -FilePath $target }\n"
         "  throw\n"
         "}\n",
         encoding="utf-8",
