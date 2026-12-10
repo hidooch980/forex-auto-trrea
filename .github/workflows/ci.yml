@@ -157,3 +157,27 @@ jobs:
           AUTH_BOOTSTRAP_EMPTY_DB: "true"
           AUTH_DB_PATH: ${{ runner.temp }}/mgx-control-center-auth.sqlite3
         run: PYTHONPATH=. python -m pytest -q tests
+
+      - name: MGX structural inventory scanner tests
+        run: python tests/test_mgx_inventory.py
+      - name: MGX cross-module integration registry tests
+        run: python tests/test_mgx_integration_registry.py -v
+      - name: MGX cross-module source call-path tests
+        run: python mgx/tests/test_cross_module_integration_paths.py -v
+      - name: MGX dependency graph scanner tests
+        run: python tests/test_mgx_dependency_graph.py
+      - name: Generate MGX static dependency graph artifact
+        run: python scripts/mgx_dependency_graph.py --root . --output build/mgx-dependency-graph.json
+      - name: Generate MGX structural inventory artifact
+        run: |
+          python scripts/mgx_inventory.py --source-commit "$GITHUB_SHA" --json-out build/mgx-inventory.json --markdown-out build/MGX_INVENTORY.md
+      - name: Upload MGX structural inventory
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MGX-Structural-Inventory
+          path: |
+            build/mgx-inventory.json
+            build/MGX_INVENTORY.md
+            build/mgx-dependency-graph.json
+          if-no-files-found: error
+          retention-days: 30
