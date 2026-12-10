@@ -154,3 +154,14 @@ Added `docs/MGX_MT5_IDENTITY_AND_LOCAL_GATEWAY_DESIGN.md` as an explicit design 
 - No EA source, production key, Gateway, live transport, or order path was added by this design increment.
 
 The Python CI run `48588887464` completed successfully, including the MGX MT5 EA source-safety contracts and the full listed Python test steps. The Windows engineering build run `48588807147` completed successfully, including launcher/updater source tests and artifact checksum verification. These results do not compile MQL5 or validate the proposed Gateway on a Windows terminal.
+
+
+## 2026-12-10 — Account fingerprint primitive (not yet a Gateway)
+
+- Added a pure HMAC-SHA-256 account fingerprint primitive in `apps/control_center/desktop/mt5_identity_primitives.py`.
+- Canonical encoding is domain-separated and length-prefixed; broker-server spelling is preserved exactly, account login is accepted only as a 1–20 digit string, and Unicode control characters / oversized identifiers are rejected.
+- Deterministic HMAC and input-validation tests are in `apps/control_center/tests/test_mt5_identity_primitives.py`.
+- The Windows engineering workflow now runs the focused HMAC primitive test. The full Control Center suite also discovers it.
+- This primitive does not generate or protect keys, read terminal data, authenticate a producer, or establish a Gateway. No DPAPI custody, owner pairing, named pipe, process/terminal binding, Core attestation verification, or EA exporter exists yet.
+- Fingerprint keys must be purpose-specific and must not be reused as message-attestation keys. The deterministic test key is public fixture material only.
+- Latest Python and Windows CI runs for these changes are in progress; no result is claimed yet.
