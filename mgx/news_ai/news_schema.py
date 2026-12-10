@@ -41,6 +41,7 @@ def validate_news_article(article: dict[str, Any]) -> dict[str, Any]:
     url = str(article.get("url", "")).strip()
     try:
         parsed_url = urlsplit(url)
+        _ = parsed_url.port  # Reject malformed and out-of-range ports.
         valid_url = (
             parsed_url.scheme == "https"
             and bool(parsed_url.hostname)
