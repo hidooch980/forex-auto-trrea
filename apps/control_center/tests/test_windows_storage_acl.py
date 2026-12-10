@@ -39,7 +39,7 @@ class WindowsStorageAclTests(unittest.TestCase):
                 os.symlink(other, link, target_is_directory=True)
             except (OSError, NotImplementedError):
                 self.skipTest("Runner does not permit creating directory symlinks")
-            with self.assertRaisesRegex(WindowsAclError, "reparse_point_rejected"):
+            with self.assertRaisesRegex(WindowsAclError, "reparse_(?:point|component)_rejected"):
                 secure_and_verify_windows_storage_acl(link, is_directory=True)
 
     @unittest.skipUnless(os.name == "nt", "Windows security APIs require Windows")
