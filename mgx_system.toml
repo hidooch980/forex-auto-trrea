@@ -87,6 +87,16 @@ gate = "PYTHON_CI; no broker order route"
 execution_path_enabled = false
 
 [[component]]
+name = "mgx-single-core-orchestrator"
+path = "mgx/orchestrator.py"
+language = "Python"
+role = "Single in-process MGX coordinator for typed internal capabilities, central dossier synthesis and fail-closed risk/conflict handling"
+dependencies = ["mgx/think_tank.py", "mgx/governance_control_plane.py", "Python standard library"]
+tests = ["mgx/tests/test_orchestrator.py"]
+gate = "PYTHON_CI; capability adapters not fully wired; no EA command channel; execution disabled"
+execution_path_enabled = false
+
+[[component]]
 name = "risk-behavior-guard"
 path = "mgx/risk_behavior_guard/"
 language = "Python"
