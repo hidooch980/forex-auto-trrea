@@ -294,12 +294,16 @@ class UnifiedIntegrationTests(unittest.TestCase):
                 actor_ref="test-owner", recorded_at_utc="2026-12-10T10:00:03Z",
                 note="legacy output is present but unbound",
             )
-            coordinator.update_desk_status(
-                run_id="decision-unbound-evidence-run", desk_id="C03",
-                status="COMPLETED", transition_id="unbound-complete",
-                actor_ref="test-owner", recorded_at_utc="2026-12-10T10:00:04Z",
-                note="status completion must not override evidence lineage",
-            )
+            with self.assertRaisesRegex(
+                OmniBrainValidationError,
+                "desk_output_with_run_bound_evidence_required_before_completion",
+            ):
+                coordinator.update_desk_status(
+                    run_id="decision-unbound-evidence-run", desk_id="C03",
+                    status="COMPLETED", transition_id="unbound-complete",
+                    actor_ref="test-owner", recorded_at_utc="2026-12-10T10:00:04Z",
+                    note="unbound evidence must not complete a desk",
+                )
             result = finalize_mgx_research_decision(
                 coordinator, run_id="decision-unbound-evidence-run",
                 decision_id="decision-unbound-evidence", actor_ref="test-owner",
