@@ -1,5 +1,7 @@
+import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -103,6 +105,71 @@ class Mt5AttestationReplayStoreTests(unittest.TestCase):
         self.record(first, snap)
         other, other_snapshot = make_pair(sequence=1, account="d" * 64)
         self.assertEqual(self.record(other, other_snapshot)["replay_status"], "RECORDED")
+
+
+    def test_attestation_tables_are_created_idempotently(self):
+        with sqlite3.connect(self.path) as db:
+            names = {row[0] for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+        self.assertIn("mgx_mt5_attestation_consumed", names)
+        self.assertIn("mgx_mt5_attestation_sequence", names)
+        PersistentEnvelopeReplayStore(self.path)
+        with sqlite3.connect(self.path) as db:
+            count = db.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
+                "AND name IN ('mgx_mt5_attestation_consumed','mgx_mt5_attestation_sequence')"
+            ).fetchone()[0]
+        self.assertEqual(count, 2)
+
+    def test_concurrent_duplicate_attestation_has_exactly_one_winner(self):
+        att, snap = make_pair()
+        second_store = PersistentEnvelopeReplayStore(self.path)
+
+        def consume(store):
+            try:
+                return store.record_verified_mt5_attestation(
+                    att, snap, key_resolver=lambda key_id, device_id, epoch: KEY,
+                    expected_device_id=att["device_id"],
+                    expected_identity_epoch=att["identity_epoch"],
+                    expected_terminal_instance_id=att["terminal_instance_id"],
+                    expected_account_fingerprint=att["account_fingerprint"], now=NOW,
+                )["replay_status"]
+            except EnvelopeReplayError:
+                return "REJECTED"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(consume, (self.store, second_store)))
+        self.assertEqual(outcomes.count("RECORDED"), 1)
+        self.assertEqual(outcomes.count("REJECTED"), 1)
+        self.assertEqual(self.store.last_mt5_attestation_sequence(
+            device_id=att["device_id"], identity_epoch=att["identity_epoch"],
+            terminal_instance_id=att["terminal_instance_id"],
+            account_fingerprint=att["account_fingerprint"]), 1)
+
+    def test_sequence_write_failure_rolls_back_consumed_attestation(self):
+        att, snap = make_pair()
+        with sqlite3.connect(self.path) as db:
+            db.execute("""
+                CREATE TRIGGER reject_attestation_sequence
+                BEFORE INSERT ON mgx_mt5_attestation_sequence
+                BEGIN SELECT RAISE(ABORT, 'injected sequence write failure'); END
+            """)
+        with self.assertRaisesRegex(EnvelopeReplayError, "ledger_unavailable"):
+            self.record(att, snap)
+        with sqlite3.connect(self.path) as db:
+            consumed = db.execute(
+                "SELECT COUNT(*) FROM mgx_mt5_attestation_consumed WHERE attestation_id=?",
+                (att["attestation_id"],),
+            ).fetchone()[0]
+        self.assertEqual(consumed, 0)
+        self.assertIsNone(self.store.last_mt5_attestation_sequence(
+            device_id=att["device_id"], identity_epoch=att["identity_epoch"],
+            terminal_instance_id=att["terminal_instance_id"],
+            account_fingerprint=att["account_fingerprint"]))
+        with sqlite3.connect(self.path) as db:
+            db.execute("DROP TRIGGER reject_attestation_sequence")
+        self.assertEqual(self.record(att, snap)["replay_status"], "RECORDED")
 
 
 if __name__ == "__main__":
