@@ -131,3 +131,14 @@ def build_market_capabilities() -> tuple[CapabilityBinding, ...]:
         CapabilityBinding("market_data_quality", "D03", _market_quality),
         CapabilityBinding("news_context", "D07", _news_context),
     )
+
+
+def build_mgx_capabilities() -> tuple[CapabilityBinding, ...]:
+    """Return the single canonical registry for all currently wired MGX capabilities.
+
+    Keep the registry composition here; risk adapters remain subordinate modules
+    and are invoked by the same MGXCore, never by a parallel coordinator.
+    """
+    from mgx.risk_capability_adapters import build_risk_capabilities
+
+    return (*build_market_capabilities(), *build_risk_capabilities())
