@@ -7,8 +7,12 @@ broker adapter, execution permit, or order-submission interface.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
-from typing import Callable, Iterable
+import hashlib
+from typing import Callable, Iterable, Mapping
+
+from mgx.mieds import Opportunity, OpportunityScanReport, scan_opportunities
 
 from mgx.governance_control_plane import WorkflowAssessment, WorkflowStatus, assess_workflow
 from mgx.think_tank import (
@@ -17,6 +21,23 @@ from mgx.think_tank import (
     DossierStatus,
     synthesize_dossier,
 )
+
+
+@dataclass(frozen=True)
+class MiedsResearchContext:
+    """Immutable point-in-time MIEDS inputs for the central post-evidence stage."""
+
+    context_id: str
+    source_id: str
+    dataset_id: str
+    as_of_utc: str
+    opportunities: tuple[Opportunity, ...]
+    trigger_confirmations: tuple[tuple[str, bool], ...]
+    source_health_states: tuple[tuple[str, str], ...]
+    surveillance_states: tuple[tuple[str, str], ...]
+    session_open_states: tuple[tuple[str, bool], ...]
+    material_conflicts: tuple[str, ...] = ()
+    max_age_seconds: int = 300
 
 
 @dataclass(frozen=True)
@@ -36,6 +57,9 @@ class ResearchRequest:
     fundamental_context: object | None = None
     # Typed by mgx.fundamental_capability_adapters.EconomicCalendarResearchContext.
     calendar_context: object | None = None
+    # MIEDS is an optional post-evidence stage; when required, absence fails closed.
+    mieds_context: MiedsResearchContext | None = None
+    require_mieds_context: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,12 +76,24 @@ class CanonicalState(str, Enum):
 
 
 @dataclass(frozen=True)
+class MiedsResearchResult:
+    status: str
+    reason: str
+    context_digest: str | None = None
+    report: OpportunityScanReport | None = None
+    candidate_ids: tuple[str, ...] = ()
+    execution_allowed: bool = False
+    command: None = None
+
+
+@dataclass(frozen=True)
 class MGXCoreResult:
     request_id: str
     dossier: CentralDossier
     workflow: WorkflowAssessment
     canonical_state: CanonicalState
     failed_capabilities: tuple[str, ...]
+    mieds_result: MiedsResearchResult | None = None
     execution_allowed: bool = False
     command: None = None
 
@@ -68,6 +104,105 @@ class MGXCoreError(ValueError):
 
 class MGXCore:
     """One deterministic coordinator for all registered internal capabilities."""
+
+    @staticmethod
+    def _run_mieds_stage(request: ResearchRequest) -> MiedsResearchResult | None:
+        context = request.mieds_context
+        if context is None:
+            if request.require_mieds_context:
+                return MiedsResearchResult("NO_TRADE", "required_mieds_context_missing")
+            return None
+        if not isinstance(context, MiedsResearchContext):
+            return MiedsResearchResult("NO_TRADE", "mieds_context_type_invalid")
+        identity = (context.context_id, context.source_id, context.dataset_id, context.as_of_utc)
+        if any(not isinstance(value, str) or not value.strip() for value in identity):
+            return MiedsResearchResult("NO_TRADE", "mieds_context_provenance_missing")
+        if context.as_of_utc != request.as_of_utc:
+            return MiedsResearchResult("NO_TRADE", "mieds_context_asof_mismatch")
+        if (not isinstance(context.opportunities, tuple)
+                or not context.opportunities
+                or any(not isinstance(item, Opportunity) for item in context.opportunities)):
+            return MiedsResearchResult("NO_TRADE", "mieds_opportunity_snapshot_missing_or_invalid")
+        opportunity_ids = tuple(item.opportunity_id for item in context.opportunities)
+        if (any(item.instrument_id != request.instrument_id for item in context.opportunities)
+                or any(not isinstance(item_id, str) or not item_id.strip() for item_id in opportunity_ids)
+                or len(opportunity_ids) != len(set(opportunity_ids))):
+            return MiedsResearchResult("NO_TRADE", "mieds_opportunity_identity_invalid")
+        if (not isinstance(context.max_age_seconds, int)
+                or isinstance(context.max_age_seconds, bool)
+                or context.max_age_seconds < 0):
+            return MiedsResearchResult("NO_TRADE", "mieds_max_age_invalid")
+
+        def pairs_to_mapping(rows, field, value_type):
+            if not isinstance(rows, tuple):
+                raise ValueError(f"{field}_must_be_immutable_tuple")
+            output = {}
+            for row in rows:
+                if (not isinstance(row, tuple) or len(row) != 2
+                        or not isinstance(row[0], str) or not row[0].strip()
+                        or not isinstance(row[1], value_type)
+                        or (value_type is bool and not isinstance(row[1], bool))):
+                    raise ValueError(f"{field}_entry_invalid")
+                if row[0] in output:
+                    raise ValueError(f"{field}_duplicate_key")
+                output[row[0]] = row[1]
+            return output
+
+        try:
+            triggers = pairs_to_mapping(context.trigger_confirmations, "trigger_confirmations", bool)
+            source_health = pairs_to_mapping(context.source_health_states, "source_health_states", str)
+            surveillance = pairs_to_mapping(context.surveillance_states, "surveillance_states", str)
+            sessions = pairs_to_mapping(context.session_open_states, "session_open_states", bool)
+            if set(surveillance) != set(opportunity_ids) or set(sessions) != set(opportunity_ids):
+                raise ValueError("mieds_surveillance_or_session_snapshot_incomplete")
+            if (not isinstance(context.material_conflicts, tuple)
+                    or any(not isinstance(item, str) or not item.strip()
+                           for item in context.material_conflicts)
+                    or len(context.material_conflicts) != len(set(context.material_conflicts))):
+                raise ValueError("mieds_material_conflicts_invalid")
+            # Validate an explicit UTC point-in-time, not local wall-clock time.
+            try:
+                asof = datetime.fromisoformat(context.as_of_utc.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError("mieds_asof_invalid") from exc
+            if asof.tzinfo is None or asof.utcoffset() != timezone.utc.utcoffset(asof):
+                raise ValueError("mieds_asof_must_be_utc")
+            digest = hashlib.sha256(repr(context).encode("utf-8")).hexdigest()
+            report = scan_opportunities(
+                context.opportunities,
+                now_utc=request.as_of_utc,
+                trigger_confirmations=triggers,
+                material_conflicts=context.material_conflicts,
+                max_age_seconds=context.max_age_seconds,
+                session_open_by_opportunity=sessions,
+                source_health_state_by_id=source_health,
+                require_source_health=True,
+                defer_account_risk_gate=False,
+                surveillance_state_by_opportunity=surveillance,
+            )
+        except Exception as exc:
+            return MiedsResearchResult(
+                "NO_TRADE", f"mieds_scan_failed_closed:{type(exc).__name__}"
+            )
+
+        candidate_ids = tuple(item.opportunity_id for item in report.best_opportunities)
+        if report.rejected_opportunities or report.no_trade_candidates:
+            status, reason = "NO_TRADE", "scanner_rejection_or_expiry"
+        elif report.waiting_for_confirmation:
+            status, reason = "WAIT", "scanner_gate_pending"
+        elif candidate_ids:
+            status, reason = "CANDIDATE_FOR_HUMAN_REVIEW", "all_scanner_gates_passed"
+        else:
+            status, reason = "WAIT", "no_eligible_candidate"
+        return MiedsResearchResult(
+            status=status,
+            reason=reason,
+            context_digest=digest,
+            report=report,
+            candidate_ids=candidate_ids,
+            execution_allowed=False,
+            command=None,
+        )
 
     def __init__(self, capabilities: Iterable[CapabilityBinding] = ()):
         self._capabilities: dict[str, CapabilityBinding] = {}
@@ -152,7 +287,15 @@ class MGXCore:
             unresolved_conflict=unresolved_conflict,
         )
 
-        if risk_veto or unresolved_conflict or failures or dossier.status != DossierStatus.READY_FOR_HUMAN_REVIEW:
+        mieds_result = self._run_mieds_stage(request)
+        if request.require_mieds_context and mieds_result is None:
+            failures.append("mieds_post_evidence")
+        if mieds_result is not None and mieds_result.status == "NO_TRADE":
+            failures.append("mieds_post_evidence")
+
+        if (risk_veto or unresolved_conflict or failures
+                or dossier.status != DossierStatus.READY_FOR_HUMAN_REVIEW
+                or (mieds_result is not None and mieds_result.status == "NO_TRADE")):
             state = CanonicalState.NO_TRADE
         elif workflow.status == WorkflowStatus.READY_FOR_HUMAN_REVIEW:
             # Defensive only: current policy never reaches this branch because
@@ -166,7 +309,8 @@ class MGXCore:
             dossier=dossier,
             workflow=workflow,
             canonical_state=state,
-            failed_capabilities=tuple(failures),
+            failed_capabilities=tuple(sorted(set(failures))),
+            mieds_result=mieds_result,
             execution_allowed=False,
             command=None,
         )
