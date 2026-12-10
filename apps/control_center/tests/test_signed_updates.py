@@ -1,7 +1,14 @@
 import base64, hashlib, unittest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+try:
+ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+ CRYPTOGRAPHY_AVAILABLE = True
+except ImportError:
+ Ed25519PrivateKey = None
+ Encoding = PublicFormat = None
+ CRYPTOGRAPHY_AVAILABLE = False
 from apps.control_center.desktop.update_manager import _canonical_payload, verify_release_manifest
+@unittest.skipUnless(CRYPTOGRAPHY_AVAILABLE, "cryptography is installed by the desktop security-test workflow")
 class SignedUpdateManifestTests(unittest.TestCase):
  def setUp(self):
   self.private=Ed25519PrivateKey.generate()
