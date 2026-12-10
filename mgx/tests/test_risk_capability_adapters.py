@@ -6,6 +6,7 @@ from mgx.orchestrator import CanonicalState, MGXCore, ResearchRequest
 from mgx.portfolio_risk_guard import PortfolioLimits, PortfolioSnapshot, Position, TradeIntent
 from mgx.risk_behavior_guard import AccountRisk, BehaviorMetrics, RiskLimits, TradeProposal
 from mgx.risk_capability_adapters import RiskResearchContext, build_risk_capabilities
+from mgx.fundamental_capability_adapters import FundamentalResearchContext
 from mgx.think_tank import DossierStatus
 
 ASOF = "2026-12-10T12:00:00Z"
@@ -178,7 +179,7 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
             minimum_evidence_packets=7,
             market_context=market,
             risk_context=risk,
-            fundamental_context=__import__("mgx.fundamental_capability_adapters", fromlist=["FundamentalResearchContext"]).FundamentalResearchContext(**fundamental_context()),
+            fundamental_context=FundamentalResearchContext(**fundamental_context()),
         )
         core = MGXCore(build_mgx_capabilities())
         self.assertEqual(
