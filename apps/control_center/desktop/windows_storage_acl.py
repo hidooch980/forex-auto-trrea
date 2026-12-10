@@ -64,7 +64,7 @@ def _reject_reparse_components(candidate: Path, win32con) -> None:
 
 def _normalized_windows_path(value: str) -> str:
     """Normalize a local DOS path and the equivalent extended-length form."""
-    if not isinstance(value, str) or not value or "\\x00" in value:
+    if not isinstance(value, str) or not value or "\x00" in value:
         raise WindowsAclError("storage_final_path_invalid")
     normalized = value.replace("/", "\\")
     if normalized.casefold().startswith("\\\\?\\unc\\"):
