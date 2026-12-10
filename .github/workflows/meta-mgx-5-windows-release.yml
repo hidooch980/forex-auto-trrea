@@ -101,6 +101,27 @@ jobs:
             if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
           }
 
+      - name: Refresh checksum after Authenticode signing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dist = Join-Path $PWD "apps\\control_center\\dist"
+          $exe = Join-Path $dist "Meta_MGX_5.exe"
+          $buildInfo = Join-Path $dist "BUILD_INFO.txt"
+          if (-not (Test-Path $exe) -or -not (Test-Path $buildInfo)) {
+            throw "Signed Windows release inputs are missing."
+          }
+          $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $infoHash = (Get-FileHash $buildInfo -Algorithm SHA256).Hash
+          @(
+            "SHA256  $exeHash  Meta_MGX_5.exe"
+            "SHA256  $infoHash  BUILD_INFO.txt"
+          ) | Set-Content (Join-Path $dist "SHA256SUMS.txt") -Encoding ASCII
+          $record = Get-Content (Join-Path $dist "SHA256SUMS.txt")
+          if ($record.Count -ne 2 -or $record[0] -notmatch "^SHA256  $exeHash  Meta_MGX_5\\.exe$") {
+            throw "Post-signing EXE checksum verification failed."
+          }
+
       - name: Create signed Windows update manifest
         shell: pwsh
         env:
