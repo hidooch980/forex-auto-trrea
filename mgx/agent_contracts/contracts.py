@@ -66,6 +66,10 @@ def validate_agent_output(
     missing = required - set(payload)
     if missing:
         raise ValueError(f"missing agent output fields: {','.join(sorted(missing))}")
+    allowed = required | {"invalidations", "limitations"}
+    unexpected = set(payload) - allowed
+    if unexpected:
+        raise ValueError(f"unexpected agent output fields: {','.join(sorted(unexpected))}")
 
     def text_field(name: str) -> str:
         value = payload[name]
@@ -127,7 +131,7 @@ def validate_agent_output(
 
     def text_tuple(name: str) -> tuple[str, ...]:
         values = payload.get(name, ())
-        if not isinstance(values, (list, tuple, set)):
+        if not isinstance(values, (list, tuple)):
             raise ValueError(f"{name} must be a list of text values")
         if any(not isinstance(item, str) or not item.strip() for item in values):
             raise ValueError(f"{name} must contain non-empty text values")
