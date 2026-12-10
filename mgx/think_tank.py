@@ -119,7 +119,13 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
                        required_departments: tuple[str, ...] = (),
                        minimum_evidence_packets: int = 3) -> CentralDossier:
     """Combine reports without majority voting; fail closed on missing evidence."""
-    supplied_rows = tuple(packets)
+    try:
+        supplied_rows = tuple(packets)
+    except TypeError:
+        supplied_rows = ()
+        invalid_packet_collection = True
+    else:
+        invalid_packet_collection = False
     known_depts = {d.department_id for d in DEPARTMENTS}
     known_halls = {h.hall_id for h in HALLS}
     known_roles = {role.role_id for role in THOUGHT_ROLES}
@@ -127,6 +133,8 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
     rows = []
     packet_ids = set()
     invalid_governance_flags = False
+    if invalid_packet_collection:
+        flags.append("research_packets_must_be_iterable")
     if not all(isinstance(value, str) and value.strip()
                for value in (dossier_id, instrument_id, hall_id, as_of_utc)):
         flags.append("missing_dossier_identity_or_asof")
