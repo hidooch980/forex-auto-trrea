@@ -114,12 +114,9 @@ def validate_agent_output(
         raise ValueError("source_ids must be unique")
 
     raw_confidence = payload["confidence"]
-    if isinstance(raw_confidence, bool):
-        raise ValueError("confidence must be numeric, not boolean")
-    try:
-        confidence = float(raw_confidence)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("confidence must be numeric") from exc
+    if isinstance(raw_confidence, bool) or not isinstance(raw_confidence, (int, float)):
+        raise ValueError("confidence must be a numeric value, not a coerced string or boolean")
+    confidence = float(raw_confidence)
     if not isfinite(confidence) or not 0.0 <= confidence <= 1.0:
         raise ValueError("confidence must be finite and between 0 and 1")
 
