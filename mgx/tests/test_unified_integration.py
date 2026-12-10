@@ -187,13 +187,21 @@ class UnifiedIntegrationTests(unittest.TestCase):
                 result={"fixture": "synthetic_test_only"},
                 limitations=("synthetic test fixture; not a deployed agent result",),
             )
-            coordinator.update_desk_status(
-                run_id=run_id, desk_id=desk_id, status="IN_PROGRESS",
-                transition_id=f"{run_id}-{desk_id}-start",
-                actor_ref="test-desk-fixture",
-                recorded_at_utc="2026-12-10T10:00:03Z",
-                note="test fixture starts desk lifecycle",
-            )
+            existing_statuses = [
+                event.payload["status"]
+                for event in coordinator._all_events()
+                if event.event_type == "omnibrain_task_status"
+                and event.payload.get("run_id") == run_id
+                and event.payload.get("desk_id") == desk_id
+            ]
+            if not existing_statuses or existing_statuses[-1] != "IN_PROGRESS":
+                coordinator.update_desk_status(
+                    run_id=run_id, desk_id=desk_id, status="IN_PROGRESS",
+                    transition_id=f"{run_id}-{desk_id}-start",
+                    actor_ref="test-desk-fixture",
+                    recorded_at_utc="2026-12-10T10:00:03Z",
+                    note="test fixture starts desk lifecycle",
+                )
             coordinator.update_desk_status(
                 run_id=run_id, desk_id=desk_id, status="COMPLETED",
                 transition_id=f"{run_id}-{desk_id}-complete",
@@ -313,12 +321,6 @@ class UnifiedIntegrationTests(unittest.TestCase):
                     "limitations": ["evidence lineage not bound"],
                     "execution_allowed": False,
                 },
-            )
-            coordinator.update_desk_status(
-                run_id="decision-unbound-evidence-run", desk_id="C03",
-                status="IN_PROGRESS", transition_id="unbound-start",
-                actor_ref="test-owner", recorded_at_utc="2026-12-10T10:00:03Z",
-                note="legacy output is present but unbound",
             )
             with self.assertRaisesRegex(
                 OmniBrainValidationError,
