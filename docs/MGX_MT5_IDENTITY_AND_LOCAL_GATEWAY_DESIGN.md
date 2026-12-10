@@ -200,3 +200,28 @@ A code review identified that invalidating outstanding challenges in the store c
 - The database path rejects symlink/non-regular file targets and, on POSIX, applies owner-only mode `0600`. Regression tests cover this behavior where supported.
 
 **Platform boundary:** POSIX mode bits do not establish Windows ACL security. A new helper, `apps/control_center/desktop/windows_dpapi_key_store.py`, now wraps Windows DPAPI `CurrentUser` protection/unprotection for 32–64 byte Gateway transport keys with fixed purpose entropy and UI suppression. It does not generate keys, provision owner pairing, persist the protected blob, create or verify an owner-only ACL, integrate with a running Gateway, or rotate/revoke keys. A Windows-only CI round-trip test is included; until that job passes on the new commit and the helper is integrated into the Gateway, DPAPI custody is **Source Implemented / CI Pending**, not an operational key store. Windows ACL verification, secure deletion, key rotation, filesystem TOCTOU resistance, and SQLite WAL/SHM sidecar permissions and backup handling remain unimplemented or unverified. These must be validated on the target Windows filesystem before production use.
+
+## 17. Windows engineering artifact verification — 2026-12-10
+
+The GitHub Actions run `48605879862` completed successfully for source commit
+`d4169fb53e9286620fcfa365beb4b66d4c3dd26c` on
+`feature/mgx-unified-structure-2026-12-10`.
+
+Verified workflow steps:
+- Windows DPAPI transport-key round-trip test completed successfully on the Windows runner.
+- PyInstaller produced `Meta_MGX_5.exe` successfully.
+- The workflow verified that the EXE, `SHA256SUMS.txt`, and `BUILD_INFO.txt` existed.
+- The uploaded artifact contains those three files and was finalized successfully.
+
+Build evidence from the job log:
+- EXE size: 61,861,884 bytes.
+- EXE SHA-256: `5DB7D62A61795F31DF0F0C233A551165D28E7B233AD8C605DE680327DEE5DEE6`.
+- BUILD_INFO SHA-256: `07407B72616C2FE4AD2B48A75DB000BB70B3C2BD7BB5C084259B87CDFB978D9C`.
+- Uploaded ZIP size: 61,269,156 bytes.
+- Uploaded ZIP SHA-256: `776af88a54c800650eae960d09d7abad5e792ede6c3392c1f1d3a142255b9798`.
+- Artifact ID: `16433632435`; retention expiry reported by GitHub: 2026-12-24T17:38:13Z.
+
+Artifact URL:
+https://github.com/hidooch980/forex-auto-trrea/actions/runs/48605879862/artifacts/16433632435
+
+**Verification boundary:** This is an unsigned Windows engineering build. Successful packaging and checksum generation do not establish Authenticode signing, installer readiness, first-run success, runtime correctness, Windows device acceptance, MetaTrader integration, MetaEditor compilation, or production readiness. No MT5 terminal or account was exercised by this workflow. The artifact is not a replacement for the official MetaTrader terminal. Trading/execution remains disabled.
