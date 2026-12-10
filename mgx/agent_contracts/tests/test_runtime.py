@@ -15,7 +15,7 @@ def context():
         scope="EURUSD:M15",
         as_of=NOW,
         source_ids=(SOURCE,),
-        evidence=({"source_id": SOURCE, "kind": "closed_ohlc_fixture"},),
+        evidence=({"source_id": SOURCE, "kind": "closed_ohlc_fixture", "metadata": {"quality": "valid"}},),
     )
 
 
