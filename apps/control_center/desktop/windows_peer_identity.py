@@ -55,7 +55,6 @@ def _windows_apis():
         wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)
     ]
     kernel32.OpenProcessToken.restype = wintypes.BOOL
-    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.CloseHandle.restype = wintypes.BOOL
     kernel32.LocalFree.argtypes = [wintypes.HLOCAL]
@@ -138,8 +137,14 @@ def _canonical_local_image(path: str) -> str:
     if not isinstance(path, str) or not path or "\x00" in path:
         raise WindowsPeerIdentityError("windows_allowed_image_path_invalid")
     try:
-        candidate = Path(path).resolve(strict=True)
+        source = Path(path)
+        source_metadata = source.lstat()
+        if getattr(source_metadata, "st_file_attributes", 0) & _FILE_ATTRIBUTE_REPARSE_POINT:
+            raise WindowsPeerIdentityError("windows_allowed_image_reparse_point_rejected")
+        candidate = source.resolve(strict=True)
         metadata = candidate.stat()
+    except WindowsPeerIdentityError:
+        raise
     except (OSError, RuntimeError) as exc:
         raise WindowsPeerIdentityError("windows_allowed_image_path_unavailable") from exc
     if not candidate.is_file():
