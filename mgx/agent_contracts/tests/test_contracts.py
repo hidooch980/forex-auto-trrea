@@ -102,3 +102,13 @@ def test_source_ids_require_non_empty_text_list(sources):
 def test_review_text_fields_reject_coercion_empty_and_duplicates(field, value):
     with pytest.raises(ValueError, match=field):
         validate_agent_output(payload(**{field: value}), now=NOW)
+
+
+def test_unknown_execution_fields_are_rejected_from_specialist_output():
+    with pytest.raises(ValueError, match="unexpected agent output fields"):
+        validate_agent_output(payload(order_send=True), now=NOW)
+
+
+def test_review_text_fields_require_ordered_list_or_tuple():
+    with pytest.raises(ValueError, match="invalidations"):
+        validate_agent_output(payload(invalidations={"set-based", "unordered"}), now=NOW)
