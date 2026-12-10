@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
 from dataclasses import replace
+from pathlib import Path
 
 from mgx.gfimac import CostClass, SourceContract, SourceStatus
+from mgx.integrated_store import MGXIntegratedStore
 from mgx.provider_adapter import ProviderRequest, validate_provider_batch
 from mgx.mt5_ohlc_csv_adapter import (
     MT5_OHLC_V2_COLUMNS,
@@ -84,6 +87,30 @@ class MT5OHLCAdapterTests(unittest.TestCase):
         )
         self.assertEqual(report.disposition, "ACCEPTED")
         self.assertTrue(report.promotion_eligible)
+
+    def test_validated_csv_ingests_into_canonical_phase3_without_health_promotion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                source(), event_id="register-mt5", actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T09:00:00Z",
+                idempotency_key="register-mt5-idem",
+            )
+            batch = self.normalize()
+            result = store.ingest_provider_batch(
+                batch, request=request(), actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:02Z",
+            )
+            self.assertTrue(result.persisted)
+            self.assertTrue(result.validation.promotion_eligible)
+            self.assertEqual(result.event.event_type, "market_data_batch")
+            self.assertTrue(store.verify())
+            loaded = store.load_provider_records(as_of_utc="2026-12-10T10:15:00Z")
+            self.assertEqual(len(loaded), 1)
+            health = store.sources.health(
+                "mt5-local-terminal", as_of_utc="2026-12-10T10:15:00Z",
+            )
+            self.assertEqual(health.state, "NO_OBSERVATION")
 
     def test_unreviewed_source_is_rejected(self):
         with self.assertRaisesRegex(MT5OHLCAdapterError, "must_be_reviewed"):
