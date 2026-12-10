@@ -1,8 +1,13 @@
 import unittest
+import tempfile
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from mgx.contracts.message_envelope import validate_untrusted_envelope
+from mgx.contracts.envelope_replay_store import (
+    EnvelopeReplayError, PersistentEnvelopeReplayStore,
+)
 
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
@@ -102,6 +107,70 @@ class MessageEnvelopeValidationTests(unittest.TestCase):
         envelope["trust"]["authorization_status"] = "AUTHORIZED"
         with self.assertRaisesRegex(ValueError, "trust status"):
             self.validate(envelope)
+
+    def test_persistent_replay_store_rejects_duplicate_and_non_monotonic_sequence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = PersistentEnvelopeReplayStore(Path(tmp) / "replay.sqlite3")
+            first = valid_envelope()
+            store.validate_and_record(
+                first, expected_account_fingerprint=ACCOUNT,
+                expected_terminal_instance_id=TERMINAL,
+                receiver_component="MGX_CORE", now=NOW,
+            )
+            with self.assertRaisesRegex(EnvelopeReplayError, "duplicate"):
+                store.validate_and_record(
+                    first, expected_account_fingerprint=ACCOUNT,
+                    expected_terminal_instance_id=TERMINAL,
+                    receiver_component="MGX_CORE", now=NOW,
+                )
+            older = valid_envelope()
+            older["sequence"] = 1
+            with self.assertRaisesRegex(EnvelopeReplayError, "non_monotonic"):
+                store.validate_and_record(
+                    older, expected_account_fingerprint=ACCOUNT,
+                    expected_terminal_instance_id=TERMINAL,
+                    receiver_component="MGX_CORE", now=NOW,
+                )
+            self.assertEqual(
+                store.last_sequence(
+                    receiver_component="MGX_CORE",
+                    producer_instance_id=TERMINAL,
+                    account_fingerprint=ACCOUNT,
+                    terminal_instance_id=TERMINAL,
+                ),
+                1,
+            )
+
+    def test_persistent_replay_state_survives_store_reopen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "replay.sqlite3"
+            first_store = PersistentEnvelopeReplayStore(path)
+            first = valid_envelope()
+            first_store.validate_and_record(
+                first, expected_account_fingerprint=ACCOUNT,
+                expected_terminal_instance_id=TERMINAL,
+                receiver_component="MGX_CORE", now=NOW,
+            )
+            reopened = PersistentEnvelopeReplayStore(path)
+            second = valid_envelope()
+            second["sequence"] = 1
+            with self.assertRaisesRegex(EnvelopeReplayError, "non_monotonic"):
+                reopened.validate_and_record(
+                    second, expected_account_fingerprint=ACCOUNT,
+                    expected_terminal_instance_id=TERMINAL,
+                    receiver_component="MGX_CORE", now=NOW,
+                )
+            second["sequence"] = 2
+            accepted = reopened.validate_and_record(
+                second, expected_account_fingerprint=ACCOUNT,
+                expected_terminal_instance_id=TERMINAL,
+                receiver_component="MGX_CORE", now=NOW,
+            )
+            self.assertEqual(accepted["trust"]["authorization_status"], "NOT_AUTHORIZED")
+
+    def test_replay_store_rejects_in_memory_database(self):
+        with self.assertRaisesRegex(ValueError, "persistent_file_required"):
+            PersistentEnvelopeReplayStore(":memory:")
 
     def test_rejects_wrong_receiver_and_unknown_fields(self):
         envelope = valid_envelope()
