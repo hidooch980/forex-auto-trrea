@@ -130,24 +130,29 @@ def promote(candidate, active, *, approval=None, approval_verifier=None):
     backup_active = staging / "active"
     backup_previous = staging / "previous"
     try:
-        if previous.exists():
-            os.replace(previous, backup_previous)
-        if active.exists():
-            os.replace(active, backup_active)
         try:
+            if previous.exists():
+                os.replace(previous, backup_previous)
+            if active.exists():
+                os.replace(active, backup_active)
             os.replace(candidate, active)
             if backup_active.exists():
                 os.replace(backup_active, previous)
-        except Exception:
-            if active.exists() and not candidate.exists():
-                os.replace(active, candidate)
-            if backup_active.exists():
-                os.replace(backup_active, active)
-            if backup_previous.exists():
-                os.replace(backup_previous, previous)
-            raise
+        except Exception as original_error:
+            try:
+                if active.exists() and not candidate.exists():
+                    os.replace(active, candidate)
+                if backup_active.exists() and not active.exists():
+                    os.replace(backup_active, active)
+                if backup_previous.exists() and not previous.exists():
+                    os.replace(backup_previous, previous)
+            except Exception as rollback_error:
+                raise RuntimeError(
+                    f"Model promotion rollback incomplete; recovery files retained at {staging}"
+                ) from rollback_error
+            raise original_error
         if backup_previous.exists():
             shutil.rmtree(backup_previous)
     finally:
-        if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
+        if staging.exists() and not any(staging.iterdir()):
+            staging.rmdir()
