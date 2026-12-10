@@ -203,7 +203,7 @@ def test_dashboard_has_broker_server_autocomplete():
 
 
 def test_broker_directory_api_search_and_user_server_suggestions(tmp_path, monkeypatch):
-    from modules.broker_directory import directory
+    from mgx.broker_directory import directory
     monkeypatch.setattr(directory, "DB_PATH", tmp_path / "broker-directory.sqlite3")
     request, _ = make_user("trader")
     found = app_module.search_brokers(request, q="pepper")
@@ -223,7 +223,7 @@ def test_broker_directory_api_search_and_user_server_suggestions(tmp_path, monke
 
 
 def test_viewer_cannot_add_broker_server(tmp_path, monkeypatch):
-    from modules.broker_directory import directory
+    from mgx.broker_directory import directory
     monkeypatch.setattr(directory, "DB_PATH", tmp_path / "broker-directory.sqlite3")
     request, _ = make_user("viewer")
     request.method = "POST"

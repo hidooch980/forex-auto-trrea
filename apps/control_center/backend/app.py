@@ -23,15 +23,15 @@ from mgx.omnibrain_runtime import EvidenceEnvelope, OmniBrainCoordinator, OmniBr
 from .config import AppConfig
 from .engine import choose_regime, choose_strategy, authorize_trade
 from .i18n import catalog_for_frontend, translate
-from modules.ftmo_compliance import account_registry
-from modules.broker_directory import directory as broker_directory
+from mgx.ftmo_compliance import account_registry
+from mgx.broker_directory import directory as broker_directory
 
-from modules.portfolio_risk_guard import (
+from mgx.portfolio_risk_guard import (
     PortfolioSnapshot, Position as RiskPosition, TradeIntent as RiskTradeIntent,
     evaluate_portfolio,
 )
-from modules.erp_api.router import build_erp_router, default_ledger_path
-from modules.risk_state_store import PersistentRiskLedger
+from mgx.erp_api.router import build_erp_router, default_ledger_path
+from mgx.risk_state_store import PersistentRiskLedger
 
 app = FastAPI(title="Forex AI Hybrid Scalper", version="5.2.0")
 cfg = AppConfig()
