@@ -7,6 +7,8 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
+import re
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -24,8 +26,16 @@ def main() -> int:
     args = parser.parse_args()
     if not args.exe.is_file() or args.exe.stat().st_size <= 0:
         raise SystemExit("Windows update executable is missing or empty")
-    if not args.artifact_url.startswith("https://github.com/"):
+    parsed_url = urlsplit(args.artifact_url)
+    if (parsed_url.scheme != "https" or parsed_url.hostname != "github.com"
+            or parsed_url.port not in (None, 443) or parsed_url.username
+            or parsed_url.password or not parsed_url.path or parsed_url.fragment):
         raise SystemExit("artifact URL must use the approved GitHub HTTPS host")
+    semver = re.compile(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)")
+    if not semver.fullmatch(args.version) or not semver.fullmatch(args.minimum_version):
+        raise SystemExit("versions must use MAJOR.MINOR.PATCH")
+    if tuple(map(int, args.minimum_version.split("."))) > tuple(map(int, args.version.split("."))):
+        raise SystemExit("minimum version cannot exceed release version")
     raw_key = base64.b64decode(args.private_key_b64, validate=True)
     if len(raw_key) != 32:
         raise SystemExit("Ed25519 private key must contain exactly 32 raw bytes")
