@@ -93,7 +93,15 @@ class MgxEaContractSchemaTests(unittest.TestCase):
     def test_inventory_and_pyproject_are_valid_toml_with_required_groups(self):
         inventory = tomllib.loads((ROOT / "mgx_system.toml").read_text(encoding="utf-8"))
         self.assertEqual(inventory["system_name"], "MGX")
-        self.assertFalse(inventory["files_moved"])
+        self.assertTrue(inventory["files_moved"])
+        self.assertFalse((ROOT / "modules").exists())
+        self.assertTrue(all((ROOT / "mgx" / name).is_dir() for name in (
+            "agent_contracts", "analytics", "broker_directory", "cognitive_cells",
+            "data_pipeline", "ensemble_ai", "erp_api", "ftmo_compliance",
+            "market_data_quality", "news_ai", "performance_memory",
+            "portfolio_risk_guard", "risk_behavior_guard", "risk_state_store",
+            "smart_exit", "xauusd_phantom",
+        )))
         self.assertFalse(inventory["execution_authority"])
         required = {"name", "path", "language", "role", "dependencies", "tests", "gate", "execution_path_enabled"}
         self.assertTrue(inventory["component"])
@@ -104,7 +112,7 @@ class MgxEaContractSchemaTests(unittest.TestCase):
         pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(
             set(pyproject["project"]["optional-dependencies"]),
-            {"core", "control_center", "desktop", "dev"},
+            {"core", "control_center", "desktop", "dev", "ensemble_ai"},
         )
         self.assertEqual(pyproject["project"]["optional-dependencies"]["desktop"], [])
 
