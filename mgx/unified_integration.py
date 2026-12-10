@@ -354,7 +354,9 @@ def plan_fx_candle_research_from_store(
         "no autonomous agent, broker action, account access or execution authority",
         "source identity and historical coverage remain limited to the reviewed local export evidence",
     )
-    if ready and generation.status == "HYPOTHESES_FOR_HUMAN_REVIEW":
+    if (ready and fusion.status == "VALID"
+            and generation.status == "HYPOTHESES_FOR_HUMAN_REVIEW"
+            and bool(generation.hypotheses)):
         coordinator.record_desk_output(
             run_id=run_id, desk_id="C09", actor_ref=actor_ref,
             recorded_at_utc=recorded_at_utc,
