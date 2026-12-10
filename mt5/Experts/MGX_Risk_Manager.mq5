@@ -100,6 +100,7 @@ int atrHandle=INVALID_HANDLE;
 bool runtimeEnabled=false;
 bool mgxCommandChannelWarningReported=false;
 bool accountProfileAllowsValidation=false;
+bool accountMarginModelValidated=false;
 bool dailyLock=false;
 bool equityDrawdownLock=false;
 bool stateHealthy=true;
@@ -2040,15 +2041,20 @@ int OnInit()
       Print("MGX: broker company metadata unavailable; prop-firm identity remains unverified. server=",
             terminalServer);
 
-   // Netting accounts merge exposure for a symbol and cannot reliably isolate
-   // manual trades or other EAs by Magic Number. Until a separately audited
-   // netting ownership/reconciliation model exists, allow hedging accounts only.
+   // Detect the margin model for read-only telemetry on every supported MT5
+   // account type. Only Hedging currently has an audited ownership model.
+   // Netting and Exchange remain initialization/read-only compatible, but
+   // execution validation is denied until dedicated adapters pass.
    long marginMode=AccountInfoInteger(ACCOUNT_MARGIN_MODE);
-   if(marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
-     {
-      Print("MGX: this build requires a retail hedging account; netting/exchange modes are blocked.");
-      return(INIT_FAILED);
-     }
+   accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
+   if(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
+      Print("MGX: Hedging margin model detected; model-specific validation available (execution remains build-locked).");
+   else if(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_NETTING)
+      Print("MGX: Netting margin model detected; read-only account telemetry only. Execution adapter not validated.");
+   else if(marginMode==ACCOUNT_MARGIN_MODE_EXCHANGE)
+      Print("MGX: Exchange margin model detected; read-only account telemetry only. Execution adapter not validated.");
+   else
+      Print("MGX: Unknown margin model; read-only telemetry only and all validation blocked.");
 
    // Classify the MT5 trade mode. A valid DEMO value is zero, so inspect the
    // terminal API error separately instead of treating zero as an API failure.
@@ -2063,6 +2069,10 @@ int OnInit()
      {
       Print("MGX: ACCOUNT_TRADE_MODE unavailable or unknown; account profile blocked. Error=",
             accountTradeModeError," mode=",accountTradeMode);
+     }
+   else if(!accountMarginModelValidated)
+     {
+      Print("MGX: account margin model is read-only; dedicated ownership/reconciliation adapter is not validated. New entries blocked. margin_mode=",marginMode);
      }
    else if(InpAccountProfile!=MGX_PROFILE_DEMO)
      {
