@@ -295,7 +295,7 @@ class MGXCoreTests(unittest.TestCase):
     def test_mieds_future_evidence_fails_closed(self):
         evidence = Evidence(
             "evidence-1", "technical", "descriptive structure evidence",
-            ("source-1",), "2026-12-10T10:50:00Z", "M5", DataVerdict.PASS,
+            ("source-1",), "2026-12-10T12:10:00Z", "M5", DataVerdict.PASS,
         )
         context = self.mieds_context()
         opportunity = context.opportunities[0]
