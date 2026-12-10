@@ -160,3 +160,22 @@ MGX internal capabilities
 ### Current implementation status
 
 This is the owner-approved target architecture. The Python-side single-core coordinator now exists. Initial typed adapters register the existing closed-bar quality validator and contextual news analyzer through the same MGX core, using an explicit operator-supplied, provenance-bearing `MarketResearchContext`. They do not fetch external data, create trade signals, or authorize orders. The default two-capability set is intentionally insufficient for the three-packet minimum, so it remains fail-closed until further existing MGX capabilities (especially independent risk/compliance and account context) are wired and validated. Technical/fundamental/scanner/broker/portfolio/prop-rule and remaining specialist capabilities are not all integrated yet. The EA still contains dormant local signal/entry/position-management implementations; it has not yet been converted to a command-only adapter. The authenticated MGX-to-EA command channel and EA-to-MGX evidence reconciliation are not implemented or proven. Existing execution locks remain closed.
+
+## Current single-core capability wiring — 2026-12-10
+
+The default build_mgx_capabilities() registry now contains six subordinate bindings, all run by the same in-process MGXCore:
+
+| Capability | Department | Existing package | Output boundary |
+|---|---|---|---|
+| market_data_quality | D03 | mgx.market_data_quality | Closed-bar data quality evidence |
+| market_structure_research | D01 | mgx.market_structure | Confirmed pivots, OB and trendline candidates |
+| technical_indicator_research | D06 | mgx.technical_indicators | ATR, RSI, Fibonacci and cumulative-window VWAP descriptors |
+| news_context | D07 | mgx.news_ai | Contextual news evidence; never a standalone trade signal |
+| portfolio_risk_veto | D10 | mgx.portfolio_risk_guard | Independent portfolio veto evidence |
+| behavior_risk_veto | D12 | mgx.risk_behavior_guard | Independent account/behavior veto evidence |
+
+Technical adapters consume the same provenance-bearing MarketResearchContext closed-bar snapshot used by the market-quality capability. Market-structure and indicator outputs are descriptive only. Confirmed-pivot right-window rules are retained; insufficient technical history, invalid bars or missing provenance cause capability failure and central fail-closed handling. No synthetic price input or external market feed is introduced.
+
+CI on code head d67816ffe12a3adb024a2b37e32703a94e161b0e passed all four PR workflows: Python checks, MGX Registry Tests, MGX Broker Intelligence Tests and MGX MT5 EA Source Validation. This includes six-capability dossier and veto-precedence tests. CI does not establish MetaEditor G2, runtime deployment, live market access, profitability, or EA command integration.
+
+Still not registered in the canonical core: broader macro/fundamental research, full economic-calendar intelligence, opportunity scanning/MIEDS, broker and prop-rule verification adapters, wider agent/council evidence, memory/learning feedback, and the authenticated MGX↔EA command/evidence protocol. The six current capabilities are an incremental integration milestone, not completion of the full architecture.
