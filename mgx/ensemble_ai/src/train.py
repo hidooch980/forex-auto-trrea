@@ -3,7 +3,7 @@ from pathlib import Path
 import joblib, numpy as np
 from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
-from .data import load_frame, make_features, make_labels
+from .data import load_frame, make_features, make_labels, purged_temporal_boundaries
 from .models import build_mlp, build_xgb, build_lstm, sequences
 from .ensemble import choose_weights, soft_vote
 from .metrics import report
@@ -17,10 +17,12 @@ def main():
     valid=y.notna() & X.notna().all(axis=1)
     X=X.loc[valid].reset_index(drop=True); y=y.loc[valid].to_numpy()
     if len(X)<1500: raise ValueError("Need >=1500 clean rows for this starter workflow")
-    # Chronological train/validation/holdout; holdout is never used for fitting/weights.
-    n=len(X); a=int(n*.70); b=int(n*.85)
-    xtr,xv,xte=X.iloc[:a],X.iloc[a:b],X.iloc[b:]
-    ytr,yv,yte=y[:a],y[a:b],y[b:]
+    # Purge horizon rows at split boundaries so labels cannot read into the next partition.
+    n=len(X); train_end, validation_start, validation_end, test_start, test_end = (
+        purged_temporal_boundaries(n, horizon=5)
+    )
+    xtr=X.iloc[:train_end]
+    ytr=y[:train_end]
     mlp=build_mlp().fit(xtr,ytr)
     xgb=build_xgb().fit(xtr,ytr)
     # LSTM uses train-only imputer/scaler; validation/holdout transformed with same fit.
@@ -28,7 +30,11 @@ def main():
     ztr=sc.fit_transform(imp.fit_transform(xtr))
     zall=sc.transform(imp.transform(X))
     seq_x,seq_y,idx=sequences(zall,y,64)
-    trmask=idx<a; vmask=(idx>=a)&(idx<b); temask=idx>=b
+    trmask=idx<train_end
+    vmask=(idx>=validation_start)&(idx<validation_end)
+    temask=(idx>=test_start)&(idx<test_end)
+    if not trmask.any() or not vmask.any() or not temask.any():
+        raise ValueError("Insufficient sequence samples after purged temporal splits")
     lstm=build_lstm(64,ztr.shape[1])
     lstm.fit(seq_x[trmask],seq_y[trmask],epochs=25,batch_size=64,
              validation_data=(seq_x[vmask],seq_y[vmask]),callbacks=[
