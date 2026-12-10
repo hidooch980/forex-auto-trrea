@@ -115,3 +115,11 @@ A pure Python HMAC primitive now exists at `apps/control_center/desktop/mt5_iden
   - expected fingerprint: `75d344f4a01ac8d4978bee7a32016e9298a7651a5491e1dd265e1762df7dc1e4`
 
 This module is a cryptographic primitive only. It does not generate, load, store, protect, rotate or provision a production key; it does not prove that a caller is the MT5 terminal; and it must only be invoked inside the future local Gateway after owner pairing. The test key is public test material and must never be reused in production. DPAPI integration and process/terminal authentication remain unimplemented.
+
+## Implemented pure cryptographic primitive (not a Gateway)
+
+The repository now contains `apps/control_center/desktop/mt5_identity_primitives.py`, a small pure HMAC-SHA-256 primitive and an unambiguous length-prefixed message encoding. It preserves the exact broker-server spelling, accepts only a numeric MT5 login string, rejects short keys and invalid inputs, and has deterministic test vectors in `apps/control_center/tests/test_mt5_identity_primitives.py`.
+
+This is deliberately **not** a production identity service: it does not generate, load, store, protect, rotate, provision or distribute keys; it does not read MT5 accounts; it does not expose a pipe or network endpoint; and it does not authenticate any snapshot. Its caller must eventually be the owner-approved local Gateway after DPAPI key custody and process/terminal binding are implemented. The test key is a public deterministic fixture and must never be reused outside tests.
+
+The targeted test is included in both the full Control Center Python test suite and the Windows engineering build workflow. No MQL5 EA source or execution behavior changed.
