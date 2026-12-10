@@ -7,6 +7,7 @@ from pathlib import Path
 from mgx.mieds import MarketFeedContract, MarketKind
 from mgx.omnibrain_runtime import OmniBrainCoordinator
 from mgx.financial_intelligence_architecture import ResearchPacket
+from mgx.integration_registry import INTEGRATION_EDGES, validate_integration_registry
 from mgx.phase3_runtime import Phase3Journal
 from mgx.unified_integration import (
     UnifiedIntegrationError,
@@ -317,6 +318,15 @@ class UnifiedIntegrationTests(unittest.TestCase):
                     recorded_at_utc="2026-12-10T10:00:03Z",
                     packet=packet, candidate_direction="BUY",
                 )
+
+
+    def test_unified_research_and_decision_are_in_canonical_integration_registry(self):
+        edge_ids = {edge.edge_id for edge in INTEGRATION_EDGES}
+        self.assertIn("phase3_mieds_to_omnibrain_unified_research", edge_ids)
+        self.assertIn("omnibrain_gated_decision_to_phase3_journal", edge_ids)
+        self.assertEqual(len(INTEGRATION_EDGES), 12)
+        self.assertEqual(validate_integration_registry(), ())
+
 
 
 if __name__ == "__main__":
