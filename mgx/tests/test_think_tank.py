@@ -100,4 +100,23 @@ class CentralBrainTests(unittest.TestCase):
         self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
 
 
+
+    def test_invalid_dossier_timestamp_fails_closed(self):
+        result=synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc="not-a-timestamp", packets=self.packets,
+        )
+        self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
+        self.assertIn("invalid_dossier_asof_utc",result.governance_flags)
+
+    def test_non_utc_packet_timestamp_fails_closed(self):
+        bad=packet("p1","D01",as_of_utc="2026-12-04T13:00:00+01:00")
+        result=synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=(bad,)+self.packets[1:],
+        )
+        self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
+        self.assertIn("invalid_packet_asof_utc:p1",result.governance_flags)
+
+
 if __name__=="__main__": unittest.main()
