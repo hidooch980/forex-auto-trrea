@@ -80,6 +80,9 @@ def offer_verified_desktop_update() -> bool:
     if not os.access(target.parent, os.W_OK):
         raise RuntimeError("محل نصب اجازه نوشتن ندارد؛ نصب به‌روزرسانی باید با دسترسی مالک انجام شود.")
     staging = MGX_HOME / "updates" / str(decision.latest_version)
+    stale_stage = staging / "Meta_MGX_5.exe"
+    if stale_stage.exists():
+        stale_stage.unlink()
     staged = download_verified_artifact(decision, staging)
     if staged.name.lower() != "meta_mgx_5.exe":
         raise RuntimeError("فایل به‌روزرسانی نام و نوع مورد انتظار Meta_MGX_5.exe را ندارد.")
