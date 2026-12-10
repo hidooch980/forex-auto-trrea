@@ -78,12 +78,16 @@ internal object UpdateManager {
             require(json.getString("product") == "MGX_MOBILE") { "محصول در manifest معتبر نیست." }
             require(json.getString("application_id") == context.packageName) { "شناسه برنامه مطابقت ندارد." }
             require(json.getString("channel") == "stable") { "کانال انتشار معتبر نیست." }
-            val currentCode = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+            val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            val currentCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
             val newCode = json.getLong("version_code")
             require(newCode > 0) { "versionCode نامعتبر است." }
             if (newCode <= currentCode) return null
             require(json.getLong("minimum_version_code") <= currentCode) {
                 "این نسخه نیازمند بازیابی دستی از نسخه جدیدتر است."
+            }
+            require(json.getString("contract_version") == BuildConfig.MGX_CONTRACT_VERSION) {
+                "نسخه جدید با قرارداد MGX نصب‌شده سازگار نیست."
             }
             val artifact = json.getString("artifact_url")
             validateHttps(artifact, ARTIFACT_HOSTS)
@@ -203,7 +207,9 @@ internal object UpdateManager {
 
     private fun openHttps(url: String, allowedHosts: Set<String>): HttpURLConnection {
         validateHttps(url, allowedHosts)
-        return URL(url).openConnection() as HttpURLConnection
+        return (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+        }
     }
 
     private fun validateHttps(value: String, hosts: Set<String>) {
