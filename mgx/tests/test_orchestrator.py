@@ -233,12 +233,12 @@ class MGXCoreTests(unittest.TestCase):
         )
         result = self.core().run_research(request(mieds_context=context))
         self.assertEqual(result.mieds_result.status, "NO_TRADE")
-        self.assertEqual(result.mieds_result.reason, "mieds_gfimac_fusion_not_acceptable")
+        self.assertEqual(result.mieds_result.reason, "mieds_snapshot_not_accepted_by_gfimac")
 
 
     def test_mieds_snapshot_records_must_be_accepted_by_gfimac(self):
         context = self.mieds_context(
-            gfimac_fusion_result=FusionResult((), (), ("evidence-1",), (), "INSUFFICIENT_DATA", "a" * 64)
+            gfimac_fusion_result=FusionResult(("other-evidence",), (), (), (), "VALID", "a" * 64)
         )
         result = self.core().run_research(request(mieds_context=context))
         self.assertEqual(result.mieds_result.status, "NO_TRADE")
