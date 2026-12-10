@@ -8,16 +8,23 @@ from src import registry
 
 def _model_dir(path, marker):
     path.mkdir(parents=True)
+    for name in registry.REQUIRED_ARTIFACTS:
+        (path / name).write_text(marker, encoding="utf-8")
     manifest = {
         "created_utc": "2026-12-01T00:00:00+00:00",
-        "metrics": {"log_loss": 0.9},
+        "metrics": {
+            "samples": 30, "accuracy": 0.6, "log_loss": 0.9, "ece": 0.1,
+            "confusion_matrix": [[10, 0, 0], [0, 10, 0], [0, 0, 10]],
+        },
         "feature_names": ["ret_1", "vol_5"],
         "class_order": ["down", "flat", "up"],
         "ensemble_weights": [0.4, 0.3, 0.3],
+        "artifact_sha256": {
+            name: registry._sha256_file(path / name)
+            for name in registry.REQUIRED_ARTIFACTS
+        },
     }
     (path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    for name in registry.REQUIRED_ARTIFACTS:
-        (path / name).write_text(marker, encoding="utf-8")
     return path
 
 
@@ -25,7 +32,7 @@ def test_promote_moves_old_active_to_previous(tmp_path):
     candidate = _model_dir(tmp_path / "candidate", "new")
     active = _model_dir(tmp_path / "active", "old")
     previous = _model_dir(tmp_path / "active.previous", "older")
-    registry.promote(candidate, active)
+    registry.promote(candidate, active, approval={"review_id": "test"}, approval_verifier=lambda approval, digest: True)
     assert (active / "mlp.joblib").read_text() == "new"
     assert (previous / "mlp.joblib").read_text() == "old"
     assert not candidate.exists()
@@ -37,7 +44,7 @@ def test_promote_rejects_incomplete_candidate_without_touching_active(tmp_path):
     (candidate / "manifest.json").write_text("{}", encoding="utf-8")
     active = _model_dir(tmp_path / "active", "old")
     with pytest.raises(ValueError):
-        registry.promote(candidate, active)
+        registry.promote(candidate, active, approval={"review_id": "test"}, approval_verifier=lambda approval, digest: True)
     assert (active / "mlp.joblib").read_text() == "old"
 
 
@@ -57,7 +64,7 @@ def test_promote_rolls_back_if_candidate_move_fails(tmp_path, monkeypatch):
 
     monkeypatch.setattr(registry.os, "replace", flaky_replace)
     with pytest.raises(OSError, match="simulated"):
-        registry.promote(candidate, active)
+        registry.promote(candidate, active, approval={"review_id": "test"}, approval_verifier=lambda approval, digest: True)
     assert (active / "mlp.joblib").read_text() == "old"
     assert (previous / "mlp.joblib").read_text() == "older"
     assert (candidate / "mlp.joblib").read_text() == "new"
