@@ -212,7 +212,9 @@ def ingest_mt5_account_snapshots(
             rows_rejected += 1
             reasons.append(f"line_{line_number}:{str(exc) or 'snapshot_invalid'}")
 
-    status = "ACCEPTED" if rows_rejected == 0 else ("QUARANTINED" if rows_accepted else "REJECTED")
+    if rows_seen == 0:
+        reasons.append("empty_snapshot_batch")
+    status = "REJECTED" if rows_seen == 0 or rows_accepted == 0 else ("ACCEPTED" if rows_rejected == 0 else "QUARANTINED")
     source_snapshot_id = "00000000-0000-0000-0000-000000000000"
     if rows_seen == 1:
         try:
