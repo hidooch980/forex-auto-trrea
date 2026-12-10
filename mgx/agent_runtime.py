@@ -40,12 +40,18 @@ class ResearchContext:
             raise AgentRuntimeError("research_source_ids_must_be_unique")
         if not isinstance(self.evidence, tuple):
             raise AgentRuntimeError("research_evidence_must_be_tuple")
+        if not self.evidence:
+            raise AgentRuntimeError("research_evidence_must_be_nonempty")
+        evidence_sources: set[str] = set()
         for item in self.evidence:
             if not isinstance(item, Mapping):
                 raise AgentRuntimeError("research_evidence_items_must_be_mappings")
             source_id = item.get("source_id")
-            if source_id not in self.source_ids:
+            if not isinstance(source_id, str) or source_id not in self.source_ids:
                 raise AgentRuntimeError("research_evidence_source_not_in_context")
+            evidence_sources.add(source_id)
+        if evidence_sources != set(self.source_ids):
+            raise AgentRuntimeError("research_source_ids_must_match_evidence")
         return self
 
 
@@ -58,6 +64,19 @@ class RuntimeAssessment:
 
 
 Provider = Callable[[ResearchContext], Mapping[str, Any]]
+
+
+def _freeze_evidence_value(value: Any) -> Any:
+    """Recursively freeze provider-visible evidence to prevent mutation."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({
+            key: _freeze_evidence_value(item) for key, item in value.items()
+        })
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_evidence_value(item) for item in value)
+    if isinstance(value, set):
+        return frozenset(_freeze_evidence_value(item) for item in value)
+    return value
 
 
 class SpecialistRuntime:
@@ -91,7 +110,7 @@ class SpecialistRuntime:
             scope=context.scope.strip(),
             as_of=context.as_of.astimezone(timezone.utc),
             source_ids=tuple(context.source_ids),
-            evidence=tuple(MappingProxyType(dict(item)) for item in context.evidence),
+            evidence=tuple(_freeze_evidence_value(item) for item in context.evidence),
         )
         for specialist_id in sorted(REQUIRED_SPECIALISTS):
             provider = self._providers.get(specialist_id)
