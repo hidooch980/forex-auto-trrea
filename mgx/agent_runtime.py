@@ -123,14 +123,15 @@ class SpecialistRuntime:
                 if not isinstance(output, Mapping):
                     raise AgentRuntimeError("provider_output_must_be_mapping")
                 output_sources = output.get("source_ids")
-                if (not isinstance(output_sources, (list, tuple, set))
+                if (not isinstance(output_sources, (list, tuple))
                         or not output_sources
                         or any(not isinstance(source, str) or source not in context.source_ids
-                               for source in output_sources)):
-                    raise AgentRuntimeError("provider_source_ids_outside_context")
+                               for source in output_sources)
+                        or len(set(output_sources)) != len(output_sources)):
+                    raise AgentRuntimeError("provider_source_ids_outside_context_or_duplicate")
                 if output.get("agent_id") != specialist_id:
                     raise AgentRuntimeError("provider_specialist_identity_mismatch")
-                outputs.append(dict(output))
+                outputs.append(_freeze_evidence_value(output))
                 statuses.append((specialist_id, "OUTPUT_RECEIVED"))
             except Exception as exc:
                 statuses.append((specialist_id, "FAILED"))
