@@ -113,3 +113,7 @@ Before implementation can be marked complete:
 9. Security review confirms the Gateway has no order authority and all execution locks remain disabled.
 
 Until these gates pass, this document is a design contract only. Do not claim that a Gateway, pipe, authenticated transport, EA exporter, or live telemetry integration exists.
+
+## 9. Core-side single-use challenge proof binding
+
+The Core persistence primitive binds the canonical HMAC transcript to the following exact fixed order: protocol version, Gateway session ID, challenge ID, device ID, key ID, identity epoch, server nonce, client nonce, OS-validated owner SID, OS-derived process image identity, owner-approved terminal instance ID, and the fixed `READ_ONLY_TELEMETRY` capability. Each field is UTF-8 encoded and prefixed by a 4-byte unsigned big-endian byte length after the domain separator. Device ID, key ID, and identity epoch are included in the MAC, not merely used to select a key. The stored key ID must also match the independently supplied handshake binding. Only one outstanding challenge is permitted per session; issuance expires any already-dead challenge before inserting a replacement. This is Core-side persistence logic only and does not prove that the Windows process identity values were derived from the OS.
