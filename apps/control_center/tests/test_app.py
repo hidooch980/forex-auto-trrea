@@ -177,6 +177,14 @@ def test_mgx_research_ingests_typed_mt5_closed_ohlc_snapshot_into_core():
     result = app_module.mgx_research_run(payload, request)
     assert result["market_snapshot_ingestion"] == "VALIDATED_OPERATOR_SUPPLIED_UNAUTHENTICATED"
     assert result["accepted_closed_bar_count"] == 1
+    assert result["snapshot_event_sequence"] is not None
+    assert result["snapshot_event_hash"]
+    stored = app_module.MGX_STORE.phase3.get_event(
+        "mt5-ohlc-snapshot:typed-mt5-ingestion-test"
+    )
+    assert stored is not None
+    assert stored.payload["trust_status"] == "OPERATOR_SUPPLIED_UNAUTHENTICATED"
+    assert len(stored.payload["raw_rows"]) == 1
     assert "market_data_quality" not in result["failed_capabilities"]
     assert result["execution_allowed"] is False
     assert result["command"] is None
