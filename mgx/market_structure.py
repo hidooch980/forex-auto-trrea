@@ -1,11 +1,20 @@
 """Offline market-structure research: Order Blocks and trendline candidates."""
 from __future__ import annotations
+
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Iterable
+
+from mgx.chart_geometry import (
+    GeometryCandle,
+    GeometryError,
+    confirmed_pivots as geometry_confirmed_pivots,
+    validate_candles as validate_geometry_candles,
+)
+
 
 class MarketStructureError(ValueError):
     """Invalid OHLC input or analysis parameters."""
+
 
 @dataclass(frozen=True)
 class Candle:
@@ -16,6 +25,7 @@ class Candle:
     close: float
     volume: float = 0.0
 
+
 @dataclass(frozen=True)
 class Pivot:
     kind: str
@@ -23,47 +33,60 @@ class Pivot:
     confirmed_index: int
     price: float
 
+
+def _geometry_rows(candles: Iterable[Candle]) -> tuple[GeometryCandle, ...]:
+    try:
+        rows = tuple(candles)
+    except TypeError as exc:
+        raise MarketStructureError("candles must be iterable") from exc
+    converted = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, Candle):
+            raise MarketStructureError(f"candle {index}: expected Candle")
+        converted.append(
+            GeometryCandle(
+                timestamp_utc=row.timestamp_utc,
+                open=row.open,
+                high=row.high,
+                low=row.low,
+                close=row.close,
+                volume=row.volume,
+                volume_kind="UNKNOWN",
+            )
+        )
+    return tuple(converted)
+
+
 def validate_candles(candles: Iterable[Candle]) -> tuple[Candle, ...]:
-    rows = tuple(candles)
-    if len(rows) < 5:
-        raise MarketStructureError("at least five candles are required")
-    previous = None
-    for i, row in enumerate(rows):
-        try:
-            dt = datetime.fromisoformat(row.timestamp_utc.replace("Z", "+00:00"))
-        except (AttributeError, ValueError) as exc:
-            raise MarketStructureError(f"candle {i}: invalid timestamp_utc") from exc
-        if dt.tzinfo is None or dt.utcoffset() != timezone.utc.utcoffset(dt):
-            raise MarketStructureError(f"candle {i}: timestamp must be UTC")
-        values = (row.open, row.high, row.low, row.close, row.volume)
-        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
-            raise MarketStructureError(f"candle {i}: OHLCV values must be numeric")
-        if any(v != v or abs(v) == float("inf") for v in values):
-            raise MarketStructureError(f"candle {i}: OHLCV values must be finite")
-        if min(row.open, row.high, row.low, row.close) <= 0 or row.volume < 0:
-            raise MarketStructureError(f"candle {i}: prices must be positive and volume nonnegative")
-        if row.high < max(row.open, row.close, row.low) or row.low > min(row.open, row.close, row.high):
-            raise MarketStructureError(f"candle {i}: inconsistent OHLC range")
-        current = dt.astimezone(timezone.utc)
-        if previous is not None and current <= previous:
-            raise MarketStructureError("timestamps must be strictly increasing")
-        previous = current
+    try:
+        rows = tuple(candles)
+        geometry_rows = _geometry_rows(rows)
+        validate_geometry_candles(geometry_rows)
+    except GeometryError as exc:
+        raise MarketStructureError(str(exc)) from exc
     return rows
 
-def confirmed_pivots(candles: Iterable[Candle], *, left: int = 2, right: int = 2) -> tuple[Pivot, ...]:
-    rows = validate_candles(candles)
-    if (isinstance(left, bool) or not isinstance(left, int) or left < 1
-            or isinstance(right, bool) or not isinstance(right, int) or right < 1):
-        raise MarketStructureError("pivot left/right windows must be positive integers")
-    found = []
-    for i in range(left, len(rows) - right):
-        window = rows[i-left:i+right+1]
-        highs, lows = [c.high for c in window], [c.low for c in window]
-        if rows[i].high == max(highs) and highs.count(rows[i].high) == 1:
-            found.append(Pivot("high", i, i + right, rows[i].high))
-        if rows[i].low == min(lows) and lows.count(rows[i].low) == 1:
-            found.append(Pivot("low", i, i + right, rows[i].low))
-    return tuple(sorted(found, key=lambda p: (p.confirmed_index, p.index, p.kind)))
+
+def confirmed_pivots(
+    candles: Iterable[Candle], *, left: int = 2, right: int = 2
+) -> tuple[Pivot, ...]:
+    geometry_rows = _geometry_rows(candles)
+    try:
+        points = geometry_confirmed_pivots(
+            geometry_rows, left=left, right=right
+        )
+    except GeometryError as exc:
+        raise MarketStructureError(str(exc)) from exc
+    return tuple(
+        Pivot(
+            kind=point.kind.lower(),
+            index=point.index,
+            confirmed_index=point.confirmed_index,
+            price=point.price,
+        )
+        for point in points
+    )
+
 
 def detect_order_blocks(candles: Iterable[Candle], *, pivot_left: int = 2,
                          pivot_right: int = 2, lookback: int = 12,
