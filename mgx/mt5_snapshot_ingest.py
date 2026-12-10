@@ -145,6 +145,8 @@ def ingest_mt5_account_snapshots(
     if isinstance(max_rows, bool) or not isinstance(max_rows, int) or not 1 <= max_rows <= 10000:
         raise ValueError("max_rows_must_be_between_1_and_10000")
     path = Path(jsonl_path)
+    if path.stat().st_size > 64 * 1024 * 1024:
+        raise ValueError("snapshot_file_exceeds_64_mib_limit")
     raw = path.read_bytes()
     source_hash = hashlib.sha256(raw).hexdigest()
     rows_seen = rows_accepted = rows_rejected = 0
@@ -159,6 +161,10 @@ def ingest_mt5_account_snapshots(
         if rows_seen >= max_rows:
             break
         rows_seen += 1
+        if len(raw_line) > 1024 * 1024:
+            rows_rejected += 1
+            reasons.append(f"line_{line_number}:snapshot_line_exceeds_1_mib_limit")
+            continue
         line_hash = hashlib.sha256(raw_line).hexdigest()
         try:
             data = validate_snapshot(json.loads(raw_line))
