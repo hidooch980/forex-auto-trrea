@@ -51,3 +51,51 @@ class CentralBrainTests(unittest.TestCase):
         self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
 
 if __name__=="__main__": unittest.main()
+
+
+    def test_invalid_packet_type_fails_closed_without_exception(self):
+        result=synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=(object(),)+self.packets[1:],
+        )
+        self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
+
+    def test_packet_timestamp_mismatch_fails_closed(self):
+        bad=packet("p1","D01",as_of_utc="2026-12-05T12:00:00Z")
+        result=synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=(bad,)+self.packets[1:],
+        )
+        self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
+        self.assertIn("packet_asof_mismatch:p1",result.governance_flags)
+
+    def test_invalid_stance_type_fails_closed_without_exception(self):
+        bad=packet("p1","D01",stance="BULLISH")
+        result=synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=(bad,)+self.packets[1:],
+        )
+        self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
+
+    def test_malformed_governance_flag_is_blocked(self):
+        bad=packet("p1","D01",independent_veto="false")
+        result=synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=(bad,)+self.packets[1:],
+        )
+        self.assertEqual(result.status,DossierStatus.BLOCKED_BY_RISK_OR_AUDIT)
+
+    def test_duplicate_packet_identity_fails_closed(self):
+        duplicate=packet("p1","D02")
+        result=synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=(self.packets[0],duplicate,self.packets[2]),
+        )
+        self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
+
+    def test_boolean_minimum_packet_count_is_rejected_without_exception(self):
+        result=synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=self.packets, minimum_evidence_packets=True,
+        )
+        self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
