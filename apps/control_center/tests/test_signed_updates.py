@@ -1,4 +1,6 @@
-import base64, hashlib, unittest
+import base64, hashlib, io, tempfile, unittest
+from pathlib import Path
+from unittest import mock
 try:
  from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
  from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -7,7 +9,10 @@ except ImportError:
  Ed25519PrivateKey = None
  Encoding = PublicFormat = None
  CRYPTOGRAPHY_AVAILABLE = False
-from apps.control_center.desktop.update_manager import _canonical_payload, _validate_https_url, verify_release_manifest
+from apps.control_center.desktop.update_manager import (
+ _canonical_payload, _validate_https_url, verify_release_manifest,
+ UpdateDecision, download_verified_artifact,
+)
 @unittest.skipUnless(CRYPTOGRAPHY_AVAILABLE, "cryptography is installed by the desktop security-test workflow")
 class SignedUpdateManifestTests(unittest.TestCase):
  def setUp(self):
@@ -66,6 +71,44 @@ class SignedUpdateManifestTests(unittest.TestCase):
  def test_numeric_prerelease_leading_zero_is_rejected(self):
   self.manifest["version"]="0.2.0-alpha.01"; self.sign()
   with self.assertRaisesRegex(ValueError,"leading zeroes"): self.verify()
+ def test_downloads_only_when_manifest_decision_is_verified_and_hash_matches(self):
+  payload=b"verified MGX installer bytes"
+  response=mock.MagicMock()
+  response.status=200
+  response.geturl.return_value=self.manifest["artifact_url"]
+  response.headers={"Content-Length":str(len(payload))}
+  response.read=io.BytesIO(payload).read
+  response.__enter__.return_value=response
+  opener=mock.MagicMock()
+  opener.open.return_value=response
+  decision=UpdateDecision("0.1.0","0.2.0",True,"UPDATE_AVAILABLE",self.manifest["artifact_url"],hashlib.sha256(payload).hexdigest())
+  with tempfile.TemporaryDirectory() as tmp, mock.patch("apps.control_center.desktop.update_manager.urllib.request.build_opener",return_value=opener):
+   result=download_verified_artifact(decision,tmp)
+   self.assertEqual(result.read_bytes(),payload)
+   self.assertEqual(result.name,"Meta_MGX_5_Setup.exe")
+
+ def test_download_hash_mismatch_removes_partial_file(self):
+  payload=b"tampered installer bytes"
+  response=mock.MagicMock()
+  response.status=200
+  response.geturl.return_value=self.manifest["artifact_url"]
+  response.headers={"Content-Length":str(len(payload))}
+  response.read=io.BytesIO(payload).read
+  response.__enter__.return_value=response
+  opener=mock.MagicMock()
+  opener.open.return_value=response
+  decision=UpdateDecision("0.1.0","0.2.0",True,"UPDATE_AVAILABLE",self.manifest["artifact_url"],"0"*64)
+  with tempfile.TemporaryDirectory() as tmp, mock.patch("apps.control_center.desktop.update_manager.urllib.request.build_opener",return_value=opener):
+   with self.assertRaisesRegex(ValueError,"SHA-256"):
+    download_verified_artifact(decision,tmp)
+   self.assertEqual(list(Path(tmp).iterdir()),[])
+
+ def test_download_rejects_unavailable_or_unverified_decision(self):
+  decision=UpdateDecision("0.1.0",None,False,"UP_TO_DATE")
+  with tempfile.TemporaryDirectory() as tmp:
+   with self.assertRaisesRegex(ValueError,"no_verified_update"):
+    download_verified_artifact(decision,tmp)
+
  def test_manifest_url_allowlist_rejects_untrusted_host(self):
   with self.assertRaisesRegex(ValueError,"allowed HTTPS"):
    _validate_https_url("https://example.com/manifest.json",allowed_hosts={"github.com","raw.githubusercontent.com"},label="update manifest")
