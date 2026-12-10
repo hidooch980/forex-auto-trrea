@@ -773,7 +773,14 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("Netting margin model detected; read-only account telemetry only", init)
         self.assertIn("Exchange margin model detected; read-only account telemetry only", init)
         self.assertIn("else if(!accountMarginModelValidated)", init)
-        self.assertNotIn("return(INIT_FAILED)", init)
+        margin_start = init.index("long marginMode=AccountInfoInteger(ACCOUNT_MARGIN_MODE);")
+        margin_end = init.index("// Classify the MT5 trade mode.", margin_start)
+        margin_handling = init[margin_start:margin_end]
+        self.assertNotIn("return(INIT_FAILED)", margin_handling)
+        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", margin_handling)
+        self.assertIn("read-only account telemetry only", margin_handling)
+        # Initialization may still fail for missing identity, invalid indicators,
+        # or an unavailable durable journal; that is independent of margin model.
 
 
     def test_normalize_volume_rejects_nonfinite_inputs_and_broker_specs(self):
