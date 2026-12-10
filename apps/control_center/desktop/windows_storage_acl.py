@@ -92,7 +92,8 @@ def _expected_acl(is_directory: bool, owner_sid, win32con, win32security):
     if is_directory:
         flags = win32con.OBJECT_INHERIT_ACE | win32con.CONTAINER_INHERIT_ACE
     system_sid = win32security.ConvertStringSidToSid("S-1-5-18")
-    full_access = win32con.FILE_ALL_ACCESS
+    # FILE_ALL_ACCESS (Win32 SDK): STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0x1FF.
+    full_access = 0x001F01FF
     acl.AddAccessAllowedAceEx(win32con.ACL_REVISION, flags, full_access, owner_sid)
     acl.AddAccessAllowedAceEx(win32con.ACL_REVISION, flags, full_access, system_sid)
     return acl
