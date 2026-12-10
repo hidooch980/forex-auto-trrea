@@ -28,7 +28,10 @@ def _number(value: Any, field: str, *, minimum: float | None = None,
             strictly_positive: bool = False) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{field}_must_be_numeric")
-    result = float(value)
+    try:
+        result = float(value)
+    except (OverflowError, ValueError):
+        raise ValueError(f"{field}_must_be_finite") from None
     if not isfinite(result):
         raise ValueError(f"{field}_must_be_finite")
     if strictly_positive and result <= 0:
@@ -74,7 +77,7 @@ def validate_mt5_telemetry_payload(
         {"schema_version", "captured_at_utc", "account_state", "positions", "quotes"},
         "telemetry",
     )
-    if top["schema_version"] != 1 or isinstance(top["schema_version"], bool):
+    if not isinstance(top["schema_version"], int) or isinstance(top["schema_version"], bool) or top["schema_version"] != 1:
         raise ValueError("unsupported_telemetry_schema_version")
 
     current = now or datetime.now(timezone.utc)
@@ -111,9 +114,9 @@ def validate_mt5_telemetry_payload(
     if not isinstance(account["currency"], str) or not _CURRENCY.fullmatch(account["currency"]):
         raise ValueError("account_currency_invalid")
     _integer(account["leverage"], "leverage", minimum=1)
-    if account["margin_mode"] not in _MARGIN_MODES:
+    if not isinstance(account["margin_mode"], str) or account["margin_mode"] not in _MARGIN_MODES:
         raise ValueError("margin_mode_invalid")
-    if account["trade_mode"] not in _TRADE_MODES:
+    if not isinstance(account["trade_mode"], str) or account["trade_mode"] not in _TRADE_MODES:
         raise ValueError("trade_mode_invalid")
     for field in ("account_trade_allowed", "terminal_connected", "terminal_trade_allowed"):
         if not isinstance(account[field], bool):
@@ -140,7 +143,7 @@ def validate_mt5_telemetry_payload(
         seen_identifiers.add(identifier)
         if not isinstance(item["symbol"], str) or not _SYMBOL.fullmatch(item["symbol"]):
             raise ValueError(f"{field}_symbol_invalid")
-        if item["side"] not in {"BUY", "SELL"}:
+        if not isinstance(item["side"], str) or item["side"] not in {"BUY", "SELL"}:
             raise ValueError(f"{field}_side_invalid")
         _number(item["volume"], f"{field}_volume", strictly_positive=True)
         _number(item["open_price"], f"{field}_open_price", strictly_positive=True)
