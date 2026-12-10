@@ -68,3 +68,10 @@ Each desk needs all of the following before it can be marked operational:
 3. Route existing C03, C09, C10, C11, C12, C14, C16, C17, C18, C19, C20 and C22 capabilities through typed adapters.
 4. Keep unavailable C02, C04-C08, C13, C15, C21 and C24 visibly unimplemented until real modules and evidence contracts exist.
 5. Integrate every desk result into the one OMNIBRAIN decision envelope; never allow a desk to authorize EA execution.
+
+
+## C14 source-verification boundary — follow-up audit
+
+The existing `mgx.market_intelligence_board.analyze_symbol_snapshots` path validates a persisted GFIMAC snapshot, publisher metadata, symbol mapping and equality between the record event timestamp and `published_at_utc`. These checks establish a source-bound persisted observation, not independent publisher authentication or factual verification. The current `NewsItem` schema does not establish a distinct real-world event time, correction/supersession chain, rumor status, or corroboration by independent publishers.
+
+A follow-up in Draft PR #242 changes the positive news status from `VERIFIED_PERSISTED_NEWS` to `SOURCE_BOUND_NEWS_UNVERIFIED` and exposes that limitation in the brief reasons. This is intentionally a downgrade in claim strength, not a new verification capability. C14 remains `CALLABLE_PARTIAL`; it must not complete an event-verification desk or authorize a trade until original-source identity, publication/event-time distinction, correction lineage and independent corroboration policy are implemented and tested. Exact-head CI for the follow-up is pending at this checkpoint.
