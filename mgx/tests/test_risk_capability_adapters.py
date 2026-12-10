@@ -13,7 +13,7 @@ ASOF = "2026-12-10T12:00:00Z"
 def risk_context(*, veto=False):
     account = AccountRisk(0.0, 0.0, 0.0, 0, 0, False)
     behavior = BehaviorMetrics(0, 120.0, 1.0, 1.0, 10.0, 60.0)
-    proposal = TradeProposal(0.1, 2.0, True, True, True, True)
+    proposal = TradeProposal(2.0 if veto else 0.1, 2.0, True, True, True, True)
     portfolio = PortfolioSnapshot(10000.0, ())
     trade = TradeIntent(
         "forex", "EURUSD", "long", 1000.0,
@@ -78,6 +78,26 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         context = risk_context()
         invalid = RiskResearchContext(
             **{**context.__dict__, "portfolio_limits": None}
+        )
+        result = MGXCore(build_risk_capabilities()).run_research(request(invalid))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertIn("portfolio_risk_veto", result.failed_capabilities)
+
+    def test_mismatched_risk_percentage_and_usd_stop_risk_fail_closed(self):
+        context = risk_context()
+        invalid = RiskResearchContext(
+            **{**context.__dict__,
+               "trade_proposal": TradeProposal(0.5, 2.0, True, True, True, True)}
+        )
+        result = MGXCore(build_risk_capabilities()).run_research(request(invalid))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertEqual(len(result.failed_capabilities), 2)
+
+    def test_boolean_portfolio_limit_is_rejected(self):
+        context = risk_context()
+        invalid_limits = PortfolioLimits(True, 1.0, 3.0, 35.0, 25.0, 5.0, 30.0)
+        invalid = RiskResearchContext(
+            **{**context.__dict__, "portfolio_limits": invalid_limits}
         )
         result = MGXCore(build_risk_capabilities()).run_research(request(invalid))
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
