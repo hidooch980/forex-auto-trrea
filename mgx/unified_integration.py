@@ -261,15 +261,15 @@ def finalize_mgx_research_decision(
     missing_desk_ids = tuple(sorted(required_desk_ids - completed_desk_ids))
     desk_coverage_complete = not missing_desk_ids
 
-    if gate.disposition in {
+    if (direction == "NO_TRADE" or gate.disposition in {
         ResearchDisposition.BLOCKED_BY_RISK,
         ResearchDisposition.BLOCKED_BY_PROP_RULES,
         ResearchDisposition.CONFLICTED_NO_TRADE,
         ResearchDisposition.REJECT,
-    }:
+    }):
         disposition = "NO_TRADE"
         research_direction = "NO_TRADE"
-    elif (gate.disposition in {
+    elif (direction == "WAIT" or gate.disposition in {
         ResearchDisposition.INSUFFICIENT_DATA,
         ResearchDisposition.WAIT,
     } or not desk_coverage_complete):
