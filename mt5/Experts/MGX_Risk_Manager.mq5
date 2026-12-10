@@ -2833,69 +2833,18 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
   {
-   if(id!=CHARTEVENT_OBJECT_CLICK)
-      return;
-   if(!MGX_EXECUTION_BUILD_ENABLED && (sparam==buttonToggle || sparam==buttonClose))
-     {
-      runtimeEnabled=false;
-      if(GlobalVariableCheck(pauseKey))
-         GlobalVariableSet(pauseKey,1.0);
-      AuditEvent("EXECUTION_BUILD_LOCKED","Chart controls cannot enable, modify or close broker positions in Stage A");
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      UpdatePanel();
-      return;
-     }
-   if(sparam==buttonToggle)
-     {
-      runtimeEnabled=!runtimeEnabled;
-      if(!accountProfileAllowsValidation || !InpStartEnabled || !InpAllowNewEntries)
-         runtimeEnabled=false;
-      GlobalVariableSet(pauseKey,runtimeEnabled ? 0.0 : 1.0);
-      AuditEvent("ENTRY_SWITCH",runtimeEnabled ? "Entries enabled by chart control" : "Entries paused by chart control");
-      ObjectSetInteger(0,buttonToggle,OBJPROP_STATE,false);
-      UpdatePanel();
-      Print("MGX: new-entry runtime switch=",runtimeEnabled ? "ON" : "OFF");
-     }
-   else if(sparam==buttonClose)
-     {
-      ObjectSetInteger(0,buttonClose,OBJPROP_STATE,false);
-      if(closeConfirmUntil==0 || TimeLocal()>closeConfirmUntil)
-        {
-         closeConfirmUntil=TimeLocal()+10;
-         ObjectSetString(0,buttonClose,OBJPROP_TEXT,"CONFIRM CLOSE (10s)");
-         AuditEvent("CLOSE_CONFIRM_REQUIRED","Second click required within 10 seconds; current chart symbol only");
-         return;
-        }
-      closeConfirmUntil=0;
-      ObjectSetString(0,buttonClose,OBJPROP_TEXT,"CLOSE MGX POSITIONS");
-      AuditEvent("MANUAL_CLOSE_REQUEST","Confirmed close of this Magic Number positions on current chart symbol");
-      for(int i=PositionsTotal()-1;i>=0;i--)
-        {
-         ulong ticket=PositionGetTicket(i);
-         if(ticket==0 || !PositionSelectByTicket(ticket))
-            continue;
-         if(PositionGetString(POSITION_SYMBOL)!=_Symbol)
-            continue;
-         if((ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
-            continue;
-         bool closeSent=trade.PositionClose(ticket);
-         uint closeRetcode=trade.ResultRetcode();
-         if(!closeSent || (closeRetcode!=TRADE_RETCODE_DONE &&
-                           closeRetcode!=TRADE_RETCODE_DONE_PARTIAL &&
-                           closeRetcode!=TRADE_RETCODE_PLACED))
-           {
-            AuditEvent("POSITION_CLOSE_NOT_CONFIRMED",StringFormat(
-                       "ticket=%I64u sent=%s retcode=%u %s",
-                       ticket,closeSent ? "true" : "false",
-                       closeRetcode,trade.ResultRetcodeDescription()));
-            PrintFormat("MGX: close not confirmed ticket=%I64u ret=%u",
-                        ticket,closeRetcode);
-           }
-         else
-            AuditEvent("POSITION_CLOSE_REQUEST_ACCEPTED",StringFormat(
-                       "ticket=%I64u retcode=%u",ticket,closeRetcode));
-        }
-      UpdatePanel();
-     }
+   // Chart controls are display-only in the MGX-central-authority stage.
+   // No manual toggle, close request, or broker action is accepted here.
+   if(id==CHARTEVENT_OBJECT_CLICK &&
+      (sparam==buttonToggle || sparam==buttonClose))
+      {
+       runtimeEnabled=false;
+       if(GlobalVariableCheck(pauseKey))
+          GlobalVariableSet(pauseKey,1.0);
+       AuditEvent("MGX_CHART_ACTION_BLOCKED",
+                  "Manual chart actions are disabled; all terminal actions require a future authenticated MGX command");
+       ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
+       UpdatePanel();
+      }
   }
 //+------------------------------------------------------------------+
