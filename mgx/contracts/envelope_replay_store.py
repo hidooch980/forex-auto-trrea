@@ -173,10 +173,11 @@ class PersistentEnvelopeReplayStore:
         account_fingerprint: str, terminal_instance_id: str,
         producer_component: str = "MT5_EA", consumer_instance_id: str = "",
     ) -> int | None:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             row = db.execute(
                 """SELECT last_sequence FROM mgx_envelope_sequence
-                   WHERE consumer_component=? AND producer_instance_id=?
+                   WHERE consumer_component=? AND consumer_instance_id=?
+                     AND producer_component=? AND producer_instance_id=?
                      AND account_fingerprint=? AND terminal_instance_id=?""",
                 (
                     receiver_component, consumer_instance_id, producer_component,
