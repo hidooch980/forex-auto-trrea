@@ -1,7 +1,6 @@
 import argparse, json
 from pathlib import Path
 import joblib
-import numpy as np
 from tensorflow import keras
 from .data import load_frame,make_features,make_labels
 from .models import sequences
