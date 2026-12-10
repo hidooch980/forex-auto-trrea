@@ -272,11 +272,21 @@ class OmniBrainCoordinator:
         }
         if status not in allowed[current]:
             raise OmniBrainValidationError(f"invalid_status_transition:{current}_to_{status}")
-        if status == "COMPLETED" and not any(
-            e.event_type == "omnibrain_desk_output" and e.payload.get("run_id") == run_id
-            and e.payload.get("desk_id") == desk_id for e in events
-        ):
-            raise OmniBrainValidationError("desk_output_required_before_completion")
+        if status == "COMPLETED":
+            plan_evidence_ids = set(plans[0].payload.get("evidence_ids", ()))
+            has_bound_output = any(
+                e.event_type == "omnibrain_desk_output"
+                and e.payload.get("run_id") == run_id
+                and e.payload.get("desk_id") == desk_id
+                and isinstance(e.payload.get("evidence_ids"), list)
+                and bool(e.payload.get("evidence_ids"))
+                and all(isinstance(item, str) and item for item in e.payload["evidence_ids"])
+                and len(e.payload["evidence_ids"]) == len(set(e.payload["evidence_ids"]))
+                and set(e.payload["evidence_ids"]).issubset(plan_evidence_ids)
+                for e in events
+            )
+            if not has_bound_output:
+                raise OmniBrainValidationError("desk_output_with_run_bound_evidence_required_before_completion")
         return self.journal.append(
             event_id=f"omnibrain-status:{transition_id}",
             event_type="omnibrain_task_status", subject_id=run_id,
