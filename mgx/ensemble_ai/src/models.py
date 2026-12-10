@@ -1,13 +1,11 @@
 import numpy as np
-from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import StandardScaler
-from sklearn.pipeline import Pipeline
-from sklearn.neural_network import MLPClassifier
-from xgboost import XGBClassifier
-import tensorflow as tf
-from tensorflow import keras
 
 def build_mlp():
+    from sklearn.impute import SimpleImputer
+    from sklearn.preprocessing import StandardScaler
+    from sklearn.pipeline import Pipeline
+    from sklearn.neural_network import MLPClassifier
+
     return Pipeline([
         ("imputer", SimpleImputer(strategy="median")),
         ("scale", StandardScaler()),
@@ -18,6 +16,10 @@ def build_mlp():
     ])
 
 def build_xgb():
+    from sklearn.impute import SimpleImputer
+    from sklearn.pipeline import Pipeline
+    from xgboost import XGBClassifier
+
     return Pipeline([
         ("imputer", SimpleImputer(strategy="median")),
         ("model", XGBClassifier(
@@ -34,6 +36,9 @@ def build_lstm(sequence_length, n_features):
         raise ValueError("sequence_length must be a positive integer")
     if isinstance(n_features, bool) or not isinstance(n_features, int) or n_features < 1:
         raise ValueError("n_features must be a positive integer")
+    import tensorflow as tf
+    from tensorflow import keras
+
     tf.keras.utils.set_random_seed(42)
     model = keras.Sequential([
         keras.layers.Input(shape=(sequence_length, n_features)),
