@@ -9,9 +9,33 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github" / "workflows" / "android-apk.yml").read_text(encoding="utf-8")
 METADATA_VALIDATOR = ROOT / "scripts" / "validate_gradle_verification_metadata.py"
+ANDROID_MANIFEST = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
+ANDROID_SOURCE = ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "MainActivity.kt"
+ANDROID_GRADLE = ROOT / "android" / "app" / "build.gradle.kts"
 
 
 class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
+    def test_mobile_app_has_no_network_permission_or_live_endpoint(self):
+        manifest = ANDROID_MANIFEST.read_text(encoding="utf-8")
+        source = ANDROID_SOURCE.read_text(encoding="utf-8")
+        self.assertNotIn("android.permission.INTERNET", manifest)
+        self.assertNotIn("uses-permission", manifest)
+        for forbidden in ("OkHttpClient", "Retrofit", "WebView", "HttpURLConnection", "URLSession"):
+            self.assertNotIn(forbidden, source)
+
+    def test_mobile_app_has_no_broker_order_execution_surface(self):
+        source = ANDROID_SOURCE.read_text(encoding="utf-8")
+        for forbidden in ("placeOrder", "OrderSend", "CTrade", "sendOrder", "submitOrder"):
+            self.assertNotIn(forbidden, source)
+        self.assertIn("سفارش معاملاتی ارسال نمی‌کند", source)
+        self.assertIn("در انتظار MGX Core", source)
+
+    def test_android_identity_and_contract_version_are_explicit(self):
+        gradle = ANDROID_GRADLE.read_text(encoding="utf-8")
+        self.assertIn('applicationId = "com.molido.mgxmobile"', gradle)
+        self.assertIn('orElse("0.1.0")', gradle)
+        self.assertIn('buildConfigField("String", "MGX_CONTRACT_VERSION", "\\"1.0\\"")', gradle)
+
     def test_gradle_dependency_verification_metadata_is_generated_and_audited(self):
         self.assertIn("--write-verification-metadata sha256", WORKFLOW)
         self.assertIn("android/gradle/verification-metadata.xml", WORKFLOW)
