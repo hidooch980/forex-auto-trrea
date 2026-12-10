@@ -50,7 +50,6 @@ class CentralBrainTests(unittest.TestCase):
         result=synthesize_dossier(dossier_id="d1",instrument_id="EURUSD",hall_id="H99",as_of_utc=ASOF,packets=self.packets)
         self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
 
-if __name__=="__main__": unittest.main()
 
 
     def test_invalid_packet_type_fails_closed_without_exception(self):
@@ -99,3 +98,5 @@ if __name__=="__main__": unittest.main()
             as_of_utc=ASOF, packets=self.packets, minimum_evidence_packets=True,
         )
         self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
+
+if __name__=="__main__": unittest.main()
