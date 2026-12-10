@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "MGX MT5 Snapshot Attestation V1",
+  "x-mgx-contract-version": "1.0",
   "type": "object",
   "additionalProperties": false,
   "properties": {
