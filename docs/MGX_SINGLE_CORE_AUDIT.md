@@ -130,3 +130,20 @@ The diagram is a target design, not a claim that the protocol or runtime is alre
 - MetaEditor G2: not run.
 - Demo validation score: unchanged at 2.5/7 (35.7%).
 - Overall MGX completion: UNASSESSED; no defensible weighted deliverable matrix exists yet.
+
+### Capability wiring update — 2026-12-10
+
+The canonical registry has expanded from four to six subordinate capabilities, all invoked by the same MGXCore:
+
+- market_data_quality (D03): existing closed-bar quality validation.
+- market_structure_research (D01): confirmed pivots, order-block candidates and trendline candidates using mgx.market_structure.
+- technical_indicator_research (D06): existing ATR, RSI, Fibonacci and cumulative-window VWAP descriptors using mgx.technical_indicators.
+- news_context (D07): existing news analyzer, with NO_VIEW stance and explicit context-only limitation.
+- portfolio_risk_veto (D10): existing portfolio guard with explicit snapshot and policy context.
+- behavior_risk_veto (D12): existing behavior/account guard with explicit snapshot and policy context.
+
+The two technical bindings share the operator-supplied closed-bar dataset and source lineage with D03. They emit separate typed evidence packets and compute descriptive research outputs only. Confirmed pivots respect their right-side confirmation window; order blocks and trendlines are explicitly candidates, not trade signals. Technical capability errors or insufficient indicator history fail closed.
+
+The canonical registry is composed by build_mgx_capabilities(); no new coordinator, service, network path or parallel agent runtime was added. CI on code head d67816ffe12a3adb024a2b37e32703a94e161b0e passed: Python checks (push and PR runs), MGX Registry Tests, MGX Broker Intelligence Tests, and MGX MT5 EA Source Validation. Tests include a six-packet dossier and risk-veto override case. These are source/CI results only; they do not prove live data quality, trading performance, MetaEditor compilation, or EA integration.
+
+Remaining unconnected areas include fundamental/macro research, wider economic-calendar intelligence, opportunity scanner/MIEDS integration, broker/prop-rule evidence adapters, specialist agent/council orchestration beyond role contracts, durable memory/learning feedback, and the MGX↔EA authenticated command/evidence protocol. Overall project completion remains UNASSESSED.
