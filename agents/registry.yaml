@@ -1,39 +1,66 @@
-schema_version: "1.0"
+schema_version: "1.1"
 default_mode: research_only
 live_execution_enabled: false
 agents:
   - id: market_data_sentinel
-    role: data_quality
+    display_name: Watchdog
+    role: data_quality_and_market_surveillance
     inputs: [mt5_ticks, mt5_bars, symbol_specs, provider_metadata]
-    outputs: [validated_market_snapshot, quality_report]
+    outputs: [validated_market_snapshot, quality_report, surveillance_alerts]
     permissions: [read_market_data]
     fail_closed: true
+    order_send: false
+  - id: independent_critic
+    display_name: Skeptic
+    role: adversarial_evidence_review
+    inputs: [agent_outputs, source_evidence, research_report, counter_hypotheses]
+    outputs: [critique, contradiction_report, invalidation_cases]
+    permissions: [read_agent_outputs, read_source_evidence]
+    fail_closed: true
+    order_send: false
   - id: technical_structure
-    role: technical_analysis
-    inputs: [validated_market_snapshot, historical_bars]
-    outputs: [technical_view]
+    display_name: Chart
+    role: multi_timeframe_chart_analysis
+    inputs: [validated_market_snapshot, historical_bars, confirmed_pivots, chart_geometry]
+    outputs: [technical_view, support_resistance, trendline_assessments, structure_invalidations]
     permissions: [read_validated_market_data]
+    fail_closed: true
+    order_send: false
+  - id: market_sentiment
+    display_name: Sentiment
+    role: market_sentiment_analysis
+    inputs: [source_bound_news_features, positioning_evidence, sentiment_observations]
+    outputs: [sentiment_state, sentiment_confidence, disagreement_report]
+    permissions: [read_external_evidence, read_validated_market_data]
+    fail_closed: true
+    order_send: false
+  - id: news_intelligence
+    display_name: News
+    role: news_and_event_intelligence
+    inputs: [timestamped_news, source_registry, economic_calendar]
+    outputs: [news_timeline, affected_instruments, event_impact_context, source_quality]
+    permissions: [read_external_evidence]
+    fail_closed: true
+    order_send: false
   - id: macro_calendar
     role: macro_analysis
     inputs: [timestamped_macro_releases, economic_calendar]
     outputs: [macro_view, event_risk]
     permissions: [read_external_evidence]
     fail_closed_on_missing_high_impact_calendar: true
-  - id: news_sentiment
-    role: news_analysis
-    inputs: [timestamped_news, source_registry]
-    outputs: [currency_sentiment, source_quality]
-    permissions: [read_external_evidence]
+    order_send: false
   - id: regime_cross_asset
     role: market_regime
     inputs: [validated_market_snapshot, cross_asset_series]
     outputs: [regime_view]
     permissions: [read_validated_market_data]
+    order_send: false
   - id: strategy_research
     role: research
     inputs: [point_in_time_dataset, strategy_spec]
     outputs: [research_report]
     permissions: [read_research_data, write_candidate_artifacts]
+    order_send: false
   - id: execution_observer
     role: broker_observer
     inputs: [mt5_terminal_info, symbol_specs, bid_ask]
@@ -54,11 +81,6 @@ agents:
     permissions: [evaluate_policy]
     fail_closed: true
     order_send: false
-  - id: independent_critic
-    role: validation
-    inputs: [agent_outputs, source_evidence, research_report]
-    outputs: [critique]
-    permissions: [read_agent_outputs]
   - id: master_brain
     role: orchestration
     inputs: [fresh_specialist_outputs, risk_verdict]
