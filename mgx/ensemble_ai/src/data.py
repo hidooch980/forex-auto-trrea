@@ -5,7 +5,7 @@ META = {"time", "symbol", "open", "high", "low", "close", "tick_volume", "spread
 
 def load_frame(path):
     df = pd.read_csv(path)
-    required = {"time", "symbol", "open", "high", "low", "close"}
+    required = {"time", "symbol", "timeframe", "open", "high", "low", "close"}
     missing = required - set(df.columns)
     if missing:
         raise ValueError(f"Missing columns: {sorted(missing)}")
@@ -28,6 +28,11 @@ def load_frame(path):
         raise ValueError("Null/empty symbol identity is not allowed")
     if symbols.nunique(dropna=False) != 1:
         raise ValueError("Mixed symbols require separate model datasets")
+    timeframes = df["timeframe"]
+    if timeframes.isna().any() or (timeframes.astype(str).str.strip() == "").any():
+        raise ValueError("Null/empty timeframe identity is not allowed")
+    if timeframes.nunique(dropna=False) != 1:
+        raise ValueError("Mixed timeframes require separate model datasets")
     if df["time"].duplicated().any():
         raise ValueError("Duplicate bar timestamps are not allowed")
     df = df.sort_values("time", kind="stable").reset_index(drop=True)
