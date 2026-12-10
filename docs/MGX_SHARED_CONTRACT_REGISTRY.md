@@ -4,7 +4,7 @@
 
 ## Single authority
 
-`mgx/contracts/registry.json` is the canonical version registry for the shared MGX data contract family. The registry currently declares contract family `MGX_SHARED_CONTRACTS`, version `1.0`, and the six existing MT5 interchange schemas:
+`mgx/contracts/registry.json` is the canonical version registry for the shared MGX data contract family. The registry currently declares contract family `MGX_SHARED_CONTRACTS`, version `1.0`, the six existing MT5 interchange schemas, and one non-execution message envelope:
 
 - `audit_event`
 - `closed_ohlc_v2`
@@ -12,6 +12,7 @@
 - `order_lifecycle`
 - `quotes_v2`
 - `risk_state_v3`
+- `message_envelope_v1` (schema defined; no transport implemented)
 
 The JSON schemas remain the field-level source of truth. The registry does not replace them or claim that all listed transports are already connected end-to-end.
 
@@ -38,6 +39,21 @@ All four consumers currently declare contract version `1.0`. Android reads its B
 The registry records current MT5 file/CSV contracts. It does not claim that every stream is connected to desktop and mobile. The EA data contract documents the known quote and closed-OHLC ingestion paths and the remaining reader/bridge gaps for risk state, audit events, deal evidence and order lifecycle.
 
 No authenticated MGX Core-to-EA command channel or secure mobile Gateway is declared by this registry. Mobile remains offline/read-only, and the EA remains a constrained adapter. Execution locks remain disabled.
+
+
+## Shared message envelope V1 — schema only
+
+`mgx/contracts/message_envelope_v1.schema.json` defines a common outer envelope for telemetry, evidence, research outputs, risk state, decision proposals, owner-approval requests, health and audit events. It is registered for all four consumers, but **no transport, sender, receiver, authentication or runtime validator is implemented by this schema change**.
+
+Safety boundaries enforced by the schema:
+- Only informational and request metadata message types are enumerated. `EXECUTE_ORDER` and equivalent execution message types are absent.
+- Authentication is fixed to `UNVERIFIED`, integrity to `UNVERIFIED`, and authorization to `NOT_AUTHORIZED`. A message using this schema is never proof of identity, integrity or permission.
+- Account identity is represented by an opaque 64-character keyed fingerprint, broker/server identity and account mode. Raw credentials and raw account login are not envelope fields.
+- Terminal instance identity, producer/consumer identity, UTC occurrence/issue/expiry timestamps, monotonic sequence, correlation UUID and idempotency key are required.
+- `expires_at_utc` must be later than `issued_at_utc`; receivers must validate this, maximum allowed lifetime, future clock skew, sequence monotonicity, duplicate idempotency keys and exact account/terminal binding at runtime. JSON Schema alone does not enforce these temporal or stateful checks.
+- Unknown message types, schema versions, producers, account identities or terminal identities must be rejected. Fail closed; do not silently downgrade.
+
+This is a wire-format proposal only. It must not be interpreted as a working bridge or as authorization for owner requests. Any future authenticated variant requires a separately reviewed security design, key lifecycle, replay protection, owner approval, and independent risk/compliance veto. No order command is introduced here.
 
 ## CI enforcement
 
