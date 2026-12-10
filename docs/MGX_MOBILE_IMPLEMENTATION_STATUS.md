@@ -134,3 +134,18 @@ The CI artifacts are available in the corresponding GitHub Actions runs for 14 d
 - Corrected the prior expired-envelope test fixture after CI reported that the fixture itself had expiry earlier than issue time. The fixture now has a valid issue/expiry order while still being expired at validation time.
 - Latest PR head: `fcc8b1eb9337fa659fcabef7e9fdda4c83969678`. Python checks, Windows engineering build, registry, broker-intelligence, EA source validation and Android APK workflows were queued at last inspection; no PASS claim is made for this head yet.
 - This remains local single-host replay protection only. It does not provide cryptographic authentication, tamper-proof storage, distributed replay protection, secure transport, owner authorization or execution permission.
+
+## APK signing and release versioning — source implementation (2026-12-10)
+
+- Added `android/version.properties` as the single Android app-version source: `versionName=0.1.0`, `versionCode=1`. Every published APK must increment versionCode; the release tag must exactly match `v<versionName>`.
+- Android Gradle now reads these values directly and wires the Release build type to an environment-provided signing configuration. Release validation fails when the keystore or credentials are absent; debug builds do not need release secrets.
+- The release workflow accepts only annotated `vMAJOR.MINOR.PATCH` tags pointing to commits reachable from `main`, and requires exact agreement with `android/version.properties`.
+- Signing uses the protected GitHub Environment `mgx-production-release` and requires:
+  - Secret `MGX_RELEASE_KEYSTORE_BASE64`
+  - Secret `MGX_RELEASE_KEYSTORE_PASSWORD`
+  - Secret `MGX_RELEASE_KEY_ALIAS`
+  - Secret `MGX_RELEASE_KEY_PASSWORD`
+  - Environment variable `MGX_RELEASE_CERT_SHA256` (expected signing-certificate SHA-256 fingerprint)
+- CI verifies the APK signature and pinned certificate fingerprint before publishing a version-named `MGX-Mobile-vX.Y.Z.apk`, SHA-256 checksum and release provenance record.
+- No keystore/private key has been generated, uploaded or configured; no signing secret was added; no release tag was created; no APK was published. These require owner-controlled key generation, secure offline backup and explicit release approval.
+- The signed-release pipeline is configured in source but remains unverified until the owner provisions the protected environment and a release tag is deliberately created. The current debug APK remains debug-signed and is not a production APK.
