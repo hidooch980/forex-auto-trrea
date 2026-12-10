@@ -1,0 +1,226 @@
+package com.molido.mgxmobile
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+import java.security.MessageDigest
+import java.util.Base64
+import org.json.JSONObject
+
+internal data class MobileUpdate(
+    val versionName: String,
+    val versionCode: Long,
+    val contractVersion: String,
+    val artifactUrl: String,
+    val sha256: String
+)
+
+internal object UpdateManager {
+    private const val MANIFEST_URL =
+        "https://raw.githubusercontent.com/hidooch980/forex-auto-trrea/main/android/releases/mobile-stable.json"
+    private val MANIFEST_HOSTS = setOf("raw.githubusercontent.com")
+    private val ARTIFACT_HOSTS = setOf("github.com", "release-assets.githubusercontent.com")
+    private const val MAX_MANIFEST_BYTES = 64 * 1024
+    private const val MAX_APK_BYTES = 200L * 1024L * 1024L
+
+    fun checkAndInstall(context: Context, onStatus: (String) -> Unit) {
+        Thread {
+            try {
+                onStatus("در حال بررسی نسخه رسمی…")
+                val update = fetchUpdate(context)
+                if (update == null) {
+                    onStatus("نسخه فعلی به‌روز است.")
+                    return@Thread
+                }
+                onStatus("نسخه ${update.versionName} پیدا شد؛ در حال دریافت…")
+                val apk = download(update, context.cacheDir)
+                onStatus("دانلود و کنترل SHA-256 موفق بود؛ آماده نصب…")
+                requestInstall(context, apk, onStatus)
+            } catch (error: Exception) {
+                onStatus("به‌روزرسانی متوقف شد: ${error.message ?: "خطای نامشخص"}")
+            }
+        }.start()
+    }
+
+    private fun fetchUpdate(context: Context): MobileUpdate? {
+        val pem = BuildConfig.MGX_UPDATE_PUBLIC_KEY_PEM
+        require(pem.isNotBlank()) { "کلید عمومی به‌روزرسانی هنوز در Build تنظیم نشده است." }
+        val connection = openHttps(MANIFEST_URL, MANIFEST_HOSTS)
+        try {
+            connection.connectTimeout = 8000
+            connection.readTimeout = 10000
+            connection.setRequestProperty("Accept", "application/json")
+            require(connection.responseCode == 200) { "دریافت فهرست نسخه‌ها ناموفق بود." }
+            val bytes = connection.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(4096)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "فایل اطلاعات نسخه بیش از حد بزرگ است." }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            val json = JSONObject(bytes.toString(Charsets.UTF_8))
+            verifyManifest(json, pem)
+            require(json.getString("product") == "MGX_MOBILE") { "محصول در manifest معتبر نیست." }
+            require(json.getString("application_id") == context.packageName) { "شناسه برنامه مطابقت ندارد." }
+            require(json.getString("channel") == "stable") { "کانال انتشار معتبر نیست." }
+            val currentCode = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+            val newCode = json.getLong("version_code")
+            require(newCode > 0) { "versionCode نامعتبر است." }
+            if (newCode <= currentCode) return null
+            require(json.getLong("minimum_version_code") <= currentCode) {
+                "این نسخه نیازمند بازیابی دستی از نسخه جدیدتر است."
+            }
+            val artifact = json.getString("artifact_url")
+            validateHttps(artifact, ARTIFACT_HOSTS)
+            val digest = json.getString("artifact_sha256")
+            require(Regex("^[0-9a-f]{64}$").matches(digest)) { "SHA-256 نسخه نامعتبر است." }
+            return MobileUpdate(
+                json.getString("version_name"), newCode,
+                json.getString("contract_version"), artifact, digest
+            )
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun verifyManifest(json: JSONObject, pem: String) {
+        val signatureText = json.getString("signature")
+        val keys = mutableListOf<String>()
+        val iterator = json.keys()
+        while (iterator.hasNext()) {
+            val key = iterator.next()
+            if (key != "signature") keys.add(key)
+        }
+        keys.sort()
+        val canonical = keys.joinToString(prefix = "{", postfix = "}") { key ->
+            val value = json.get(key)
+            val encoded = when (value) {
+                is String -> JSONObject.quote(value)
+                is Number, is Boolean -> value.toString()
+                else -> throw IllegalArgumentException("نوع داده manifest پشتیبانی نمی‌شود.")
+            }
+            "${JSONObject.quote(key)}:$encoded"
+        }
+        val encodedKey = pem
+            .replace("-----BEGIN PUBLIC KEY-----", "")
+            .replace("-----END PUBLIC KEY-----", "")
+            .replace(Regex("\\s"), "")
+        val keyBytes = Base64.getDecoder().decode(encodedKey)
+        val publicKey = KeyFactory.getInstance("RSA")
+            .generatePublic(X509EncodedKeySpec(keyBytes))
+        val verifier = Signature.getInstance("SHA256withRSA")
+        verifier.initVerify(publicKey)
+        verifier.update(canonical.toByteArray(Charsets.UTF_8))
+        require(verifier.verify(Base64.getDecoder().decode(signatureText))) {
+            "امضای دیجیتال manifest معتبر نیست."
+        }
+    }
+
+    private fun download(update: MobileUpdate, cacheDir: File): File {
+        val connection = openHttps(update.artifactUrl, ARTIFACT_HOSTS)
+        val temporary = File(cacheDir, "mgx-mobile-update.apk.part")
+        val target = File(cacheDir, "mgx-mobile-update.apk")
+        try {
+            connection.connectTimeout = 15000
+            connection.readTimeout = 20000
+            require(connection.responseCode == 200) { "دریافت APK ناموفق بود." }
+            val digest = MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            connection.inputStream.use { input ->
+                temporary.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= MAX_APK_BYTES) { "حجم APK بیش از حد مجاز است." }
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            require(total > 0 && actual == update.sha256) { "کنترل SHA-256 فایل APK ناموفق بود." }
+            if (target.exists()) target.delete()
+            require(temporary.renameTo(target)) { "ذخیره APK تأییدشده ناموفق بود." }
+            return target
+        } catch (error: Exception) {
+            temporary.delete()
+            throw error
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun requestInstall(context: Context, apk: File, onStatus: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            onStatus("برای نصب نسخه جدید، اجازه نصب برنامه از این منبع را در تنظیمات فعال کنید.")
+            val settings = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(settings)
+            return
+        }
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        val sessionId = installer.createSession(params)
+        installer.openSession(sessionId).use { session ->
+            apk.inputStream().use { input ->
+                session.openWrite("mgx-mobile.apk", 0, apk.length()).use { output ->
+                    input.copyTo(output)
+                    session.fsync(output)
+                }
+            }
+            val callback = Intent(context, UpdateInstallReceiver::class.java)
+            val pending = android.app.PendingIntent.getBroadcast(
+                context, sessionId, callback,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0
+            )
+            session.commit(pending.intentSender)
+        }
+        onStatus("درخواست نصب به Android ارسال شد؛ تأیید نهایی نصب با کاربر است.")
+    }
+
+    private fun openHttps(url: String, allowedHosts: Set<String>): HttpURLConnection {
+        validateHttps(url, allowedHosts)
+        return URL(url).openConnection() as HttpURLConnection
+    }
+
+    private fun validateHttps(value: String, hosts: Set<String>) {
+        val parsed = Uri.parse(value)
+        require(parsed.scheme == "https" && parsed.host in hosts &&
+            parsed.port in listOf(-1, 443) && parsed.userInfo == null && parsed.fragment == null
+        ) { "نشانی به‌روزرسانی خارج از فهرست امن است." }
+    }
+}
+
+class UpdateInstallReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            val confirmation = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+            confirmation?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (confirmation != null) context.startActivity(confirmation)
+        }
+    }
+}
