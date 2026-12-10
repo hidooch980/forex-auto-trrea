@@ -6,6 +6,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -25,7 +26,7 @@ def main() -> int:
 
     if not args.apk.is_file() or args.apk.stat().st_size <= 0:
         raise SystemExit("signed APK is missing or empty")
-    if not __import__("re").fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", args.version_name):
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", args.version_name):
         raise SystemExit("version name must use MAJOR.MINOR.PATCH")
     if args.version_code <= 0 or args.minimum_version_code <= 0:
         raise SystemExit("version codes must be positive")
