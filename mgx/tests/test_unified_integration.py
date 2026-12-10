@@ -131,7 +131,7 @@ class UnifiedIntegrationTests(unittest.TestCase):
             as_of_utc=plan["as_of_utc"],
             source_ids=tuple(plan["source_ids"]),
             evidence_ids=tuple(plan["evidence_ids"]),
-            dataset_hash=plan["dataset_hash"],
+            dataset_hash=plan["dataset_hash"].removeprefix("sha256:"),
             data_quality="PASS",
             cost_model_complete=True,
             strategy_validation="PASS",
