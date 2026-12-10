@@ -76,6 +76,7 @@ jobs:
           if ($expected -notmatch '^[0-9A-F]{64}$') {
             throw "Windows signing certificate SHA-256 fingerprint must contain exactly 64 hexadecimal characters."
           }
+          $pfxPath = Join-Path $env:RUNNER_TEMP ("mgx-windows-signing-" + [Guid]::NewGuid().ToString("N") + ".pfx")
           try {
             [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_B64))
             if ((Get-Item $pfxPath).Length -lt 1) { throw "Windows signing certificate file is empty." }
