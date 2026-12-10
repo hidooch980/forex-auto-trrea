@@ -63,9 +63,10 @@ void OnStart()
    if(!MathIsValidNumber(equity) || equity<=0.0 ||
       !MathIsValidNumber(InpHistoricalPeakEquity) || InpHistoricalPeakEquity<equity ||
       AccountInfoInteger(ACCOUNT_LOGIN)<=0 || InpMagicNumber==0 ||
+      AccountInfoInteger(ACCOUNT_MARGIN_MODE)!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING ||
       StringLen(AccountInfoString(ACCOUNT_SERVER))==0)
      {
-      Print("MGX: initialization refused. Account identity or equity is invalid.");
+      Print("MGX: initialization refused. Account identity, retail hedging mode or equity is invalid.");
       return;
      }
 
