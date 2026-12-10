@@ -72,7 +72,7 @@ This is a target contract, not a claim that the current code already implements 
 
 ## 6. Current implementation gaps
 
-The current `mt5/Experts/MGX_Risk_Manager.mq5` still contains an embedded baseline EMA/RSI/ATR signal path and its own entry decision flow. Existing MGX research modules and the MT5 EA are not yet connected through a typed, authenticated, replay-safe command protocol. The existing EA lock prevents execution in this build, but it does not by itself make the architecture integrated.
+The current `mt5/Experts/MGX_Risk_Manager.mq5` still contains legacy EMA/RSI/ATR signal and order-submission functions in the source, but the `OnTick` event loop has now been changed to fail closed and no longer calls local signal generation, entry submission, break-even, trailing-stop, or position-management paths. A source-level test enforces this event-loop boundary. These legacy functions and indicator initialization are not yet fully removed, and manual chart-event order controls and the old submission implementation remain technical debt behind the compile-time execution lock. Existing MGX research modules and the MT5 EA are not yet connected through a typed, authenticated, replay-safe command protocol. This is a staged fail-closed change, not a completed MGX-to-EA integration.
 
 Before claiming MGX-controlled EA integration, the project must:
 
