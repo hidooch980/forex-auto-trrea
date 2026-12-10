@@ -44,19 +44,20 @@ This is the execution control document for completing MGX. A stage is not comple
 
 ## Current verified checkpoint
 
-- Commit `eb904dad3ce4f3baff1b64d320a1b9eb9cb385de`: HTTP API tests expanded to cover a timezone-naive timestamp (400) and conflicting idempotency key (409), in addition to the existing 401/403/422 and research-only response checks.
-- Latest complete Python checks on commit `ab195d3`: **1,270 MGX tests passed with 101 subtests passed**; Control Center suite **110 passed, 29 skipped, 27 subtests passed**. Registry, broker-intelligence, and source-validation checks also passed. Pydantic request models use `ConfigDict`; Pydantic deprecation warnings were absent from the recorded test log.
-- News article validation rejects credential-bearing, hostless, malformed-port and out-of-range-port HTTPS URLs, plus malformed/duplicate currency identifiers. API payload validation has matching strict checks and regression tests.
-- Specialist contract validation rejects boolean/non-finite policy values, malformed source identifiers and invalid timestamps. The provider runtime now recursively freezes provider-visible evidence and requires every declared source to have corresponding evidence; new regression tests cover nested mutation and incomplete lineage.
-- API specialist payloads now reject boolean/non-finite confidence values and boolean max-age values before Pydantic coercion.
-- These newest runtime/API hardening commits are awaiting their own CI completion; previous green runs do not certify changes added after `ab195d3`.
-- Windows engineering build and Android debug APK succeeded on `ab195d3`; artifacts are unsigned engineering/debug only. Signed production release remains skipped/gated.
-- Commit `156beaf` hardens specialist input validation against boolean/non-finite policy values and malformed source IDs; `395acc1` adds regression tests.
-- Commits `7cbcdcc` and `6576ffc` add a fail-closed specialist provider runtime and tests. It has no production providers configured; missing providers deliberately produce `NO_TRADE`.
-- Windows engineering build on commit `785270080399f558266e987bd0a6f663485e747d`: completed successfully; this is an unsigned engineering build, not a signed production installer.
-- Android debug APK on commit `785270080399f558266e987bd0a6f663485e747d`: completed successfully; signed-release job was skipped because production signing is gated.
-- PR #245 remains open, Draft, and unmerged.
-- No live broker connection, live market feed, MT5 terminal/device test, signed production APK/EXE, or production deployment is claimed by this checkpoint.
+- Last fully recorded green test checkpoint remains commit `ab195d3`: 1,270 MGX tests plus 101 subtests; Control Center 110 passed, 29 skipped and 27 subtests. This is historical evidence only and does not certify the newer changes listed below.
+- A CI compile failure on the newer test branch was traced to test methods appended after the `unittest.main()` guard. The guard was moved to the end of `mgx/tests/test_think_tank.py`; the next CI run is required to verify the repair.
+- Central dossier validation now rejects malformed/non-UTC timestamps and non-iterable packet collections; regression tests were added. Dossier synthesis remains research-only.
+- The standalone ensemble sandbox was hardened: it rejects mixed symbols/timeframes, duplicate timestamps, timezone-naive/mixed-offset timestamps, non-finite or inconsistent OHLC, invalid class labels and malformed probability matrices.
+- Training splits now purge the forward-label horizon at train/validation boundaries; MLP early stopping no longer uses a random internal validation split. Candidate output is written via staging/rollback rather than leaving stale model files after a failed training run.
+- Model promotion now validates class order, feature schema, metrics, artifact SHA-256 hashes and requires a trusted application-supplied approval verifier. There is no built-in verifier and no automatic promotion.
+- The model risk gate rejects malformed booleans, non-finite values and invalid policy thresholds. Optional ML frameworks are lazy-loaded so data/ensemble/metrics/sequence tests do not require TensorFlow, XGBoost or scikit-learn at import time.
+- The root-level `tests.yml` was removed because it was not an active GitHub Actions workflow and referenced the obsolete `modules/smart_exit` path. The active workflow remains `.github/workflows/ci.yml`.
+- `weekly_retrain.py` is documented accurately as a manual checklist, not an automated scheduler. An unused Pydantic dependency and unused dataset metadata constant were removed from the model sandbox.
+- Core versus adjacent persistence workflow boundaries are documented in `mgx/README.md`: `MGXCore` is the canonical market-research coordinator; Phase 2/Phase 3 and OMNIBRAIN are bounded persistence/intake workflows, not a second trade-decision core; the ensemble sandbox is not connected to the EA.
+- CI for commits after `ab195d3` is not yet complete. Do not treat the newly added tests as passed until the latest head's required checks finish successfully.
+- Windows engineering build and Android debug APK succeeded on earlier commits; these are unsigned engineering/debug artifacts. Signed production release remains gated.
+- PR #245 remains open, Draft, and unmerged. No live broker connection, live market feed, MT5 terminal/device test, signed production APK/EXE, or production deployment is claimed.
+
 
 ## Status vocabulary
 
