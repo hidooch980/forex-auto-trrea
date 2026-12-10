@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from mgx.mieds import MarketFeedContract, MarketKind
 from mgx.omnibrain_runtime import OmniBrainCoordinator, OmniBrainValidationError
@@ -12,8 +15,35 @@ from mgx.phase3_runtime import Phase3Journal
 from mgx.unified_integration import (
     UnifiedIntegrationError,
     plan_fx_research_from_mt5,
+    plan_fx_candle_research_from_store,
     finalize_mgx_research_decision,
 )
+
+
+@dataclass(frozen=True)
+class _FixtureHypothesis:
+    hypothesis_id: str
+    direction: str
+    instrument_id: str
+    timeframe: str
+
+
+def _technical_intake(*, disposition="READY_FOR_ANALYST_ASSEMBLY"):
+    record = SimpleNamespace(source_id="mt5-reviewed", rights_basis="owner-approved-local-export")
+    snapshot = SimpleNamespace(
+        records=(record,), record_ids=("mt5ohlc:record-1",),
+        disposition=disposition, as_of_utc="2026-12-10T10:00:00Z",
+        fusion=SimpleNamespace(status="VALID", evidence_hash="a" * 64),
+    )
+    generation = SimpleNamespace(
+        timeframe="M15", confirmed_pivot_count=4,
+        status=("HYPOTHESES_FOR_HUMAN_REVIEW" if disposition == "READY_FOR_ANALYST_ASSEMBLY" else "BLOCKED"),
+        hypotheses=(_FixtureHypothesis("hyp-1", "BUY", "EURUSD", "M15"),)
+                    if disposition == "READY_FOR_ANALYST_ASSEMBLY" else (),
+    )
+    structural = SimpleNamespace(hypotheses=())
+    return SimpleNamespace(snapshot=snapshot, generation=generation,
+                           structural_generation=structural)
 
 
 class UnifiedIntegrationTests(unittest.TestCase):
@@ -92,6 +122,67 @@ class UnifiedIntegrationTests(unittest.TestCase):
             self.assertEqual(registry["state_counts"]["POLICY_ONLY"], 1)
             self.assertFalse(result["plan"]["execution_allowed"])
             self.assertIn("source_count_below_two", result["plan"]["quality_flags"])
+
+    def test_persisted_candle_research_completes_c09_with_run_bound_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Phase3Journal.create_new(Path(tmp) / "phase3.sqlite")
+            coordinator = OmniBrainCoordinator(journal)
+            with patch(
+                "mgx.technical_research_pipeline.discover_persisted_structure_hypotheses",
+                return_value=_technical_intake(),
+            ):
+                result = plan_fx_candle_research_from_store(
+                    coordinator, object(), run_id="candle-run-1",
+                    actor_ref="test-owner", recorded_at_utc="2026-12-10T10:00:02Z",
+                    as_of_utc="2026-12-10T10:00:00Z", venue="Demo-Server",
+                    symbol="EURUSD", market_scope="Demo-Server/terminal-01",
+                    policies={"ohlc_candles": object()},
+                )
+            self.assertEqual(result["desk_status"], "COMPLETED")
+            self.assertEqual(result["plan"]["evidence_ids"], ["mt5ohlc:record-1"])
+            self.assertEqual(result["technical_research"]["hypothesis_status"],
+                             "HYPOTHESES_FOR_HUMAN_REVIEW")
+            events = journal.list_events(after_sequence=0, limit=100)
+            output = next(e for e in events if e.event_type == "omnibrain_desk_output")
+            self.assertEqual(output.payload["desk_id"], "C09")
+            self.assertEqual(output.payload["evidence_ids"], ["mt5ohlc:record-1"])
+            statuses = [
+                e.payload["status"] for e in events
+                if e.event_type == "omnibrain_task_status"
+                and e.payload.get("desk_id") == "C09"
+            ]
+            self.assertEqual(statuses, ["IN_PROGRESS", "COMPLETED"])
+            self.assertFalse(output.payload["execution_allowed"])
+            self.assertTrue(journal.verify())
+
+    def test_blocked_persisted_candle_snapshot_blocks_c09_without_fake_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Phase3Journal.create_new(Path(tmp) / "phase3.sqlite")
+            coordinator = OmniBrainCoordinator(journal)
+            with patch(
+                "mgx.technical_research_pipeline.discover_persisted_structure_hypotheses",
+                return_value=_technical_intake(disposition="BLOCKED"),
+            ):
+                result = plan_fx_candle_research_from_store(
+                    coordinator, object(), run_id="candle-run-blocked",
+                    actor_ref="test-owner", recorded_at_utc="2026-12-10T10:00:02Z",
+                    as_of_utc="2026-12-10T10:00:00Z", venue="Demo-Server",
+                    symbol="EURUSD", market_scope="Demo-Server/terminal-01",
+                    policies={"ohlc_candles": object()},
+                )
+            self.assertEqual(result["desk_status"], "BLOCKED")
+            events = journal.list_events(after_sequence=0, limit=100)
+            self.assertFalse(any(
+                e.event_type == "omnibrain_desk_output"
+                and e.payload.get("desk_id") == "C09" for e in events
+            ))
+            statuses = [
+                e.payload["status"] for e in events
+                if e.event_type == "omnibrain_task_status"
+                and e.payload.get("desk_id") == "C09"
+            ]
+            self.assertEqual(statuses, ["IN_PROGRESS", "BLOCKED"])
+            self.assertTrue(journal.verify())
 
     def test_empty_or_unmapped_feed_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
