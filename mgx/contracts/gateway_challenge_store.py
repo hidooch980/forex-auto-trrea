@@ -76,10 +76,15 @@ class PersistentGatewayChallengeStore:
         try:
             target.lstat()
         except FileNotFoundError:
-            descriptor = os.open(
-                str(target), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600
-            )
-            os.close(descriptor)
+            try:
+                descriptor = os.open(
+                    str(target), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600
+                )
+            except FileExistsError:
+                # Another initializer won the create race; validate its result below.
+                pass
+            else:
+                os.close(descriptor)
         metadata = target.lstat()
         if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
             raise GatewayChallengeError("challenge_database_path_not_regular")
