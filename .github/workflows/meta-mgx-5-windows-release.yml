@@ -73,9 +73,9 @@ jobs:
             }
           }
           $expected = ($env:WINDOWS_SIGNING_CERT_SHA256 -replace '[^0-9A-Fa-f]', '').ToUpperInvariant()
-          if ($expected -notmatch '^[0-9A-F]{64}
+          if ($expected -notmatch '^[0-9A-F]{64}$') {
+            throw "Windows signing certificate SHA-256 fingerprint must contain exactly 64 hexadecimal characters."
           }
-          $pfxPath = Join-Path $env:RUNNER_TEMP "mgx-windows-codesign.pfx"
           try {
             [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_B64))
             if ((Get-Item $pfxPath).Length -lt 1) { throw "Windows signing certificate file is empty." }
@@ -94,55 +94,6 @@ jobs:
             if ($signature.Status -ne "Valid") { throw "Windows executable signature status is not Valid: $($signature.Status)" }
             $actualSha256 = $signature.SignerCertificate.GetCertHashString("SHA256").ToUpperInvariant()
             if ($actualSha256 -ne $expected) { throw "Signed executable certificate SHA-256 fingerprint mismatch." }
-            Write-Host "Authenticode signature verified."
-          }
-          finally {
-            if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
-          }
-
-      - name: Create signed Windows update manifest
-        shell: pwsh
-        env:
-          UPDATE_PRIVATE_KEY_B64: ${{ secrets.MGX_DESKTOP_UPDATE_PRIVATE_KEY_B64 }}
-          UPDATE_PUBLIC_KEY_B64: ${{ vars.MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64 }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $version = Get-Content "apps/control_center/desktop/version.json" -Raw | ConvertFrom-Json
-          $artifactUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/Meta_MGX_5.exe"
-          python scripts/create_desktop_update_manifest.py --exe "apps/control_center/dist/Meta_MGX_5.exe" --version "$($version.version)" --minimum-version "$($version.minimum_version)" --artifact-url "$artifactUrl" --private-key-b64 "$env:UPDATE_PRIVATE_KEY_B64" --public-key-b64 "$env:UPDATE_PUBLIC_KEY_B64" --output "apps/control_center/dist/desktop-stable.json"
-
-      - name: Publish signed Windows release assets
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
-        with:
-          files: |
-            apps/control_center/dist/Meta_MGX_5.exe
-            apps/control_center/dist/desktop-stable.json
-            apps/control_center/dist/SHA256SUMS.txt
-            apps/control_center/dist/BUILD_INFO.txt
-          generate_release_notes: true
-) {
-            throw "Windows signing certificate SHA-256 fingerprint must contain exactly 64 hexadecimal characters."
-          }
-          $pfxPath = Join-Path $env:RUNNER_TEMP "mgx-windows-codesign.pfx"
-          try {
-            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_B64))
-            if ((Get-Item $pfxPath).Length -lt 1) { throw "Windows signing certificate file is empty." }
-            $signtoolRoot = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\\10\\bin"
-            $signtool = Get-ChildItem $signtoolRoot -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
-              Where-Object { $_.FullName -match '\\\\x64\\signtool.exe$' } |
-              Sort-Object FullName -Descending |
-              Select-Object -First 1 -ExpandProperty FullName
-            if ([string]::IsNullOrWhiteSpace($signtool)) { throw "Windows SDK signtool.exe was not found on the hosted runner." }
-            $exe = Join-Path $PWD "apps\\control_center\\dist\\Meta_MGX_5.exe"
-            & $signtool sign /fd SHA256 /td SHA256 /tr "http://timestamp.digicert.com" /f $pfxPath /p $env:WINDOWS_SIGNING_PFX_PASSWORD $exe
-            if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed." }
-            & $signtool verify /pa /all /v $exe
-            if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed." }
-            $signature = Get-AuthenticodeSignature -FilePath $exe
-            if ($signature.Status -ne "Valid") { throw "Windows executable signature status is not Valid: $($signature.Status)" }
-            $actualSha256 = $signature.SignerCertificate.GetCertHashString("SHA256").ToUpperInvariant()
-            if ($expected.Length -eq 64 -and $actualSha256 -ne $expected) { throw "Signed executable certificate SHA-256 fingerprint mismatch." }
-            if ($expected.Length -eq 40 -and $signature.SignerCertificate.Thumbprint.ToUpperInvariant() -ne $expected) { throw "Signed executable certificate thumbprint mismatch." }
             Write-Host "Authenticode signature verified."
           }
           finally {
