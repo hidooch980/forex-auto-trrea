@@ -105,3 +105,24 @@ def test_promote_rejects_tampered_model_artifact(tmp_path):
         registry.promote(candidate, active, approval={"review_id": "test"},
                          approval_verifier=lambda approval, digest: True)
     assert (active / "mlp.joblib").read_text() == "old"
+
+
+def test_promote_restores_previous_if_active_backup_move_fails(tmp_path, monkeypatch):
+    candidate = _model_dir(tmp_path / "candidate", "new")
+    active = _model_dir(tmp_path / "active", "old")
+    previous = _model_dir(tmp_path / "active.previous", "older")
+    real_replace = os.replace
+
+    def flaky_replace(source, destination):
+        if (os.fspath(source) == os.fspath(active)
+                and os.path.dirname(os.fspath(destination)) == os.fspath(tmp_path)):
+            raise OSError("simulated active backup failure")
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(registry.os, "replace", flaky_replace)
+    with pytest.raises(OSError, match="active backup"):
+        registry.promote(candidate, active, approval={"review_id": "test"},
+                         approval_verifier=lambda approval, digest: True)
+    assert (active / "mlp.joblib").read_text() == "old"
+    assert (previous / "mlp.joblib").read_text() == "older"
+    assert (candidate / "mlp.joblib").read_text() == "new"
