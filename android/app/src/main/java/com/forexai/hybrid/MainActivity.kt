@@ -66,8 +66,10 @@ private fun MgxMobileApp() {
     var updateStatus by remember { mutableStateOf("به‌روزرسانی خودکار پس از انتشار کلید عمومی فعال می‌شود.") }
     val activity = LocalContext.current as ComponentActivity
     LaunchedEffect(Unit) {
-        UpdateManager.checkAndInstall(activity) { message ->
-            activity.runOnUiThread { updateStatus = message }
+        if (BuildConfig.MGX_UPDATE_PUBLIC_KEY_PEM.isNotBlank()) {
+            UpdateManager.checkAndInstall(activity) { message ->
+                activity.runOnUiThread { updateStatus = message }
+            }
         }
     }
     MaterialTheme(colorScheme = darkColorScheme(
@@ -85,11 +87,14 @@ private fun MgxMobileApp() {
                     Text("مرکز کنترل همراه", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                     Text("یک هسته مرکزی • یکپارچه با Meta_MGX_5", color = MgxMuted, fontSize = 11.sp)
                     Text("نسخه ${BuildConfig.VERSION_NAME}  |  قرارداد MGX ${BuildConfig.MGX_CONTRACT_VERSION}", color = MgxMuted, fontSize = 10.sp)
-                    Button(onClick = {
-                        UpdateManager.checkAndInstall(activity) { message ->
-                            activity.runOnUiThread { updateStatus = message }
+                    Button(
+                        enabled = BuildConfig.MGX_UPDATE_PUBLIC_KEY_PEM.isNotBlank(),
+                        onClick = {
+                            UpdateManager.checkAndInstall(activity) { message ->
+                                activity.runOnUiThread { updateStatus = message }
+                            }
                         }
-                    }) { Text("بررسی و نصب به‌روزرسانی") }
+                    ) { Text("بررسی و نصب به‌روزرسانی") }
                     Text(updateStatus, color = MgxMuted, fontSize = 10.sp)
                 }
             },
