@@ -158,7 +158,8 @@ INTEGRATION_EDGES = (
         "SOURCE_CONNECTED_LIMITED",
         "One validated FX spot instrument per run; requires explicit local feed contracts and Phase 3 journal evidence. It does not invoke autonomous agents or authorize execution.",
         ("mgx/tests/test_unified_integration.py",),
-        (("mgx/tests/test_unified_integration.py", "test_validated_mieds_quote_enters_omnibrain_plan"),),
+        (("mgx/tests/test_unified_integration.py", "test_validated_mieds_quote_enters_omnibrain_plan"),
+         ("mgx/tests/test_unified_integration.py", "test_chart_desk_stays_pending_without_ohlc_evidence")),
     ),
     IntegrationEdge(
         "omnibrain_gated_decision_to_phase3_journal",
