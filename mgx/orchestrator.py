@@ -350,10 +350,25 @@ class MGXCore:
     def run_research(self, request: ResearchRequest) -> MGXCoreResult:
         if not isinstance(request, ResearchRequest):
             raise MGXCoreError("research_request_type_invalid")
-        if not all((request.request_id, request.instrument_id, request.hall_id, request.as_of_utc)):
+        identity = (request.request_id, request.instrument_id, request.hall_id, request.as_of_utc)
+        if any(not isinstance(value, str) or not value.strip() for value in identity):
             raise MGXCoreError("research_request_identity_missing")
-        if request.minimum_evidence_packets < 1:
-            raise MGXCoreError("minimum_evidence_packets_must_be_positive")
+        try:
+            request_asof = datetime.fromisoformat(request.as_of_utc.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise MGXCoreError("research_asof_must_be_iso8601_utc") from exc
+        if (request_asof.tzinfo is None or request_asof.utcoffset() is None
+                or request_asof.utcoffset().total_seconds() != 0):
+            raise MGXCoreError("research_asof_must_be_utc")
+        if (not isinstance(request.minimum_evidence_packets, int)
+                or isinstance(request.minimum_evidence_packets, bool)
+                or request.minimum_evidence_packets < 1):
+            raise MGXCoreError("minimum_evidence_packets_must_be_positive_integer")
+        if (not isinstance(request.required_departments, tuple)
+                or any(not isinstance(value, str) or not value.strip()
+                       for value in request.required_departments)
+                or len(set(request.required_departments)) != len(request.required_departments)):
+            raise MGXCoreError("required_departments_must_be_unique_text_tuple")
 
         packets: list[EvidencePacket] = []
         failures: list[str] = []
