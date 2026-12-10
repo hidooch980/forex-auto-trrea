@@ -93,6 +93,12 @@ class GatewayFrameCodecTests(unittest.TestCase):
     def test_rejects_invalid_limits_and_chunk_types(self):
         with self.assertRaisesRegex(GatewayFrameError, "max_frame_bytes_invalid"):
             GatewayFrameDecoder(max_frame_bytes=0)
+        with self.assertRaisesRegex(GatewayFrameError, "max_frame_bytes_invalid"):
+            encode_gateway_frame({"ok": True}, max_frame_bytes=0x1_0000_0000)
+        recursive = {}
+        recursive["self"] = recursive
+        with self.assertRaisesRegex(GatewayFrameError, "json_nesting_too_deep"):
+            encode_gateway_frame(recursive)
         decoder = GatewayFrameDecoder()
         with self.assertRaisesRegex(GatewayFrameError, "chunk_must_be_bytes"):
             decoder.feed("not bytes")
