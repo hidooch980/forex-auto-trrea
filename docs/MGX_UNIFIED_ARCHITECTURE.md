@@ -222,3 +222,16 @@ Integration decision:
 6. Before code wiring, define a typed `MiedsResearchContext` and a typed scan result in the existing orchestrator contract; prove deterministic replay, stale/missing context fail-closed behavior, conflict/veto precedence and zero persistence side effects in `run_research`. Then add the stage to the same MGXCore and its canonical tests.
 
 Status: architecture decision recorded; the MIEDS scan is not yet wired into `build_mgx_capabilities()` or `MGXCore.run_research`. This is intentional pending the typed context/result contract above. No new department, independent core, data feed, persistence side effect, EA transport, broker adapter, or order path was added.
+
+
+### MIEDS central post-evidence stage — 2026-12-10
+
+The existing MGXCore.run_research now accepts an immutable MiedsResearchContext and invokes the existing pure mgx.mieds.scan_opportunities function as a post-evidence stage. This is not a new capability department, process, service, coordinator, or execution adapter. The context carries an explicit context/source/dataset identity, a point-in-time UTC timestamp, analyst/domain-authored Opportunity records, trigger confirmations, source-health states, surveillance states, session states, material-conflict IDs, and a freshness ceiling. Mutable mappings are not accepted: gate inputs are immutable tuples of key/value pairs and duplicate keys are rejected.
+
+The stage validates context identity and timestamp against the parent research request, restricts candidates to the requested instrument, requires complete surveillance and session snapshots, and delegates source-health, trigger, expiry, account/prop gate, and conflict checks to the existing scanner. Missing/stale/invalid inputs fail closed to NO_TRADE or WAIT; scanner rejections and expired setups cannot be elevated by a candidate score. Existing MGX dossier risk vetoes and evidence conflicts retain precedence over any MIEDS candidate.
+
+A candidate is surfaced only as CANDIDATE_FOR_HUMAN_REVIEW; its direction, score and entry map remain descriptive research fields. The typed result has execution_allowed=false and command=null. The scanner path is pure and does not call the persistence-backed technical assembly, account-survival, ranking, journal, EA transport, or broker order paths. The MIEDS context is optional for generic research requests; a caller that marks it required receives fail-closed NO_TRADE when it is absent.
+
+Validation on code commit b25be216ef65befd99f5299b21d49bd928fce17c: Python checks run 48536381948 completed successfully. The full mgx/tests pytest compatibility suite reported 1169 passed and 98 subtests passed; Control Center reported 69 passed. The new MGXCore MIEDS tests cover deterministic replay, candidate-only human review, missing required context, as-of mismatch, missing source health, missing trigger, surveillance gate, material conflict, incomplete session snapshot, and risk-veto precedence. This is Python CI evidence only; it does not establish MetaEditor compilation, MT5 runtime, live feed coverage, broker connectivity, trading performance, or production readiness.
+
+No EA logic, execution flags, account-mode restriction, PR base, or merge state was changed.
