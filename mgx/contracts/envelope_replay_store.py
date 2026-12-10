@@ -6,6 +6,7 @@ consensus, or authorization. A successful record remains UNVERIFIED.
 """
 from __future__ import annotations
 
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import time
@@ -27,12 +28,13 @@ class PersistentEnvelopeReplayStore:
             raise ValueError("persistent_file_required_for_replay_protection")
         target = Path(self.db_path).expanduser()
         target.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS mgx_envelope_consumed (
                     message_id TEXT PRIMARY KEY,
                     idempotency_key TEXT NOT NULL UNIQUE,
                     consumer_component TEXT NOT NULL,
+                    consumer_instance_id TEXT NOT NULL DEFAULT '',
                     producer_component TEXT NOT NULL,
                     producer_instance_id TEXT NOT NULL,
                     account_fingerprint TEXT NOT NULL,
@@ -43,14 +45,16 @@ class PersistentEnvelopeReplayStore:
                 );
                 CREATE TABLE IF NOT EXISTS mgx_envelope_sequence (
                     consumer_component TEXT NOT NULL,
+                    consumer_instance_id TEXT NOT NULL DEFAULT '',
+                    producer_component TEXT NOT NULL,
                     producer_instance_id TEXT NOT NULL,
                     account_fingerprint TEXT NOT NULL,
                     terminal_instance_id TEXT NOT NULL,
                     last_sequence INTEGER NOT NULL CHECK(last_sequence > 0),
                     updated_at_utc INTEGER NOT NULL,
                     PRIMARY KEY (
-                        consumer_component, producer_instance_id,
-                        account_fingerprint, terminal_instance_id
+                        consumer_component, consumer_instance_id, producer_component,
+                        producer_instance_id, account_fingerprint, terminal_instance_id
                     )
                 );
                 CREATE INDEX IF NOT EXISTS idx_mgx_envelope_consumed_scope
@@ -111,12 +115,14 @@ class PersistentEnvelopeReplayStore:
                 raise EnvelopeReplayError("duplicate_message_or_idempotency_key")
 
             scope = (
-                consumer["component"], producer["instance_id"], fingerprint,
+                consumer["component"], consumer.get("instance_id", ""),
+                producer["component"], producer["instance_id"], fingerprint,
                 terminal["terminal_instance_id"],
             )
             state = db.execute(
                 """SELECT last_sequence FROM mgx_envelope_sequence
-                   WHERE consumer_component=? AND producer_instance_id=?
+                   WHERE consumer_component=? AND consumer_instance_id=?
+                     AND producer_component=? AND producer_instance_id=?
                      AND account_fingerprint=? AND terminal_instance_id=?""",
                 scope,
             ).fetchone()
@@ -125,24 +131,25 @@ class PersistentEnvelopeReplayStore:
 
             db.execute(
                 """INSERT INTO mgx_envelope_consumed(
-                    message_id,idempotency_key,consumer_component,
+                    message_id,idempotency_key,consumer_component,consumer_instance_id,
                     producer_component,producer_instance_id,account_fingerprint,
                     terminal_instance_id,sequence,issued_at_utc,recorded_at_utc
-                ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     validated["message_id"], validated["idempotency_key"],
-                    consumer["component"], producer["component"],
-                    producer["instance_id"], fingerprint,
+                    consumer["component"], consumer.get("instance_id", ""),
+                    producer["component"], producer["instance_id"], fingerprint,
                     terminal["terminal_instance_id"], validated["sequence"],
                     validated["issued_at_utc"], stamp,
                 ),
             )
             db.execute(
                 """INSERT INTO mgx_envelope_sequence(
-                    consumer_component,producer_instance_id,account_fingerprint,
-                    terminal_instance_id,last_sequence,updated_at_utc
-                ) VALUES(?,?,?,?,?,?)
-                ON CONFLICT(consumer_component,producer_instance_id,account_fingerprint,terminal_instance_id)
+                    consumer_component,consumer_instance_id,producer_component,
+                    producer_instance_id,account_fingerprint,terminal_instance_id,
+                    last_sequence,updated_at_utc
+                ) VALUES(?,?,?,?,?,?,?,?)
+                ON CONFLICT(consumer_component,consumer_instance_id,producer_component,producer_instance_id,account_fingerprint,terminal_instance_id)
                 DO UPDATE SET last_sequence=excluded.last_sequence,
                               updated_at_utc=excluded.updated_at_utc""",
                 (*scope, validated["sequence"], stamp),
@@ -164,6 +171,7 @@ class PersistentEnvelopeReplayStore:
     def last_sequence(
         self, *, receiver_component: str, producer_instance_id: str,
         account_fingerprint: str, terminal_instance_id: str,
+        producer_component: str = "MT5_EA", consumer_instance_id: str = "",
     ) -> int | None:
         with self._connect() as db:
             row = db.execute(
@@ -171,8 +179,9 @@ class PersistentEnvelopeReplayStore:
                    WHERE consumer_component=? AND producer_instance_id=?
                      AND account_fingerprint=? AND terminal_instance_id=?""",
                 (
-                    receiver_component, producer_instance_id,
-                    account_fingerprint.casefold(), terminal_instance_id,
+                    receiver_component, consumer_instance_id, producer_component,
+                    producer_instance_id, account_fingerprint.casefold(),
+                    terminal_instance_id,
                 ),
             ).fetchone()
         return None if row is None else int(row["last_sequence"])
