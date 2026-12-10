@@ -66,6 +66,11 @@ class MGXResearchRunPayload(BaseModel):
     hall_id: str = Field(min_length=1, max_length=64)
     as_of_utc: str = Field(min_length=20, max_length=40)
 
+    class Config:
+        # Never silently discard caller-supplied snapshot fields; until a typed,
+        # provenance-checked snapshot schema exists, unknown inputs are rejected.
+        extra = "forbid"
+
 
 class LoginPayload(BaseModel):
     username: str = Field(min_length=3, max_length=64)
