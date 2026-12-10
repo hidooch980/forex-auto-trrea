@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 import hashlib
+import re
 from typing import Callable, Iterable, Mapping
 
 from mgx.mieds import Evidence, Opportunity, OpportunityScanReport, scan_opportunities
@@ -38,6 +39,13 @@ class MiedsResearchContext:
     session_open_states: tuple[tuple[str, bool], ...]
     material_conflicts: tuple[str, ...] = ()
     max_age_seconds: int = 300
+    gfimac_evidence_hash: str | None = None
+    snapshot_record_ids: tuple[str, ...] = ()
+    source_revisions: tuple[tuple[str, int], ...] = ()
+    counter_evidence_reviewed: bool = False
+    reviewer_ref: str = ""
+    human_review_required: bool = True
+    execution_allowed: bool = False
 
 
 @dataclass(frozen=True)
@@ -132,6 +140,25 @@ class MGXCore:
                 or isinstance(context.max_age_seconds, bool)
                 or context.max_age_seconds < 0):
             return MiedsResearchResult("NO_TRADE", "mieds_max_age_invalid")
+        if (not isinstance(context.gfimac_evidence_hash, str)):
+            return MiedsResearchResult("NO_TRADE", "mieds_gfimac_evidence_hash_missing")
+        if not re.fullmatch(r"[0-9a-f]{64}", context.gfimac_evidence_hash):
+            return MiedsResearchResult("NO_TRADE", "mieds_gfimac_evidence_hash_invalid")
+        if (not isinstance(context.snapshot_record_ids, tuple)
+                or not context.snapshot_record_ids
+                or any(not isinstance(item, str) or not item.strip()
+                       for item in context.snapshot_record_ids)
+                or len(context.snapshot_record_ids) != len(set(context.snapshot_record_ids))):
+            return MiedsResearchResult("NO_TRADE", "mieds_snapshot_manifest_invalid")
+        if (not isinstance(context.source_revisions, tuple)
+                or not context.source_revisions):
+            return MiedsResearchResult("NO_TRADE", "mieds_source_revision_manifest_missing")
+        if context.counter_evidence_reviewed is not True:
+            return MiedsResearchResult("NO_TRADE", "mieds_counter_evidence_review_missing")
+        if (not isinstance(context.reviewer_ref, str) or not context.reviewer_ref.strip()
+                or context.human_review_required is not True
+                or context.execution_allowed is not False):
+            return MiedsResearchResult("NO_TRADE", "mieds_review_authority_manifest_invalid")
 
         def pairs_to_mapping(rows, field, value_type):
             if not isinstance(rows, tuple):
@@ -155,6 +182,26 @@ class MGXCore:
             sessions = pairs_to_mapping(context.session_open_states, "session_open_states", bool)
             if set(surveillance) != set(opportunity_ids) or set(sessions) != set(opportunity_ids):
                 raise ValueError("mieds_surveillance_or_session_snapshot_incomplete")
+            evidence_ids = set()
+            evidence_source_ids = set()
+            for opportunity in context.opportunities:
+                for evidence in opportunity.supporting_evidence + opportunity.contradictory_evidence:
+                    evidence_ids.add(evidence.evidence_id)
+                    evidence_source_ids.update(evidence.source_ids)
+            if not evidence_ids.issubset(set(context.snapshot_record_ids)):
+                raise ValueError("mieds_evidence_not_in_gfimac_snapshot_manifest")
+            if set(source_health) != evidence_source_ids:
+                raise ValueError("mieds_source_health_manifest_mismatch")
+            revision_map = {}
+            for row in context.source_revisions:
+                if (not isinstance(row, tuple) or len(row) != 2
+                        or not isinstance(row[0], str) or not row[0].strip()
+                        or isinstance(row[1], bool) or not isinstance(row[1], int)
+                        or row[1] < 1 or row[0] in revision_map):
+                    raise ValueError("mieds_source_revision_entry_invalid")
+                revision_map[row[0]] = row[1]
+            if set(revision_map) != evidence_source_ids:
+                raise ValueError("mieds_source_revision_manifest_mismatch")
             if (not isinstance(context.material_conflicts, tuple)
                     or any(not isinstance(item, str) or not item.strip()
                            for item in context.material_conflicts)
