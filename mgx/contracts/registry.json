@@ -128,6 +128,16 @@
         "meta_mgx_5",
         "mt5_ea"
       ]
+    },
+    {
+      "id": "mt5_telemetry_payload_v1",
+      "path": "mgx/contracts/mt5_telemetry_payload.py",
+      "transport": "Strict read-only payload validator; authenticated EA transport not implemented",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
     }
   ]
 }
