@@ -7,6 +7,7 @@ from typing import Iterable
 from mgx.chart_geometry import (
     GeometryCandle,
     GeometryError,
+    build_latest_pivot_trendlines,
     confirmed_pivots as geometry_confirmed_pivots,
     validate_candles as validate_geometry_candles,
 )
@@ -161,7 +162,6 @@ def detect_trendlines(candles: Iterable[Candle], *, left: int = 2, right: int = 
     """Compatibility adapter for the legacy latest-two-pivots candidate policy."""
     geometry_rows = _geometry_rows(candles)
     try:
-        from mgx.chart_geometry import build_latest_pivot_trendlines
         return build_latest_pivot_trendlines(
             geometry_rows, left=left, right=right,
             tolerance_fraction=tolerance_fraction,
