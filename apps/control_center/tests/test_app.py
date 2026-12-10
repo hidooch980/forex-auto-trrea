@@ -135,6 +135,32 @@ def test_control_center_research_run_fails_closed_without_operator_snapshots():
     assert result["command"] is None
 
 
+def test_mgx_research_payload_rejects_unrecognized_snapshot_fields():
+    try:
+        app_module.MGXResearchRunPayload(
+            request_id="unknown-field-test", instrument_id="EURUSD",
+            hall_id="forex-research", as_of_utc="2026-12-10T20:00:00Z",
+            market_context={"fake": "must-not-be-silently-ignored"},
+        )
+        assert False, "unrecognized snapshot data must be rejected"
+    except ValueError:
+        pass
+
+
+def test_viewer_cannot_run_mgx_research():
+    request, _ = make_user("viewer")
+    request.method = "POST"
+    payload = app_module.MGXResearchRunPayload(
+        request_id="viewer-denied", instrument_id="EURUSD",
+        hall_id="forex-research", as_of_utc="2026-12-10T20:00:00Z",
+    )
+    try:
+        app_module.mgx_research_run(payload, request)
+        assert False, "viewer must not run research"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 403
+
+
 def test_emergency_stop_requires_authorized_role_and_csrf():
     request, _ = make_user("trader")
     request.method = "POST"
