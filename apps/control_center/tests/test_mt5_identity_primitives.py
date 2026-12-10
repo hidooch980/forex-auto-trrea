@@ -24,11 +24,11 @@ class Mt5IdentityPrimitiveTests(unittest.TestCase):
         self.assertNotEqual(lower, upper)
 
     def test_length_prefix_prevents_ambiguous_concatenation(self):
-        first = canonical_account_identity_message("A1", "23")
-        second = canonical_account_identity_message("A", "123")
+        first = canonical_account_identity_message("AB1", "23")
+        second = canonical_account_identity_message("AB", "123")
         self.assertNotEqual(first, second)
-        self.assertIn(b"\x00\x02A1\x00\x02", first)
-        self.assertIn(b"\x00\x01A\x00\x03", second)
+        self.assertIn(b"\x00\x03AB1\x00\x02", first)
+        self.assertIn(b"\x00\x02AB\x00\x03", second)
 
     def test_rejects_short_or_wrong_type_key(self):
         for key in (b"x" * 31, "x" * 32, None):
