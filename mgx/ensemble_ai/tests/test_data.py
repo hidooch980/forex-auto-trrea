@@ -95,3 +95,9 @@ def test_load_frame_rejects_mixed_timezone_offsets(tmp_path):
     ])
     with pytest.raises(ValueError, match="timezone"):
         load_frame(path)
+
+
+@pytest.mark.parametrize("fraction", [True, float("nan"), 1.0, "0.7"])
+def test_purged_temporal_boundaries_reject_invalid_fractions(fraction):
+    with pytest.raises(ValueError, match="fractions"):
+        purged_temporal_boundaries(2000, train_fraction=fraction)
