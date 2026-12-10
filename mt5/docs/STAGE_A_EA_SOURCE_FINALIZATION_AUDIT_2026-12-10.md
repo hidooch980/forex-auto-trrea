@@ -5,7 +5,7 @@
 This is a static source and GitHub CI audit of the exact reviewed PR #238 head. It is not a MetaEditor compile, MT5 terminal run, Strategy Tester run, or broker demo test.
 
 Reviewed source checkpoint:
-- PR #238 head: `372568910a61c9bd7a7132a09b78d62dc52c3c65`
+- PR #238 head: `aa1448dff106df7879fb5e047db8eb24bfc99e2a`
 - PR #238 base: PR #200 head `d1fa42f304f251f3043988bef0e57ed33e7233ea`
 - PR #238 remains Draft, open, unmerged.
 
@@ -68,6 +68,16 @@ These results validate source contracts and Python reference models only. They d
 5. **No trusted anti-rollback anchor:** a locally stored hash chain detects record alteration/reordering but cannot independently prove that a valid tail was not removed if the journal and its external recovery markers are both tampered with. The current threat model documents this limitation.
 6. **Stage A intentionally does not manage existing positions:** `ManagePositions` returns immediately under the compile-time lock. This build is not a protective live-position manager and must not be attached to a live account with the expectation that it will trail, break even, or close positions.
 7. **No profitability or strategy validation claim:** signal logic and risk calculations have not been validated against real broker execution or representative market history.
+
+
+
+### Additional risk-accounting limitation found in the sizing review
+
+8. **Existing-position aggregate risk is gross stop-loss only.** `AggregateOpenRiskAllowed()` calls `OrderCalcProfit()` from each open position's entry price to its current SL and sums the negative P/L. It does not add that position's commission/fees, accrued or expected swap, or adverse stop-execution slippage. New-entry risk estimation does include configured cost reserves, but those settings are not a validated per-symbol cost model for every manual/other-EA position on the account. Consequently, the account-wide aggregate percentage can understate total account risk when other positions are open. This is a source-review finding, not a measured broker result. It must remain an explicit blocker for any later execution authorization; do not treat the current aggregate-risk percentage as fully cost-adjusted account risk.
+
+9. **Fixed-lot sizing is bounded by the aggregate gate, not by `InpRiskPercent`.** `CalculateLots()` returns normalized `InpFixedLots` directly in fixed mode. The subsequent pre-entry gate still requires verified cost assumptions, computes projected cost-adjusted risk, and checks aggregate open risk. However, the fixed-lot mode does not enforce the per-trade percentage budget represented by `InpRiskPercent`. The owner must understand this distinction before any later execution review; this audit does not change the mode or invent a new per-trade cap.
+
+10. **Audit checkpoint identity corrected.** The source checkpoint at the top of this document now identifies the actual PR #238 head reviewed for this follow-up, rather than the earlier intermediate commit.
 
 ## Decision
 
