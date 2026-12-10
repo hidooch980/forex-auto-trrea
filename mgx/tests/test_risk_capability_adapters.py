@@ -13,16 +13,16 @@ ASOF = "2026-12-10T12:00:00Z"
 def risk_context(*, veto=False):
     account = AccountRisk(0.0, 0.0, 0.0, 0, 0, False)
     behavior = BehaviorMetrics(0, 120.0, 1.0, 1.0, 10.0, 60.0)
-    proposal = TradeProposal(2.0 if veto else 0.1, 2.0, True, True, True, True)
+    proposal = TradeProposal(3.0 if veto else 0.1, 2.0, True, True, True, True)
     portfolio = PortfolioSnapshot(10000.0, ())
     trade = TradeIntent(
         "forex", "EURUSD", "long", 1000.0,
-        200.0 if veto else 10.0, 100.0, 100000.0, 1.0, True, True,
+        300.0 if veto else 10.0, 100.0, 100000.0, 1.0, True, True,
     )
     return RiskResearchContext(
         account, behavior, proposal, portfolio, trade,
         PortfolioLimits(2.0, 1.0, 3.0, 35.0, 25.0, 5.0, 30.0),
-        RiskLimits(0.25, 1.0, 2.0, 5.0, 8, 3, 4, 1.5, 15, 1.25, 1.25),
+        RiskLimits(3.5 if veto else 0.25, 1.0, 2.0, 5.0, 8, 3, 4, 1.5, 15, 1.25, 1.25),
         "account-snapshot-1", "portfolio-snapshot-1", "behavior-dataset-1",
         "trade-1", "owner-risk-policy", "v1", "local-account-import",
         "local-portfolio-import", "local-behavior-journal", "owner-policy-file",
