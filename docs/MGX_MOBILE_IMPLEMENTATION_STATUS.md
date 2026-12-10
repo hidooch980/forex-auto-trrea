@@ -114,3 +114,12 @@ The CI artifacts are available in the corresponding GitHub Actions runs for 14 d
 - No network/file transport, sender, receiver, authenticated Gateway, runtime validator or command bridge was implemented. This is a shared wire-format definition only.
 - Added CI assertions to prohibit execution message types and require the unverified/not-authorized trust defaults. Fresh workflow on head `4a88af1b7397cfba4edd5de35972e5c79d3a32f2` was queued at the time of this update; no PASS claim is made for this latest change until the run completes.
 - Trading locks remain disabled; no MetaEditor compilation, MT5 runtime, Strategy Tester, broker demo, or production deployment is claimed.
+
+
+## Core-side envelope validation — implementation milestone (2026-12-10)
+
+- Added `mgx/contracts/message_envelope.py` with `validate_untrusted_envelope`.
+- Validator rejects unsupported versions/types, unknown fields, malformed UUIDs, invalid account fingerprints, wrong account or terminal identity, wrong receiver, expired/stale/future messages, excessive TTL, malformed sequence/idempotency metadata and any trust escalation.
+- The validator returns structurally valid messages with trust unchanged as UNVERIFIED / NOT_AUTHORIZED. It does not authenticate, verify signatures, authorize owner requests, persist sequence/idempotency state, or prevent replay across restarts.
+- Added unit tests for valid untrusted envelopes, account/terminal mismatch, expiry/freshness/TTL, execution-type rejection, trust escalation and wrong receiver.
+- Latest Python checks and Windows engineering build for head `fb636340cf3f8f9b4e0c12626193cda501e593d5` were queued at last inspection. No test/build PASS is claimed for this head yet.
