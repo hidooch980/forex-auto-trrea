@@ -125,5 +125,102 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
 
 
+    def _calendar_variant(self, csv_text=CALENDAR_CSV, *, imported_at="2026-12-10T11:59:00Z",
+                          currencies=("USD",), max_calendar_age_hours=72,
+                          max_event_age_hours=72):
+        calendar = import_economic_calendar_csv(
+            csv_text, imported_at_utc=imported_at,
+        )
+        return EconomicCalendarResearchContext(
+            calendar=calendar,
+            approved_sources={"TEST_SOURCE": ("example.org",)},
+            currencies=currencies,
+            max_calendar_age_hours=max_calendar_age_hours,
+            max_event_age_hours=max_event_age_hours,
+        )
+
+    def test_medium_impact_caution_is_fail_closed_at_d05_boundary(self):
+        csv_text = CALENDAR_CSV.replace(",HIGH,", ",MEDIUM,")
+        req = request(context(), self._calendar_variant(csv_text))
+        packet = build_fundamental_capabilities()[0].run(req)
+        self.assertEqual(packet.quality_status, "FAIL")
+        self.assertTrue(any("CAUTION_MEDIUM_IMPACT_EVENT" in item for item in packet.limitations))
+        result = MGXCore(build_fundamental_capabilities()).run_research(req)
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertFalse(result.execution_allowed)
+        self.assertIsNone(result.command)
+
+    def test_stale_calendar_import_fails_closed_through_d05(self):
+        req = request(context(), self._calendar_variant(
+            max_calendar_age_hours=1,
+        ))
+        req = ResearchRequest(
+            req.request_id, req.instrument_id, req.hall_id, "2026-12-10T13:00:00Z",
+            required_departments=req.required_departments,
+            minimum_evidence_packets=req.minimum_evidence_packets,
+            fundamental_context=req.fundamental_context,
+            calendar_context=req.calendar_context,
+        )
+        packet = build_fundamental_capabilities()[0].run(req)
+        self.assertEqual(packet.quality_status, "FAIL")
+        self.assertTrue(any("WAIT_CALENDAR_STALE" in item for item in packet.limitations))
+        result = MGXCore(build_fundamental_capabilities()).run_research(req)
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_stale_event_observation_fails_closed_through_d05(self):
+        csv_text = CALENDAR_CSV.replace(
+            "2026-12-10T11:58:00Z,2.7",
+            "2026-12-10T09:00:00Z,2.7",
+        )
+        req = request(context(), self._calendar_variant(
+            csv_text, max_event_age_hours=1,
+        ))
+        req = ResearchRequest(
+            req.request_id, req.instrument_id, req.hall_id, "2026-12-10T12:00:00Z",
+            required_departments=req.required_departments,
+            minimum_evidence_packets=req.minimum_evidence_packets,
+            fundamental_context=req.fundamental_context,
+            calendar_context=req.calendar_context,
+        )
+        packet = build_fundamental_capabilities()[0].run(req)
+        self.assertEqual(packet.quality_status, "FAIL")
+        self.assertTrue(any("WAIT_EVENT_STATUS_STALE" in item for item in packet.limitations))
+        result = MGXCore(build_fundamental_capabilities()).run_research(req)
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_cancelled_event_is_not_a_calendar_veto(self):
+        csv_text = CALENDAR_CSV.replace(",HIGH,", ",HIGH,").replace(
+            ",SCHEDULED,", ",CANCELLED,",
+        )
+        req = request(context(), self._calendar_variant(csv_text))
+        packet = build_fundamental_capabilities()[0].run(req)
+        self.assertEqual(packet.quality_status, "PASS")
+        self.assertTrue(any("NO_ACTIVE_EVENT_WINDOW" in item for item in packet.limitations))
+        result = MGXCore(build_fundamental_capabilities()).run_research(req)
+        self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
+        self.assertFalse(result.execution_allowed)
+
+    def test_currency_filter_excludes_unrelated_calendar_event(self):
+        req = request(context(), self._calendar_variant(currencies=("EUR",)))
+        packet = build_fundamental_capabilities()[0].run(req)
+        self.assertEqual(packet.quality_status, "PASS")
+        self.assertTrue(any("NO_ACTIVE_EVENT_WINDOW" in item for item in packet.limitations))
+        result = MGXCore(build_fundamental_capabilities()).run_research(req)
+        self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
+        self.assertFalse(result.execution_allowed)
+
+    def test_no_active_event_window_keeps_d05_quality_pass(self):
+        csv_text = CALENDAR_CSV.replace(
+            "2026-12-10T12:30:00Z", "2026-12-10T18:30:00Z",
+        )
+        req = request(context(), self._calendar_variant(csv_text))
+        packet = build_fundamental_capabilities()[0].run(req)
+        self.assertEqual(packet.quality_status, "PASS")
+        self.assertTrue(any("NO_ACTIVE_EVENT_WINDOW" in item for item in packet.limitations))
+        result = MGXCore(build_fundamental_capabilities()).run_research(req)
+        self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
+        self.assertFalse(result.execution_allowed)
+
+
 if __name__ == "__main__":
     unittest.main()
