@@ -61,8 +61,17 @@ def test_fully_configured_provider_contract_reaches_human_review_only():
 
 
 def test_provider_failure_forces_no_trade_even_if_other_reports_are_valid():
-    runtime = configured_runtime()
-    runtime._providers["news_intelligence"] = lambda ctx: (_ for _ in ()).throw(RuntimeError("offline"))
+    runtime = SpecialistRuntime()
+    for specialist_id in REQUIRED_SPECIALISTS:
+        if specialist_id == "news_intelligence":
+            def failed_provider(ctx):
+                raise RuntimeError("offline")
+            runtime.register(specialist_id, failed_provider)
+        else:
+            runtime.register(
+                specialist_id,
+                lambda ctx, agent_id=specialist_id: output(agent_id),
+            )
     result = runtime.run(context(), now=NOW)
     assert result.council.status == "NO_TRADE"
     assert "provider_failed:news_intelligence:RuntimeError" in result.council.unresolved_flags
