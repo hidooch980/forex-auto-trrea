@@ -1,4 +1,9 @@
 name: Android APK
+
+concurrency:
+  group: mgx-release-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   push:
     branches: [main]
