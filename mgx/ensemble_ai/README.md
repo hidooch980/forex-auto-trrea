@@ -23,8 +23,8 @@ pip install -r requirements.txt
 ```
 
 ## Data contract
-CSV columns: `time, open, high, low, close, tick_volume, spread, symbol`.
-The pipeline requires one symbol per CSV, explicit timezone-aware bar timestamps, unique completed-bar times, positive finite OHLC values and consistent candle ranges. It computes backward-looking numeric features from the supplied bars; mixed-symbol datasets are rejected.
+CSV columns: `time, symbol, timeframe, open, high, low, close, tick_volume, spread` (volume/spread are optional).
+The pipeline requires one symbol and one timeframe per CSV, explicit timezone-aware bar timestamps, unique completed-bar times, positive finite OHLC values and consistent candle ranges. It computes backward-looking numeric features from the supplied bars; mixed-symbol datasets are rejected.
 
 ## Run
 ```bash
