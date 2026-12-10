@@ -68,3 +68,26 @@ def test_unavailable_must_have_zero_confidence():
 def test_duplicate_sources_rejected():
     with pytest.raises(ValueError, match="unique"):
         validate_agent_output(payload(source_ids=["x", "x"]), now=NOW)
+
+
+@pytest.mark.parametrize("value", [True, False, float("nan"), float("inf"), 0, -1])
+def test_max_age_policy_rejects_non_positive_or_non_finite_values(value):
+    with pytest.raises(ValueError, match="max_age_seconds"):
+        validate_agent_output(payload(), now=NOW, max_age_seconds=value)
+
+
+@pytest.mark.parametrize("value", [True, -1, float("nan"), float("inf")])
+def test_future_skew_policy_rejects_invalid_values(value):
+    with pytest.raises(ValueError, match="max_future_skew_seconds"):
+        validate_agent_output(payload(), now=NOW, max_future_skew_seconds=value)
+
+
+def test_boolean_confidence_is_not_accepted_as_numeric_probability():
+    with pytest.raises(ValueError, match="confidence"):
+        validate_agent_output(payload(confidence=True), now=NOW)
+
+
+@pytest.mark.parametrize("sources", [["source", 7], ["source", ""], "source"])
+def test_source_ids_require_non_empty_text_list(sources):
+    with pytest.raises(ValueError, match="source_ids"):
+        validate_agent_output(payload(source_ids=sources), now=NOW)
