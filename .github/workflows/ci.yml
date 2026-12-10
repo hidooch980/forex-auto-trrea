@@ -137,7 +137,7 @@ jobs:
         run: python -m pytest -q mgx/market_data_quality/tests
       - name: Agent contract tests
         run: python -m pytest -q mgx/agent_contracts/tests
-      - name: Ensemble guard tests
+      - name: Ensemble model sandbox tests
         working-directory: mgx/ensemble_ai
         run: PYTHONPATH=. python -m pytest -q
       - name: Analytics tests
