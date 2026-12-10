@@ -229,7 +229,10 @@ def finalize_mgx_research_decision(
         raise UnifiedIntegrationError("decision_timeframe_does_not_match_research_run")
     if packet.as_of_utc != plan.get("as_of_utc"):
         raise UnifiedIntegrationError("decision_snapshot_time_mismatch")
-    if packet.dataset_hash != plan.get("dataset_hash"):
+    plan_dataset_hash = plan.get("dataset_hash", "")
+    if isinstance(plan_dataset_hash, str) and plan_dataset_hash.startswith("sha256:"):
+        plan_dataset_hash = plan_dataset_hash[7:]
+    if packet.dataset_hash != plan_dataset_hash:
         raise UnifiedIntegrationError("decision_dataset_hash_mismatch")
     if set(packet.source_ids) != set(plan.get("source_ids", ())):
         raise UnifiedIntegrationError("decision_source_lineage_mismatch")
