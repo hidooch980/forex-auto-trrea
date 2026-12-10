@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from src.data import load_frame, make_labels
+from src.data import load_frame, make_labels, purged_temporal_boundaries
 
 
 def _write_csv(tmp_path, rows):
@@ -71,3 +71,18 @@ def test_make_labels_rejects_invalid_horizon(horizon):
 def test_make_labels_rejects_invalid_flat_threshold(threshold):
     with pytest.raises(ValueError, match="flat_threshold"):
         make_labels(pd.DataFrame({"close": [1.0, 1.1, 1.2]}), flat_threshold=threshold)
+
+
+def test_purged_temporal_boundaries_leave_no_label_horizon_crossing():
+    train_end, validation_start, validation_end, test_start, test_end = (
+        purged_temporal_boundaries(2000, horizon=5)
+    )
+    assert train_end + 5 == validation_start
+    assert validation_end + 5 == test_start
+    assert test_end + 5 == 2000
+
+
+@pytest.mark.parametrize("n_rows,horizon", [(10, 5), (0, 5), (100, 0), (True, 5)])
+def test_purged_temporal_boundaries_reject_invalid_or_too_small_data(n_rows, horizon):
+    with pytest.raises(ValueError):
+        purged_temporal_boundaries(n_rows, horizon=horizon)
