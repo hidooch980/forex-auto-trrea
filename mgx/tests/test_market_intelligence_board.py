@@ -100,9 +100,10 @@ class MarketIntelligenceBoardTests(unittest.TestCase):
         for level in brief.support_levels + brief.resistance_levels:
             self.assertFalse(level.is_trade_signal)
 
-    def test_news_is_bound_to_matching_clean_persisted_snapshot(self):
+    def test_news_is_source_bound_but_not_claimed_verified(self):
         brief = analyze_symbol_snapshots(self.price, news_snapshot=self.news)
-        self.assertEqual(brief.news_status, "VERIFIED_PERSISTED_NEWS")
+        self.assertEqual(brief.news_status, "SOURCE_BOUND_NEWS_UNVERIFIED")
+        self.assertIn("SOURCE_BOUND_NEWS_UNVERIFIED", brief.reasons)
         self.assertEqual(brief.latest_news[0].impact, "HIGH")
         self.assertEqual(brief.latest_news[0].source_id, "src-news")
 

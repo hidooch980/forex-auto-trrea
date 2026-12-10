@@ -141,6 +141,35 @@ class OmniBrainRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(event.event_type, "omnibrain_desk_output")
 
+    def test_desk_output_rejects_evidence_outside_research_run(self):
+        self.coordinator.plan_research(
+            run_id="run-evidence-binding", actor_ref="local-test",
+            recorded_at_utc="2026-12-04T10:01:00Z", envelope=self.envelope,
+            requested_desk_ids=("C03",),
+        )
+        with self.assertRaisesRegex(
+            OmniBrainValidationError, "desk_output_evidence_not_in_research_run"
+        ):
+            self.coordinator.record_desk_output(
+                run_id="run-evidence-binding", desk_id="C03", actor_ref="local-test",
+                recorded_at_utc="2026-12-04T10:02:00Z", output_id="foreign-evidence-output",
+                evidence_ids=["evidence-from-another-run"],
+                result={"finding": "must not persist"},
+                limitations=["evidence is not bound to this run"],
+            )
+        with self.assertRaisesRegex(
+            OmniBrainValidationError, "desk_output_evidence_ids_must_be_unique"
+        ):
+            self.coordinator.record_desk_output(
+                run_id="run-evidence-binding", desk_id="C03", actor_ref="local-test",
+                recorded_at_utc="2026-12-04T10:02:00Z", output_id="duplicate-evidence-output",
+                evidence_ids=["evidence-a", "evidence-a"],
+                result={"finding": "must not persist"},
+                limitations=["duplicate evidence identifiers"],
+            )
+        self.assertEqual(self.journal.count, 1)
+        self.assertTrue(self.journal.verify())
+
     def test_forecast_requires_source_and_probability_bounds(self):
         with self.assertRaises(OmniBrainValidationError):
             self.coordinator.record_forecast(

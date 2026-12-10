@@ -9,11 +9,16 @@ from __future__ import annotations
 import csv
 from collections import defaultdict
 from datetime import datetime, timezone
+import hashlib
+import io
+import json
 import math
 import re
 from pathlib import Path
 from typing import Any
 
+from mgx.gfimac import DataRecord, DataStatus, SourceContract, SourceStatus
+from mgx.provider_adapter import ProviderBatch, ProviderRequest
 from mgx.live_technical_reports import build_live_technical_report
 
 EXPECTED_FIELDS = (
@@ -335,3 +340,150 @@ def audit_closed_ohlc_csv(
         "trade_signal": "NO_TRADE",
         "execution_allowed": False,
     }
+
+
+def build_provider_batch_from_closed_ohlc_csv(
+    path: str | Path,
+    *,
+    request: ProviderRequest,
+    source: SourceContract,
+    source_revision: int,
+    received_at_utc: str,
+    rights_basis: str,
+) -> ProviderBatch:
+    """Bridge the canonical strict CSV importer to the unified GFIMAC batch.
+
+    This reuses load_closed_ohlc_csv for all schema, OHLC, duplicate, identity
+    and offset-window checks. The file is hashed before and after validation to
+    reject a changing input. A complete batch means every selected file row
+    was normalized; it does not claim complete historical market coverage.
+    """
+    if not isinstance(request, ProviderRequest) or not isinstance(source, SourceContract):
+        raise ValueError("typed_provider_request_and_source_contract_required")
+    request.validate()
+    source.validate()
+    if source.status is not SourceStatus.REVIEWED:
+        raise ValueError("mt5_ohlc_source_must_be_reviewed")
+    if request.category != "ohlc_candles" or request.asset_class != "FX":
+        raise ValueError("mt5_ohlc_request_must_target_fx_candles")
+    if request.symbol not in source.coverage or request.category not in source.data_categories:
+        raise ValueError("mt5_ohlc_source_contract_scope_mismatch")
+    if (isinstance(source_revision, bool) or not isinstance(source_revision, int)
+            or source_revision < 1):
+        raise ValueError("mt5_ohlc_source_revision_invalid")
+    if (not isinstance(rights_basis, str) or not rights_basis.strip()
+            or re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", rights_basis) is None
+            or rights_basis.upper() in {"UNKNOWN", "UNVERIFIED"}):
+        raise ValueError("mt5_ohlc_rights_basis_must_be_explicit")
+    received = _utc(received_at_utc, "received_at_utc")
+    cutoff = _utc(request.as_of_utc, "request_as_of_utc")
+    if received > cutoff:
+        raise ValueError("mt5_ohlc_batch_received_after_cutoff")
+
+    source_path = Path(path)
+    try:
+        raw = source_path.read_bytes()
+    except OSError as exc:
+        raise ValueError("mt5_ohlc_csv_read_failed") from exc
+    if not raw or len(raw) > 25_000_000:
+        raise ValueError("mt5_ohlc_csv_empty_or_too_large")
+    digest = hashlib.sha256(raw).hexdigest()
+    groups = load_closed_ohlc_csv(source_path)
+    try:
+        if hashlib.sha256(source_path.read_bytes()).hexdigest() != digest:
+            raise ValueError("mt5_ohlc_csv_changed_during_normalization")
+        text = raw.decode("utf-8-sig")
+    except (OSError, UnicodeError) as exc:
+        raise ValueError("mt5_ohlc_csv_snapshot_unreadable") from exc
+
+    validated = {
+        key: {bar["timestamp_utc"]: bar for bar in bars}
+        for key, bars in groups.items()
+    }
+    reader = csv.DictReader(io.StringIO(text, newline=""))
+    records = []
+    seen = set()
+    for row in reader:
+        key = (
+            row["broker_server_id"].strip(),
+            row["terminal_instance_id"].strip(),
+            row["symbol"].strip().upper(),
+            row["timeframe"].strip().upper(),
+        )
+        broker, terminal, symbol, timeframe = key
+        if symbol != request.symbol or request.market_scope != broker + "/" + terminal:
+            continue
+        bar_time = _utc(row["bar_open_utc"], "bar_open_utc")
+        stamp = bar_time.isoformat().replace("+00:00", "Z")
+        candle = validated[key][stamp]
+        captured = _utc(row["captured_at_utc"], "captured_at_utc")
+        if captured > received:
+            raise ValueError("mt5_ohlc_bar_capture_after_batch_receive")
+        identity = (key, stamp)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        value = {
+            "schema_version": "2",
+            "timeframe": timeframe,
+            "bar_open_utc": stamp,
+            "open": candle["open"],
+            "high": candle["high"],
+            "low": candle["low"],
+            "close": candle["close"],
+            "volume": candle["volume"],
+            "volume_kind": "BROKER_TICK",
+            "bar_closed": True,
+            "broker_server_id": broker,
+            "terminal_instance_id": terminal,
+            "server_utc_offset_seconds": int(row["server_utc_offset_seconds"]),
+            "offset_evidence_ref": row["offset_evidence_ref"].strip(),
+            "offset_verified_at_utc": row["offset_verified_at_utc"],
+            "offset_valid_from_utc": row["offset_valid_from_utc"],
+            "offset_valid_until_utc": row["offset_valid_until_utc"],
+            "captured_at_utc": row["captured_at_utc"],
+            "identity_status": "OPERATOR_ASSERTED_UNVERIFIED",
+            "historical_coverage": "NOT_ESTABLISHED_BY_FILE",
+        }
+        canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        record_id = "mt5ohlc:" + hashlib.sha256(
+            (digest + ":" + json.dumps(identity, separators=(",", ":")) + ":" + canonical).encode("utf-8")
+        ).hexdigest()
+        records.append(DataRecord(
+            record_id=record_id,
+            source_id=source.source_id,
+            source_version="mt5-ohlc-exporter-schema-v2",
+            symbol=symbol,
+            asset_class="FX",
+            category="ohlc_candles",
+            event_time_utc=stamp,
+            receive_time_utc=captured.isoformat().replace("+00:00", "Z"),
+            processing_time_utc=received.isoformat().replace("+00:00", "Z"),
+            timezone_name="UTC",
+            value=value,
+            unit="OHLC_PRICE_AND_BROKER_TICK_VOLUME",
+            quality_status=DataStatus.VALID,
+            confidence_metadata={
+                "ingestion": "CANONICAL_MT5_OHLC_CSV_V2",
+                "file_sha256": digest,
+                "identity_authentication": "OPERATOR_ASSERTED_NOT_CRYPTOGRAPHIC",
+                "historical_coverage": "NOT_ESTABLISHED_BY_FILE",
+            },
+            version="1",
+            market_scope=request.market_scope,
+            rights_basis=rights_basis,
+        ))
+    if not records:
+        raise ValueError("mt5_ohlc_no_rows_match_request_scope")
+    return ProviderBatch(
+        request_id=request.request_id,
+        source_id=source.source_id,
+        source_revision=source_revision,
+        adapter_id="mgx.mt5_ohlc_ingest",
+        adapter_version="1.0.0",
+        source_version="mt5-ohlc-exporter-schema-v2",
+        rights_basis=rights_basis,
+        received_at_utc=received_at_utc,
+        complete=True,
+        records=tuple(records),
+    )

@@ -473,10 +473,22 @@ def test_mgx_omnibrain_desk_output_api_requires_evidence_and_limits(tmp_path, mo
         envelope=_omnibrain_fixture_envelope(), requested_desk_ids=["C03"],
     )
     app_module.mgx_omnibrain_plan(plan_payload, request)
+    unbound_payload = app_module.MGXOmniBrainDeskOutputPayload(
+        run_id="run-output-api", desk_id="C03", output_id="output-api-unbound",
+        recorded_at_utc="2026-12-04T10:02:00Z",
+        evidence_ids=["evidence-1"], result={"hypothesis": "fixture only"},
+        limitations=["evidence is not part of this research run"],
+    )
+    try:
+        app_module.mgx_omnibrain_record_desk_output(unbound_payload, request)
+        assert False, "desk output must use evidence bound to the research run"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 400
+        assert exc.detail == "desk_output_evidence_not_in_research_run"
     payload = app_module.MGXOmniBrainDeskOutputPayload(
         run_id="run-output-api", desk_id="C03", output_id="output-api-1",
         recorded_at_utc="2026-12-04T10:02:00Z",
-        evidence_ids=["evidence-1"], result={"hypothesis": "fixture only"},
+        evidence_ids=["evidence-a"], result={"hypothesis": "fixture only"},
         limitations=["no live market data"],
     )
     saved = app_module.mgx_omnibrain_record_desk_output(payload, request)

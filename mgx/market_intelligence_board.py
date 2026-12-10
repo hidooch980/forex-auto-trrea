@@ -271,7 +271,7 @@ def analyze_symbol_snapshots(
                 parsed, key=lambda item: (_utc(item.published_at_utc, "news_published_at_utc"), item.record_id),
                 reverse=True,
             ))
-            news_status = "VERIFIED_PERSISTED_NEWS" if news_items else "NO_MATCHING_NEWS"
+            news_status = "SOURCE_BOUND_NEWS_UNVERIFIED" if news_items else "NO_MATCHING_NEWS"
 
     return SymbolMarketBrief(
         symbol=ohlc_snapshot.symbol, asset_class=ohlc_snapshot.asset_class,
@@ -280,7 +280,7 @@ def analyze_symbol_snapshots(
         support_levels=supports, resistance_levels=resistances,
         trendlines=trendlines, latest_news=news_items, news_status=news_status,
         technical_status="TECHNICAL_LEVELS_AVAILABLE",
-        reasons=() if news_status == "VERIFIED_PERSISTED_NEWS" else (news_status,),
+        reasons=() if news_status == "NO_MATCHING_NEWS" else (news_status,),
         indicators=indicators,
     )
 

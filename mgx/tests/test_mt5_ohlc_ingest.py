@@ -6,7 +6,11 @@ from pathlib import Path
 from mgx.mt5_ohlc_ingest import (
     EXPECTED_FIELDS, LEGACY_V1_FIELDS, load_closed_ohlc_csv,
     build_reports_from_closed_ohlc_csv, audit_closed_ohlc_csv,
+    build_provider_batch_from_closed_ohlc_csv,
 )
+from mgx.gfimac import CostClass, SourceContract, SourceStatus
+from mgx.provider_adapter import ProviderRequest, validate_provider_batch
+from mgx.integrated_store import MGXIntegratedStore
 
 
 def row(**overrides):
@@ -49,6 +53,80 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         bars = result[("BrokerA-Live01", "terminal-12345678", "EURUSD", "H1")]
         self.assertEqual(len(bars), 2)
         self.assertEqual(bars[0]["timestamp_utc"], "2026-01-01T00:00:00Z")
+
+    def test_canonical_importer_builds_reviewed_gfimac_provider_batch(self):
+        path = self.write([row()])
+        source = SourceContract(
+            source_id="mt5-local-terminal", provider_name="Operator supplied MT5 export",
+            source_type="local_terminal_export", official_url="https://example.test/mt5-export",
+            data_categories=("ohlc_candles",), terms_reference="owner-approved-local-export",
+            cost_class=CostClass.FREE, rate_limit_reference="local file export",
+            coverage=("EURUSD",), auth_method="none",
+            update_cadence_seconds=3600, status=SourceStatus.REVIEWED,
+            reviewed_at_utc="2025-12-31T12:00:00Z",
+        )
+        request = ProviderRequest(
+            request_id="mt5-eurusd-h1", symbol="EURUSD", asset_class="FX",
+            category="ohlc_candles", market_scope="BrokerA-Live01/terminal-12345678",
+            as_of_utc="2026-01-01T01:00:02Z", max_age_seconds=86400,
+        )
+        batch = build_provider_batch_from_closed_ohlc_csv(
+            path, request=request, source=source, source_revision=1,
+            received_at_utc="2026-01-01T01:00:02Z",
+            rights_basis="owner-authorized-local-export",
+        )
+        self.assertEqual(batch.adapter_id, "mgx.mt5_ohlc_ingest")
+        self.assertEqual(len(batch.records), 1)
+        self.assertEqual(batch.records[0].value["timeframe"], "H1")
+        self.assertEqual(batch.records[0].value["volume_kind"], "BROKER_TICK")
+        self.assertEqual(batch.records[0].value["historical_coverage"],
+                         "NOT_ESTABLISHED_BY_FILE")
+        report = validate_provider_batch(
+            batch, request=request, source=source, expected_source_revision=1,
+        )
+        self.assertEqual(report.disposition, "ACCEPTED")
+        self.assertTrue(report.promotion_eligible)
+
+    def test_canonical_importer_batch_persists_without_claiming_source_health(self):
+        path = self.write([row()])
+        source = SourceContract(
+            source_id="mt5-local-terminal", provider_name="Operator supplied MT5 export",
+            source_type="local_terminal_export", official_url="https://example.test/mt5-export",
+            data_categories=("ohlc_candles",), terms_reference="owner-approved-local-export",
+            cost_class=CostClass.FREE, rate_limit_reference="local file export",
+            coverage=("EURUSD",), auth_method="none",
+            update_cadence_seconds=3600, status=SourceStatus.REVIEWED,
+            reviewed_at_utc="2025-12-31T12:00:00Z",
+        )
+        request = ProviderRequest(
+            request_id="mt5-eurusd-h1", symbol="EURUSD", asset_class="FX",
+            category="ohlc_candles", market_scope="BrokerA-Live01/terminal-12345678",
+            as_of_utc="2026-01-01T01:00:02Z", max_age_seconds=86400,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            store = MGXIntegratedStore.create_new(Path(tmp) / "mgx.sqlite3")
+            store.sources.register(
+                source, event_id="register-mt5", actor_ref="test-owner",
+                recorded_at_utc="2025-12-31T12:00:00Z",
+                idempotency_key="register-mt5-idem",
+            )
+            batch = build_provider_batch_from_closed_ohlc_csv(
+                path, request=request, source=source, source_revision=1,
+                received_at_utc="2026-01-01T01:00:02Z",
+                rights_basis="owner-authorized-local-export",
+            )
+            result = store.ingest_provider_batch(
+                batch, request=request, actor_ref="test-owner",
+                recorded_at_utc="2026-01-01T01:00:03Z",
+            )
+            self.assertTrue(result.persisted)
+            self.assertTrue(store.verify())
+            loaded = store.load_provider_records(as_of_utc="2026-01-01T01:00:04Z")
+            self.assertEqual(len(loaded), 1)
+            health = store.sources.health(
+                "mt5-local-terminal", as_of_utc="2026-01-01T01:00:04Z",
+            )
+            self.assertEqual(health.state, "NO_OBSERVATION")
 
     def test_schema_v1_is_quarantined_not_upgraded(self):
         legacy = {
