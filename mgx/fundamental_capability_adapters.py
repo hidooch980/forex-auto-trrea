@@ -11,8 +11,11 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from math import isfinite
-from typing import Mapping
+from typing import Mapping, Sequence
 
+from mgx.economic_calendar import (
+    EconomicCalendar, evaluate_event_risk, validate_calendar_source_registry,
+)
 from mgx.orchestrator import CapabilityBinding, ResearchRequest
 from mgx.think_tank import EvidencePacket, Stance
 
@@ -23,6 +26,15 @@ class FundamentalResearchContext:
     dataset_id: str
     observations: tuple[Mapping[str, object], ...]
     max_age_hours: float = 24.0
+
+
+@dataclass(frozen=True)
+class EconomicCalendarResearchContext:
+    calendar: EconomicCalendar
+    approved_sources: Mapping[str, Sequence[str]]
+    currencies: tuple[str, ...]
+    max_calendar_age_hours: int = 72
+    max_event_age_hours: int = 72
 
 
 def _utc(value: object, field: str) -> datetime:
@@ -108,25 +120,58 @@ def _fundamental_context(request: ResearchRequest) -> FundamentalResearchContext
 
 def _macro_fundamental_context(request: ResearchRequest) -> EvidencePacket:
     context = _fundamental_context(request)
+    evidence_ids = [_digest({
+        "dataset_id": context.dataset_id,
+        "observations": context.observations,
+    })]
+    source_ids = {context.source_id}
+    datasets = [context.dataset_id]
+    limitations = [
+        "operator_supplied_snapshot_only_no_live_calendar_or_macro_feed",
+        "actual_forecast_previous_are_recorded_only_when_explicitly_supplied",
+        "macro_context_is_not_a_standalone_trade_signal",
+        "no_forecast_or_missing_value_imputation",
+    ]
+    quality_status = "PASS"
+    calendar_context = request.calendar_context
+    if calendar_context is not None:
+        if not isinstance(calendar_context, EconomicCalendarResearchContext):
+            raise ValueError("economic_calendar_context_missing_or_invalid")
+        accepted_sources = validate_calendar_source_registry(
+            calendar_context.calendar, calendar_context.approved_sources,
+        )
+        report = evaluate_event_risk(
+            calendar_context.calendar,
+            as_of_utc=request.as_of_utc,
+            currencies=calendar_context.currencies,
+            max_calendar_age_hours=calendar_context.max_calendar_age_hours,
+            max_event_age_hours=calendar_context.max_event_age_hours,
+        )
+        evidence_ids.append(_digest({
+            "calendar_sha256": calendar_context.calendar.raw_sha256,
+            "event_risk_report": report,
+        }))
+        source_ids.update(accepted_sources)
+        datasets.append("economic-calendar:" + calendar_context.calendar.raw_sha256)
+        limitations.extend((
+            "economic_calendar_is_operator_import_only_not_live_or_authenticated",
+            "economic_event_windows_are_research_veto_context_not_trade_signals",
+            "economic_calendar_disposition:" + report.disposition,
+            "economic_calendar_event_count:" + str(len(report.event_risks)),
+        ))
+        if report.disposition != "NO_ACTIVE_EVENT_WINDOW":
+            quality_status = "FAIL"
     return EvidencePacket(
         packet_id=f"{request.request_id}:macro-fundamental-context",
         department_id="D05",
         specialist_role_id="T02",
         stance=Stance.NO_VIEW,
-        evidence_ids=(_digest({
-            "dataset_id": context.dataset_id,
-            "observations": context.observations,
-        }),),
-        source_ids=(context.source_id,),
-        dataset_id=context.dataset_id,
+        evidence_ids=tuple(evidence_ids),
+        source_ids=tuple(sorted(source_ids)),
+        dataset_id="+".join(datasets),
         as_of_utc=request.as_of_utc,
-        quality_status="PASS",
-        limitations=(
-            "operator_supplied_snapshot_only_no_live_calendar_or_macro_feed",
-            "actual_forecast_previous_are_recorded_only_when_explicitly_supplied",
-            "macro_context_is_not_a_standalone_trade_signal",
-            "no_forecast_or_missing_value_imputation",
-        ),
+        quality_status=quality_status,
+        limitations=tuple(limitations),
     )
 
 
