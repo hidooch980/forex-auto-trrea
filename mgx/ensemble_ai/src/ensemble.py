@@ -5,10 +5,11 @@ def soft_vote(probabilities, weights=(1/3,1/3,1/3)):
     if not isinstance(probabilities, (list, tuple)) or len(probabilities) != 3:
         raise ValueError("Expected MLP, LSTM and XGBoost probabilities")
     try:
+        if (isinstance(weights, (list, tuple))
+                and any(isinstance(value, (bool, np.bool_)) for value in weights)):
+            raise ValueError("Weights must be three finite non-negative values summing to one")
         raw_weights = np.asarray(weights)
-        if (raw_weights.shape != (3,)
-                or np.issubdtype(raw_weights.dtype, np.bool_)
-                or any(isinstance(value, (bool, np.bool_)) for value in raw_weights.tolist())):
+        if raw_weights.shape != (3,) or np.issubdtype(raw_weights.dtype, np.bool_):
             raise ValueError("Weights must be three finite non-negative values summing to one")
         w = raw_weights.astype(float)
     except (TypeError, ValueError):
