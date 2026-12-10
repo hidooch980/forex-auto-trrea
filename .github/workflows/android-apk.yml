@@ -223,6 +223,7 @@ jobs:
           openssl pkey -in "$RUNNER_TEMP/mgx-mobile-update-signing.pem" -pubout -outform DER -out "$RUNNER_TEMP/mobile-derived-public.der"
           openssl pkey -pubin -in "$RUNNER_TEMP/mgx-mobile-update-public.pem" -outform DER -out "$RUNNER_TEMP/mobile-configured-public.der"
           cmp "$RUNNER_TEMP/mobile-derived-public.der" "$RUNNER_TEMP/mobile-configured-public.der"
+          openssl pkey -pubin -in "$RUNNER_TEMP/mgx-mobile-update-public.pem" -text -noout | grep -q "Public-Key: (3072 bit)"
           CONTRACT_VERSION="$(python -c 'import json; print(json.load(open("mgx/contracts/registry.json", encoding="utf-8"))["contract_version"])')"
           ARTIFACT_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/MGX-Mobile-v${VERSION}.apk"
           python scripts/create_mobile_update_manifest.py \
