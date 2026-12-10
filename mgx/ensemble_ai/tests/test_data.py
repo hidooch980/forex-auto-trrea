@@ -1,0 +1,73 @@
+import pandas as pd
+import pytest
+
+from src.data import load_frame, make_labels
+
+
+def _write_csv(tmp_path, rows):
+    path = tmp_path / "bars.csv"
+    pd.DataFrame(rows).to_csv(path, index=False)
+    return path
+
+
+def _row(time="2026-12-01T10:00:00Z", symbol="EURUSD", **overrides):
+    row = {
+        "time": time, "symbol": symbol,
+        "open": 1.1000, "high": 1.1020, "low": 1.0990, "close": 1.1010,
+        "tick_volume": 100, "spread": 12,
+    }
+    row.update(overrides)
+    return row
+
+
+def test_load_frame_accepts_single_symbol_utc_bars(tmp_path):
+    path = _write_csv(tmp_path, [
+        _row(time="2026-12-01T10:01:00Z"),
+        _row(time="2026-12-01T10:00:00Z"),
+    ])
+    frame = load_frame(path)
+    assert frame["symbol"].nunique() == 1
+    assert str(frame["time"].dt.tz) == "UTC"
+    assert frame["time"].is_monotonic_increasing
+
+
+def test_load_frame_rejects_mixed_symbols(tmp_path):
+    path = _write_csv(tmp_path, [_row(), _row(time="2026-12-01T10:01:00Z", symbol="GBPUSD")])
+    with pytest.raises(ValueError, match="Mixed symbols"):
+        load_frame(path)
+
+
+def test_load_frame_rejects_duplicate_bar_timestamps(tmp_path):
+    path = _write_csv(tmp_path, [_row(), _row()])
+    with pytest.raises(ValueError, match="Duplicate bar timestamps"):
+        load_frame(path)
+
+
+def test_load_frame_rejects_timezone_naive_timestamps(tmp_path):
+    path = _write_csv(tmp_path, [_row(time="2026-12-01T10:00:00")])
+    with pytest.raises(ValueError, match="explicit timezone"):
+        load_frame(path)
+
+
+def test_load_frame_rejects_invalid_candle_range(tmp_path):
+    path = _write_csv(tmp_path, [_row(high=1.1005)])
+    with pytest.raises(ValueError, match="Inconsistent OHLC"):
+        load_frame(path)
+
+
+def test_load_frame_rejects_non_finite_prices(tmp_path):
+    path = _write_csv(tmp_path, [_row(close=float("inf"))])
+    with pytest.raises(ValueError, match="Invalid numeric OHLC"):
+        load_frame(path)
+
+
+@pytest.mark.parametrize("horizon", [0, -1, True, 1.5])
+def test_make_labels_rejects_invalid_horizon(horizon):
+    with pytest.raises(ValueError, match="horizon"):
+        make_labels(pd.DataFrame({"close": [1.0, 1.1, 1.2]}), horizon=horizon)
+
+
+@pytest.mark.parametrize("threshold", [-0.1, float("nan"), float("inf"), True])
+def test_make_labels_rejects_invalid_flat_threshold(threshold):
+    with pytest.raises(ValueError, match="flat_threshold"):
+        make_labels(pd.DataFrame({"close": [1.0, 1.1, 1.2]}), flat_threshold=threshold)
