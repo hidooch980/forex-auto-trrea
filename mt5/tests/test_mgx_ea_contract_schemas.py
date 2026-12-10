@@ -123,7 +123,7 @@ class MgxEaContractSchemaTests(unittest.TestCase):
         self.assertEqual(registry["contract_version"], "1.0")
         expected_ids = {
             "audit_event", "closed_ohlc_v2", "deal_evidence",
-            "order_lifecycle", "quotes_v2", "risk_state_v3",
+            "order_lifecycle", "quotes_v2", "risk_state_v3", "message_envelope_v1",
         }
         self.assertEqual({item["id"] for item in registry["schemas"]}, expected_ids)
         for item in registry["schemas"]:
@@ -141,6 +141,25 @@ class MgxEaContractSchemaTests(unittest.TestCase):
             {registry["contract_version"]},
         )
 
+    def test_message_envelope_is_non_execution_and_fails_closed_by_contract(self):
+        schema = self.load_schema("message_envelope_v1.schema.json")
+        self.assertEqual(schema["x-mgx-execution-enabled"], False)
+        self.assertEqual(schema["x-mgx-transport-implemented"], False)
+        self.assertNotIn("EXECUTE_ORDER", schema["properties"]["message_type"]["enum"])
+        self.assertEqual(
+            schema["properties"]["trust"]["properties"]["authentication_status"]["const"],
+            "UNVERIFIED",
+        )
+        self.assertEqual(
+            schema["properties"]["trust"]["properties"]["authorization_status"]["const"],
+            "NOT_AUTHORIZED",
+        )
+        self.assertIn("account_fingerprint", schema["properties"]["account_context"]["required"])
+        self.assertIn("terminal_instance_id", schema["properties"]["terminal_context"]["required"])
+        self.assertIn("idempotency_key", schema["required"])
+        self.assertIn("expires_at_utc", schema["required"])
+        self.assertEqual(schema["properties"]["account_context"]["additionalProperties"], False)
+
     def test_existing_quote_and_ohlc_test_fixtures_validate(self):
         quote_schema = self.load_schema("quotes_v2.schema.json")
         ohlc_schema = self.load_schema("closed_ohlc_v2.schema.json")
@@ -153,6 +172,9 @@ class MgxEaContractSchemaTests(unittest.TestCase):
             self.assertEqual(schema["x-mgx-contract-version"], "1.0", path.name)
             self.assertIn("contract_version", schema["properties"], path.name)
             self.assertEqual(schema["properties"]["contract_version"]["const"], "1.0")
+            if path.name == "message_envelope_v1.schema.json":
+                self.assertNotIn("x-mgx-column-order", schema)
+                continue
             self.assertTrue(schema["x-mgx-column-order"], path.name)
             self.assertEqual(schema["required"], schema["x-mgx-column-order"], path.name)
 
