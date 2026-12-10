@@ -1997,14 +1997,18 @@ void UpdatePanel()
       pageText+="Account model adapters: HEDGING ONLY CURRENTLY VALIDATED; NETTING / EXCHANGE BLOCKED.";
      }
    else if(mgxPanelPage==6)
+     {
       pageText+="Position inventory: "+(string)CountOwnPositions()+" own positions\\n";
       pageText+="Position actions: LOCKED | No close / modify / entry action is exposed.";
+     }
    else
+     {
       pageText+="Audit log: "+(InpEnableAuditLog ? "LOCAL CSV ENABLED" : "DISABLED")+"\\n";
       pageText+="Execution build: DISABLED | Start: "+(InpStartEnabled ? "INPUT TRUE (STILL BLOCKED)" : "FALSE")+
                 " | New entries: "+(InpAllowNewEntries ? "INPUT TRUE (STILL BLOCKED)" : "FALSE")+"\\n";
       pageText+="EA / MGX synchronization: NOT IMPLEMENTED\\n";
       pageText+="This panel is navigation and local telemetry only; it does not activate MGX services.";
+     }
    Comment(pageText);
    ObjectSetString(0,buttonToggle,OBJPROP_TEXT,"EXECUTION LOCKED");
    ObjectSetString(0,buttonClose,OBJPROP_TEXT,"POSITION ACTIONS LOCKED");
