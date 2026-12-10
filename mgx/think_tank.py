@@ -108,38 +108,81 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
                        required_departments: tuple[str, ...] = (),
                        minimum_evidence_packets: int = 3) -> CentralDossier:
     """Combine reports without majority voting; fail closed on missing evidence."""
-    rows = tuple(packets)
+    supplied_rows = tuple(packets)
     known_depts = {d.department_id for d in DEPARTMENTS}
     known_halls = {h.hall_id for h in HALLS}
+    known_roles = {role.role_id for role in THOUGHT_ROLES}
     flags = []
-    if not dossier_id or not instrument_id or not as_of_utc:
+    rows = []
+    packet_ids = set()
+    invalid_governance_flags = False
+    if not all(isinstance(value, str) and value.strip()
+               for value in (dossier_id, instrument_id, hall_id, as_of_utc)):
         flags.append("missing_dossier_identity_or_asof")
     if hall_id not in known_halls:
         flags.append("unknown_market_hall")
-    if not rows:
+    if not isinstance(minimum_evidence_packets, int) or isinstance(minimum_evidence_packets, bool) or minimum_evidence_packets < 1:
+        flags.append("minimum_evidence_packets_invalid")
+    if not supplied_rows:
         flags.append("no_research_packets")
-    for p in rows:
+    for p in supplied_rows:
+        if not isinstance(p, EvidencePacket):
+            flags.append("invalid_evidence_packet_type")
+            continue
+        packet_id = p.packet_id if isinstance(p.packet_id, str) else "unknown"
+        required_text = (p.packet_id, p.department_id, p.specialist_role_id,
+                         p.dataset_id, p.as_of_utc, p.quality_status)
+        if any(not isinstance(value, str) or not value.strip() for value in required_text):
+            flags.append(f"incomplete_packet:{packet_id}")
+        if isinstance(p.packet_id, str):
+            if p.packet_id in packet_ids:
+                flags.append(f"duplicate_packet_id:{p.packet_id}")
+            packet_ids.add(p.packet_id)
         if p.department_id not in known_depts:
             flags.append(f"unknown_department:{p.department_id}")
-        if not p.packet_id or not p.dataset_id or not p.as_of_utc:
-            flags.append(f"incomplete_packet:{p.packet_id or 'unknown'}")
-        if not p.source_ids or not p.evidence_ids:
-            flags.append(f"missing_source_or_evidence:{p.packet_id or 'unknown'}")
+        if p.specialist_role_id not in known_roles:
+            flags.append(f"unknown_specialist_role:{p.specialist_role_id}")
+        if p.as_of_utc != as_of_utc:
+            flags.append(f"packet_asof_mismatch:{packet_id}")
+        if not isinstance(p.stance, Stance):
+            flags.append(f"invalid_packet_stance:{packet_id}")
+        if (not isinstance(p.source_ids, tuple) or not p.source_ids
+                or any(not isinstance(value, str) or not value.strip() for value in p.source_ids)
+                or len(p.source_ids) != len(set(p.source_ids))):
+            flags.append(f"missing_or_invalid_sources:{packet_id}")
+        if (not isinstance(p.evidence_ids, tuple) or not p.evidence_ids
+                or any(not isinstance(value, str) or not value.strip() for value in p.evidence_ids)
+                or len(p.evidence_ids) != len(set(p.evidence_ids))):
+            flags.append(f"missing_or_invalid_evidence:{packet_id}")
+        if not isinstance(p.limitations, tuple) or any(
+            not isinstance(value, str) or not value.strip() for value in p.limitations
+        ):
+            flags.append(f"invalid_packet_limitations:{packet_id}")
         if p.quality_status != "PASS":
-            flags.append(f"data_quality_not_pass:{p.packet_id or 'unknown'}")
-    if any(p.independent_veto for p in rows):
+            flags.append(f"data_quality_not_pass:{packet_id}")
+        if type(p.independent_veto) is not bool or type(p.hard_risk_flag) is not bool:
+            invalid_governance_flags = True
+            flags.append(f"invalid_governance_flag_type:{packet_id}")
+        rows.append(p)
+    rows = tuple(rows)
+    if any(p.independent_veto is True for p in rows):
         flags.append("independent_veto")
-    if any(p.hard_risk_flag for p in rows):
+    if any(p.hard_risk_flag is True for p in rows):
         flags.append("hard_risk_flag")
-    covered = tuple(sorted({p.department_id for p in rows if p.department_id in known_depts}))
+    if invalid_governance_flags:
+        flags.append("invalid_governance_flag_type")
+    covered = tuple(sorted({
+        p.department_id for p in rows
+        if isinstance(p.department_id, str) and p.department_id in known_depts
+    }))
     missing = sorted(set(required_departments) - set(covered))
     if missing:
         flags.extend(f"required_department_missing:{d}" for d in missing)
     evidence = tuple(sorted({e for p in rows for e in p.evidence_ids}))
     sources = tuple(sorted({s for p in rows for s in p.source_ids}))
     limitations = tuple(sorted({x for p in rows for x in p.limitations}))
-    stances = tuple(sorted({p.stance.value for p in rows if p.stance != Stance.NO_VIEW}))
-    if "independent_veto" in flags or "hard_risk_flag" in flags:
+    stances = tuple(sorted({p.stance.value for p in rows if isinstance(p.stance, Stance) and p.stance != Stance.NO_VIEW}))
+    if ("independent_veto" in flags or "hard_risk_flag" in flags\n            or "invalid_governance_flag_type" in flags):
         status, disposition = DossierStatus.BLOCKED_BY_RISK_OR_AUDIT, "STOP_AND_ESCALATE"
     elif flags or len(rows) < minimum_evidence_packets or len(evidence) == 0:
         status, disposition = DossierStatus.INSUFFICIENT_EVIDENCE, "INSUFFICIENT_EVIDENCE"
