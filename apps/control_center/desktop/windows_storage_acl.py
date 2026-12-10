@@ -66,10 +66,14 @@ def _normalized_windows_path(value: str) -> str:
     """Normalize a local DOS path and the equivalent extended-length form."""
     if not isinstance(value, str) or not value or "\\x00" in value:
         raise WindowsAclError("storage_final_path_invalid")
-    normalized = value.replace("/", "\\\\")
-    if normalized.casefold().startswith("\\\\\\\\?\\\\unc\\\\"):
+    normalized = value.replace("/", "\\")
+    if normalized.casefold().startswith("\\\\?\\unc\\"):
         raise WindowsAclError("storage_final_path_must_be_local")
-    if normalized.startswith("\\\\\\\\?\\\\"):
+    if normalized.startswith("\\\\?\\"):
+        normalized = normalized[4:]
+    if normalized.startswith("\\\\"):
+        raise WindowsAclError("storage_final_path_must_be_local")
+    return os.path.normcase(os.path.normpath(normalized))
         normalized = normalized[4:]
     if normalized.startswith("\\\\\\\\"):
         raise WindowsAclError("storage_final_path_must_be_local")
