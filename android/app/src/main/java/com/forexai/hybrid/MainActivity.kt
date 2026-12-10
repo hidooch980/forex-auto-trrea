@@ -73,6 +73,7 @@ private fun MgxMobileApp() {
                     Text("MGX", color = MgxAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text("مرکز کنترل همراه", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                     Text("یک هسته مرکزی • یکپارچه با Meta_MGX_5", color = MgxMuted, fontSize = 11.sp)
+                    Text("نسخه ${BuildConfig.VERSION_NAME}  |  قرارداد MGX ${BuildConfig.MGX_CONTRACT_VERSION}", color = MgxMuted, fontSize = 10.sp)
                 }
             },
             bottomBar = {
