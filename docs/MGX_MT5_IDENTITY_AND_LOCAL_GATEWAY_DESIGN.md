@@ -168,3 +168,20 @@ V1 has no `EXECUTE_ORDER`, `MODIFY_ORDER`, `CANCEL_ORDER`, `CLOSE_POSITION`, `SE
 ### Required verification gates
 
 Independent MAC test vectors; atomic concurrent challenge-consumption and restart tests; expired/replayed/wrong-session/wrong-epoch/wrong-terminal/wrong-SID/wrong-process rejection tests; Windows ACL and OS-derived PID/token/image validation; MetaEditor/MT5 partial-read/write, server-absent, reconnect, crash-recovery, and bounded-I/O proof; static proof that EA event callbacks never perform blocking IPC; and security review of DPAPI, pairing, rotation, audit, and process identity. This protocol must not be described as implemented or authenticated until those gates pass.
+
+## 14. Challenge lifecycle persistence primitive (implemented; not a live Gateway)
+
+The Core-side primitive `mgx/contracts/gateway_challenge_store.py` now provides a durable SQLite challenge lifecycle for the read-only V1 handshake:
+
+- Issues a 256-bit server nonce and opaque challenge ID, stores only the nonce SHA-256 digest, and enforces a 1–60 second challenge lifetime.
+- Persists the session, device, identity epoch, key ID, terminal instance, owner SID, and process-image identity binding.
+- Uses a monotonic deadline for in-process expiry enforcement; wall-clock values are audit metadata only.
+- Builds a fixed-order, 4-byte length-prefixed UTF-8 HMAC-SHA-256 transcript with domain separation and a dedicated transport key resolver.
+- Verifies peer-binding claims, nonce digest, key availability, and proof inside a SQLite `BEGIN IMMEDIATE` transaction.
+- Atomically transitions a challenge from ISSUED to CONSUMED, EXPIRED, or REJECTED. A bad proof consumes the challenge to prevent repeated guessing; concurrent consumption permits at most one winner.
+- Constructing a new store instance invalidates all outstanding ISSUED challenges, modeling Gateway process restart.
+- Successful results are strictly `READ_ONLY_TELEMETRY`, `authorization_status=NOT_AUTHORIZED`, and `execution_allowed=false`.
+
+Regression coverage is in `mgx/tests/test_gateway_challenge_store.py`, including successful consumption, replay, bad proof, peer mismatch, nonce mismatch, expiry, restart invalidation, concurrent exact-one-winner behavior, key-resolution failure, and transcript validation.
+
+**Security boundary:** this module does not create a Windows pipe, derive PID/SID/process image identity from the operating system, validate an ACL, protect keys with DPAPI, pair an owner, or authenticate a real EA process. Those values are caller-supplied inputs and must only be supplied after a future Windows Gateway independently validates them. The primitive is not production Gateway functionality and grants no trade authority.
