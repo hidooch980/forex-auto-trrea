@@ -37,7 +37,9 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: apps/control_center/desktop/requirements.txt
-      - name: Test desktop launcher safety contract
+      - name: Install desktop dependencies for updater and launcher tests
+        run: python -m pip install -r apps/control_center/desktop/requirements.txt
+      - name: Test signed update and desktop launcher safety contracts
         run: python -m unittest discover -s apps/control_center/tests -p test_desktop_launcher.py -v
       - name: Build Meta MGX 5 desktop executable
         shell: pwsh
