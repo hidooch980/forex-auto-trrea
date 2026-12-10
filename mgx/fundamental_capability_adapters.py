@@ -1,0 +1,138 @@
+"""Macro/fundamental context adapter for the single MGXCore.
+
+Consumes only operator-supplied, provenance-bearing local snapshots. It does not
+fetch calendars or prices, forecast missing values, create trade signals, or
+authorize orders.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+from math import isfinite
+from typing import Mapping
+
+from mgx.orchestrator import CapabilityBinding, ResearchRequest
+from mgx.think_tank import EvidencePacket, Stance
+
+
+@dataclass(frozen=True)
+class FundamentalResearchContext:
+    source_id: str
+    dataset_id: str
+    observations: tuple[Mapping[str, object], ...]
+    max_age_hours: float = 24.0
+
+
+def _utc(value: object, field: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"{field}_must_be_iso8601")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{field}_must_be_iso8601") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"{field}_must_be_timezone_aware")
+    return parsed.astimezone(timezone.utc)
+
+
+def _digest(value: object) -> str:
+    payload = json.dumps(value, sort_keys=True, ensure_ascii=False,
+                         separators=(",", ":"), default=str)
+    return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _fundamental_context(request: ResearchRequest) -> FundamentalResearchContext:
+    context = request.fundamental_context
+    if not isinstance(context, FundamentalResearchContext):
+        raise ValueError("fundamental_research_context_missing_or_invalid")
+    if (not isinstance(context.source_id, str) or not context.source_id.strip()
+            or not isinstance(context.dataset_id, str) or not context.dataset_id.strip()):
+        raise ValueError("fundamental_source_or_dataset_identity_missing")
+    if not isinstance(context.observations, tuple) or not context.observations:
+        raise ValueError("fundamental_observations_missing")
+    age_limit = context.max_age_hours
+    if (isinstance(age_limit, bool) or not isinstance(age_limit, (int, float))
+            or not isfinite(float(age_limit)) or age_limit <= 0):
+        raise ValueError("fundamental_max_age_hours_invalid")
+
+    as_of = _utc(request.as_of_utc, "request_asof")
+    normalized = []
+    for index, raw in enumerate(context.observations):
+        if not isinstance(raw, Mapping):
+            raise ValueError(f"fundamental_observation_{index}_invalid")
+        event_id = raw.get("event_id")
+        event_name = raw.get("event_name")
+        currency = raw.get("currency")
+        importance = raw.get("importance")
+        if not all(isinstance(value, str) and value.strip()
+                   for value in (event_id, event_name, currency, importance)):
+            raise ValueError(f"fundamental_observation_{index}_identity_missing")
+        if currency.upper() not in {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "XAU"}:
+            raise ValueError(f"fundamental_observation_{index}_currency_invalid")
+        if importance.lower() not in {"low", "medium", "high", "unknown"}:
+            raise ValueError(f"fundamental_observation_{index}_importance_invalid")
+        published = _utc(raw.get("published_at_utc"), f"observation_{index}_published_at")
+        event_time = _utc(raw.get("event_time_utc"), f"observation_{index}_event_time")
+        age_hours = (as_of - published).total_seconds() / 3600.0
+        if age_hours < 0 or age_hours > age_limit:
+            raise ValueError(f"fundamental_observation_{index}_stale_or_future")
+        values = {}
+        for field in ("actual", "forecast", "previous"):
+            value = raw.get(field)
+            if value is not None:
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)):
+                    raise ValueError(f"fundamental_observation_{index}_{field}_invalid")
+                values[field] = float(value)
+            else:
+                values[field] = None
+        if all(value is None for value in values.values()):
+            raise ValueError(f"fundamental_observation_{index}_has_no_reported_values")
+        normalized.append({
+            "event_id": event_id.strip(),
+            "event_name": event_name.strip(),
+            "currency": currency.upper(),
+            "importance": importance.lower(),
+            "published_at_utc": published.isoformat(),
+            "event_time_utc": event_time.isoformat(),
+            **values,
+        })
+    return FundamentalResearchContext(
+        source_id=context.source_id.strip(),
+        dataset_id=context.dataset_id.strip(),
+        observations=tuple(normalized),
+        max_age_hours=float(age_limit),
+    )
+
+
+def _macro_fundamental_context(request: ResearchRequest) -> EvidencePacket:
+    context = _fundamental_context(request)
+    return EvidencePacket(
+        packet_id=f"{request.request_id}:macro-fundamental-context",
+        department_id="D05",
+        specialist_role_id="T02",
+        stance=Stance.NO_VIEW,
+        evidence_ids=(_digest({
+            "dataset_id": context.dataset_id,
+            "observations": context.observations,
+        }),),
+        source_ids=(context.source_id,),
+        dataset_id=context.dataset_id,
+        as_of_utc=request.as_of_utc,
+        quality_status="PASS",
+        limitations=(
+            "operator_supplied_snapshot_only_no_live_calendar_or_macro_feed",
+            "actual_forecast_previous_are_recorded_only_when_explicitly_supplied",
+            "macro_context_is_not_a_standalone_trade_signal",
+            "no_forecast_or_missing_value_imputation",
+        ),
+    )
+
+
+def build_fundamental_capabilities() -> tuple[CapabilityBinding, ...]:
+    """Register macro/fundamental evidence as a subordinate MGX capability."""
+    return (
+        CapabilityBinding("macro_fundamental_context", "D05",
+                          _macro_fundamental_context),
+    )
