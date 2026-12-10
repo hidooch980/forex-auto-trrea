@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime
 
 from mgx.capability_adapters import (
-    MarketResearchContext, build_market_capabilities, build_mgx_capabilities,
+    MarketResearchContext, build_market_capabilities, build_mgx_capabilities, create_mgx_core,
 )
 from mgx.orchestrator import (
     CapabilityBinding, CanonicalState, MGXCore, MGXCoreError,
@@ -63,6 +63,9 @@ class MGXCoreTests(unittest.TestCase):
             {"portfolio_risk_veto", "behavior_risk_veto"},
         )
         self.assertTrue(all(callable(binding.run) for binding in bindings))
+        core = create_mgx_core()
+        self.assertEqual(core.capability_ids, tuple(sorted(by_id)))
+        self.assertIsInstance(core, MGXCore)
 
     def core(self):
         return MGXCore((
