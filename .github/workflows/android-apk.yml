@@ -5,6 +5,7 @@ on:
     tags: ["v*"]
     paths:
       - "android/**"
+      - "mgx/contracts/**"
       - ".github/workflows/android-apk.yml"
   pull_request:
     paths:
