@@ -92,6 +92,7 @@ def offer_verified_desktop_update() -> bool:
         f"$staged = {_powershell_literal(str(staged))}\n"
         f"$backup = {_powershell_literal(str(backup))}\n"
         f"$oldPid = {os.getpid()}\n"
+        "$newProcess = $null\n"
         "try {\n"
         "  Wait-Process -Id $oldPid -ErrorAction SilentlyContinue\n"
         "  Copy-Item -LiteralPath $target -Destination $backup -Force\n"
