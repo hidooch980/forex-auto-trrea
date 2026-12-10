@@ -125,6 +125,7 @@ class MgxEaContractSchemaTests(unittest.TestCase):
             "audit_event", "closed_ohlc_v2", "deal_evidence",
             "order_lifecycle", "quotes_v2", "risk_state_v3", "message_envelope_v1",
             "mt5_account_snapshot_v1", "mt5_ingest_receipt_v1",
+            "mt5_snapshot_attestation_v1",
         }
         self.assertEqual({item["id"] for item in registry["schemas"]}, expected_ids)
         for item in registry["schemas"]:
@@ -193,7 +194,7 @@ class MgxEaContractSchemaTests(unittest.TestCase):
             self.assertEqual(schema["x-mgx-contract-version"], "1.0", path.name)
             self.assertIn("contract_version", schema["properties"], path.name)
             self.assertEqual(schema["properties"]["contract_version"]["const"], "1.0")
-            if path.name == "message_envelope_v1.schema.json":
+            if path.name in {"message_envelope_v1.schema.json", "mt5_snapshot_attestation_v1.schema.json"}:
                 self.assertNotIn("x-mgx-column-order", schema)
                 continue
             self.assertTrue(schema["x-mgx-column-order"], path.name)
