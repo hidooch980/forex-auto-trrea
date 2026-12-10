@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import re
 import subprocess
 import sys
@@ -12,6 +13,7 @@ METADATA_VALIDATOR = ROOT / "scripts" / "validate_gradle_verification_metadata.p
 ANDROID_MANIFEST = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
 ANDROID_SOURCE = ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "MainActivity.kt"
 ANDROID_GRADLE = ROOT / "android" / "app" / "build.gradle.kts"
+CONTRACT_REGISTRY = ROOT / "mgx" / "contracts" / "registry.json"
 
 
 class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
@@ -34,7 +36,10 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         gradle = ANDROID_GRADLE.read_text(encoding="utf-8")
         self.assertIn('applicationId = "com.molido.mgxmobile"', gradle)
         self.assertIn('orElse("0.1.0")', gradle)
-        self.assertIn('buildConfigField("String", "MGX_CONTRACT_VERSION", "\\"1.0\\"")', gradle)
+        registry = json.loads(CONTRACT_REGISTRY.read_text(encoding="utf-8"))
+        self.assertEqual(registry["contract_version"], "1.0")
+        self.assertIn('rootProject.file("../mgx/contracts/registry.json")', gradle)
+        self.assertIn('buildConfigField("String", "MGX_CONTRACT_VERSION", "\\"$mgxContractVersion\\"")', gradle)
 
     def test_gradle_dependency_verification_metadata_is_generated_and_audited(self):
         self.assertIn("--write-verification-metadata sha256", WORKFLOW)
