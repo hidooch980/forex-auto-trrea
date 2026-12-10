@@ -105,7 +105,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $dist = Join-Path $PWD "apps\\control_center\\dist"
+          $dist = Join-Path $PWD "apps\control_center\dist"
           $exe = Join-Path $dist "Meta_MGX_5.exe"
           $buildInfo = Join-Path $dist "BUILD_INFO.txt"
           if (-not (Test-Path $exe) -or -not (Test-Path $buildInfo)) {
@@ -118,7 +118,7 @@ jobs:
             "SHA256  $infoHash  BUILD_INFO.txt"
           ) | Set-Content (Join-Path $dist "SHA256SUMS.txt") -Encoding ASCII
           $record = Get-Content (Join-Path $dist "SHA256SUMS.txt")
-          if ($record.Count -ne 2 -or $record[0] -notmatch "^SHA256  $exeHash  Meta_MGX_5\\.exe$") {
+          if ($record.Count -ne 2 -or $record[0] -ne "SHA256  $exeHash  Meta_MGX_5.exe") {
             throw "Post-signing EXE checksum verification failed."
           }
 
