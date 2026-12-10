@@ -189,3 +189,14 @@ Regression coverage is in `mgx/tests/test_gateway_challenge_store.py`, including
 ## 15. Canonical proof identity binding and per-session challenge cap
 
 The canonical HMAC transcript now includes device ID, key ID, and identity epoch in addition to the session/challenge nonces, owner SID, OS-derived process image identity, terminal instance ID, and read-only capability. The caller-supplied key ID must match the persisted challenge binding; the key resolver receives the persisted key/device/epoch tuple. A partial unique SQLite index permits at most one outstanding `ISSUED` challenge per session. Issuance first marks already-expired challenges as `EXPIRED`, allowing a new challenge without leaving stale active rows. The MAC binds the device/key/epoch identity values themselves, preventing a valid proof transcript from being reused under a different identity tuple.
+
+## 16. Challenge-store lifecycle and local file boundary correction
+
+A code review identified that invalidating outstanding challenges in the store constructor conflated opening a second database handle with a Gateway process restart. This could invalidate a live challenge when another component opened the same store. The behavior is corrected:
+
+- Constructing a store handle no longer invalidates live challenges.
+- The Gateway process owner must call `invalidate_pending_challenges_on_startup()` exactly once during process startup, before accepting clients. Failure must prevent the Gateway from accepting clients.
+- Expiration of already-expired challenges occurs transactionally during new challenge issuance.
+- The database path rejects symlink/non-regular file targets and, on POSIX, applies owner-only mode `0600`. Regression tests cover this behavior where supported.
+
+**Platform boundary:** POSIX mode bits do not establish Windows ACL security. Windows deployment must create the database under an owner-only ACL-protected directory, verify the effective ACL, and protect the transport key using DPAPI. The current module does not implement DPAPI, Windows ACL verification, secure deletion, key rotation, or resistance to filesystem TOCTOU attacks. SQLite WAL/SHM sidecar permissions and backup handling must be validated on the target Windows filesystem before production use.
