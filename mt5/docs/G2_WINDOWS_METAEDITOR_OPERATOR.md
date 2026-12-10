@@ -4,7 +4,7 @@ This procedure prepares and records the local MetaEditor compile. GitHub CI and 
 
 ## 1. Obtain the exact source
 
-Use the repaired PR #200 head `864daf8976c1d1935326efb93c67b3d487f85688` exactly for this G2 evidence run.
+Use source checkpoint `a683c90d41f787bca4da5d1d06031a72875a26a5` exactly for this G2 evidence run. This checkpoint includes the reviewed Stage A broker-mutation guard and the hedging-only risk-state initializer. Later changes on the stacked PR branch update documentation/tests only; do not substitute a different source commit without re-review.
 
 Preferred options:
 
@@ -14,7 +14,7 @@ Preferred options:
 ```powershell
 git -c core.autocrlf=false clone https://github.com/hidooch980/forex-auto-trrea.git
 cd forex-auto-trrea
-git checkout 864daf8976c1d1935326efb93c67b3d487f85688
+git checkout a683c90d41f787bca4da5d1d06031a72875a26a5
 ```
 
 Line-ending conversion changes file bytes and therefore changes SHA-256 values. Do not normalize or re-save source files before recording hashes.
@@ -54,20 +54,21 @@ The following locks must remain false:
 
 The `ACCOUNT_MARGIN_MODE_RETAIL_HEDGING` restriction must remain in place. No live or demo order is authorized by G2.
 
-## 5. Source SHA-256 reference at commit 82d1f23739cc6792a371cee9472df562ff15eaf5
+## 5. Source hash verification
 
-These six files are immutable for this G2 preparation change. Their SHA-256 values were computed from the exact GitHub file contents at the stated commit:
+The older fixed SHA-256 table from commit `82d1f23739cc6792a371cee9472df562ff15eaf5` is historical and must not be used to validate the updated EA source. The Stage A EA and initializer were intentionally revised in the reviewed source checkpoint above.
 
-```text
-00c69a02a84cc645597c734c0c075ae032d8ddce758b09206ad836e9a4aa3d60  mt5/Experts/MGX_Risk_Manager.mq5
-48910b8acc5b594cad5df3ff2430503c8ae55d77d2ec1d0134b99ed27ee8119b  mt5/Experts/MGX_TITAN_FX_Collector.mq5
-58477fb0f90ea0d7030c195df76336045cfa3735b338561108ad1f5e1ca3dcc4  mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5
-ee22eb69fdeeba69231c70bc614650901de07f88a61c651a66883080322d12d5  mt5/Include/MGX_Order_Lifecycle.mqh
-a8bae2f00e5602b9565fe6350e4484099cf77552a78fda1947f218146748fbcb  mt5/Scripts/MGX_Initialize_Risk_State.mq5
-c4de59a63df10e0cc2be3033dbb4fa7bb26ba62365e0a55646cc769b99a0a168  mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5
+For the exact checkout, record the source hashes generated in each BUILD_MANIFEST and independently verify them against the checked-out files with:
+
+```powershell
+Get-FileHash .\mt5\Experts\MGX_Risk_Manager.mq5 -Algorithm SHA256
+Get-FileHash .\mt5\Experts\MGX_TITAN_FX_Collector.mq5 -Algorithm SHA256
+Get-FileHash .\mt5\Scripts\MGX_Initialize_Risk_State.mq5 -Algorithm SHA256
+Get-FileHash .\mt5\Scripts\MGX_Reset_Drawdown_Lock.mq5 -Algorithm SHA256
+Get-FileHash .\mt5\Include\MGX_Order_Lifecycle.mqh -Algorithm SHA256
 ```
 
-If any of these hashes differ after this change, stop: the no-MQL5-change constraint has been violated and must be investigated before proceeding.
+The hashes must match the corresponding manifest entries byte-for-byte. Do not compare the updated source against the historical six-file table above.
 
 ## 6. OHLC exporter scope decision
 
