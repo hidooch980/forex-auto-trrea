@@ -58,3 +58,34 @@
 4. Threat-model and implement the secure Gateway only after deployment constraints and owner approval are explicit.
 5. Add encrypted local cache with provenance and stale-state behavior.
 6. Perform Android device validation and security review before considering release signing.
+
+
+## CI evidence update — 2026-12-10
+
+Latest checked PR head at this update: `46912c0ad61559845445b43fc41f4abc738be0c6`.
+
+- Android debug APK build: **PASS** in GitHub Actions run `48573269442`. The workflow also generated and validated a candidate SHA-256 Gradle dependency verification metadata file. The APK is an unsigned-for-release debug build (Android debug signing only), not a production release.
+- Windows engineering build: **PASS** in GitHub Actions run `48573268889`. The output is an unsigned engineering EXE with `BUILD_INFO.txt` and SHA-256 checksums. This is a build result, not a runtime/device installation test and not a complete MetaTrader replacement.
+- Desktop launcher tests: 5 passed.
+- Signed update manifest tests: 15 passed, including signature-before-status validation, SemVer prerelease ordering, channel pinning, and HTTPS host/redirect boundary validation.
+- Main Python checks on the latest head: PASS. The complete run includes MGX tests, source safety, and Control Center checks; Control Center output was 74 passed and 15 skipped.
+- Registry, broker-intelligence, and MT5 source-validation checks: PASS on the latest checked head.
+- Signed Android release job: skipped as intended; no release tag or owner-authorized signing setup exists.
+- Android device install/runtime test: NOT RUN.
+- MetaEditor/MT5 compile, EA runtime, and Strategy Tester: NOT RUN.
+
+## Updater security hardening
+
+The updater now:
+- Uses SemVer precedence for numeric and nonnumeric prerelease identifiers.
+- Verifies the Ed25519 signature before returning any status based on version or recovery fields.
+- Supports an explicit expected release channel.
+- Restricts manifest URLs and redirects to approved HTTPS GitHub hosts.
+- Restricts artifact URLs to approved HTTPS hosts, port 443/default, no URL credentials, and no fragment.
+- Rejects malformed numeric prerelease identifiers with leading zeroes.
+
+It still does not download, hash-check, stage, install, or roll back executable artifacts. Automatic installation remains disabled until a separately reviewed signed release pipeline and owner-controlled signing key are provisioned.
+
+## Engineering artifacts
+
+The CI artifacts are available in the corresponding GitHub Actions runs for 14 days. The copies provided in the current ChatGPT conversation are engineering/debug builds only; do not treat them as production releases.
