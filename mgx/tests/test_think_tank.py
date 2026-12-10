@@ -99,4 +99,5 @@ class CentralBrainTests(unittest.TestCase):
         )
         self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
 
+
 if __name__=="__main__": unittest.main()
