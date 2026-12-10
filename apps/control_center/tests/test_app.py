@@ -162,7 +162,7 @@ def test_mgx_research_accepts_timezone_aware_offset_and_fails_closed():
 
 
 def test_mgx_research_rejects_invalid_or_timezone_naive_asof():
-    for value in ("not-a-date-invalid-input", "2026-12-10T20:00:00"):
+    for value in ("not-a-date-invalid-input", "2026-12-10T20:00:00.000"):
         request, _ = make_user("analyst")
         request.method = "POST"
         payload = app_module.MGXResearchRunPayload(
