@@ -12,7 +12,7 @@ def _write_csv(tmp_path, rows):
 
 def _row(time="2026-12-01T10:00:00Z", symbol="EURUSD", **overrides):
     row = {
-        "time": time, "symbol": symbol,
+        "time": time, "symbol": symbol, "timeframe": "M15",
         "open": 1.1000, "high": 1.1020, "low": 1.0990, "close": 1.1010,
         "tick_volume": 100, "spread": 12,
     }
@@ -101,3 +101,11 @@ def test_load_frame_rejects_mixed_timezone_offsets(tmp_path):
 def test_purged_temporal_boundaries_reject_invalid_fractions(fraction):
     with pytest.raises(ValueError, match="fractions"):
         purged_temporal_boundaries(2000, train_fraction=fraction)
+
+
+def test_load_frame_rejects_mixed_timeframes(tmp_path):
+    second = _row(time="2026-12-01T10:01:00Z")
+    second["timeframe"] = "H1"
+    path = _write_csv(tmp_path, [_row(), second])
+    with pytest.raises(ValueError, match="Mixed timeframes"):
+        load_frame(path)
