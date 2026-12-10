@@ -71,6 +71,35 @@ class Mt5SnapshotIngestTests(unittest.TestCase):
         self.assertEqual((result.rows_accepted, result.rows_rejected), (1, 1))
         self.assertIn("sequence_not_strictly_increasing_in_batch", result.rejection_reasons[0])
 
+    def test_older_sequence_is_rejected_across_import_invocations(self):
+        first = snapshot(sequence="5")
+        self.write([first])
+        accepted = ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678"
+        )
+        self.assertEqual(accepted.rows_accepted, 1)
+
+        self.write([snapshot(sequence="4")])
+        stale = ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678"
+        )
+        self.assertEqual((stale.rows_accepted, stale.rows_rejected), (0, 1))
+        self.assertIn("sequence_older_than_persisted_journal_head", stale.rejection_reasons[0])
+        self.assertEqual(self.journal.count, 1)
+
+    def test_latest_sequence_replay_remains_idempotent_after_restart(self):
+        item = snapshot(sequence="5")
+        self.write([item])
+        ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678"
+        )
+        self.write([item])
+        replay = ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678"
+        )
+        self.assertEqual((replay.rows_accepted, replay.rows_rejected), (1, 0))
+        self.assertEqual(self.journal.count, 1)
+
     def test_account_identity_and_terminal_are_part_of_idempotency_scope(self):
         first = snapshot()
         second = snapshot(account_fingerprint="b" * 64)
