@@ -149,6 +149,32 @@ class UnifiedIntegrationTests(unittest.TestCase):
         values.update(changes)
         return ResearchPacket(**values)
 
+    def _complete_all_desks(self, coordinator, plan, run_id):
+        for desk in plan["desk_assignments"]:
+            desk_id = desk["desk_id"]
+            coordinator.record_desk_output(
+                run_id=run_id, desk_id=desk_id, actor_ref="test-desk-fixture",
+                recorded_at_utc="2026-12-10T10:00:03Z",
+                output_id=f"{run_id}-{desk_id}",
+                evidence_ids=plan["evidence_ids"],
+                result={"fixture": "synthetic_test_only"},
+                limitations=("synthetic test fixture; not a deployed agent result",),
+            )
+            coordinator.update_desk_status(
+                run_id=run_id, desk_id=desk_id, status="IN_PROGRESS",
+                transition_id=f"{run_id}-{desk_id}-start",
+                actor_ref="test-desk-fixture",
+                recorded_at_utc="2026-12-10T10:00:03Z",
+                note="test fixture starts desk lifecycle",
+            )
+            coordinator.update_desk_status(
+                run_id=run_id, desk_id=desk_id, status="COMPLETED",
+                transition_id=f"{run_id}-{desk_id}-complete",
+                actor_ref="test-desk-fixture",
+                recorded_at_utc="2026-12-10T10:00:03Z",
+                note="test fixture records output before completion",
+            )
+
     def test_canonical_decision_is_persisted_but_not_execution_authorized(self):
         with tempfile.TemporaryDirectory() as tmp:
             journal = self._journal(Path(tmp) / "phase3.sqlite")
@@ -167,6 +193,7 @@ class UnifiedIntegrationTests(unittest.TestCase):
                 },
                 max_age_seconds=5,
             )
+            self._complete_all_desks(coordinator, planned["plan"], "decision-run-1")
             result = finalize_mgx_research_decision(
                 coordinator, run_id="decision-run-1",
                 decision_id="decision-1", actor_ref="test-owner",
@@ -178,6 +205,8 @@ class UnifiedIntegrationTests(unittest.TestCase):
             self.assertEqual(decision["candidate_direction"], "BUY")
             self.assertEqual(decision["research_direction"], "BUY")
             self.assertEqual(decision["disposition"], "READY_FOR_HUMAN_REVIEW")
+            self.assertTrue(decision["desk_coverage_complete"])
+            self.assertEqual(decision["completed_desk_count"], decision["required_desk_count"])
             self.assertTrue(decision["human_approval_required"])
             self.assertFalse(decision["execution_allowed"])
             self.assertFalse(result["execution_allowed"])
@@ -185,6 +214,37 @@ class UnifiedIntegrationTests(unittest.TestCase):
                       if e.event_type == "omnibrain_final_decision"]
             self.assertEqual(len(events), 1)
             self.assertEqual(events[0].payload["decision_hash"], decision["decision_hash"])
+
+    def test_missing_desk_outputs_force_wait_even_with_valid_gate_packet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = self._journal(Path(tmp) / "phase3.sqlite")
+            coordinator = OmniBrainCoordinator(journal)
+            planned = plan_fx_research_from_mt5(
+                coordinator, journal, run_id="decision-incomplete-run",
+                actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:02Z",
+                as_of_utc="2026-12-10T10:00:02Z",
+                venue="Demo-Server", timeframe="M15",
+                feed_contracts={
+                    "Demo-Server:EURUSD": MarketFeedContract(
+                        "FX:EURUSD", MarketKind.SPOT_FX, "EURUSD-SPOT",
+                        "mt5-csv-v1", "owner-approved-local-terminal",
+                    )
+                },
+                max_age_seconds=5,
+            )
+            result = finalize_mgx_research_decision(
+                coordinator, run_id="decision-incomplete-run",
+                decision_id="decision-incomplete", actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:03Z",
+                packet=self._research_packet(planned["plan"]),
+                candidate_direction="BUY",
+            )
+            self.assertEqual(result["decision"]["disposition"], "WAIT")
+            self.assertEqual(result["decision"]["research_direction"], "WAIT")
+            self.assertFalse(result["decision"]["desk_coverage_complete"])
+            self.assertGreater(result["decision"]["required_desk_count"], 0)
+            self.assertFalse(result["execution_allowed"])
 
     def test_risk_or_prop_veto_forces_no_trade(self):
         with tempfile.TemporaryDirectory() as tmp:
