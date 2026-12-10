@@ -31,6 +31,20 @@ class DesktopLauncherContractTests(unittest.TestCase):
         self.assertIn("wait_for_backend", self.source)
         self.assertIn("webview.start()", self.source)
 
+    def test_desktop_updates_require_stable_channel_and_owner_approval(self):
+        self.assertIn('releases/latest/download/desktop-stable.json', self.source)
+        self.assertIn('channel != "stable"', self.source)
+        self.assertIn('messagebox.askyesno', self.source)
+        self.assertIn('fetch_update_manifest', self.source)
+        self.assertIn('download_verified_artifact', self.source)
+
+    def test_desktop_update_stages_backup_and_rolls_back_failed_startup(self):
+        self.assertIn('mgx-backup', self.source)
+        self.assertIn('Wait-Process -Id $oldPid', self.source)
+        self.assertIn('rolling back', self.source)
+        self.assertIn('Start-Process -FilePath $target', self.source)
+        self.assertIn('previous_backup.unlink()', self.source)
+
     def test_backend_is_stopped_when_desktop_window_closes(self):
         self.assertIn("server.should_exit = True", self.source)
         self.assertIn("server_thread.join(timeout=10)", self.source)
