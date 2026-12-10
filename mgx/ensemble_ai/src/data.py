@@ -4,14 +4,44 @@ import pandas as pd
 META = {"time", "symbol", "open", "high", "low", "close", "tick_volume", "spread"}
 
 def load_frame(path):
-    df = pd.read_csv(path, parse_dates=["time"])
-    required = {"time", "open", "high", "low", "close"}
+    df = pd.read_csv(path)
+    required = {"time", "symbol", "open", "high", "low", "close"}
     missing = required - set(df.columns)
     if missing:
         raise ValueError(f"Missing columns: {sorted(missing)}")
-    df = df.sort_values("time").drop_duplicates("time").reset_index(drop=True)
-    if df["time"].isna().any() or df["close"].isna().any():
-        raise ValueError("Null time/close values are not allowed")
+    df["time"] = pd.to_datetime(df["time"], errors="coerce")
+    if df["time"].isna().any():
+        raise ValueError("Invalid timestamps are not allowed")
+    if df["time"].dt.tz is None:
+        raise ValueError("Timestamps must include an explicit timezone")
+    df["time"] = df["time"].dt.tz_convert("UTC")
+    symbols = df["symbol"]
+    if symbols.isna().any() or (symbols.astype(str).str.strip() == "").any():
+        raise ValueError("Null/empty symbol identity is not allowed")
+    if symbols.nunique(dropna=False) != 1:
+        raise ValueError("Mixed symbols require separate model datasets")
+    if df["time"].duplicated().any():
+        raise ValueError("Duplicate bar timestamps are not allowed")
+    df = df.sort_values("time", kind="stable").reset_index(drop=True)
+    for column in ("open", "high", "low", "close"):
+        df[column] = pd.to_numeric(df[column], errors="coerce")
+        if df[column].isna().any() or not np.isfinite(df[column].to_numpy(dtype=float)).all():
+            raise ValueError(f"Invalid numeric OHLC values in {column}")
+    if (df[["open", "high", "low", "close"]] <= 0).any().any():
+        raise ValueError("OHLC prices must be positive")
+    invalid_range = (
+        (df["high"] < df[["open", "close", "low"]].max(axis=1))
+        | (df["low"] > df[["open", "close", "high"]].min(axis=1))
+    )
+    if invalid_range.any():
+        raise ValueError("Inconsistent OHLC candle range")
+    for column in ("tick_volume", "spread"):
+        if column in df:
+            df[column] = pd.to_numeric(df[column], errors="coerce")
+            if (df[column].isna().any()
+                    or not np.isfinite(df[column].to_numpy(dtype=float)).all()
+                    or (df[column] < 0).any()):
+                raise ValueError(f"Invalid non-negative numeric values in {column}")
     return df
 
 def make_features(df):
@@ -42,6 +72,11 @@ def make_features(df):
     return x.replace([np.inf, -np.inf], np.nan)
 
 def make_labels(df, horizon=5, flat_threshold=0.001):
+    if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1:
+        raise ValueError("horizon must be a positive integer")
+    if (isinstance(flat_threshold, bool) or not isinstance(flat_threshold, (int, float))
+            or not np.isfinite(flat_threshold) or flat_threshold < 0):
+        raise ValueError("flat_threshold must be a finite non-negative number")
     future_return = df["close"].shift(-horizon) / df["close"] - 1
     # 0=down, 1=flat, 2=up
     y = np.where(future_return < -flat_threshold, 0,
