@@ -9,7 +9,9 @@ on:
       - "apps/control_center/**"
       - "mgx/**"
       - "pyproject.toml"
+      - "scripts/create_desktop_update_manifest.py"
       - ".github/workflows/meta-mgx-5-windows-build.yml"
+      - ".github/workflows/meta-mgx-5-windows-release.yml"
   push:
     branches:
       - feature/mgx-unified-structure-2026-12-10
