@@ -32,6 +32,8 @@ class ResearchRequest:
     market_context: object | None = None
     # Typed by mgx.risk_capability_adapters.RiskResearchContext.
     risk_context: object | None = None
+    # Typed by mgx.fundamental_capability_adapters.FundamentalResearchContext.
+    fundamental_context: object | None = None
 
 
 @dataclass(frozen=True)
