@@ -1075,3 +1075,35 @@ def test_mgx_news_article_payload_rejects_coerced_duplicate_and_malformed_curren
             assert False, f"invalid currencies accepted: {currencies!r}"
         except ValidationError:
             pass
+
+
+def test_specialist_api_payload_rejects_boolean_and_non_finite_confidence():
+    from datetime import datetime, timezone
+    from pydantic import ValidationError
+
+    payload = _specialist_council_payload(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    for invalid_confidence in (True, False, float("nan"), float("inf"), float("-inf")):
+        candidate = json.loads(json.dumps(payload))
+        candidate["outputs"][0]["confidence"] = invalid_confidence
+        try:
+            app_module.MGXSpecialistCouncilPayload(**candidate)
+            assert False, f"invalid confidence accepted: {invalid_confidence!r}"
+        except ValidationError:
+            pass
+
+
+def test_specialist_api_payload_rejects_boolean_max_age():
+    from datetime import datetime, timezone
+    from pydantic import ValidationError
+
+    payload = _specialist_council_payload(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    payload["max_age_seconds"] = True
+    try:
+        app_module.MGXSpecialistCouncilPayload(**payload)
+        assert False, "boolean max_age_seconds must not be coerced to integer"
+    except ValidationError:
+        pass
