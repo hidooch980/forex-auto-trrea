@@ -100,6 +100,7 @@ class Mt5SnapshotAttestationTests(unittest.TestCase):
     def test_expired_attestation_rejected(self):
         snap = snapshot()
         att = attestation(snap)
+        att["issued_at_utc"] = "2026-12-10T11:58:00Z"
         att["expires_at_utc"] = "2026-12-10T11:59:00Z"
         att["mac"] = compute_attestation_mac(KEY, att)
         with self.assertRaisesRegex(ValueError, "attestation_expired_or_stale"):
