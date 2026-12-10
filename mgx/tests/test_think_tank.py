@@ -119,4 +119,14 @@ class CentralBrainTests(unittest.TestCase):
         self.assertIn("invalid_packet_asof_utc:p1",result.governance_flags)
 
 
+
+    def test_non_iterable_packet_collection_fails_closed(self):
+        result=synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=None,
+        )
+        self.assertEqual(result.status,DossierStatus.INSUFFICIENT_EVIDENCE)
+        self.assertIn("research_packets_must_be_iterable",result.governance_flags)
+
+
 if __name__=="__main__": unittest.main()
