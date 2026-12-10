@@ -33,7 +33,7 @@ The snapshot is local terminal storage, not an independent external backup or an
 - Daily-loss lock, equity peak and a separate lifetime drawdown lock are persisted in a local account/Magic/broker-scoped V3 snapshot with an unkeyed SHA-256 checksum; terminal Global Variables are only a cache. This is not a tamper-proof signature or anti-rollback anchor. Daily rollover may clear the daily-loss latch, but never clears the lifetime drawdown lock.
 - Order, modify and close events are logged locally; accepted broker retcodes are distinguished from confirmed fills/changes.
 - **Architecture requirement:** MGX is the sole research and trading-decision authority; the EA must be only a constrained MT5 terminal adapter. See [MGX EA Central Authority Contract](../docs/MGX_EA_CENTRAL_AUTHORITY_CONTRACT.md).
-- **Current gap (not implemented):** this EA still contains an embedded EMA/RSI/ATR baseline signal and entry-decision path. It is not yet controlled end-to-end by MGX. The execution lock remains closed, and no integration/readiness claim is permitted until the autonomous signal path is removed and a typed, authenticated, replay-safe MGX command/acknowledgement boundary is implemented and tested.
+- **Current staged state:** `OnTick` now fails closed and does not invoke local signal generation, order entry, break-even, trailing-stop, or position-management logic. A source test enforces this event-loop boundary. Legacy signal/order functions and indicator initialization still remain in the file but are unreachable from `OnTick`; manual chart-event order controls and the old submission code remain technical debt behind the compile-time lock. No MGX command channel exists yet, so the EA is not integrated end-to-end.
 
 ## Build and verification
 
