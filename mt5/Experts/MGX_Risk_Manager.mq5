@@ -2142,6 +2142,16 @@ void OnTick()
      }
    UpdatePanel();
 
+   // Report the missing authority channel independently of execution locks.
+   // Stage A is deliberately locked, so this diagnostic must not sit behind
+   // runtimeEnabled or account-trading permission checks.
+   if(!mgxCommandChannelWarningReported)
+     {
+      AuditEvent("MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED",
+                 "No authenticated MGX command channel is available; EA will not originate entries or manage positions");
+      mgxCommandChannelWarningReported=true;
+     }
+
    if(!stateHealthy || !dailyStateHealthy || !accountProfileAllowsValidation ||
       !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
       !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5 ||
@@ -2152,13 +2162,6 @@ void OnTick()
       !MQLInfoInteger(MQL_TRADE_ALLOWED) ||
       !AccountInfoInteger(ACCOUNT_TRADE_ALLOWED))
       return;
-
-   if(!mgxCommandChannelWarningReported)
-     {
-      AuditEvent("MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED",
-                 "No authenticated MGX command channel is available; EA will not originate entries or manage positions");
-      mgxCommandChannelWarningReported=true;
-     }
    // Fail closed: no EA-local signal generation, entry, break-even,
    // trailing-stop or discretionary position-management path is invoked.
    return;
