@@ -311,7 +311,7 @@ def plan_fx_candle_research_from_store(
     })
     plan = coordinator.plan_research(
         run_id=run_id, actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
-        envelope=envelope, requested_desk_ids=("C09",),
+        envelope=envelope, requested_desk_ids=("C09", "C10"),
     )
     assignments = {item["desk_id"] for item in plan["plan"]["desk_assignments"]}
     if "C09" not in assignments:
@@ -325,6 +325,8 @@ def plan_fx_candle_research_from_store(
     )
     generation = intake.generation
     structural = intake.structural_generation
+    if "C10" not in assignments:
+        raise UnifiedIntegrationError("liquidity_smc_desk_not_assigned")
     hypotheses = [asdict(item) for item in generation.hypotheses]
     structural_hypotheses = (
         [asdict(item) for item in structural.hypotheses] if structural is not None else []
@@ -379,13 +381,79 @@ def plan_fx_candle_research_from_store(
         )
         desk_state = "BLOCKED"
 
+    # C10 consumes only the structural hypotheses derived from the same
+    # persisted/fused snapshot. This is an order-block research slice, not a
+    # complete liquidity/SMC desk or an execution recommendation.
+    c10_result = {
+        "observation_type": "persisted_ohlc_order_block_research",
+        "instrument_id": symbol,
+        "venue": venue,
+        "market_scope": market_scope,
+        "timeframe": timeframe,
+        "as_of_utc": snapshot.as_of_utc,
+        "fusion_status": fusion.status,
+        "evidence_hash": fusion.evidence_hash,
+        "record_count": len(records),
+        "hypothesis_count": len(structural_hypotheses),
+        "hypotheses": structural_hypotheses,
+        "rejected_structure_count": (
+            structural.rejected_structure_count if structural is not None else 0
+        ),
+        "limitations": list(structural.limitations) if structural is not None else [
+            "structural report unavailable because persisted snapshot was not ready"
+        ],
+        "interpretation": "ORDER_BLOCK_RESEARCH_CANDIDATES_ONLY",
+        "human_review_required": True,
+        "execution_allowed": False,
+    }
+    c10_ready = (
+        ready and fusion.status == "VALID" and structural is not None
+        and structural.execution_allowed is False
+        and structural.human_review_required is True
+    )
+    coordinator.update_desk_status(
+        run_id=run_id, desk_id="C10", status="IN_PROGRESS",
+        transition_id=f"c10-ob-research:{run_id}:in-progress",
+        actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
+        note="same persisted GFIMAC snapshot entered bounded order-block research",
+    )
+    if c10_ready:
+        coordinator.record_desk_output(
+            run_id=run_id, desk_id="C10", actor_ref=actor_ref,
+            recorded_at_utc=recorded_at_utc,
+            output_id=f"c10-ob-research:{run_id}",
+            evidence_ids=evidence_ids, result=c10_result,
+            limitations=tuple(c10_result["limitations"]) + (
+                "order-block detection is a partial SMC capability, not a complete liquidity desk",
+                "no liquidity sweep, order-flow, tick-path or executable depth claim is made",
+                "no entry, stop, target, score, position size or trade authorization is produced",
+            ),
+        )
+        coordinator.update_desk_status(
+            run_id=run_id, desk_id="C10", status="COMPLETED",
+            transition_id=f"c10-ob-research:{run_id}:completed",
+            actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
+            note="persisted order-block hypotheses or a valid empty finding recorded",
+        )
+        c10_state = "COMPLETED"
+    else:
+        coordinator.update_desk_status(
+            run_id=run_id, desk_id="C10", status="BLOCKED",
+            transition_id=f"c10-ob-research:{run_id}:blocked",
+            actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
+            note="persisted evidence quality or structural report gate did not pass",
+        )
+        c10_state = "BLOCKED"
+
     return {
         "plan": plan["plan"],
         "technical_research": result,
+        "liquidity_smc_research": c10_result,
         "desk_status": desk_state,
+        "desk_statuses": {"C09": desk_state, "C10": c10_state},
         "integration": {
             "path": ["GFIMAC_PERSISTED_STORE", "EVIDENCE_FUSION",
-                     "TECHNICAL_RESEARCH_PIPELINE", "OMNIBRAIN_C09"],
+                     "TECHNICAL_RESEARCH_PIPELINE", "OMNIBRAIN_C09", "OMNIBRAIN_C10"],
             "evidence_ids": list(evidence_ids),
             "agents_invoked": False,
             "human_review_required": True,
