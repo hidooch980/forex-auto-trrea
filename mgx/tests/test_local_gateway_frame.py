@@ -63,7 +63,7 @@ class GatewayFrameCodecTests(unittest.TestCase):
                 decoder.feed(len(body).to_bytes(4, "big") + body)
 
     def test_rejects_trailing_json_data_and_non_finite_numbers(self):
-        for body in (b'{"x":1}{"y":2}', b'{"x":NaN}', b'{"x":Infinity}'):
+        for body in (b'{"x":1}{"y":2}', b'{"x":NaN}', b'{"x":Infinity}', b'{"x":1e999}'):
             decoder = GatewayFrameDecoder()
             with self.assertRaises(GatewayFrameError):
                 decoder.feed(len(body).to_bytes(4, "big") + body)
