@@ -173,6 +173,18 @@ class Phase3JournalTests(unittest.TestCase):
         with self.assertRaises(Phase3StoreError):
             self.add(event_type="live_order")
 
+    def test_mgx_final_decision_event_is_allowed_and_hash_chained(self):
+        event = self.add(
+            event_type="omnibrain_final_decision",
+            payload={
+                "run_id": "run-1", "research_direction": "WAIT",
+                "human_approval_required": True, "execution_allowed": False,
+            },
+        )
+        self.assertEqual(event.event_type, "omnibrain_final_decision")
+        self.assertTrue(self.store.verify())
+        self.assertEqual(self.store.get_event(event.event_id), event)
+
     def test_non_finite_payload_is_rejected(self):
         with self.assertRaises(Phase3StoreError):
             self.add(payload={"bad": float("nan")})
