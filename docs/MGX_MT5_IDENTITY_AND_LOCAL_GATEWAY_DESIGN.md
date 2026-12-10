@@ -99,3 +99,19 @@ Fail closed and report a typed status; never fabricate an identity or downgrade 
 ## 8. Explicit non-goals
 
 This design does not implement a live Gateway, transport, authenticated producer, EA exporter, receipt acknowledgement loop, broker connection, remote service, cloud database, or order execution. It does not claim that the current V1 importer authenticates MT5. No real or demo orders are permitted.
+
+
+## 9. Implemented primitive (not a Gateway)
+
+A pure Python HMAC primitive now exists at `apps/control_center/desktop/mt5_identity_primitives.py`:
+
+- Domain-separated HMAC-SHA-256 with explicit length-prefix encoding for broker-server UTF-8 bytes and numeric MT5 login.
+- Preserves broker-server case and spelling; no undocumented normalization.
+- Rejects non-numeric or out-of-range login text, control characters, oversized server IDs and keys shorter than 256 bits.
+- Includes deterministic test vector:
+  - key bytes: `00 01 02 ... 1f`
+  - server: `Broker-Demo-01`
+  - login: `12345678`
+  - expected fingerprint: `75d344f4a01ac8d4978bee7a32016e9298a7651a5491e1dd265e1762df7dc1e4`
+
+This module is a cryptographic primitive only. It does not generate, load, store, protect, rotate or provision a production key; it does not prove that a caller is the MT5 terminal; and it must only be invoked inside the future local Gateway after owner pairing. The test key is public test material and must never be reused in production. DPAPI integration and process/terminal authentication remain unimplemented.
