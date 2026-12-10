@@ -13,6 +13,42 @@ class MarketStructureTests(unittest.TestCase):
         peak = next(p for p in confirmed_pivots(rows,left=1,right=2) if p.kind=="high")
         self.assertEqual((peak.index,peak.confirmed_index),(2,4))
 
+    def test_legacy_trendline_api_delegates_to_canonical_geometry(self):
+        from mgx.chart_geometry import (
+            GeometryCandle,
+            build_latest_pivot_trendlines,
+        )
+
+        rows = make_rows(
+            [11,12,11,13,12,14,13,15],
+            [8,7,8,8,9,9,10,10],
+        )
+        geometry_rows = tuple(
+            GeometryCandle(
+                timestamp_utc=row.timestamp_utc,
+                open=row.open,
+                high=row.high,
+                low=row.low,
+                close=row.close,
+                volume=row.volume,
+                volume_kind="UNKNOWN",
+            )
+            for row in rows
+        )
+        self.assertEqual(
+            detect_trendlines(rows, left=1, right=1, tolerance_fraction=0.03),
+            build_latest_pivot_trendlines(
+                geometry_rows, left=1, right=1, tolerance_fraction=0.03
+            ),
+        )
+
+    def test_legacy_trendline_adapter_preserves_domain_error(self):
+        rows = make_rows([10,11,12,13,14], [8,9,10,11,12])
+        with self.assertRaises(MarketStructureError):
+            detect_trendlines(rows, tolerance_fraction=float("nan"))
+        with self.assertRaises(MarketStructureError):
+            detect_trendlines(rows, left=True, right=1)
+
     def test_trendline_candidates_never_become_trade_signals(self):
         rows = make_rows([11,12,11,13,12,14,13,15],[8,7,8,8,9,9,10,10])
         lines = detect_trendlines(rows,left=1,right=1,tolerance_fraction=0.03)

@@ -163,5 +163,74 @@ class ChartGeometryTests(unittest.TestCase):
                     build_trendline_candidates(rows,symbol=symbol,timeframe=timeframe)
 
 
+    def test_market_structure_and_geometry_pivots_have_parity_for_shared_ohlc(self):
+        from mgx.market_structure import Candle, confirmed_pivots as structure_pivots
+
+        geometry_rows = candles(30)
+        structure_rows = tuple(
+            Candle(
+                timestamp_utc=row.timestamp_utc,
+                open=row.open,
+                high=row.high,
+                low=row.low,
+                close=row.close,
+                volume=row.volume or 0.0,
+            )
+            for row in geometry_rows
+        )
+
+        for left, right in ((1, 1), (2, 2), (3, 1), (1, 3)):
+            with self.subTest(left=left, right=right):
+                geometry_result = confirmed_pivots(
+                    geometry_rows, left=left, right=right
+                )
+                structure_result = structure_pivots(
+                    structure_rows, left=left, right=right
+                )
+                normalize_geometry = tuple(
+                    (p.kind.lower(), p.index, p.confirmed_index, p.price)
+                    for p in geometry_result
+                )
+                normalize_structure = tuple(
+                    (p.kind, p.index, p.confirmed_index, p.price)
+                    for p in structure_result
+                )
+                self.assertEqual(normalize_geometry, normalize_structure)
+
+    def test_market_structure_prefix_matches_geometry_point_in_time_cutoff(self):
+        from mgx.market_structure import Candle, confirmed_pivots as structure_pivots
+
+        geometry_rows = candles(30)
+        structure_rows = tuple(
+            Candle(
+                timestamp_utc=row.timestamp_utc,
+                open=row.open,
+                high=row.high,
+                low=row.low,
+                close=row.close,
+                volume=row.volume or 0.0,
+            )
+            for row in geometry_rows
+        )
+
+        for cutoff in (4, 5, 10, 20, 29):
+            with self.subTest(cutoff=cutoff):
+                geometry_result = confirmed_pivots(
+                    geometry_rows, left=1, right=2, as_of_index=cutoff
+                )
+                structure_result = structure_pivots(
+                    structure_rows[: cutoff + 1], left=1, right=2
+                )
+                normalize_geometry = tuple(
+                    (p.kind.lower(), p.index, p.confirmed_index, p.price)
+                    for p in geometry_result
+                )
+                normalize_structure = tuple(
+                    (p.kind, p.index, p.confirmed_index, p.price)
+                    for p in structure_result
+                )
+                self.assertEqual(normalize_geometry, normalize_structure)
+
+
 if __name__ == "__main__":
     unittest.main()
