@@ -83,6 +83,27 @@ class MGXCoreTests(unittest.TestCase):
         self.assertEqual(result.failed_capabilities, ("a",))
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
 
+
+    def test_packet_timestamp_mismatch_fails_closed(self):
+        core = MGXCore((
+            CapabilityBinding("a", "D01", lambda req: packet("p1", "D01", as_of_utc="2026-12-09T12:00:00Z")),
+            CapabilityBinding("b", "D02", lambda req: packet("p2", "D02")),
+            CapabilityBinding("c", "D03", lambda req: packet("p3", "D03")),
+        ))
+        result = core.run_research(request())
+        self.assertEqual(result.failed_capabilities, ("a",))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_duplicate_packet_identity_fails_closed(self):
+        core = MGXCore((
+            CapabilityBinding("a", "D01", lambda req: packet("duplicate", "D01")),
+            CapabilityBinding("b", "D02", lambda req: packet("duplicate", "D02")),
+            CapabilityBinding("c", "D03", lambda req: packet("p3", "D03")),
+        ))
+        result = core.run_research(request())
+        self.assertEqual(result.failed_capabilities, ("b",))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
     def test_duplicate_capability_id_rejected(self):
         core = MGXCore((CapabilityBinding("a", "D01", lambda req: packet("p1", "D01")),))
         with self.assertRaisesRegex(MGXCoreError, "duplicate_capability_id"):
