@@ -234,6 +234,161 @@ def plan_fx_research_from_mt5(
 
 
 
+def plan_fx_candle_research_from_store(
+    coordinator: OmniBrainCoordinator,
+    store,
+    *,
+    run_id: str,
+    actor_ref: str,
+    recorded_at_utc: str,
+    as_of_utc: str,
+    venue: str,
+    symbol: str,
+    market_scope: str,
+    policies: Mapping,
+    pivot_left: int = 2,
+    pivot_right: int = 2,
+) -> dict:
+    """Route persisted, fused MT5 OHLC evidence through the single MGX desk plan.
+
+    C09 is completed only when the persisted-evidence pipeline returns a
+    replayable analyst-review hypothesis report. A blocked or incomplete
+    snapshot remains BLOCKED and never gets synthetic desk output.
+    """
+    if not isinstance(coordinator, OmniBrainCoordinator):
+        raise UnifiedIntegrationError("omnibrain_coordinator_required")
+    for field, value in (
+        ("run_id", run_id), ("actor_ref", actor_ref), ("venue", venue),
+        ("symbol", symbol), ("market_scope", market_scope),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            raise UnifiedIntegrationError(field + "_required")
+    if not isinstance(policies, Mapping) or not policies:
+        raise UnifiedIntegrationError("explicit_freshness_policies_required")
+
+    from mgx.technical_research_pipeline import (
+        TechnicalResearchPipelineError,
+        discover_persisted_structure_hypotheses,
+    )
+
+    try:
+        intake = discover_persisted_structure_hypotheses(
+            store, symbol=symbol, asset_class="FX", market_scope=market_scope,
+            policies=policies, as_of_utc=as_of_utc,
+            pivot_left=pivot_left, pivot_right=pivot_right,
+        )
+    except TechnicalResearchPipelineError as exc:
+        raise UnifiedIntegrationError("persisted_candle_research_failed") from exc
+
+    snapshot = intake.snapshot
+    records = tuple(snapshot.records)
+    source_ids = tuple(sorted({item.source_id for item in records}))
+    evidence_ids = tuple(snapshot.record_ids)
+    rights = {item.rights_basis for item in records}
+    timeframe = intake.generation.timeframe
+    if not evidence_ids or not source_ids or len(rights) != 1 or timeframe is None:
+        raise UnifiedIntegrationError("candle_snapshot_provenance_incomplete")
+    if len(evidence_ids) != len(set(evidence_ids)):
+        raise UnifiedIntegrationError("candle_snapshot_evidence_ids_not_unique")
+
+    ready = snapshot.disposition == "READY_FOR_ANALYST_ASSEMBLY"
+    quality = "PASS" if ready and snapshot.fusion.status == "VALID" else "BLOCKED"
+    envelope = EvidenceEnvelope.from_mapping({
+        "subject_id": symbol,
+        "asset_class": "forex",
+        "venue": venue,
+        "timeframe": timeframe,
+        "as_of_utc": as_of_utc,
+        "source_ids": list(source_ids),
+        "evidence_ids": list(evidence_ids),
+        "dataset_hash": snapshot.fusion.evidence_hash,
+        "quality_status": quality,
+        "license_basis": next(iter(rights)),
+        "fact_interpretation_separated": True,
+    })
+    plan = coordinator.plan_research(
+        run_id=run_id, actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
+        envelope=envelope, requested_desk_ids=("C09",),
+    )
+    assignments = {item["desk_id"] for item in plan["plan"]["desk_assignments"]}
+    if "C09" not in assignments:
+        raise UnifiedIntegrationError("technical_structure_desk_not_assigned")
+
+    coordinator.update_desk_status(
+        run_id=run_id, desk_id="C09", status="IN_PROGRESS",
+        transition_id=f"c09-candle-research:{run_id}:in-progress",
+        actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
+        note="persisted OHLC snapshot entered canonical technical discovery",
+    )
+    generation = intake.generation
+    structural = intake.structural_generation
+    hypotheses = [asdict(item) for item in generation.hypotheses]
+    structural_hypotheses = (
+        [asdict(item) for item in structural.hypotheses] if structural is not None else []
+    )
+    result = {
+        "observation_type": "persisted_mt5_ohlc_technical_structure",
+        "instrument_id": symbol,
+        "venue": venue,
+        "market_scope": market_scope,
+        "timeframe": timeframe,
+        "as_of_utc": snapshot.as_of_utc,
+        "snapshot_disposition": snapshot.disposition,
+        "fusion_status": snapshot.fusion.status,
+        "evidence_hash": snapshot.fusion.evidence_hash,
+        "record_count": len(records),
+        "confirmed_pivot_count": generation.confirmed_pivot_count,
+        "hypothesis_status": generation.status,
+        "hypotheses": hypotheses,
+        "structural_hypotheses": structural_hypotheses,
+        "interpretation": "RESEARCH_HYPOTHESES_FOR_HUMAN_REVIEW",
+        "human_review_required": True,
+        "execution_allowed": False,
+    }
+    limitations = (
+        "hypotheses are research candidates, not trade signals or entry instructions",
+        "trendline and pivot output does not establish a validated strategy or profitability",
+        "no autonomous agent, broker action, account access or execution authority",
+        "source identity and historical coverage remain limited to the reviewed local export evidence",
+    )
+    if ready and generation.status == "HYPOTHESES_FOR_HUMAN_REVIEW":
+        coordinator.record_desk_output(
+            run_id=run_id, desk_id="C09", actor_ref=actor_ref,
+            recorded_at_utc=recorded_at_utc,
+            output_id=f"c09-candle-research:{run_id}",
+            evidence_ids=evidence_ids, result=result, limitations=limitations,
+        )
+        coordinator.update_desk_status(
+            run_id=run_id, desk_id="C09", status="COMPLETED",
+            transition_id=f"c09-candle-research:{run_id}:completed",
+            actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
+            note="persisted evidence replayed; hypotheses recorded for human review",
+        )
+        desk_state = "COMPLETED"
+    else:
+        coordinator.update_desk_status(
+            run_id=run_id, desk_id="C09", status="BLOCKED",
+            transition_id=f"c09-candle-research:{run_id}:blocked",
+            actor_ref=actor_ref, recorded_at_utc=recorded_at_utc,
+            note="persisted evidence quality or technical hypothesis gate did not pass",
+        )
+        desk_state = "BLOCKED"
+
+    return {
+        "plan": plan["plan"],
+        "technical_research": result,
+        "desk_status": desk_state,
+        "integration": {
+            "path": ["GFIMAC_PERSISTED_STORE", "EVIDENCE_FUSION",
+                     "TECHNICAL_RESEARCH_PIPELINE", "OMNIBRAIN_C09"],
+            "evidence_ids": list(evidence_ids),
+            "agents_invoked": False,
+            "human_review_required": True,
+            "execution_allowed": False,
+        },
+    }
+
+
 def finalize_mgx_research_decision(
     coordinator: OmniBrainCoordinator,
     *,
