@@ -116,6 +116,6 @@ def make_labels(df, horizon=5, flat_threshold=0.001):
     # 0=down, 1=flat, 2=up
     y = np.where(future_return < -flat_threshold, 0,
         np.where(future_return > flat_threshold, 2, 1))
-    y = pd.Series(y, index=df.index, dtype="int64")
+    y = pd.Series(y, index=df.index, dtype="float64")
     y.iloc[-horizon:] = np.nan
     return y
