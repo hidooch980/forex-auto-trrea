@@ -75,7 +75,8 @@ class MessageEnvelopeValidationTests(unittest.TestCase):
 
     def test_rejects_expired_stale_future_and_excessive_ttl(self):
         envelope = valid_envelope()
-        envelope["expires_at_utc"] = (NOW - timedelta(seconds=1)).isoformat()
+        envelope["issued_at_utc"] = (NOW - timedelta(minutes=2)).isoformat()
+        envelope["expires_at_utc"] = (NOW - timedelta(minutes=1)).isoformat()
         with self.assertRaisesRegex(ValueError, "expired"):
             self.validate(envelope)
         envelope = valid_envelope()
