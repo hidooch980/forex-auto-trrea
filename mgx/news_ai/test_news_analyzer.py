@@ -189,3 +189,40 @@ def test_news_contract_rejects_naive_timestamps_and_unknown_categories():
         assert False, "naive timestamp must be rejected"
     except ValueError as exc:
         assert "timezone-aware" in str(exc)
+
+
+def test_news_contract_rejects_malformed_or_credential_bearing_urls():
+    from news_schema import validate_news_article
+
+    base = {
+        "id": "sample-url", "source": "Desk",
+        "published_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+        "category": "macro", "impact": "medium", "sentiment": "neutral",
+        "currencies": ["USD"],
+        "title": {"fa": "عنوان"}, "summary": {"fa": "خلاصه"},
+        "analysis": {"fa": "تحلیل"},
+    }
+    for url in ("https://", "https:///missing-host", "https://user:pass@example.com/story", "http://example.com/story"):
+        try:
+            validate_news_article(dict(base, url=url))
+            assert False, f"invalid URL accepted: {url}"
+        except ValueError as exc:
+            assert "https url" in str(exc)
+
+
+def test_news_contract_rejects_non_text_currency_identifiers():
+    from news_schema import validate_news_article
+
+    article = {
+        "id": "sample-currency", "source": "Desk", "url": "https://example.com/story",
+        "published_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+        "category": "macro", "impact": "medium", "sentiment": "neutral",
+        "currencies": ["USD", 7],
+        "title": {"fa": "عنوان"}, "summary": {"fa": "خلاصه"},
+        "analysis": {"fa": "تحلیل"},
+    }
+    try:
+        validate_news_article(article)
+        assert False, "non-text currency identifier accepted"
+    except ValueError as exc:
+        assert "non-empty text codes" in str(exc)
