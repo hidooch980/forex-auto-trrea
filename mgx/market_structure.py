@@ -158,34 +158,13 @@ def detect_order_blocks(candles: Iterable[Candle], *, pivot_left: int = 2,
 
 def detect_trendlines(candles: Iterable[Candle], *, left: int = 2, right: int = 2,
                       tolerance_fraction: float = 0.001) -> tuple[dict, ...]:
-    """Build support/resistance candidates from the latest two confirmed pivots."""
-    rows = validate_candles(candles)
-    if (isinstance(tolerance_fraction, bool)
-            or not isinstance(tolerance_fraction, (int, float))
-            or not float("-inf") < tolerance_fraction < float("inf")
-            or not 0 <= tolerance_fraction <= 0.05):
-        raise MarketStructureError("tolerance_fraction must be finite and between 0 and 0.05")
-    pivots, output = confirmed_pivots(rows, left=left, right=right), []
-    for kind in ("low", "high"):
-        points = [p for p in pivots if p.kind == kind and p.confirmed_index < len(rows)]
-        if len(points) < 2:
-            continue
-        first, second = points[-2], points[-1]
-        if second.index <= first.index:
-            continue
-        slope = (second.price - first.price) / (second.index - first.index)
-        touches = []
-        for p in points:
-            projected = first.price + slope * (p.index - first.index)
-            scale = max(abs(p.price), abs(projected), 1e-12)
-            if abs(p.price - projected) / scale <= tolerance_fraction:
-                touches.append(p.index)
-        output.append({
-            "kind": "support" if kind == "low" else "resistance",
-            "anchor_indices": (first.index, second.index),
-            "anchor_confirmed_indices": (first.confirmed_index, second.confirmed_index),
-            "slope_per_candle": slope, "touch_count": len(touches),
-            "touch_indices": tuple(touches), "validated_by_third_touch": len(touches) >= 3,
-            "tolerance_fraction": tolerance_fraction, "is_trade_signal": False,
-        })
-    return tuple(output)
+    """Compatibility adapter for the legacy latest-two-pivots candidate policy."""
+    geometry_rows = _geometry_rows(candles)
+    try:
+        from mgx.chart_geometry import build_latest_pivot_trendlines
+        return build_latest_pivot_trendlines(
+            geometry_rows, left=left, right=right,
+            tolerance_fraction=tolerance_fraction,
+        )
+    except GeometryError as exc:
+        raise MarketStructureError(str(exc)) from exc
