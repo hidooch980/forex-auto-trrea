@@ -6,10 +6,12 @@ from pathlib import Path
 
 from mgx.mieds import MarketFeedContract, MarketKind
 from mgx.omnibrain_runtime import OmniBrainCoordinator
+from mgx.financial_intelligence_architecture import ResearchPacket
 from mgx.phase3_runtime import Phase3Journal
 from mgx.unified_integration import (
     UnifiedIntegrationError,
     plan_fx_research_from_mt5,
+    finalize_mgx_research_decision,
 )
 
 
@@ -118,6 +120,142 @@ class UnifiedIntegrationTests(unittest.TestCase):
                     as_of_utc="2026-12-10T10:00:02Z",
                     venue="Demo-Server", timeframe="M15",
                     feed_contracts=contracts, max_age_seconds=5,
+                )
+
+
+    def _research_packet(self, plan, **changes):
+        values = dict(
+            packet_id="decision-packet-1",
+            instrument_id=plan["subject_id"],
+            timeframe=plan["timeframe"],
+            as_of_utc=plan["as_of_utc"],
+            source_ids=tuple(plan["source_ids"]),
+            evidence_ids=tuple(plan["evidence_ids"]),
+            dataset_hash=plan["dataset_hash"],
+            data_quality="PASS",
+            cost_model_complete=True,
+            strategy_validation="PASS",
+            risk_disposition="PASS",
+            independent_risk_reviewer_id="independent-risk-reviewer",
+            proposer_identity_id="research-proposer",
+            prop_firm_account=False,
+            prop_compliance_disposition="NOT_APPLICABLE",
+            adversarial_review_complete=True,
+            material_conflict=False,
+            critical_audit_flags=(),
+            strategy_validation_hash="a" * 64,
+            pre_trade_council_hash="b" * 64,
+        )
+        values.update(changes)
+        return ResearchPacket(**values)
+
+    def test_canonical_decision_is_persisted_but_not_execution_authorized(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = self._journal(Path(tmp) / "phase3.sqlite")
+            coordinator = OmniBrainCoordinator(journal)
+            planned = plan_fx_research_from_mt5(
+                coordinator, journal, run_id="decision-run-1",
+                actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:02Z",
+                as_of_utc="2026-12-10T10:00:02Z",
+                venue="Demo-Server", timeframe="M15",
+                feed_contracts={
+                    "Demo-Server:EURUSD": MarketFeedContract(
+                        "FX:EURUSD", MarketKind.SPOT_FX, "EURUSD-SPOT",
+                        "mt5-csv-v1", "owner-approved-local-terminal",
+                    )
+                },
+                max_age_seconds=5,
+            )
+            result = finalize_mgx_research_decision(
+                coordinator, run_id="decision-run-1",
+                decision_id="decision-1", actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:03Z",
+                packet=self._research_packet(planned["plan"]),
+                candidate_direction="BUY",
+            )
+            decision = result["decision"]
+            self.assertEqual(decision["candidate_direction"], "BUY")
+            self.assertEqual(decision["research_direction"], "BUY")
+            self.assertEqual(decision["disposition"], "READY_FOR_HUMAN_REVIEW")
+            self.assertTrue(decision["human_approval_required"])
+            self.assertFalse(decision["execution_allowed"])
+            self.assertFalse(result["execution_allowed"])
+            events = [e for e in journal.list_events(after_sequence=0, limit=100)
+                      if e.event_type == "omnibrain_final_decision"]
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].payload["decision_hash"], decision["decision_hash"])
+
+    def test_risk_or_prop_veto_forces_no_trade(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = self._journal(Path(tmp) / "phase3.sqlite")
+            coordinator = OmniBrainCoordinator(journal)
+            planned = plan_fx_research_from_mt5(
+                coordinator, journal, run_id="decision-veto-run",
+                actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:02Z",
+                as_of_utc="2026-12-10T10:00:02Z",
+                venue="Demo-Server", timeframe="M15",
+                feed_contracts={
+                    "Demo-Server:EURUSD": MarketFeedContract(
+                        "FX:EURUSD", MarketKind.SPOT_FX, "EURUSD-SPOT",
+                        "mt5-csv-v1", "owner-approved-local-terminal",
+                    )
+                },
+                max_age_seconds=5,
+            )
+            risk_result = finalize_mgx_research_decision(
+                coordinator, run_id="decision-veto-run",
+                decision_id="decision-risk-veto", actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:03Z",
+                packet=self._research_packet(planned["plan"], risk_disposition="VETO"),
+                candidate_direction="BUY",
+            )
+            prop_result = finalize_mgx_research_decision(
+                coordinator, run_id="decision-veto-run",
+                decision_id="decision-prop-veto", actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:04Z",
+                packet=self._research_packet(
+                    planned["plan"], prop_firm_account=True,
+                    prop_compliance_disposition="UNKNOWN",
+                ),
+                candidate_direction="SELL",
+            )
+            self.assertEqual(risk_result["decision"]["disposition"], "NO_TRADE")
+            self.assertEqual(risk_result["decision"]["research_direction"], "NO_TRADE")
+            self.assertEqual(prop_result["decision"]["disposition"], "NO_TRADE")
+            self.assertEqual(prop_result["decision"]["research_direction"], "NO_TRADE")
+            self.assertFalse(risk_result["execution_allowed"])
+            self.assertFalse(prop_result["execution_allowed"])
+
+    def test_decision_cannot_switch_instrument_or_dataset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = self._journal(Path(tmp) / "phase3.sqlite")
+            coordinator = OmniBrainCoordinator(journal)
+            planned = plan_fx_research_from_mt5(
+                coordinator, journal, run_id="decision-lineage-run",
+                actor_ref="test-owner",
+                recorded_at_utc="2026-12-10T10:00:02Z",
+                as_of_utc="2026-12-10T10:00:02Z",
+                venue="Demo-Server", timeframe="M15",
+                feed_contracts={
+                    "Demo-Server:EURUSD": MarketFeedContract(
+                        "FX:EURUSD", MarketKind.SPOT_FX, "EURUSD-SPOT",
+                        "mt5-csv-v1", "owner-approved-local-terminal",
+                    )
+                },
+                max_age_seconds=5,
+            )
+            packet = self._research_packet(
+                planned["plan"], dataset_hash="c" * 64,
+            )
+            with self.assertRaisesRegex(UnifiedIntegrationError,
+                                        "decision_dataset_hash_mismatch"):
+                finalize_mgx_research_decision(
+                    coordinator, run_id="decision-lineage-run",
+                    decision_id="decision-bad-lineage", actor_ref="test-owner",
+                    recorded_at_utc="2026-12-10T10:00:03Z",
+                    packet=packet, candidate_direction="BUY",
                 )
 
 
