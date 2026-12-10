@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -25,6 +26,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.ComponentActivity
 
 private val MgxBackground = Color(0xFF080D18)
 private val MgxSurface = Color(0xFF111B2B)
@@ -59,6 +63,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MgxMobileApp() {
     var selected by remember { mutableIntStateOf(0) }
+    var updateStatus by remember { mutableStateOf("به‌روزرسانی خودکار پس از انتشار کلید عمومی فعال می‌شود.") }
+    val activity = LocalContext.current as ComponentActivity
     MaterialTheme(colorScheme = darkColorScheme(
         primary = MgxAccent,
         background = MgxBackground,
@@ -74,6 +80,12 @@ private fun MgxMobileApp() {
                     Text("مرکز کنترل همراه", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                     Text("یک هسته مرکزی • یکپارچه با Meta_MGX_5", color = MgxMuted, fontSize = 11.sp)
                     Text("نسخه ${BuildConfig.VERSION_NAME}  |  قرارداد MGX ${BuildConfig.MGX_CONTRACT_VERSION}", color = MgxMuted, fontSize = 10.sp)
+                    Button(onClick = {
+                        UpdateManager.checkAndInstall(activity) { message ->
+                            activity.runOnUiThread { updateStatus = message }
+                        }
+                    }) { Text("بررسی و نصب به‌روزرسانی") }
+                    Text(updateStatus, color = MgxMuted, fontSize = 10.sp)
                 }
             },
             bottomBar = {
