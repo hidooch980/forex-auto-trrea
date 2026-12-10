@@ -1,0 +1,92 @@
+# MGX unified architecture
+
+## Objective and boundary
+
+MGX is the single coordination, evidence, research, risk-governance and reporting environment. This change creates a **logical ownership/contract layer** around the existing files. It does not move or rename files, replace existing modules, alter trade logic, or create a new broker execution adapter.
+
+All modules are local/offline unless explicitly stated otherwise. The MT5 terminal is the only runtime for the EA. MGX Python tools are operator-invoked local processes; the Control Center is a local application surface. GitHub Actions provides source tests only.
+
+## Unified data flow
+
+```mermaid
+flowchart LR
+  subgraph MT5["Local MetaTrader 5 terminal"]
+    EA["MGX_Risk_Manager EA"]
+    LC["MGX_Order_Lifecycle.mqh"]
+    COL["TITAN FX Collector"]
+    OHLC["Closed OHLC Exporter"]
+    RISK["Risk-state scripts"]
+    EA <--> LC
+    EA --> AUD["Audit CSV"]
+    EA --> DEAL["Deal evidence CSV"]
+    EA --> RISKCSV["Common risk-state snapshot"]
+    RISK --> RISKCSV
+    COL --> QUOTE["MQL5/Files/MGX/market_data/quotes.csv"]
+    OHLC --> BARS["MQL5/Files/MGX/market_data/closed_ohlc_v2.csv"]
+  end
+  subgraph LOCAL["Operator-controlled local MGX environment"]
+    QING["mgx/import_mt5_quotes.py"]
+    MING["mgx/market_data_ingest.py"]
+    OING["mgx/mt5_ohlc_ingest.py"]
+    JOURNAL["Phase 3 journal / MGX evidence store"]
+    MGX["MGX package: GFIMAC, MIEDS, research, OMNIBRAIN, risk gates"]
+    REPORT["Research, risk and audit reports"]
+    CC["apps/control_center: local FastAPI/UI"]
+  end
+  QUOTE --> QING --> MING --> JOURNAL
+  BARS --> OING --> JOURNAL
+  JOURNAL --> MGX --> REPORT
+  MGX --> CC
+  JOURNAL --> CC
+  AUD -. "manual review only; no Python importer found" .-> REPORT
+  DEAL -. "no Python importer found" .-> REPORT
+  RISKCSV -. "no Python importer found" .-> REPORT
+  LC -. "MQL5 CSV only; Python JSONL model is separate" .-> REPORT
+```
+
+The dashed arrows are documentation of unintegrated evidence, **not implemented data adapters**. The quote and OHLC flows are local file imports; they are not a live feed or background daemon. The Phase 2 bridge accepts typed Python service results and is not an MT5 CSV reader.
+
+## Execution paths and safety
+
+- **No component in this architecture is authorized to submit broker orders.** The MGX Python modules, collectors, exporter, importers, schemas, bundle builder, and Control Center have no broker order-submission route.
+- The EA source contains dormant guarded trading code and the standard `CTrade` dependency, but its compile-time execution flag and both new-entry input gates are false. This is a locked source build, not proof that no dormant code exists.
+- Account validation remains `ACCOUNT_MARGIN_MODE_RETAIL_HEDGING` only.
+- Research BUY/SELL output is not an execution permit. Human review remains mandatory.
+- No new execution adapter, scheduler, external feed, API, database service, or network egress is introduced.
+- GitHub Actions permissions remain `contents: read`; Actions are SHA-pinned.
+
+## Component ownership
+
+- `mgx_system.toml` is the canonical inventory for this logical system boundary: component name, path, language, role, dependencies, tests and gate state.
+- `mgx/contracts/` describes the observed file formats. It does not modify MQL5 serialization.
+- `mgx/mt5_ohlc_ingest.py` is the canonical closed-OHLC parser. `mgx/market_data_ingest.py` is the quote CSV importer. No duplicate parser is introduced.
+- `mgx/order_lifecycle.py` remains a separate offline Python JSONL reference model. It is not described as an adapter for the EA's MQL5 CSV.
+- Existing `requirements*.txt` files remain in place. `pyproject.toml` adds optional dependency groups; it does not replace the hash-locked CI requirements.
+
+## Dependency inventory findings
+
+Observed requirements files at the PR #200 source head:
+
+| File | Declared constraints | Finding |
+|---|---|---|
+| `requirements-ci.txt` | Exact pins with SHA-256 hashes, including FastAPI 0.165.2, Pydantic 2.14.4, pandas 3.1.2, NumPy 2.4.6, pytest 9.2.0 | CI lock; must remain byte-for-byte unchanged. |
+| `apps/control_center/requirements.txt` | FastAPI >=0.110, uvicorn[standard] >=0.27, Pydantic >=2.0, pandas >=2.0, NumPy >=1.24 | Lower bounds are compatible with the observed CI pins; uvicorn is not in the CI lock. |
+| `modules/ensemble_ai/requirements.txt` | NumPy >=1.26, pandas >=2.1, scikit-learn >=1.4, xgboost >=2.0, TensorFlow >=2.15, joblib >=1.3, Pydantic >=2.6, pytest >=8.0 | Lower bounds for NumPy/pandas/Pydantic/pytest are compatible with the CI pins. scikit-learn, xgboost, TensorFlow and joblib are module extras absent from the CI lock. |
+
+No root `requirements.txt`, `desktop/requirements.txt`, or `desktop/pyproject.toml` was found at this source head. No exact-version conflict was observed among the three requirements files above. Missing optional extras in the CI lock are a coverage/dependency-installation gap, not a version conflict. The empty `desktop` optional group is reserved until an actual desktop dependency manifest is found.
+
+## G2 — Windows MetaEditor operator procedure
+
+From the repository root on the owner's Windows machine:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\mt5\scripts\compile_local.ps1 -MetaEditorPath "C:\Program Files\MetaTrader 5\metaeditor64.exe"
+```
+
+The script compiles the four configured sources (Risk Manager EA, TITAN collector, risk-state initializer, drawdown-lock reset) into uniquely named EX5 files under `dist`, writes a MetaEditor log and BUILD_MANIFEST per source, checks the process exit code and exact zero-error summary, and records the source/EX5 SHA-256. It stages the EA with `MGX_Order_Lifecycle.mqh` and records that include's SHA-256.
+
+**G2 is NOT RUN until the owner supplies the four EX5 files, four complete MetaEditor logs, four manifests, MetaEditor/Windows versions, source commit and hashes, zero-error counts, and reviewed warnings.** GitHub Python/source CI and PowerShell parsing do not constitute G2.
+
+## Scope of this PR
+
+This PR is intended to be a single Draft PR based on PR #200. It changes no `.mq5` or `.mqh` files, adds no runtime order path, does not merge any PR, and leaves the demo score at 2.5/7 (35.7%). The EA/MT5 CSV and Python/MGX relationships that are not connected are explicitly listed rather than simulated.
