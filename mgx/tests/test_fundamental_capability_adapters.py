@@ -110,6 +110,9 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(packet.quality_status, "FAIL")
         self.assertTrue(any("WAIT_HIGH_IMPACT_EVENT" in item for item in packet.limitations))
         self.assertEqual(len(packet.evidence_ids), 2)
+        result = MGXCore(build_fundamental_capabilities()).run_research(req)
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertFalse(result.execution_allowed)
 
     def test_calendar_source_mismatch_fails_closed(self):
         req = request(context(), EconomicCalendarResearchContext(
