@@ -36,6 +36,10 @@ jobs:
           }
           $tagObject = git cat-file -t $env:GITHUB_REF
           if ($tagObject -ne "tag") { throw "Release requires an annotated tag" }
+          git fetch origin main
+          if ($LASTEXITCODE -ne 0) { throw "Unable to fetch main for release ancestry validation" }
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
+          if ($LASTEXITCODE -ne 0) { throw "Release tag must point to a commit reachable from main" }
           $version = Get-Content "apps/control_center/desktop/version.json" -Raw | ConvertFrom-Json
           if ($version.channel -ne "stable") { throw "Desktop version channel must be stable for a public release" }
           if ("v$($version.version)" -ne $env:GITHUB_REF_NAME) { throw "Tag and desktop version.json do not match" }
