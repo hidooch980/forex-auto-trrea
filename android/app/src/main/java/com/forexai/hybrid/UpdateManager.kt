@@ -61,9 +61,6 @@ internal object UpdateManager {
         require(pem.isNotBlank()) { "کلید عمومی به‌روزرسانی هنوز در Build تنظیم نشده است." }
         val connection = openHttps(MANIFEST_URL, MANIFEST_HOSTS)
         try {
-            connection.connectTimeout = 8000
-            connection.readTimeout = 10000
-            connection.setRequestProperty("Accept", "application/json")
             require(connection.responseCode == 200) { "دریافت فهرست نسخه‌ها ناموفق بود." }
             val bytes = connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
@@ -148,8 +145,6 @@ internal object UpdateManager {
         val temporary = File(cacheDir, "mgx-mobile-update.apk.part")
         val target = File(cacheDir, "mgx-mobile-update.apk")
         try {
-            connection.connectTimeout = 15000
-            connection.readTimeout = 20000
             require(connection.responseCode == 200) { "دریافت APK ناموفق بود." }
             val digest = MessageDigest.getInstance("SHA-256")
             var total = 0L
