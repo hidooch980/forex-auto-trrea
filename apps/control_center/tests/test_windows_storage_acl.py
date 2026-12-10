@@ -16,12 +16,12 @@ from apps.control_center.desktop.windows_storage_acl import (
 
 class WindowsStorageAclTests(unittest.TestCase):
     def test_normalizes_extended_length_path_to_same_local_dos_path(self):
-        ordinary = _normalized_windows_path(r"C:\\MGX\\Gateway\\keys\\device.dpapi")
-        extended = _normalized_windows_path(r"\\\\?\\C:\\MGX\\Gateway\\keys\\device.dpapi")
+        ordinary = _normalized_windows_path(r"C:\MGX\Gateway\keys\device.dpapi")
+        extended = _normalized_windows_path(r"\\?\C:\MGX\Gateway\keys\device.dpapi")
         self.assertEqual(ordinary, extended)
 
     def test_rejects_unc_and_invalid_final_paths(self):
-        for path in (r"\\\\server\\share\\key.dpapi", "", "bad\\x00path"):
+        for path in (r"\\server\share\key.dpapi", "", "bad\x00path"):
             with self.subTest(path=path):
                 with self.assertRaises(WindowsAclError):
                     _normalized_windows_path(path)
