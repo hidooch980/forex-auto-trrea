@@ -764,14 +764,16 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         refresh = EA[start:end]
         self.assertIn("GlobalVariableCheck(drawdownLockKey)", refresh[:refresh.index("if(!durableStateLoaded")])
 
-    def test_oninit_rejects_netting_and_exchange_account_modes(self):
+    def test_oninit_allows_netting_and_exchange_read_only_telemetry(self):
         start = EA.index("int OnInit()")
         end = EA.index("void OnDeinit(", start)
         init = EA[start:end]
         self.assertIn("AccountInfoInteger(ACCOUNT_MARGIN_MODE)", init)
-        self.assertIn("marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", init)
-        self.assertIn("return(INIT_FAILED)", init)
-        self.assertIn("netting/exchange modes are blocked", init)
+        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", init)
+        self.assertIn("Netting margin model detected; read-only account telemetry only", init)
+        self.assertIn("Exchange margin model detected; read-only account telemetry only", init)
+        self.assertIn("else if(!accountMarginModelValidated)", init)
+        self.assertNotIn("return(INIT_FAILED)", init)
 
 
     def test_normalize_volume_rejects_nonfinite_inputs_and_broker_specs(self):
@@ -1038,11 +1040,14 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("MT5 broker metadata only (not verified prop-firm identity)", EA)
         self.assertIn("prop-firm identity remains unverified", EA)
 
-    def test_retail_hedging_only_and_existing_execution_locks_remain(self):
+    def test_only_hedging_has_validated_account_model_and_execution_locks_remain(self):
         self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
         self.assertIn("InpStartEnabled=false", EA)
         self.assertIn("InpAllowNewEntries=false", EA)
-        self.assertIn("marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", EA)
+        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", EA)
+        self.assertIn("else if(!accountMarginModelValidated)", EA)
+        self.assertIn("Netting margin model detected; read-only account telemetry only", EA)
+        self.assertIn("Exchange margin model detected; read-only account telemetry only", EA)
 
     def test_ea_event_loop_cannot_originate_strategy_or_manage_positions_without_mgx_command_channel(self):
         start = EA.index("void OnTick()")
