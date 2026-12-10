@@ -67,6 +67,14 @@ class MGXCoreTests(unittest.TestCase):
         self.assertEqual(core.capability_ids, tuple(sorted(by_id)))
         self.assertIsInstance(core, MGXCore)
 
+    def test_canonical_core_without_operator_snapshots_fails_closed(self):
+        core = create_mgx_core()
+        result = core.run_research(request())
+        self.assertEqual(result.failed_capabilities, core.capability_ids)
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertFalse(result.execution_allowed)
+        self.assertIsNone(result.command)
+
     def core(self):
         return MGXCore((
             CapabilityBinding("technical", "D01", lambda req: packet("p1", "D01")),
