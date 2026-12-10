@@ -12,6 +12,7 @@ android {
         targetSdk = 35
         versionCode = providers.gradleProperty("appVersionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("appVersionName").orElse("0.1.0").get()
+        buildConfigField("String", "MGX_CONTRACT_VERSION", "\"1.0\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
