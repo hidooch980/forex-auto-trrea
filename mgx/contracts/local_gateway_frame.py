@@ -53,11 +53,15 @@ def _validate_json_value(value: Any) -> None:
 def encode_gateway_frame(message: dict[str, Any], *,
                          max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES) -> bytes:
     """Encode one JSON object as a 4-byte big-endian length plus UTF-8 body."""
-    if not isinstance(max_frame_bytes, int) or isinstance(max_frame_bytes, bool) or max_frame_bytes < 1:
+    if (not isinstance(max_frame_bytes, int) or isinstance(max_frame_bytes, bool)
+            or max_frame_bytes < 1 or max_frame_bytes > 0xFFFFFFFF):
         raise GatewayFrameError("max_frame_bytes_invalid")
     if not isinstance(message, dict):
         raise GatewayFrameError("message_must_be_object")
-    _validate_json_value(message)
+    try:
+        _validate_json_value(message)
+    except RecursionError as exc:
+        raise GatewayFrameError("json_nesting_too_deep") from exc
     try:
         body = json.dumps(
             message, ensure_ascii=False, allow_nan=False,
