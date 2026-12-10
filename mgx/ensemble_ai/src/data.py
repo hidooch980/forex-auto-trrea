@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import numpy as np
 import pandas as pd
 
@@ -7,20 +9,18 @@ def load_frame(path):
     missing = required - set(df.columns)
     if missing:
         raise ValueError(f"Missing columns: {sorted(missing)}")
-    try:
-        parsed_times = pd.to_datetime(df["time"], errors="coerce")
-        if parsed_times.isna().any():
+    normalized_times = []
+    for value in df["time"]:
+        if not isinstance(value, str) or not value.strip():
             raise ValueError("Invalid timestamps are not allowed")
-        if parsed_times.dt.tz is None:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("Invalid timestamps are not allowed") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
             raise ValueError("Timestamps must include an explicit timezone")
-        df["time"] = parsed_times.dt.tz_convert("UTC")
-    except (AttributeError, TypeError, ValueError) as exc:
-        if isinstance(exc, ValueError) and str(exc) in {
-            "Invalid timestamps are not allowed",
-            "Timestamps must include an explicit timezone",
-        }:
-            raise
-        raise ValueError("Timestamps must use one consistent explicit timezone") from exc
+        normalized_times.append(parsed.astimezone(timezone.utc))
+    df["time"] = pd.to_datetime(normalized_times, utc=True)
     symbols = df["symbol"]
     if symbols.isna().any() or (symbols.astype(str).str.strip() == "").any():
         raise ValueError("Null/empty symbol identity is not allowed")
