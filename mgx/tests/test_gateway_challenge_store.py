@@ -48,7 +48,6 @@ class GatewayChallengeStoreTests(unittest.TestCase):
             "owner_sid": self.binding["owner_sid"],
             "process_image_identity": self.binding["process_image_identity"],
             "terminal_instance_id": self.binding["terminal_instance_id"],
-            "identity_epoch": self.binding["identity_epoch"],
             "capability": CAPABILITY,
         }
 
