@@ -8,6 +8,8 @@ Set-Location $AppRoot
 $VersionFile = Join-Path $PSScriptRoot "version.json"
 if (-not (Test-Path $VersionFile)) { throw "Desktop version metadata is missing." }
 $VersionInfo = Get-Content $VersionFile -Raw | ConvertFrom-Json
+$ContractRegistry = Get-Content (Join-Path $RepoRoot "mgx\contracts\registry.json") -Raw | ConvertFrom-Json
+if ($VersionInfo.contract_version -ne $ContractRegistry.contract_version) { throw "Desktop contract version does not match shared MGX registry." }
 if ($VersionInfo.product -ne "Meta_MGX_5") { throw "Unexpected desktop product identity." }
 if ($VersionInfo.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid desktop semantic version." }
 if ([string]::IsNullOrWhiteSpace($VersionInfo.contract_version)) { throw "MGX contract version is missing." }
