@@ -56,6 +56,19 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertFalse(result.execution_allowed)
 
+    def test_behavior_veto_blocks_without_portfolio_veto(self):
+        context = risk_context()
+        behavior = BehaviorMetrics(0, 30.0, 2.0, 1.0, 10.0, 60.0)
+        invalid = RiskResearchContext(
+            **{**context.__dict__, "behavior_metrics": behavior}
+        )
+        result = MGXCore(build_risk_capabilities()).run_research(request(invalid))
+        self.assertEqual(result.dossier.status, DossierStatus.BLOCKED_BY_RISK_OR_AUDIT)
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+        self.assertFalse(result.execution_allowed)
+        self.assertIn("behavior_risk_veto", result.dossier.governance_flags)
+        self.assertNotIn("portfolio_risk_veto", result.failed_capabilities)
+
     def test_missing_context_fails_closed(self):
         result = MGXCore(build_risk_capabilities()).run_research(request())
         self.assertEqual(
