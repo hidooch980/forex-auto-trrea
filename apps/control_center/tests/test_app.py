@@ -147,6 +147,21 @@ def test_mgx_research_payload_rejects_unrecognized_snapshot_fields():
         pass
 
 
+def test_mgx_research_rejects_invalid_or_timezone_naive_asof():
+    for value in ("not-a-date", "2026-12-10T20:00:00"):
+        request, _ = make_user("analyst")
+        request.method = "POST"
+        payload = app_module.MGXResearchRunPayload(
+            request_id="invalid-asof-test", instrument_id="EURUSD",
+            hall_id="forex-research", as_of_utc=value,
+        )
+        try:
+            app_module.mgx_research_run(payload, request)
+            assert False, "invalid or timezone-naive as_of must be rejected"
+        except app_module.HTTPException as exc:
+            assert exc.status_code == 400
+
+
 def test_viewer_cannot_run_mgx_research():
     request, _ = make_user("viewer")
     request.method = "POST"
