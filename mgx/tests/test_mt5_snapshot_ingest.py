@@ -106,6 +106,14 @@ class Mt5SnapshotIngestTests(unittest.TestCase):
         self.assertEqual(result.receipt["status"], "REJECTED")
         self.assertEqual(result.rows_seen, 0)
 
+    def test_batch_over_max_rows_is_rejected_before_partial_ingest(self):
+        self.write([snapshot(sequence="1"), snapshot(sequence="2")])
+        with self.assertRaisesRegex(ValueError, "snapshot_batch_exceeds_max_rows"):
+            ingest_mt5_account_snapshots(
+                self.path, self.journal, core_instance_id="mgx-core-12345678", max_rows=1
+            )
+        self.assertEqual(self.journal.count, 0)
+
     def test_oversized_jsonl_line_is_quarantined(self):
         self.path.write_bytes(b'{"oversized":"' + b"x" * (1024 * 1024) + b'"}\\n')
         result = ingest_mt5_account_snapshots(
