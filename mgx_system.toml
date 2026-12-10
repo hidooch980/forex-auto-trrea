@@ -358,5 +358,5 @@ language = "Python"
 role = "Provenance-bound, operator-supplied macro/fundamental context capability registered in the single MGXCore"
 dependencies = ["mgx/orchestrator.py", "mgx/think_tank.py"]
 tests = ["mgx/tests/test_fundamental_capability_adapters.py", "mgx/tests/test_risk_capability_adapters.py"]
-gate = "SOURCE_AND_PYTHON_CI_PENDING; context-only; no live feed or execution authority"
+gate = "PYTHON_CHECKS_PASS_AT_ff413f8; context-only; no live feed or execution authority"
 execution_path_enabled = false
