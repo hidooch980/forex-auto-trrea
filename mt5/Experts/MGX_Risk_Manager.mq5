@@ -2591,6 +2591,12 @@ void RequestPartialFillResidualCancel(const string intentId,
                                       const ulong orderTicket,
                                       const ulong lastDealTicket)
   {
+   if(!MGX_EXECUTION_BUILD_ENABLED)
+     {
+      AuditEvent("EXECUTION_BUILD_LOCKED",
+                 "Stage A build cannot cancel broker orders");
+      return;
+     }
    if(!runtimeEnabled || intentId=="" || orderTicket==0 ||
       mgxOrderLifecycle.FindByOrderTicket(orderTicket)!=intentId)
       return;

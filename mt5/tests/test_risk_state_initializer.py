@@ -54,6 +54,13 @@ class RiskStateInitializerTests(unittest.TestCase):
             self.assertNotIn(forbidden, SCRIPT)
 
 
+    def test_initializer_rejects_non_hedging_accounts(self):
+        self.assertIn("ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", SCRIPT)
+        self.assertIn(
+            "AccountInfoInteger(ACCOUNT_MARGIN_MODE)!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING",
+            SCRIPT,
+        )
+
     def test_initializer_writes_v3_sha256_with_separate_drawdown_lock(self):
         self.assertIn("InpInitialDrawdownLock=false", SCRIPT)
         self.assertIn("MGX_RISK_STATE_V3", SCRIPT)
