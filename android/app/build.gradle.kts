@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -7,8 +9,8 @@ val mgxContractRegistry = groovy.json.JsonSlurper().parse(rootProject.file("../m
 val mgxContractVersion = mgxContractRegistry["contract_version"] as String
 require(mgxContractVersion.isNotBlank()) { "Invalid shared MGX contract version" }
 
-val mobileVersion = java.util.Properties().apply {
-    rootProject.file("version.properties").inputStream().use(::load)
+val mobileVersion = Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
 }
 val mobileVersionName = mobileVersion.getProperty("versionName")
     ?: error("android/version.properties must define versionName")
