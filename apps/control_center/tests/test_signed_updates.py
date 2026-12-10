@@ -126,6 +126,7 @@ class SignedUpdateManifestTests(unittest.TestCase):
     "--minimum-version","0.1.0",
     "--artifact-url","https://github.com/hidooch980/forex-auto-trrea/releases/download/v0.2.0/Meta_MGX_5.exe",
     "--private-key-b64",base64.b64encode(raw).decode("ascii"),
+    "--public-key-b64",base64.b64encode(private.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)).decode("ascii"),
     "--output",str(output),
    ],capture_output=True,text=True)
    self.assertEqual(result.returncode,0,result.stderr)
