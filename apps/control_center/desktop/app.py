@@ -38,7 +38,7 @@ def offer_verified_desktop_update() -> bool:
     import json
     import tkinter as tk
     from tkinter import messagebox
-    from .update_manager import fetch_update_manifest, download_verified_artifact
+    from update_manager import fetch_update_manifest, download_verified_artifact
 
     version_path = APP_ROOT / "version.json"
     version_info = json.loads(version_path.read_text(encoding="utf-8"))
