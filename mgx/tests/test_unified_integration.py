@@ -307,7 +307,7 @@ class UnifiedIntegrationTests(unittest.TestCase):
                     )
                 },
                 max_age_seconds=5,
-                requested_desk_ids=("C03",),
+                requested_desk_ids=("C09",),
             )
             journal.append(
                 event_id="legacy-unbound-output", event_type="omnibrain_desk_output",
@@ -315,7 +315,7 @@ class UnifiedIntegrationTests(unittest.TestCase):
                 recorded_at_utc="2026-12-10T10:00:03Z",
                 idempotency_key="legacy-unbound-output",
                 payload={
-                    "run_id": "decision-unbound-evidence-run", "desk_id": "C03",
+                    "run_id": "decision-unbound-evidence-run", "desk_id": "C09",
                     "evidence_ids": ["evidence-from-another-run"],
                     "result": {"finding": "untrusted legacy record"},
                     "limitations": ["evidence lineage not bound"],
@@ -327,7 +327,7 @@ class UnifiedIntegrationTests(unittest.TestCase):
                 "desk_output_with_run_bound_evidence_required_before_completion",
             ):
                 coordinator.update_desk_status(
-                    run_id="decision-unbound-evidence-run", desk_id="C03",
+                    run_id="decision-unbound-evidence-run", desk_id="C09",
                     status="COMPLETED", transition_id="unbound-complete",
                     actor_ref="test-owner", recorded_at_utc="2026-12-10T10:00:04Z",
                     note="unbound evidence must not complete a desk",
@@ -340,8 +340,8 @@ class UnifiedIntegrationTests(unittest.TestCase):
                 candidate_direction="BUY",
             )
             decision = result["decision"]
-            self.assertIn("C03", decision["missing_desk_ids"])
-            self.assertNotIn("C03", decision["completed_desk_ids"])
+            self.assertIn("C09", decision["missing_desk_ids"])
+            self.assertNotIn("C09", decision["completed_desk_ids"])
             self.assertEqual(decision["disposition"], "WAIT")
             self.assertFalse(result["execution_allowed"])
             self.assertTrue(journal.verify())
