@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import math
+import re
 from typing import Mapping, Sequence
 
 
@@ -76,7 +78,8 @@ def parse_mt5_closed_ohlc_v2(
             raise ValueError(f"row_{index}_contract_version_unsupported")
         if row.get("volume_kind") != "BROKER_TICK" or row.get("bar_closed") != "true":
             raise ValueError(f"row_{index}_bar_not_explicitly_closed")
-        if row.get("symbol") != expected_symbol or row.get("timeframe") != expected_timeframe:
+        if (row.get("symbol") != expected_symbol or row.get("timeframe") != expected_timeframe
+                or not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,31}", str(row.get("symbol", "")))):
             raise ValueError(f"row_{index}_instrument_scope_mismatch")
 
         identity = tuple(row[name] for name in (
@@ -106,7 +109,7 @@ def parse_mt5_closed_ohlc_v2(
         if not valid_from <= verified < valid_until or not valid_from <= opened < valid_until:
             raise ValueError(f"row_{index}_offset_evidence_outside_validity_window")
         close_time = opened.timestamp() + _TIMEFRAMES[expected_timeframe]
-        if captured.timestamp() < close_time or captured > as_of:
+        if captured.timestamp() < close_time or captured > as_of or verified > captured:
             raise ValueError(f"row_{index}_capture_time_invalid_for_closed_bar")
         if previous_open is not None and opened <= previous_open:
             raise ValueError("closed_ohlc_rows_not_strictly_chronological")
@@ -120,12 +123,12 @@ def parse_mt5_closed_ohlc_v2(
         if not isinstance(volume, str) or not volume.isdigit():
             raise ValueError(f"row_{index}_tick_volume_invalid")
 
+        float_prices = {field: float(value) for field, value in prices.items()}
+        if any(not math.isfinite(value) for value in float_prices.values()):
+            raise ValueError(f"row_{index}_ohlc_float_conversion_overflow")
         normalized.append({
             "time": opened.timestamp(),
-            "open": float(prices["open"]),
-            "high": float(prices["high"]),
-            "low": float(prices["low"]),
-            "close": float(prices["close"]),
+            **float_prices,
             "tick_volume": int(volume),
             "volume": int(volume),
             "symbol": expected_symbol,
