@@ -360,3 +360,14 @@ dependencies = ["mgx/orchestrator.py", "mgx/think_tank.py"]
 tests = ["mgx/tests/test_fundamental_capability_adapters.py", "mgx/tests/test_risk_capability_adapters.py"]
 gate = "PYTHON_CHECKS_PASS_AT_ff413f8; context-only; no live feed or execution authority"
 execution_path_enabled = false
+
+
+[component.macro_fundamental_context]
+calendar_input = "ResearchRequest.calendar_context: EconomicCalendarResearchContext"
+calendar_engine = "mgx/economic_calendar.py"
+calendar_mode = "operator_supplied_offline_csv_only"
+calendar_source_validation = "manual_exact_source_id_host_allowlist"
+event_window_policy = "any_non_NO_ACTIVE_EVENT_WINDOW_marks_D05_quality_FAIL"
+calendar_authentication = false
+live_feed_enabled = false
+execution_authority = false
