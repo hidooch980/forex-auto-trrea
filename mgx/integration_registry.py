@@ -147,7 +147,6 @@ INTEGRATION_EDGES = (
         ("mgx/tests/test_live_reports.py",),
         (("mgx/tests/test_live_reports.py", "test_fresh_quotes_reported_with_spread_and_execution_locked"),),
     ),
-,
     IntegrationEdge(
         "phase3_mieds_to_omnibrain_unified_research",
         "mgx.phase3_runtime:Phase3Journal.append",
