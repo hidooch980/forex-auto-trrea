@@ -125,7 +125,9 @@ INTEGRATION_EDGES = (
         "Routes work and validates provenance; does not run LLMs or autonomous research agents.",
         ("mgx/tests/test_omnibrain_runtime.py",),
         (("mgx/tests/test_omnibrain_runtime.py", "test_forex_plan_routes_relevant_desks_and_mandatory_controls"),
-         ("mgx/tests/test_omnibrain_runtime.py", "test_plan_is_idempotent")),
+         ("mgx/tests/test_omnibrain_runtime.py", "test_plan_is_idempotent"),
+         ("mgx/tests/test_omnibrain_runtime.py", "test_desk_output_rejects_evidence_outside_research_run"),
+         ("mgx/tests/test_unified_integration.py", "test_unbound_historical_desk_output_cannot_complete_coverage")),
     ),
     IntegrationEdge(
         "persisted_evidence_to_market_board",
