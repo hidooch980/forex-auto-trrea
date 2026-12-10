@@ -65,3 +65,54 @@ EMA/RSI/ATR is a transparent baseline only. No Strategy Tester, out-of-sample, w
 5. Complete broker order-state reconciliation and account/currency/correlation exposure controls.
 6. Independent security and risk review.
 7. Only then consider a separately approved release; never auto-enable live trading.
+
+## 2026-12-10 — MGX Core / MT5 integration audit (repository evidence)
+
+This section supersedes any ambiguous interpretation of the word "integrated". The audit inspected the current PR branch, the complete 2,949-line `MGX_Risk_Manager.mq5`, the shared contract registry, envelope validator, lifecycle include, source tests, workflow and the central-authority contract.
+
+### Integration verdict
+
+**Architecture aligned; runtime integration NOT IMPLEMENTED.** The MT5 EA is assigned the constrained-adapter role in `mgx/contracts/registry.json`, but the repository does not contain a running authenticated Core↔EA transport or a command/acknowledgement implementation. The envelope validator deliberately returns messages as UNVERIFIED / NOT_AUTHORIZED. The envelope schema has no executable order message type. Therefore, a schema or registry declaration must not be reported as a working integration.
+
+### Evidence-backed component map
+
+| Component | Current evidence | Status |
+|---|---|---|
+| `mt5/Experts/MGX_Risk_Manager.mq5` | 2,949-line terminal EA; risk-state, panel, local journal and broker-observation code; `OnTick` returns without invoking local signal/order/position-management paths | Source Implemented; CI Source Tested |
+| `mt5/Include/MGX_Order_Lifecycle.mqh` | Local durable lifecycle journal; not connected to MGX Core's authoritative lifecycle/reconciliation service | Local-only |
+| `mt5/Experts/MGX_TITAN_FX_Collector.mq5` | Separate read-only quote collector writing local CSV | Source Implemented; separate adapter |
+| `mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5` | Separate closed-bar exporter writing local CSV | Source Implemented; separate adapter |
+| `mgx/contracts/registry.json` | Declares Core, Desktop, Mobile and EA roles plus seven contract schemas | Contract registry only |
+| `mgx/contracts/message_envelope.py` | Structural, identity and freshness checks; explicitly does not authenticate, authorize, persist replay state or authorize trading | Validator only |
+| `mgx/contracts/envelope_replay_store.py` | Local persistent replay/sequence guard | Local component; not wired to EA transport |
+| Core research / risk / MIEDS | Python modules and tests exist | No end-to-end EA command producer demonstrated |
+| EA acknowledgement → Core reconciliation | No authenticated transport/consumer path demonstrated | Not Implemented |
+
+### EA source findings
+
+1. The only main EA candidate in this branch is `MGX_Risk_Manager.mq5`; the other two Expert files are standalone telemetry exporters/collectors, not the unified MGX EA.
+2. The main EA still contains legacy local EMA/RSI/ATR indicator handles and local `PlaceEntry` / `ManagePositions` implementations. The current `OnTick` explicitly returns before those paths; they are dormant technical debt, not MGX-connected functionality.
+3. `OnChartEvent` blocks manual toggle/close actions and records a blocked-action audit event. The panel is not a command interface to MGX Core.
+4. The EA logs `MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED`; this is an explicit runtime diagnostic, not merely a documentation caveat.
+5. The EA's local risk and lifecycle journal are not the MGX-wide portfolio/risk authority. Their scope and durability limits remain as documented above.
+6. Existing CI validates source contracts and Python tests. It does not compile MQL5, execute MetaTrader, connect an EA to Core, or validate broker behavior.
+
+### Mandatory integration work — ordered, no independent core
+
+- **I0 — Remove dormant autonomy:** remove obsolete local signal generation, indicator initialization and local order-submission/position-management code after dependency review; keep the EA as telemetry + constrained adapter only.
+- **I1 — Shared transport:** implement one local-only, authenticated, integrity-protected and atomic Core↔EA transport. Plain CSV, unauthenticated JSON, a shared boolean or a schema-valid envelope is not trusted authority.
+- **I2 — Trust and replay:** bind every message to exact account fingerprint, broker server, terminal instance, contract version, expiry, nonce, sequence and idempotency; authenticate sender and integrity before any message can affect terminal state.
+- **I3 — Core decision producer:** connect the existing MGX research, MIEDS, account/prop policy, portfolio risk and independent compliance veto into one Core-owned decision pipeline. EA must not synthesize or modify a decision.
+- **I4 — EA adapter:** consume only a Core-authenticated decision; report terminal facts and acknowledgements to Core. For the current release, accept telemetry/status only and reject all execution actions.
+- **I5 — Single lifecycle authority:** reconcile broker orders, deals and positions in MGX Core; EA local journal is evidence/cache only. Resolve CSV/JSONL and schema mapping gaps explicitly.
+- **I6 — Verification:** add protocol integration tests for invalid MAC/signature, stale/future message, wrong account/server/terminal, replay, duplicate, sequence rollback, crash/partial write, restart, concurrent consumers and Core disconnect. Then compile in MetaEditor and run terminal/Strategy Tester checks when Windows is available.
+
+### Current safety decision
+
+No order path is to be enabled as part of this integration work. Preserve:
+- `MGX_EXECUTION_BUILD_ENABLED=false`
+- `InpStartEnabled=false`
+- `InpAllowNewEntries=false`
+- `execution_allowed=false`
+
+Do not remove the lock or add a permissive fallback merely to make a demonstration work. A completed source bridge is not a compiled or broker-verified release. PR #245 remains Draft and unmerged.
