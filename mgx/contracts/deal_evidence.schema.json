@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MGX EA append-only deal evidence CSV row",
+  "type": "object",
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Schema package version; not emitted in the legacy MQL5 CSV record."
+    },
+    "sequence": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "Monotonic sequence integer"
+    },
+    "deal_ticket": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "MT5 deal ticket"
+    },
+    "order_ticket": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "MT5 order ticket"
+    },
+    "position_identifier": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "Position identifier"
+    },
+    "entry_type": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$",
+      "description": "MT5 deal entry enum integer"
+    },
+    "volume": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Lots"
+    },
+    "symbol": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "Symbol"
+    },
+    "magic_number": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "EA Magic Number"
+    },
+    "deal_comment": {
+      "type": "string",
+      "pattern": ".*",
+      "description": "Deal comment"
+    },
+    "intent_id": {
+      "type": "string",
+      "pattern": ".*",
+      "description": "Intent correlation ID"
+    },
+    "time_server_epoch": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "TimeCurrent server epoch seconds"
+    },
+    "previous_hash": {
+      "type": "string",
+      "pattern": "^(GENESIS|[A-F0-9]{64})$",
+      "description": "GENESIS or prior record SHA-256"
+    },
+    "record_hash": {
+      "type": "string",
+      "pattern": "^[A-F0-9]{64}$",
+      "description": "Current record SHA-256"
+    }
+  },
+  "required": [
+    "sequence",
+    "deal_ticket",
+    "order_ticket",
+    "position_identifier",
+    "entry_type",
+    "volume",
+    "symbol",
+    "magic_number",
+    "deal_comment",
+    "intent_id",
+    "time_server_epoch",
+    "previous_hash",
+    "record_hash"
+  ],
+  "additionalProperties": false,
+  "x-mgx-contract-version": "1.0",
+  "x-mgx-column-order": [
+    "sequence",
+    "deal_ticket",
+    "order_ticket",
+    "position_identifier",
+    "entry_type",
+    "volume",
+    "symbol",
+    "magic_number",
+    "deal_comment",
+    "intent_id",
+    "time_server_epoch",
+    "previous_hash",
+    "record_hash"
+  ]
+}
