@@ -116,3 +116,12 @@ No order path is to be enabled as part of this integration work. Preserve:
 - `execution_allowed=false`
 
 Do not remove the lock or add a permissive fallback merely to make a demonstration work. A completed source bridge is not a compiled or broker-verified release. PR #245 remains Draft and unmerged.
+
+## 2026-12-10 — Read-only MT5 telemetry contract increment
+
+Added and registered two strict V1 schemas:
+
+- `mgx/contracts/mt5_account_snapshot_v1.schema.json`: read-only account/terminal snapshot; uses an opaque account fingerprint, excludes raw login/password/API-key fields, records margin model and observed positions, and fixes trust to UNVERIFIED with execution authority MGX_CORE_ONLY.
+- `mgx/contracts/mt5_ingest_receipt_v1.schema.json`: MGX ingestion outcome with source hash, row counts, checkpoint and ACCEPTED/QUARANTINED/REJECTED status; it cannot represent an order command.
+
+The registry and `mt5/tests/test_mgx_ea_contract_schemas.py` now require both schemas and assert their non-authoritative shape. These are **contract definitions only**: no EA snapshot writer, authenticated transport, receipt publisher/consumer, or runtime integration has been implemented by this increment. GitHub Actions/check-runs had not appeared for the latest head when checked, so this change is not reported as CI-tested. The EA's existing execution locks remain unchanged and closed.
