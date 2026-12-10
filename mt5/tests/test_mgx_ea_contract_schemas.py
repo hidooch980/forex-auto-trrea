@@ -1,0 +1,158 @@
+import json
+from pathlib import Path
+import re
+import unittest
+
+from mgx.tests.test_market_data_ingest import row as quote_fixture
+from mgx.tests.test_mt5_ohlc_ingest import row as ohlc_fixture
+
+
+ROOT = Path(__file__).resolve().parents[2]
+CONTRACTS = ROOT / "mgx" / "contracts"
+
+
+def validate_schema_subset(instance, schema, location="$"):
+    """Validate the JSON Schema keywords used by the MGX CSV contracts."""
+    expected_type = schema.get("type")
+    if expected_type == "object":
+        if not isinstance(instance, dict):
+            raise AssertionError(f"{location}: expected object")
+        for field in schema.get("required", []):
+            if field not in instance:
+                raise AssertionError(f"{location}: missing {field}")
+        properties = schema.get("properties", {})
+        if schema.get("additionalProperties") is False:
+            unknown = set(instance) - set(properties)
+            if unknown:
+                raise AssertionError(f"{location}: unexpected properties {sorted(unknown)}")
+        for field, value in instance.items():
+            if field in properties:
+                validate_schema_subset(value, properties[field], f"{location}.{field}")
+        return
+    if expected_type == "string" and not isinstance(instance, str):
+        raise AssertionError(f"{location}: expected string")
+    if "const" in schema and instance != schema["const"]:
+        raise AssertionError(f"{location}: expected const {schema['const']!r}")
+    if "enum" in schema and instance not in schema["enum"]:
+        raise AssertionError(f"{location}: value not in enum")
+    if "pattern" in schema and not re.fullmatch(schema["pattern"], instance):
+        raise AssertionError(f"{location}: pattern mismatch for {instance!r}")
+
+
+def filewrite_calls(source):
+    """Return FileWrite argument lists, excluding the file-handle argument."""
+    calls = []
+    for match in re.finditer(r"\bFileWrite\s*\(", source):
+        args = []
+        start = match.end()
+        token_start = start
+        depth = 1
+        quoted = False
+        escaped = False
+        for index in range(start, len(source)):
+            char = source[index]
+            if quoted:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    quoted = False
+                continue
+            if char == '"':
+                quoted = True
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    args.append(source[token_start:index].strip())
+                    break
+            elif char == "," and depth == 1:
+                args.append(source[token_start:index].strip())
+                token_start = index + 1
+        if depth != 0:
+            raise AssertionError("unterminated FileWrite call")
+        if args:
+            calls.append(args[1:])
+    return calls
+
+
+def literal_string(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        return re.sub(r"\\(.)", r"\1", value[1:-1])
+    return None
+
+
+class MgxEaContractSchemaTests(unittest.TestCase):
+    def load_schema(self, name):
+        return json.loads((CONTRACTS / name).read_text(encoding="utf-8"))
+
+    def test_existing_quote_and_ohlc_test_fixtures_validate(self):
+        quote_schema = self.load_schema("quotes_v2.schema.json")
+        ohlc_schema = self.load_schema("closed_ohlc_v2.schema.json")
+        validate_schema_subset(quote_fixture(), quote_schema)
+        validate_schema_subset(ohlc_fixture(), ohlc_schema)
+
+    def test_every_schema_declares_contract_version_and_column_order(self):
+        for path in sorted(CONTRACTS.glob("*.schema.json")):
+            schema = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(schema["x-mgx-contract-version"], "1.0", path.name)
+            self.assertIn("contract_version", schema["properties"], path.name)
+            self.assertEqual(schema["properties"]["contract_version"]["const"], "1.0")
+            self.assertTrue(schema["x-mgx-column-order"], path.name)
+            self.assertEqual(schema["required"], schema["x-mgx-column-order"], path.name)
+
+    def test_collector_and_exporter_filewrite_headers_match_schema_column_order(self):
+        cases = (
+            ("mt5/Experts/MGX_TITAN_FX_Collector.mq5", "quotes_v2.schema.json"),
+            ("mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5", "closed_ohlc_v2.schema.json"),
+        )
+        for source_path, schema_name in cases:
+            source = (ROOT / source_path).read_text(encoding="utf-8")
+            schema = self.load_schema(schema_name)
+            calls = filewrite_calls(source)
+            headers = [
+                [literal_string(arg) for arg in call]
+                for call in calls
+                if call and all(literal_string(arg) is not None for arg in call)
+            ]
+            self.assertIn(schema["x-mgx-column-order"], headers, source_path)
+            self.assertIn(len(schema["x-mgx-column-order"]), [len(call) for call in calls], source_path)
+
+    def test_audit_header_matches_and_all_mql5_row_widths_match_schemas(self):
+        ea = (ROOT / "mt5/Experts/MGX_Risk_Manager.mq5").read_text(encoding="utf-8")
+        audit_schema = self.load_schema("audit_event.schema.json")
+        audit_calls = filewrite_calls(ea)
+        audit_header = [
+            [literal_string(arg) for arg in call]
+            for call in audit_calls
+            if call and all(literal_string(arg) is not None for arg in call)
+        ]
+        self.assertIn(audit_schema["x-mgx-column-order"], audit_header)
+        ea_widths = [len(call) for call in audit_calls]
+        for schema_name in ("risk_state_v3.schema.json", "audit_event.schema.json", "deal_evidence.schema.json"):
+            width = len(self.load_schema(schema_name)["x-mgx-column-order"])
+            self.assertIn(width, ea_widths, schema_name)
+
+        lifecycle = (ROOT / "mt5/Include/MGX_Order_Lifecycle.mqh").read_text(encoding="utf-8")
+        self.assertIn(
+            len(self.load_schema("order_lifecycle.schema.json")["x-mgx-column-order"]),
+            [len(call) for call in filewrite_calls(lifecycle)],
+        )
+
+        for source_path in (
+            "mt5/Scripts/MGX_Initialize_Risk_State.mq5",
+            "mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5",
+        ):
+            source = (ROOT / source_path).read_text(encoding="utf-8")
+            self.assertIn(
+                len(self.load_schema("risk_state_v3.schema.json")["x-mgx-column-order"]),
+                [len(call) for call in filewrite_calls(source)],
+                source_path,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
