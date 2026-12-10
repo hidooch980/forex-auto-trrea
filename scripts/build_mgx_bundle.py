@@ -21,6 +21,7 @@ BUNDLE_DOCS = (
     "docs/MGX_UNIFIED_ARCHITECTURE.md",
     "mt5/docs/G2_WINDOWS_METAEDITOR_OPERATOR.md",
     "mt5/docs/RELEASE_GATES.md",
+    "docs/MGX_SHARED_CONTRACT_REGISTRY.md",
 )
 
 
@@ -100,7 +101,11 @@ def build_bundle(
 
     contract_dir = root / "mgx" / "contracts"
     if contract_dir.is_dir():
-        for path in sorted(contract_dir.glob("*.schema.json")):
+        contract_files = sorted(contract_dir.glob("*.schema.json"))
+        registry_file = contract_dir / "registry.json"
+        if registry_file.is_file():
+            contract_files.append(registry_file)
+        for path in contract_files:
             destination = bundle / "project" / "mgx" / "contracts" / path.name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, destination)
