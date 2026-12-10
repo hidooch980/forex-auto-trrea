@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
-import androidx.activity.ComponentActivity
 
 private val MgxBackground = Color(0xFF080D18)
 private val MgxSurface = Color(0xFF111B2B)
