@@ -70,3 +70,10 @@ The proposed named-pipe protocol is documented in `docs/MGX_LOCAL_GATEWAY_PROTOC
 ## CI verification reference
 
 The current-head Python workflow includes the complete `mgx/tests` suite, the control-center tests, Phase 2/Phase 3 journal tests, agent contracts, risk guards, and MT5 source contracts. The latest exact-head result must be checked on the PR checks page; this document is not a substitute for that evidence.
+
+
+## Geometry engine update — 2026-12-11
+
+- The chart geometry research module now includes confirmed-pivot Fibonacci retracement/extension overlays and exposes them through `build_geometry_report` when an eligible alternating swing pair exists.
+- Breakout lifecycle states now distinguish pending retest, confirmed retest, expired retest window and failed breakout using closed bars only.
+- These additions are local deterministic research primitives; they do not imply chart UI rendering, live feed connectivity, a validated trade signal or execution authority.
