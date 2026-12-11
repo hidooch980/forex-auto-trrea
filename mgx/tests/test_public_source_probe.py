@@ -31,15 +31,21 @@ class PublicSourceProbeTests(unittest.TestCase):
     @patch("mgx.public_source_probe._get_json")
     def test_ecb_normalizes_latest_observation(self, get_json):
         get_json.return_value = {
-            "data": {"dataSets": [{"series": {"0:0:0:0:0": {
-                "observations": {"0": [1.17]}
-            }}]}},
-            "data": {"dataSets": [{"series": {"0:0:0:0:0": {
-                "observations": {"0": [1.17]}
-            }}}],
-                "structure": {"dimensions": {"observation": [{
-                    "id": "TIME_PERIOD", "values": [{"id": "2026-12-10"}]
-                }]}}},
+            "data": {
+                "dataSets": [{
+                    "series": {
+                        "0:0:0:0:0": {"observations": {"0": [1.17]}}
+                    }
+                }],
+                "structure": {
+                    "dimensions": {
+                        "observation": [{
+                            "id": "TIME_PERIOD",
+                            "values": [{"id": "2026-12-10"}],
+                        }]
+                    }
+                },
+            }
         }
         result = probe.probe_ecb()
         self.assertEqual(result["source_id"], "ecb")
@@ -62,12 +68,16 @@ class PublicSourceProbeTests(unittest.TestCase):
         class Response:
             status = 200
             headers = {"Content-Type": "application/json"}
+
             def __enter__(self):
                 return self
+
             def __exit__(self, *args):
                 return False
+
             def read(self, size):
                 return b"x" * size
+
         urlopen.return_value = Response()
         with self.assertRaisesRegex(probe.SourceProbeError, "size limit"):
             probe._get_json("https://api.example.test/data")
