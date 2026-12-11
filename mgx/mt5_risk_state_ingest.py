@@ -234,6 +234,130 @@ def audit_mt5_risk_state_backup(
     )
 
 
+
+def record_mt5_risk_state_backup(
+    journal: "Phase3Journal",
+    path: str | Path,
+    *,
+    actor_ref: str,
+    source_instance_ref: str,
+    imported_at_utc: str,
+    expected_account_login: str,
+    expected_magic_number: int,
+    expected_scope_hash: str,
+) -> "StoredEvent":
+    """Append one validated pre-reset backup as distinct, audit-only evidence.
+
+    The TimeLocal filename suffix is preserved only as an untrusted local-clock
+    label. This function never restores or changes RiskState and grants no
+    trading authority.
+    """
+    from mgx.phase3_runtime import IdempotencyConflict, Phase3Journal, StoredEvent
+
+    if not isinstance(journal, Phase3Journal):
+        raise TypeError("journal_must_be_phase3_journal")
+    if not isinstance(actor_ref, str) or not actor_ref.strip() or len(actor_ref) > 200:
+        raise ValueError("actor_ref_must_be_nonempty_and_at_most_200_chars")
+    if (
+        not isinstance(source_instance_ref, str)
+        or not source_instance_ref.strip()
+        or len(source_instance_ref) > 200
+        or not source_instance_ref.isascii()
+        or "|" in source_instance_ref
+    ):
+        raise ValueError("source_instance_ref_must_be_nonempty_ascii_scope_label")
+    if not journal.verify():
+        raise ValueError("phase3_journal_chain_invalid")
+
+    backup = audit_mt5_risk_state_backup(
+        path,
+        expected_account_login=expected_account_login,
+        expected_magic_number=expected_magic_number,
+        expected_scope_hash=expected_scope_hash,
+    )
+    snapshot = backup.snapshot
+    scope_identity = [
+        snapshot.account_login, str(snapshot.magic_number), snapshot.scope_hash,
+        source_instance_ref.strip(),
+    ]
+    scope = hashlib.sha256(json.dumps(
+        scope_identity, separators=(",", ":"), ensure_ascii=True,
+    ).encode("ascii")).hexdigest()
+    backup_identity = [
+        scope, str(backup.backup_timestamp_local_epoch), snapshot.raw_sha256,
+    ]
+    backup_hash = hashlib.sha256(json.dumps(
+        backup_identity, separators=(",", ":"), ensure_ascii=True,
+    ).encode("ascii")).hexdigest()
+    subject_id = "mt5-risk-state-backup-" + scope
+    event_id = subject_id + "-" + backup_hash
+    idempotency_key = "mt5-risk-state-backup:" + scope + ":" + backup_hash
+    payload = {
+        "schema_version": "1",
+        "artifact_type": "mt5_risk_state_pre_reset_backup",
+        "disposition": "AUDIT_EVIDENCE_ONLY",
+        "evidence_status": "CHECKSUM_VALID_BACKUP_SOURCE_UNVERIFIED",
+        "source": "MT5_COMMON_FILES_RISK_STATE_BACKUP",
+        "source_instance_ref": source_instance_ref.strip(),
+        "identity": {
+            "account_login": snapshot.account_login,
+            "magic_number": snapshot.magic_number,
+            "scope_hash": snapshot.scope_hash,
+        },
+        "backup": {
+            "filename": backup.backup_filename,
+            "filename_time_local_epoch_unverified": backup.backup_timestamp_local_epoch,
+            "snapshot_version": snapshot.version,
+            "day_key": snapshot.day_key,
+            "day_start_equity": snapshot.day_start_equity,
+            "equity_peak": snapshot.equity_peak,
+            "daily_lock": snapshot.daily_lock,
+            "pre_reset_drawdown_lock": snapshot.drawdown_lock,
+            "checksum_valid": snapshot.checksum_valid,
+            "raw_sha256": snapshot.raw_sha256,
+        },
+        "time_basis": "IMPORT_TIME_ONLY_FILENAME_SUFFIX_IS_UNTRUSTED_LOCAL_CLOCK",
+        "gfimac_ingestion": False,
+        "mieds_eligible": False,
+        "trade_signal": "NO_TRADE",
+        "execution_allowed": False,
+        "limitations": [
+            "The backup filename suffix is TimeLocal, not UTC or authenticated capture time.",
+            "Checksum and content validation do not authenticate the source terminal.",
+            "This file does not prove backup retention, restore capability or current account state.",
+            "The sidecar lock and terminal Global Variables are not included.",
+            "The evidence cannot clear, set or alter any live trading risk lock.",
+        ],
+    }
+    existing = journal.get_event(event_id)
+    if existing is not None:
+        if (
+            existing.event_type == "research_artifact"
+            and existing.subject_id == subject_id
+            and existing.actor_ref == actor_ref.strip()
+            and existing.payload == payload
+        ):
+            return existing
+        raise IdempotencyConflict("MT5 RiskState backup identity conflicts with existing evidence")
+    try:
+        return journal.append(
+            event_id=event_id, event_type="research_artifact",
+            subject_id=subject_id, actor_ref=actor_ref.strip(),
+            recorded_at_utc=imported_at_utc,
+            idempotency_key=idempotency_key, payload=payload,
+        )
+    except IdempotencyConflict:
+        raced = journal.get_event(event_id)
+        if (
+            raced is not None and raced.event_type == "research_artifact"
+            and raced.subject_id == subject_id
+            and raced.actor_ref == actor_ref.strip()
+            and raced.payload == payload
+        ):
+            return raced
+        raise
+
+
 def record_mt5_risk_state_csv(
     journal: "Phase3Journal",
     path: str | Path,
