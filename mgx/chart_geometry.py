@@ -113,6 +113,7 @@ class GeometryReport:
     lines: tuple[GeometryLine, ...]
     notes: tuple[str, ...]
     is_trade_signal: bool = False
+    fibonacci: tuple[dict, ...] = ()
 
 
 def _utc(value: str) -> datetime:
@@ -547,7 +548,15 @@ def build_geometry_report(candles: Iterable[GeometryCandle], *, symbol: str,
     cutoff = len(rows)-1 if as_of_index is None else as_of_index
     pivots = confirmed_pivots(rows, as_of_index=cutoff)
     lines = build_trendline_candidates(rows, symbol=symbol, timeframe=timeframe, as_of_index=cutoff)
+    ordered = sorted(pivots, key=lambda p: (p.index, p.confirmed_index))
+    fib = ()
+    if ordered:
+        end = ordered[-1]
+        start = next((p for p in reversed(ordered[:-1]) if p.kind != end.kind), None)
+        if start is not None:
+            fib = fibonacci_levels(start, end, as_of_index=cutoff)
     return GeometryReport(symbol, timeframe, rows[cutoff].timestamp_utc, "PASS",
                            pivots, lines,
                            ("descriptive_candidates_only", "no_trade_signal",
-                            "unimplemented_tool_families_are_not_synthesized"))
+                            "unimplemented_tool_families_are_not_synthesized"),
+                           fibonacci=fib)
