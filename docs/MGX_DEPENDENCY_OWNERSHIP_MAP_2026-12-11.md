@@ -179,6 +179,26 @@ The contract catalogue is a specification and consistency guard, not a payload t
 
 All departments require source_id, dataset_id, as_of_utc, quality_status and limitations in their evidence envelope. D12 remains independent and cannot authorize live orders. No runtime, feed, agent or execution path is activated by adding this catalogue.
 
-## 11. Scope and limitations
+## 11. Evidence-packet contract enforcement in the single core
+
+The canonical `MGXCore.run_research` now calls `validate_evidence_packet_envelope` before accepting a capability result. The shared gate checks the expected department binding, packet identity, specialist role and dataset identity fields, UTC as-of timestamp, non-empty unique source/evidence IDs, immutable limitations, typed governance flags, and `quality_status == PASS`. Invalid packets fail the capability closed and are excluded from the dossier input. The dossier's existing independent validation remains in place as a second gate.
+
+This is common-envelope enforcement only. It does not claim that every department's domain-specific output payload (for example, a statistical report, broker dossier or crypto protocol report) is implemented or shape-validated. Those outputs require dedicated adapters and payload schemas before the department can be marked wired.
+
+### Current executable binding inventory
+
+| Capability binding | Department | Current evidence scope |
+|---|---|---|
+| market_data_quality | D03 | Operator-supplied OHLCV quality assessment |
+| news_context | D07 | Operator-supplied news context |
+| market_structure_research | D01 | Market structure research |
+| technical_indicator_research | D06 | Technical indicator/pattern research |
+| macro_fundamental_context | D05 | Operator-supplied macro/fundamental context |
+| portfolio_risk_veto | D10 | Portfolio risk assessment and veto |
+| behavior_risk_veto | D10 | Behavioral/account risk assessment and veto |
+
+The seven bindings cover six departments; D10 has two separate risk gates. D02, D04, D08, D09, D11 and D12 do not yet have dedicated capability bindings in the canonical registry. D12's independent governance boundary remains enforced through existing governance controls and is not to be converted into a self-approving research capability. Department contracts for unbound departments remain specifications, not running agents.
+
+## 12. Scope and limitations
 
 This is a source-audited dependency map, not a runtime topology measurement. It does not assert that the 12 departments, 6 halls, 24 desks, agent blueprints, live providers, broker connections, Windows Gateway, Android release, or MT5 command channel are operational. No new external dependency or cost is introduced.
