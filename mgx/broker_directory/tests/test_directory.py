@@ -90,7 +90,7 @@ def test_investizo_is_high_risk_unlicensed_and_iran_acceptance_unconfirmed():
     assert "corporate registration, not a verified forex licence" in note
     assert "does NOT issue forex/broker licences" in regulatory_note
     assert "not a court judgment" in regulatory_note
-    assert "must not recommend funding" in regulatory_note
+    assert "do not recommend funding" in regulatory_note
     assert "HIGH_OFFSHORE_REGULATORY_RISK" == item["risk_class"]
 
 
