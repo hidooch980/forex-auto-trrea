@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
+import math
 
 from mgx.execution_lab import ExecutionDataError, compare_brokers, parse_csv
 from mgx.orchestrator import CapabilityBinding, ResearchRequest
@@ -62,7 +63,10 @@ def _run_execution_research(request: ResearchRequest) -> EvidencePacket:
             or isinstance(context.minimum_samples_per_broker, bool)
             or context.minimum_samples_per_broker < 1):
         raise ValueError("execution_policy_or_fee_schedule_invalid")
-    if context.lot_size <= 0 or context.holding_days < 0:
+    if (not isinstance(context.lot_size, (int, float)) or isinstance(context.lot_size, bool)
+            or not math.isfinite(context.lot_size) or context.lot_size <= 0
+            or not isinstance(context.holding_days, (int, float)) or isinstance(context.holding_days, bool)
+            or not math.isfinite(context.holding_days) or context.holding_days < 0):
         raise ValueError("execution_cost_scenario_invalid")
     try:
         rows = parse_csv(context.csv_content)
@@ -82,6 +86,11 @@ def _run_execution_research(request: ResearchRequest) -> EvidencePacket:
     if set(comparison["dataset_ids"]) != {context.dataset_id}:
         raise ValueError("execution_dataset_id_mismatch")
 
+    if len(comparison["brokers"]) > 1 and not any(
+        item["comparable"] for item in comparison["comparisons"]
+    ):
+        raise ValueError("execution_cross_broker_sample_threshold_not_met")
+
     schedules = {}
     for item in context.fee_schedules:
         if not isinstance(item, BrokerFeeSchedule) or item.broker_id in schedules:
@@ -98,7 +107,7 @@ def _run_execution_research(request: ResearchRequest) -> EvidencePacket:
             item.swap_long_per_lot_per_day,
             item.swap_short_per_lot_per_day,
         )
-        if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not __import__("math").isfinite(v) for v in values):
+        if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) for v in values):
             raise ValueError("execution_fee_schedule_numeric_invalid")
         if item.commission_per_lot_round_turn < 0:
             raise ValueError("execution_commission_cannot_be_negative")
