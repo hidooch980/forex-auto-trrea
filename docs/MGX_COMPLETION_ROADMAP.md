@@ -195,3 +195,9 @@ Added `mgx/department_io_contracts.py` with versioned 1.0.0 contracts for all 12
 
 The single `MGXCore` now validates every capability's `EvidencePacket` against its declared department contract before it can enter the dossier. The gate requires valid packet/department/specialist/dataset identity, UTC timestamp, non-empty unique source and evidence IDs, immutable limitations, boolean governance flags and PASS quality. Failures are recorded as capability failures and fail closed. Regression tests cover missing source lineage, wrong department, stale quality and core-level rejection. This is common envelope validation, not yet per-department output payload validation. The seven current capability bindings cover six departments; D02, D04, D08, D09, D11 and D12 lack dedicated core bindings (D12 remains an independent control boundary).
 
+
+
+## D11 strategy-validation integration (2026-12-11)
+
+The existing offline walk-forward/frozen-holdout validator is now exposed as a D11 capability on the single MGXCore. Its adapter accepts only operator-supplied historical trade outcomes, verifies the report hash, requires a frozen holdout and PASS_FOR_HUMAN_REVIEW disposition, and preserves dataset/source/evidence/report lineage in the D11 packet. Non-pass, leakage, insufficient data and invalid reports fail closed. No price retrieval, fill simulation, strategy tuning, multiple-testing correction or execution is implied. Canonical registry: eight bindings across seven departments; D02/D04/D08/D09 remain unwired.
+
