@@ -93,6 +93,36 @@ def test_daily_lock_resets_on_next_utc_day_but_drawdown_lock_does_not(tmp_path):
     assert next_day.daily_loss_pct == 0
 
 
+def test_boolean_values_are_rejected_for_risk_limits_reservations_and_equity(tmp_path):
+    with pytest.raises(ValueError, match="max_total_risk_pct"):
+        PersistentRiskLedger(
+            tmp_path / "bad-limits.db",
+            RiskLimits(max_total_risk_pct=True),
+        )
+    ledger = PersistentRiskLedger(tmp_path / "risk.db")
+    with pytest.raises(ValueError, match="risk_pct"):
+        ledger.reserve("bool-risk", "breakout", True, now=1)
+    with pytest.raises(ValueError, match="equity"):
+        ledger.record_equity(True, now=1)
+
+
+def test_reservation_transition_cannot_rewrite_history_with_older_time(tmp_path):
+    ledger = PersistentRiskLedger(tmp_path / "risk.db")
+    ledger.reserve("order-1", "breakout", .02, now=100)
+    with pytest.raises(RiskStateError, match="reservation_timestamp_regression"):
+        ledger.transition("order-1", "OPEN", now=99)
+    assert ledger.snapshot(now=101).active_by_engine == {"breakout": 1}
+    ledger.transition("order-1", "OPEN", now=102)
+
+
+def test_reservation_identifiers_and_unlock_reasons_are_type_checked(tmp_path):
+    ledger = PersistentRiskLedger(tmp_path / "risk.db")
+    with pytest.raises(ValueError, match="bounded non-empty strings"):
+        ledger.reserve("", "breakout", .01, now=1)
+    with pytest.raises(ValueError, match="bounded non-empty reason"):
+        ledger.unlock("daily", None, now=2)
+
+
 def test_in_memory_database_is_rejected_as_not_persistent():
     with pytest.raises(ValueError, match="persistent SQLite file"):
         PersistentRiskLedger(":memory:")
