@@ -64,6 +64,10 @@ BROKERS: tuple[dict[str, Any], ...] = (
     {"name": "Interactive Brokers", "aliases": ["IBKR"]},
     {
         "name": "FundedNext", "aliases": ["Funded Next"], "entity_type": "prop_firm",
+        "service_model": "SIMULATED_EVALUATION_ONLY",
+        "real_market_execution": False,
+        "client_funds_custody": False,
+        "integration_eligibility": "NO_BROKER_ORDER_ROUTE",
         "iran_market_status": "IRAN_RESIDENTS_RESTRICTED_CFD_PAGE_AND_FUTURES_TERMS",
         "iran_evidence_urls": [
             "https://fundednext.com/api-doc/terms-of-service",
@@ -165,6 +169,10 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
             found[broker["name"].casefold()] = {
                 "name": broker["name"], "source": "catalog",
                 "entity_type": broker.get("entity_type", "broker"),
+                "service_model": broker.get("service_model", "BROKERAGE_OR_UNASSESSED"),
+                "real_market_execution": broker.get("real_market_execution"),
+                "client_funds_custody": broker.get("client_funds_custody"),
+                "integration_eligibility": broker.get("integration_eligibility", "ASSESSMENT_REQUIRED"),
                 "iran_market_status": broker.get("iran_market_status", "NOT_ASSESSED"),
                 "iran_evidence_urls": list(broker.get("iran_evidence_urls", ())),
                 "iran_evidence_note": broker.get("iran_evidence_note", ""),
