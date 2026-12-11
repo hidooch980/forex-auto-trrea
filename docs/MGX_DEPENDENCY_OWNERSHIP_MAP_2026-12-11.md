@@ -71,7 +71,7 @@ D03 Data Quality -----> D01 Market Structure -----> D06 Technical Pattern
       |   |                             |
       |   +---------------------------> D02 Quant
       |                                 |
-      +----> D04 Liquidity <---- D09 Broker
+      +----> D09 Broker ------> D04 Liquidity
                    |                |
                    +-------> D10 Portfolio Risk <----- D02
                                    |
@@ -83,7 +83,7 @@ D12 Independent Security / Governance / Audit
   - no department may clear or impersonate its veto
 ```
 
-The exact declared dependencies remain authoritative in `mgx/departments.py`. D12's lack of ordinary upstream dependencies is intentional for independence; it does not mean D12 has no evidence requirements.
+The exact declared dependencies remain authoritative in `mgx/departments.py`. The initial source audit found a D04↔D09 circular dependency. It was corrected: D09's prerequisite is now D12's independent governance boundary; D04 depends on D09's identity/regulatory gate. D09 can still consume D04 execution-cost evidence as an input to a later review, but D04 must not wait for that later review. The registry validator now rejects dependency cycles. D12's lack of ordinary upstream dependencies is intentional for independence; it does not mean D12 has no evidence requirements.
 
 ## 4. Six market-hall routing coverage
 
@@ -119,7 +119,7 @@ The route function is a deterministic decision helper; it does not enqueue jobs,
 | D06 Technical Pattern | Capability wired | Expand validated geometry and multi-timeframe evidence through the same core |
 | D07 News | Capability wired | Source rights, event-time provenance and source health remain separate gates |
 | D08 Crypto | Department contract only in this core registry | Canonical network/contract identity and venue-specific evidence |
-| D09 Broker Due Diligence | Department contract only in this core registry | Exact legal-entity/regulator evidence and independent freshness review |
+| D09 Broker Due Diligence | Department contract only in this core registry | Identity/regulatory gate first; consume execution-cost evidence only as later corroboration |
 | D10 Portfolio/Capital Risk | Two capabilities wired | Portfolio-wide position/exposure snapshots remain operator-supplied / bounded |
 | D11 Strategy Validation | Department contract only in this core registry | Frozen dataset, costs, walk-forward and holdout adapters |
 | D12 Independent Audit | Policy/contract exists; not a normal research adapter | Preserve independent veto and audit path outside synthesis authority |
@@ -152,7 +152,7 @@ The route function is a deterministic decision helper; it does not enqueue jobs,
 - [ ] No duplicate MGXCore or parallel central decision loop exists.
 - [ ] Hall routing validates instrument identity, provenance, quality and authorized departments.
 - [ ] Every required department's unavailable state is visible; no missing department is silently skipped.
-- [ ] Department dependencies are acyclic or explicitly documented if a future workflow requires cycles.
+- [x] Department dependency graph is acyclic; registry validation now rejects cycles.
 - [ ] D12 is outside proposal/synthesis authority and its veto is independently tested.
 - [ ] Source, dataset and evidence lineage survive dossier serialization and journal persistence.
 - [ ] CI, local runtime, device test and production evidence remain separate status levels.
