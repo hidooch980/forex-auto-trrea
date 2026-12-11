@@ -38,6 +38,16 @@ def main() -> int:
             or parsed_url.password or not parsed_url.path or parsed_url.fragment):
         raise SystemExit("APK artifact URL must use the approved GitHub HTTPS host")
 
+    key_info = subprocess.run(
+        ["openssl", "pkey", "-in", str(args.private_key), "-text", "-noout"],
+        capture_output=True, text=True,
+    )
+    if key_info.returncode != 0:
+        raise SystemExit("manifest signing key must be a valid RSA private key")
+    key_size = re.search(r"Private-Key:\\s*\\((\\d+)\\s+bit", key_info.stdout)
+    if key_size is None or int(key_size.group(1)) != 3072:
+        raise SystemExit("manifest signing key must be RSA-3072")
+
     payload = {
         "schema_version": 1,
         "product": "MGX_MOBILE",
