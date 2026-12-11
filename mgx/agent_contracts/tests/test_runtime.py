@@ -167,3 +167,25 @@ def test_provider_source_ids_must_be_ordered_unique_sequence():
         assert result.council.status == "NO_TRADE"
         assert all(status == "FAILED" for _, status in result.provider_status)
         assert any(flag.startswith("provider_failed:") for flag in result.council.unresolved_flags)
+
+
+
+def test_runtime_rejects_invalid_freshness_policy_before_calling_providers():
+    runtime = SpecialistRuntime()
+    calls = []
+    for specialist_id in REQUIRED_SPECIALISTS:
+        runtime.register(
+            specialist_id,
+            lambda ctx, agent_id=specialist_id: (
+                calls.append(agent_id) or output(agent_id)
+            ),
+        )
+
+    with pytest.raises(AgentRuntimeError, match="max_age_seconds"):
+        runtime.run(context(), now=NOW, max_age_seconds=float("nan"))
+    with pytest.raises(AgentRuntimeError, match="max_age_seconds"):
+        runtime.run(context(), now=NOW, max_age_seconds=True)
+    with pytest.raises(AgentRuntimeError, match="timezone_aware"):
+        runtime.run(context(), now=datetime(2026, 12, 10, 20, 0))
+
+    assert calls == []
