@@ -17,7 +17,7 @@ def make_lifecycle_row(sequence, *, intent="123456-63012026-EURUSD-5-1797000000-
     values = [
         str(sequence), intent, event, "123456", "Broker-Demo", "EURUSD",
         "PERIOD_M5", "1797000000", "63012026", "0.10000000",
-        "0.10000000", "1.05000", "1.15000", order, deal, "0",
+        filled, "1.05000", "1.15000", order, deal, "0",
         "corr-001", "1797000001", previous_hash,
     ]
     digest = hashlib.sha256("|".join(values).encode("utf-8")).hexdigest().upper()
