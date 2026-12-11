@@ -161,9 +161,9 @@ class MGXCoreTests(unittest.TestCase):
             market_dataset_id="local-bars-2026-12-10",
             closed_bars=(
                 {"time": datetime.fromisoformat("2026-12-10T11:58:00+00:00").timestamp(),
-                 "open": 1.10, "high": 1.11, "low": 1.09, "close": 1.105},
+                 "open": 1.10, "high": 1.11, "low": 1.09, "close": 1.105, "tick_volume": 100},
                 {"time": datetime.fromisoformat("2026-12-10T11:59:00+00:00").timestamp(),
-                 "open": 1.105, "high": 1.12, "low": 1.10, "close": 1.115},
+                 "open": 1.105, "high": 1.12, "low": 1.10, "close": 1.115, "tick_volume": 110},
             ),
             news_dataset_id="local-news-2026-12-10",
             news_articles=(
