@@ -86,3 +86,12 @@ This strengthens the existing research primitive only. It does not implement a c
 ### Geometry report integration
 
 - `build_geometry_report` now selects the latest confirmed alternating pivot pair available at the requested as-of cutoff and includes its Fibonacci retracement/extension overlays in the report. If no valid pair exists, the report returns no Fibonacci levels rather than synthesizing anchors.
+
+
+### MGX technical-adapter wiring
+
+- The canonical technical capability adapter now includes a chart-geometry report in its market-structure evidence digest when (and only when) the operator supplies an explicit timeframe in `MarketResearchContext.timeframe`.
+- The report symbol is bound to the research request instrument ID; the timeframe is never inferred from candle spacing or broker defaults.
+- If timeframe is absent, geometry is explicitly marked unavailable in the evidence digest and the adapter records `chart_geometry_unavailable:explicit_timeframe_required`; the rest of the validated technical research may continue.
+- Geometry output is checked for descriptive-only semantics and valid data quality. It cannot authorize trades or create a trade signal.
+- Adapter tests cover absent, blank and explicit timeframe behavior, including symbol/timeframe binding.
