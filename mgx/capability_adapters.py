@@ -149,6 +149,7 @@ def build_mgx_capabilities() -> tuple[CapabilityBinding, ...]:
     from mgx.broker_capability_adapters import build_broker_capabilities
     from mgx.execution_capability_adapters import build_execution_capabilities
     from mgx.statistical_capability_adapters import build_statistical_capabilities
+    from mgx.crypto_asset_capability_adapters import build_crypto_asset_capabilities
 
     return (
         *build_market_capabilities(),
@@ -159,6 +160,7 @@ def build_mgx_capabilities() -> tuple[CapabilityBinding, ...]:
         *build_broker_capabilities(),
         *build_execution_capabilities(),
         *build_statistical_capabilities(),
+        *build_crypto_asset_capabilities(),
     )
 
 
