@@ -308,6 +308,8 @@ class MGXCoreTests(unittest.TestCase):
         result = self.core().run_research(request(mieds_context=context))
         self.assertEqual(result.mieds_result.status, "NO_TRADE")
         self.assertEqual(result.mieds_result.reason, "mieds_gfimac_fusion_hash_mismatch")
+        self.assertEqual(result.workflow.status, WorkflowStatus.BLOCKED)
+        self.assertEqual(result.workflow.reason, "mieds_post_evidence_gate_no_trade")
 
     def test_mieds_gfimac_conflicted_fusion_fails_closed(self):
         context = self.mieds_context(
