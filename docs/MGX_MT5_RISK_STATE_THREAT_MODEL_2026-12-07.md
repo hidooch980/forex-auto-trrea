@@ -6,10 +6,10 @@ Scope: `mt5/Experts/MGX_Risk_Manager.mq5` and `mt5/Scripts/MGX_Initialize_Risk_S
 ## Current design and verified source properties
 
 - Risk snapshots are local files in MT5 `FILE_COMMON`, scoped by account login, Magic Number, broker server and account currency.
-- Snapshot V2 stores the broker-server day, day-start equity, all-time peak, a daily-loss latch, a separate lifetime equity-drawdown circuit-breaker bit and a checksum. The reader still accepts V1 snapshots for migration. If a V1 combined lock is active at migration, it is conservatively mapped to the lifetime lock. A V1 lock already cleared by an earlier daily rollover cannot reveal a historical drawdown breach; only the current drawdown is recalculated.
+- Snapshot V3 stores the broker-server day, day-start equity, all-time peak, a daily-loss latch, a separate lifetime equity-drawdown circuit-breaker bit and an uppercase SHA-256 checksum over the serialized payload. The reader accepts V1/V2 legacy rolling checksums for migration. If a V1 combined lock is active at migration, it is conservatively mapped to the lifetime lock. A V1 lock already cleared by an earlier daily rollover cannot reveal a historical drawdown breach; only the current drawdown is recalculated. V3's unkeyed SHA-256 detects accidental corruption but is not keyed authentication and does not prevent deliberate rewriting by a party able to edit the file.
 - The reader rejects missing/unreadable/oversized files, wrong format or scope, extra fields, checksum mismatch, invalid date/equity/peak values and invalid lock values. V1 snapshots with an active combined lock migrate conservatively with the lifetime drawdown lock active.
 - Snapshot writes use a temporary file, `FileFlush`, close, then `FileMove`; a lock file is opened without share flags around read/merge/write operations.
-- The initializer requires an explicit confirmation flag and an exact account/Magic-scoped approval phrase. It refuses to overwrite an existing state file. The separate drawdown-reset script requires a retail hedging account, no open positions or pending orders, an explicit approval phrase and all MGX EAs detached; it creates a pre-reset backup and changes only the V2 lifetime lock bit.
+- The initializer requires an explicit confirmation flag and an exact account/Magic-scoped approval phrase. It refuses to overwrite an existing state file. The separate drawdown-reset script requires a retail hedging account, no open positions or pending orders, an explicit approval phrase and all MGX EAs detached; it validates the V2/V3 source snapshot, creates a pre-reset backup, verifies the backup is byte-identical to the source before replacement, and changes only the V3 lifetime lock bit. The script's `InpConfirmAllEAsDetached` flag and approval phrase are operator assertions, not a programmatically verified inventory of attached terminals.
 - Existing state is not silently reconstructed from unscoped legacy terminal globals. If state cannot be loaded, the EA's risk-state health gates are intended to block new entries.
 - No remote endpoint or network bridge is part of this local risk-state path. Stage A execution remains compile-time locked.
 
@@ -40,6 +40,7 @@ P0:
 - Exercise two-chart lock contention, forced termination during write, disk-full/read-only failures, corrupt/truncated/extra-field files, restored older snapshots, broker-day rollover and terminal restart in MetaTrader 5.
 - Test recovery and cleanup of per-position Global Variables separately from the account risk snapshot.
 - Validate `Scripts/MGX_Reset_Drawdown_Lock.mq5` in MetaEditor and MT5 terminal tests, including concurrent charts and stale cache behavior. No automatic rollover or chart toggle may clear the lifetime lock.
+- Test backup collision behavior, backup read failures, byte mismatch, truncated backup, and restoration from a validated backup using a separate operator-approved recovery procedure. No automatic restore is permitted.
 
 P1:
 - Verify broker-server date semantics and daylight-saving transitions against target brokers.
