@@ -196,8 +196,10 @@ This is common-envelope enforcement only. It does not claim that every departmen
 | macro_fundamental_context | D05 | Operator-supplied macro/fundamental context |
 | portfolio_risk_veto | D10 | Portfolio risk assessment and veto |
 | behavior_risk_veto | D10 | Behavioral/account risk assessment and veto |
+| strategy_walk_forward_validation | D11 | Operator-supplied walk-forward and frozen-holdout validation |
+| broker_due_diligence | D09 | Operator-supplied broker legal/entity/regulatory evidence assessment |
 
-The seven bindings cover six departments; D10 has two separate risk gates. D02, D04, D08, D09, D11 and D12 do not yet have dedicated capability bindings in the canonical registry. D12's independent governance boundary remains enforced through existing governance controls and is not to be converted into a self-approving research capability. Department contracts for unbound departments remain specifications, not running agents.
+The nine bindings cover eight departments; D10 has two separate risk gates. D02, D04 and D08 do not yet have dedicated capability bindings in the canonical registry. D12's independent governance boundary remains enforced through existing governance controls and is not to be converted into a self-approving research capability. Department contracts for unbound departments remain specifications, not running agents.
 
 ## 13. D11 strategy-validation capability now bound to MGXCore
 
