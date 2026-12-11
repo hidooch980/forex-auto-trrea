@@ -1141,3 +1141,24 @@ def test_specialist_api_payload_rejects_boolean_max_age():
         assert False, "boolean max_age_seconds must not be coerced to integer"
     except ValidationError:
         pass
+
+
+def test_source_registry_status_is_read_only_and_all_candidates_are_unconfigured():
+    request, _ = make_user("viewer")
+    result = app_module.mgx_source_registry_status(request)
+    assert result["collection_enabled"] is False
+    assert result["network_requests_enabled"] is False
+    assert len(result["sources"]) == 9
+    assert all(source["status"] == "NOT_CONFIGURED" for source in result["sources"])
+    assert result["status_summary"]["NOT_CONFIGURED"] == 9
+    assert result["status_summary"]["CONNECTED"] == 0
+    assert all(source["connectivity_verified"] is False for source in result["sources"])
+
+
+def test_source_registry_status_requires_authenticated_role():
+    request = make_request("invalid-session-token")
+    try:
+        app_module.mgx_source_registry_status(request)
+        assert False, "source registry must not be public"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 401
