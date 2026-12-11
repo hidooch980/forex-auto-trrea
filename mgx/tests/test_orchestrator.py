@@ -253,6 +253,23 @@ class MGXCoreTests(unittest.TestCase):
         self.assertEqual(packet_value.quality_status, "FAIL")
         self.assertIn("row_0_missing_volume", packet_value.limitations)
 
+    def test_market_quality_rejects_non_finite_extra_evidence_metadata(self):
+        context = MarketResearchContext(
+            market_source_id="operator-import:mt5-closed-bars",
+            market_dataset_id="non-finite-metadata",
+            closed_bars=({
+                "time": datetime.fromisoformat("2026-12-10T11:59:00+00:00").timestamp(),
+                "open": 1.10, "high": 1.12, "low": 1.09, "close": 1.115,
+                "tick_volume": 100, "source_quality_score": float("nan"),
+            },),
+            news_dataset_id="unused-news",
+            news_articles=(),
+            market_data_max_age_seconds=180,
+            expected_interval_seconds=60,
+        )
+        with self.assertRaises(ValueError):
+            build_market_capabilities()[0].run(request(market_context=context))
+
     def test_market_capability_bindings_fail_closed_without_operator_context(self):
         result = MGXCore(build_market_capabilities()).run_research(
             request(required_departments=("D03", "D07"), minimum_evidence_packets=2)
