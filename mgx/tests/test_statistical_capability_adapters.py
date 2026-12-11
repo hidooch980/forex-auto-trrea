@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from mgx.orchestrator import CanonicalState, MGXCore, ResearchRequest
 from mgx.statistical_capability_adapters import (
     StatisticalObservation, StatisticalResearchContext, build_statistical_capabilities,
+    _sign_test_two_sided,
 )
 from mgx.think_tank import DossierStatus
 
@@ -139,6 +140,9 @@ class StatisticalCapabilityAdapterTests(unittest.TestCase):
         self.assertIn("statistical_run_id:", " ".join(packet.limitations))
         self.assertIn("execution_authority_not_granted", packet.limitations)
         self.assertEqual(packet.stance.value, "NO_VIEW")
+
+    def test_sign_test_is_numerically_stable_for_large_balanced_samples(self):
+        self.assertGreater(_sign_test_two_sided(1000, 1000), 0.9)
 
     def test_report_is_reproducible_for_identical_inputs(self):
         adapter = build_statistical_capabilities()[0]
