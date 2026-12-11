@@ -105,11 +105,18 @@ class PersistentRiskLedger:
         return db
 
     def _validate_limits(self):
-        vals = (self.limits.max_total_risk_pct, self.limits.max_engine_risk_pct,
-                self.limits.max_daily_loss_pct, self.limits.max_peak_drawdown_pct)
-        if not all(isinstance(v, (int, float)) and isfinite(float(v)) and v > 0 for v in vals):
-            raise ValueError("risk limits must be finite positive numbers")
-        if not isinstance(self.limits.max_active_per_engine, int) or self.limits.max_active_per_engine < 1:
+        if not isinstance(self.limits, RiskLimits):
+            raise ValueError("limits must be RiskLimits")
+        names = (
+            "max_total_risk_pct", "max_engine_risk_pct",
+            "max_daily_loss_pct", "max_peak_drawdown_pct",
+        )
+        for name in names:
+            value = getattr(self.limits, name)
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not isfinite(float(value)) or value <= 0):
+                raise ValueError(f"{name} must be a finite positive number")
+        if type(self.limits.max_active_per_engine) is not int or self.limits.max_active_per_engine < 1:
             raise ValueError("max_active_per_engine must be a positive integer")
         if self.limits.max_engine_risk_pct > self.limits.max_total_risk_pct:
             raise ValueError("per-engine risk limit cannot exceed total risk limit")
@@ -130,15 +137,17 @@ class PersistentRiskLedger:
                 *, status: str = "PENDING", now: int | None = None) -> RiskSnapshot:
         """Atomically reserve risk before submitting an order to an execution adapter."""
         stamp = self._now(now)
-        if not reservation_id or not engine:
-            raise ValueError("reservation_id and engine are required")
-        if not isinstance(risk_pct, (int, float)) or not isfinite(float(risk_pct)) or risk_pct <= 0:
+        if (not isinstance(reservation_id, str) or not reservation_id.strip()
+                or len(reservation_id) > 200 or not isinstance(engine, str)
+                or not engine.strip() or len(engine) > 100):
+            raise ValueError("reservation_id and engine must be bounded non-empty strings")
+        if (isinstance(risk_pct, bool) or not isinstance(risk_pct, (int, float))
+                or not isfinite(float(risk_pct)) or risk_pct <= 0):
             raise ValueError("risk_pct must be finite and positive")
+        if type(status) is not str or status not in self.ACTIVE:
+            raise ValueError("new reservations must be PENDING or OPEN")
         if risk_pct > self.limits.max_engine_risk_pct:
             raise RiskLimitError("engine_risk_limit")
-        if status not in self.ACTIVE:
-            raise ValueError("new reservations must be PENDING or OPEN")
-
         db = self._connect()
         try:
             db.execute("BEGIN IMMEDIATE")
@@ -175,16 +184,22 @@ class PersistentRiskLedger:
     def transition(self, reservation_id: str, new_status: str,
                    *, now: int | None = None) -> RiskSnapshot:
         stamp = self._now(now)
+        if not isinstance(reservation_id, str) or not reservation_id.strip() or len(reservation_id) > 200:
+            raise ValueError("reservation_id must be a bounded non-empty string")
+        if type(new_status) is not str:
+            raise ValueError("new_status must be a string")
         allowed = {"PENDING": {"OPEN", "CANCELLED", "CLOSED"},
                    "OPEN": {"CLOSED"}}
         db = self._connect()
         try:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT status FROM reservations WHERE reservation_id=?",
+            row = db.execute("SELECT status,updated_at FROM reservations WHERE reservation_id=?",
                              (reservation_id,)).fetchone()
             if row is None:
                 raise RiskStateError("reservation_not_found")
             old = row["status"]
+            if stamp < row["updated_at"]:
+                raise RiskStateError("reservation_timestamp_regression")
             if new_status not in allowed.get(old, set()):
                 raise RiskStateError(f"invalid_transition:{old}->{new_status}")
             db.execute("UPDATE reservations SET status=?,updated_at=? WHERE reservation_id=?",
@@ -201,7 +216,8 @@ class PersistentRiskLedger:
     def record_equity(self, equity: float, *, now: int | None = None) -> RiskSnapshot:
         """Persist equity, daily baseline and high-water mark; activate circuit breakers."""
         stamp = self._now(now)
-        if not isinstance(equity, (int, float)) or not isfinite(float(equity)) or equity <= 0:
+        if (isinstance(equity, bool) or not isinstance(equity, (int, float))
+                or not isfinite(float(equity)) or equity <= 0):
             raise ValueError("equity must be finite and positive")
         day = datetime.fromtimestamp(stamp, timezone.utc).date().isoformat()
         db = self._connect()
@@ -245,8 +261,9 @@ class PersistentRiskLedger:
 
     def unlock(self, lock_name: str, reason: str, *, now: int | None = None) -> RiskSnapshot:
         """Explicit operator override; the reason is retained in the audit trail."""
-        if lock_name not in {"daily", "drawdown"} or not reason.strip():
-            raise ValueError("valid lock_name and non-empty reason are required")
+        if (type(lock_name) is not str or lock_name not in {"daily", "drawdown"}
+                or not isinstance(reason, str) or not reason.strip() or len(reason) > 500):
+            raise ValueError("valid lock_name and bounded non-empty reason are required")
         stamp = self._now(now)
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
