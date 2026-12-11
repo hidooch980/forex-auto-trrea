@@ -73,11 +73,23 @@ def test_litefinance_iran_swap_free_is_not_misrepresented_as_onboarding_approval
     assert "NOT VERIFIED" in note
 
 
-def test_investizo_is_historical_unverified_not_approved():
+def test_investizo_is_high_risk_unlicensed_and_iran_acceptance_unconfirmed():
     results = {item["name"]: item for item in search_brokers(101, "Investizo")}
     item = results["Investizo"]
-    assert item["iran_market_status"] == "IRAN_PROMOTION_EVIDENCE_STALE_REVERIFY"
-    assert "historical" in item["iran_evidence_note"].lower()
+    assert item["entity_type"] == "broker"
+    assert item["service_model"] == "OFFSHORE_CFD_BROKERAGE"
+    assert item["regulatory_status"] == "NO_VERIFIED_FOREX_BROKER_LICENSE"
+    assert item["risk_class"] == "HIGH_OFFSHORE_REGULATORY_RISK"
+    assert item["iran_market_status"] == (
+        "IRAN_NOT_NAMED_BUT_CATCH_ALL_RESTRICTIONS_WRITTEN_CONFIRMATION_REQUIRED"
+    )
+    assert len(item["iran_evidence_urls"]) >= 6
+    note = item["iran_evidence_note"]
+    assert "corporate registration, not a verified" in note
+    assert "does NOT issue forex/broker licences" in note
+    assert "some other countries" in note
+    assert "not a court finding" in note
+    assert "must not recommend funding" in note
 
 
 
