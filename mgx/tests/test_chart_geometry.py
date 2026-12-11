@@ -4,6 +4,7 @@ from mgx.chart_geometry import (
     LineStatus, BreakoutState, confirmed_pivots, build_trendline_candidates,
     detect_horizontal_zones, score_geometry_line, classify_line_break,
     merge_auto_lines, build_geometry_report, STRATEGY_GEOMETRY_PROFILES,
+    PivotPoint, fibonacci_levels,
 )
 
 
@@ -119,6 +120,38 @@ class ChartGeometryTests(unittest.TestCase):
         malformed=PivotPoint("HIGH",4,3,"2026-01-01T00:00:00Z",1.1)
         with self.assertRaisesRegex(GeometryError,"pivot_0_indices_invalid"):
             detect_horizontal_zones([malformed],symbol="EURUSD",timeframe="H1")
+
+    def test_fibonacci_retracement_and_extension_levels_are_deterministic(self):
+        low = PivotPoint("LOW", 2, 4, "2026-01-01T02:00:00Z", 1.0)
+        high = PivotPoint("HIGH", 6, 8, "2026-01-01T06:00:00Z", 2.0)
+        levels = fibonacci_levels(low, high, as_of_index=10)
+        retracement = {x["ratio"]: x["price"] for x in levels if x["family"] == "RETRACEMENT"}
+        extension = {x["ratio"]: x["price"] for x in levels if x["family"] == "EXTENSION"}
+        self.assertAlmostEqual(retracement[0.618], 1.382)
+        self.assertAlmostEqual(extension[1.618], 2.618)
+        self.assertTrue(all(x["direction"] == "UP" and not x["is_trade_signal"] for x in levels))
+        self.assertTrue(all(x["as_of_index"] == 10 for x in levels))
+
+    def test_fibonacci_down_swing_projects_extensions_in_direction(self):
+        high = PivotPoint("HIGH", 2, 4, "2026-01-01T02:00:00Z", 2.0)
+        low = PivotPoint("LOW", 6, 8, "2026-01-01T06:00:00Z", 1.0)
+        levels = fibonacci_levels(high, low, extension_ratios=(1.618,))
+        self.assertAlmostEqual(levels[0]["price"], 0.382)
+        self.assertEqual(levels[0]["direction"], "DOWN")
+
+    def test_fibonacci_rejects_unconfirmed_or_invalid_anchors_and_ratios(self):
+        low = PivotPoint("LOW", 2, 4, "2026-01-01T02:00:00Z", 1.0)
+        high = PivotPoint("HIGH", 6, 8, "2026-01-01T06:00:00Z", 2.0)
+        with self.assertRaisesRegex(GeometryError, "fibonacci_as_of_precedes_anchor_confirmation"):
+            fibonacci_levels(low, high, as_of_index=7)
+        with self.assertRaisesRegex(GeometryError, "fibonacci_anchors_must_be_chronological"):
+            fibonacci_levels(high, low)
+        with self.assertRaisesRegex(GeometryError, "fibonacci_ratio_out_of_range"):
+            fibonacci_levels(low, high, retracement_ratios=(0.5, float("nan")))
+        with self.assertRaisesRegex(GeometryError, "fibonacci_ratio_out_of_range"):
+            fibonacci_levels(low, high, extension_ratios=(1.0,))
+        with self.assertRaisesRegex(GeometryError, "fibonacci_ratios_must_be_unique"):
+            fibonacci_levels(low, high, retracement_ratios=(0.5, 0.5))
 
     def test_report_and_strategy_profiles(self):
         report=build_geometry_report(candles(),symbol="EURUSD",timeframe="H1",as_of_index=20)
