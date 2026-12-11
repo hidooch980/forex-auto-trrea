@@ -189,10 +189,11 @@ def record_mt5_risk_state_csv(
     path: str | Path,
     *,
     actor_ref: str,
+    source_instance_ref: str,
     imported_at_utc: str,
-    expected_account_login: str | None = None,
-    expected_magic_number: int | None = None,
-    expected_scope_hash: str | None = None,
+    expected_account_login: str,
+    expected_magic_number: int,
+    expected_scope_hash: str,
 ) -> "StoredEvent":
     """Append one checksum-validated snapshot as audit-only Phase 3 evidence.
 
@@ -206,6 +207,14 @@ def record_mt5_risk_state_csv(
         raise TypeError("journal_must_be_phase3_journal")
     if not isinstance(actor_ref, str) or not actor_ref.strip() or len(actor_ref) > 200:
         raise ValueError("actor_ref_must_be_nonempty_and_at_most_200_chars")
+    if (
+        not isinstance(source_instance_ref, str)
+        or not source_instance_ref.strip()
+        or len(source_instance_ref) > 200
+        or not source_instance_ref.isascii()
+        or "|" in source_instance_ref
+    ):
+        raise ValueError("source_instance_ref_must_be_nonempty_ascii_scope_label")
     if not journal.verify():
         raise ValueError("phase3_journal_chain_invalid")
     audit = audit_mt5_risk_state_csv(
@@ -214,7 +223,7 @@ def record_mt5_risk_state_csv(
         expected_magic_number=expected_magic_number,
         expected_scope_hash=expected_scope_hash,
     )
-    identity = [audit.account_login, str(audit.magic_number), audit.scope_hash]
+    identity = [audit.account_login, str(audit.magic_number), audit.scope_hash, source_instance_ref.strip()]
     scope = hashlib.sha256(json.dumps(
         identity, separators=(",", ":"), ensure_ascii=True,
     ).encode("ascii")).hexdigest()
@@ -227,6 +236,7 @@ def record_mt5_risk_state_csv(
         "disposition": "AUDIT_EVIDENCE_ONLY",
         "evidence_status": "CHECKSUM_VALID_SOURCE_UNVERIFIED",
         "source": "MT5_COMMON_FILES_RISK_STATE",
+        "source_instance_ref": source_instance_ref.strip(),
         "identity": {
             "account_login": audit.account_login,
             "magic_number": audit.magic_number,
