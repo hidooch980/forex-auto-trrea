@@ -139,6 +139,20 @@ class Mt5DealEvidenceIngestTests(unittest.TestCase):
                     expected_magic_number=63012026,
                 )
 
+    def test_ansi_non_ascii_requires_explicit_codepage(self):
+        row, _ = make_row(1, previous_hash="GENESIS", comment="café")
+        path = write_ledger([row], encoding="cp1252")
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        with self.assertRaisesRegex(ValueError, "encoding_invalid"):
+            audit_mt5_deal_evidence_csv(
+                path, expected_account_login="123456", expected_magic_number=63012026,
+            )
+        result = audit_mt5_deal_evidence_csv(
+            path, expected_account_login="123456", expected_magic_number=63012026,
+            encoding="cp1252",
+        )
+        self.assertEqual(result.raw_rows[0]["deal_comment"], "café")
+
     def test_encoding_mismatch_fails_closed(self):
         row, _ = make_row(1, previous_hash="GENESIS", comment="café")
         path = write_ledger([row], encoding="cp1252")
