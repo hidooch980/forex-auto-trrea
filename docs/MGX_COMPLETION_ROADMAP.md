@@ -120,3 +120,12 @@ Tests added: `mgx/tests/test_monte_carlo_lab.py`, `mgx/tests/test_market_regime.
 - Edges are emitted only for exact declared contract-name matches; no inferred runtime health, timing, provider evidence or execution state is fabricated.
 - Tests verify complete engine coverage, exact dependency provenance and deterministic output.
 - Status: `SOURCE_IMPLEMENTED`; current-head CI pending. No runtime graph feed or rendered flowchart UI is claimed.
+
+
+## Multi-timeframe confluence (2026-12-11)
+
+- Added `mgx/multi_timeframe.py` to group price levels from evidence-bound chart projections across distinct timeframes for the same instrument.
+- Supported level sources are confirmed pivots, order-block boundaries, breakout boundaries, range boundaries and trendline anchors.
+- The report preserves overlay/evidence references, rejects mixed symbols, duplicate timeframes and views after the requested cutoff.
+- Cluster membership is a transparent relative-distance rule, not a probability, forecast, trade setup or execution instruction.
+- Status: `SOURCE_IMPLEMENTED`; current-head CI pending. No UI, replay engine or live feed is claimed.
