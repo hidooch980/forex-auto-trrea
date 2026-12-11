@@ -116,3 +116,16 @@ This repository's CI can test source contracts but cannot establish a continuous
 ### Safe disposition
 
 Do not infer a production broker feed or broker-order integration from the broker directory. Its catalog and user-maintained server names are research/discovery metadata; no verified live account connection is established. Keep the broker workflow anomaly open until a run with a real job and explicit test results is observed. Avoid speculative workflow edits or changing the PR base branch merely to make the check green.
+
+
+## MT5 EA execution-path audit — explicit distinction
+
+**Reviewed source:** `mt5/Experts/MGX_Risk_Manager.mq5` at the audited feature head.
+
+- The EA source **does contain** broker-facing trade operations: `trade.Buy`, `trade.Sell`, `trade.PositionModify`, and `trade.OrderDelete`. Therefore it would be inaccurate to describe the entire repository as having no order-submission code.
+- The current source-level execution build switch is `#define MGX_EXECUTION_BUILD_ENABLED false`; both user inputs `InpStartEnabled` and `InpAllowNewEntries` default to `false`.
+- Runtime arming requires the compile-time switch, both inputs, and account-profile validation. The last-moment entry guard rechecks state, account permissions, terminal connectivity and both inputs immediately before the Buy/Sell calls.
+- In the current Stage A source, the tick handler returns before invoking local signal generation, entry, break-even, trailing-stop or position-management paths. The source also emits a diagnostic that the authenticated MGX command channel is not implemented.
+- Existing source-contract tests assert the disabled defaults, compile-time gate ordering, the entry guards and the absence of `PositionClose`. The current CI run's MT5 EA source validation passed; it is a static/source check, not a MetaEditor compile or a live terminal test.
+
+**Red-team boundary:** the source contains potentially executable trade functions behind a compile-time false switch. A future source edit that flips that switch or weakens its guards could change the safety posture. Keep the build switch false and require a separately reviewed, explicitly approved execution build before any future broker-facing activation. No such activation was performed in this audit.
