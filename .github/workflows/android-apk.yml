@@ -35,6 +35,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: mgx-gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/verification-metadata.xml') }}
+          restore-keys: |
+            mgx-gradle-${{ runner.os }}-
       - name: Install checksum-verified Gradle 8.9
         shell: bash
         run: |
@@ -51,8 +59,26 @@ jobs:
           printf 'MGX_GRADLE_BIN=%s\n' "$GRADLE_HOME/bin/gradle" >> "$GITHUB_ENV"
           "$GRADLE_HOME/bin/gradle" --version
       - name: Build debug APK and verify release variant compilation
+        shell: bash
         run: |
-          "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleDebug :app:testDebugUnitTest :app:compileReleaseKotlin :app:testReleaseUnitTest
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            set +e
+            "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleDebug :app:testDebugUnitTest :app:compileReleaseKotlin :app:testReleaseUnitTest 2>&1 | tee "$RUNNER_TEMP/mgx-android-build.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [ "$result" -eq 0 ]; then
+              exit 0
+            fi
+            if ! grep -Eqi 'status code 429|HTTP 429|Too Many Requests' "$RUNNER_TEMP/mgx-android-build.log"; then
+              exit "$result"
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Maven Central continued returning HTTP 429 after three attempts."
+              exit "$result"
+            fi
+            sleep $((attempt * 30))
+          done
       - name: Generate candidate Gradle dependency verification metadata
         run: |
           set -euo pipefail
@@ -178,7 +204,23 @@ jobs:
           VERSION="${RELEASE_VERSION#v}"
           source android/version.properties
           test "$VERSION" = "$versionName"
-          "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleRelease
+          for attempt in 1 2 3; do
+            set +e
+            "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/mgx-android-release-build.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [ "$result" -eq 0 ]; then
+              break
+            fi
+            if ! grep -Eqi 'status code 429|HTTP 429|Too Many Requests' "$RUNNER_TEMP/mgx-android-release-build.log"; then
+              exit "$result"
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Maven Central continued returning HTTP 429 after three attempts."
+              exit "$result"
+            fi
+            sleep $((attempt * 30))
+          done
           APK="android/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           APKSIGNER="$(find "${ANDROID_HOME:?}" -name apksigner -perm -u+x | sort -V | tail -n 1)"
