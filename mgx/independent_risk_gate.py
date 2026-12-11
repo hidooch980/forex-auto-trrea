@@ -50,7 +50,7 @@ class IndependentGateReport:
     approval_granted: bool = False
 
 
-SignatureVerifier = Callable[[str, str, str], bool]
+SignatureVerifier = Callable[[str, str, str, str], bool]
 
 
 def _identity(value: object, field: str) -> str:
@@ -82,8 +82,8 @@ def assess_independent_gate(
 ) -> IndependentGateReport:
     """Verify three distinct signers; success is review-only, never approval.
 
-    Verifier contract: (identity_id, canonical_payload, signature) -> bool.
-    The verifier must resolve identity-to-key binding in a trusted host.
+    Verifier contract: (role, identity_id, canonical_payload, signature) -> bool.
+    The verifier must resolve identity-to-key binding AND role entitlement in a trusted host.
     Caller-supplied role labels or boolean verification claims are insufficient.
     """
     if not isinstance(request, IndependentReviewRequest):
@@ -146,7 +146,7 @@ def assess_independent_gate(
     payload_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     for role, signature in signatures.items():
         try:
-            verified = signature_verifier(identities[role], payload, signature)
+            verified = signature_verifier(role, identities[role], payload, signature)
         except Exception:
             verified = False
         if verified is not True:
