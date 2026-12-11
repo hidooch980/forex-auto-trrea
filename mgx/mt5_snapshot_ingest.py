@@ -318,6 +318,8 @@ def ingest_mt5_account_snapshots(
                 recorded_at_utc=observed,
                 idempotency_key=event_key,
                 payload=event_payload,
+                monotonic_scope=f'{data["account_fingerprint"]}:{data["terminal_instance_id"]}',
+                monotonic_sequence=sequence,
             )
             rows_accepted += 1
             checkpoint = data["sequence"]
