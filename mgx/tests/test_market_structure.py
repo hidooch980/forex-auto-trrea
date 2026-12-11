@@ -116,4 +116,39 @@ class MarketStructureTests(unittest.TestCase):
         self.assertEqual(bullish[0]["origin_index"], 4)
         self.assertFalse(bullish[0]["is_trade_signal"])
 
+
+    def test_fvg_detects_bullish_and_bearish_three_candle_gaps(self):
+        bullish = make_rows(
+            [10, 13, 15, 16, 16], [8, 11, 12, 14, 14],
+            [9, 12, 13, 15, 15], [9.5, 12.5, 14.5, 15.5, 15.5],
+        )
+        events = detect_fair_value_gaps(bullish, as_of_index=4)
+        self.assertTrue(any(x["kind"] == "bullish" and x["formation_index"] == 2 for x in events))
+        bearish = make_rows(
+            [12, 9, 9, 9, 9], [10, 7, 7, 7, 7],
+            [11, 8, 8, 8, 8], [11.5, 8.5, 8.5, 8.5, 8.5],
+        )
+        bearish_events = detect_fair_value_gaps(bearish, as_of_index=4)
+        self.assertTrue(any(x["kind"] == "bearish" and x["formation_index"] == 2 for x in bearish_events))
+        self.assertTrue(all(x["is_trade_signal"] is False for x in events + bearish_events))
+
+    def test_fvg_lifecycle_does_not_read_beyond_as_of_cutoff(self):
+        rows = make_rows(
+            [10, 13, 15, 16, 16, 16], [8, 11, 12, 14, 14, 9],
+            [9, 12, 13, 15, 15, 10], [9.5, 12.5, 14.5, 15.5, 15.5, 9.5],
+        )
+        historical = detect_fair_value_gaps(rows, as_of_index=3)
+        candidate = next(x for x in historical if x["kind"] == "bullish" and x["formation_index"] == 2)
+        self.assertEqual(candidate["status"], "unmitigated")
+        latest = detect_fair_value_gaps(rows)
+        later = next(x for x in latest if x["kind"] == "bullish" and x["formation_index"] == 2)
+        self.assertEqual(later["status"], "invalidated")
+
+    def test_fvg_rejects_bad_cutoff_and_threshold(self):
+        rows = make_rows([10, 13, 15, 16, 16], [8, 11, 12, 14, 14])
+        with self.assertRaises(MarketStructureError):
+            detect_fair_value_gaps(rows, as_of_index=True)
+        with self.assertRaises(MarketStructureError):
+            detect_fair_value_gaps(rows, min_gap_fraction=float("nan"))
+
 if __name__ == "__main__": unittest.main()
