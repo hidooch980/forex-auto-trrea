@@ -102,6 +102,8 @@ Routing contract:
 - otherwise => ACCEPTED with research-only reason
 
 The route function is a deterministic decision helper; it does not enqueue jobs, start workers, or execute analysis.
+Routing hardening added after the initial map: `ResearchJob` now carries an explicit `provided_data_fields` manifest. The route helper blocks jobs missing any hall-required field and rejects non-UTC or invalid as-of timestamps, malformed/duplicate field manifests, duplicate requested departments, and boolean/negative active-load values. This is still a deterministic routing precheck, not verification that the supplied instrument ID belongs to an authenticated canonical registry; that remains a separate registry/provenance gate.
+
 
 ## 5. Coverage gaps and dependency findings
 
