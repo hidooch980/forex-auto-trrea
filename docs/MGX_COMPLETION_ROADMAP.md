@@ -7,6 +7,10 @@ Pull request: #245 (must remain open and Draft until the owner explicitly approv
 
 This is the execution control document for completing MGX. A stage is not complete because code exists; it is complete only when its exit gates are evidenced by tests, reviewed artifacts, and the required environment/device validation.
 
+## Architecture reconciliation gate (2026-12-11)
+
+The canonical architecture boundary audit is documented in [MGX Architecture Decision Record — Canonical Boundaries and Reconciliation](MGX_ARCHITECTURE_DECISION_RECORD_2026-12-11.md). The D01–D12 department identity conflict between TITAN v1 and the executable registry is explicitly BLOCKED pending Owner approval. Do not change department IDs, ownership, routing, or persisted evidence labels until that mapping is approved and versioned. Architecture work may continue on non-conflicting boundaries: one MGXCore, typed capabilities, provenance, independent D12 veto, and the fail-closed MT5 boundary.
+
 ## Visual intelligence proposal
 
 A renderer-neutral proposal for advanced chart overlays, synchronized multi-timeframe views, decision-flow diagrams, engine dependency graphs, contradiction heatmaps, evidence lineage, replay and risk waterfalls is documented in `docs/MGX_VISUAL_INTELLIGENCE_ORCHESTRATION.md`. This is a design document only; it does not mean a renderer, dashboard UI, or new chart capability has been implemented.
