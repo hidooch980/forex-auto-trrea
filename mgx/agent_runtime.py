@@ -47,6 +47,7 @@ class ResearchContext:
         for item in self.evidence:
             if not isinstance(item, Mapping):
                 raise AgentRuntimeError("research_evidence_items_must_be_mappings")
+            _validate_evidence_value(item)
             source_id = item.get("source_id")
             if not isinstance(source_id, str) or source_id not in self.source_ids:
                 raise AgentRuntimeError("research_evidence_source_not_in_context")
@@ -68,16 +69,35 @@ Provider = Callable[[ResearchContext], Mapping[str, Any]]
 
 
 def _freeze_evidence_value(value: Any) -> Any:
-    """Recursively freeze provider-visible evidence to prevent mutation."""
+    """Recursively freeze validated JSON-compatible evidence."""
     if isinstance(value, Mapping):
         return MappingProxyType({
             key: _freeze_evidence_value(item) for key, item in value.items()
         })
     if isinstance(value, (list, tuple)):
         return tuple(_freeze_evidence_value(item) for item in value)
-    if isinstance(value, set):
-        return frozenset(_freeze_evidence_value(item) for item in value)
     return value
+
+
+def _validate_evidence_value(value: Any) -> None:
+    """Reject mutable/custom objects and non-finite numbers at the trust boundary."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not isfinite(value):
+            raise AgentRuntimeError("research_evidence_numbers_must_be_finite")
+        return
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise AgentRuntimeError("research_evidence_mapping_keys_must_be_text")
+            _validate_evidence_value(item)
+        return
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            _validate_evidence_value(item)
+        return
+    raise AgentRuntimeError("research_evidence_must_be_json_compatible")
 
 
 class SpecialistRuntime:
