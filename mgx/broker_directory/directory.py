@@ -519,6 +519,19 @@ def _connect():
     con.commit()
     return con
 
+def _ensure_iran_review(item: dict[str, Any]) -> dict[str, Any]:
+    """Mark absent country evidence as unverified; never imply onboarding approval."""
+    if item.get("iran_market_status") in {None, "", "NOT_ASSESSED"}:
+        item["iran_market_status"] = "NOT_VERIFIED_OFFICIAL_IRAN_POLICY"
+        item["iran_evidence_note"] = (
+            "No current official Iran-specific eligibility evidence is recorded "
+            "in this catalog. Do not infer acceptance or route onboarding; obtain "
+            "written confirmation for the applicant's residence, nationality, "
+            "contracting entity, KYC and funding/withdrawal route."
+        )
+    return item
+
+
 def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[str, Any]]:
     q = str(query or "").strip().casefold()
     found: dict[str, dict[str, Any]] = {}
@@ -539,16 +552,7 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
                 "iran_evidence_note": broker.get("iran_evidence_note", ""),
                 **BROKER_RESEARCH.get(broker["name"], {}),
             }
-            # Missing jurisdiction research must be explicit and fail closed.
-            if item.get("iran_market_status") in {None, "", "NOT_ASSESSED"}:
-                item["iran_market_status"] = "NOT_VERIFIED_OFFICIAL_IRAN_POLICY"
-                item["iran_evidence_note"] = (
-                    "No current official Iran-specific eligibility evidence is recorded "
-                    "in this catalog. Do not infer acceptance or route onboarding; obtain "
-                    "written confirmation for the applicant's residence, nationality, "
-                    "contracting entity, KYC and funding/withdrawal route."
-                )
-            found[broker["name"].casefold()] = item
+            found[broker["name"].casefold()] = _ensure_iran_review(item)
     with _connect() as con:
         rows = con.execute(
             "SELECT DISTINCT broker_name FROM broker_servers WHERE user_id=? ORDER BY broker_name",
