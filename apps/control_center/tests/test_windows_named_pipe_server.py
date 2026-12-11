@@ -154,6 +154,72 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
                 self.assertEqual(peer.pid, os.getpid())
                 self.assertGreater(peer.process_creation_time, 0)
                 self.assertEqual(peer.image_sha256, digest)
+
+            import tempfile
+            from pathlib import Path
+            from mgx.contracts.gateway_challenge_store import (
+                CAPABILITY, PROTOCOL_VERSION, GatewayChallengeError,
+                PersistentGatewayChallengeStore, compute_gateway_handshake_mac,
+            )
+            key = bytes(range(32))
+            with tempfile.TemporaryDirectory() as temp_dir:
+                store = PersistentGatewayChallengeStore(Path(temp_dir) / "challenge.sqlite3")
+                binding = {
+                    "session_id": "win-session-1",
+                    "device_id": "win-device-1",
+                    "identity_epoch": "win-epoch-1",
+                    "key_id": "win-key-1",
+                    "terminal_instance_id": "win-terminal-1",
+                    "owner_sid": identity.user_sid,
+                    "process_image_identity": "sha256:" + digest,
+                }
+                challenge = store.issue_challenge(**binding)
+                transcript = {
+                    "protocol_version": PROTOCOL_VERSION,
+                    "session_id": binding["session_id"],
+                    "challenge_id": challenge["challenge_id"],
+                    "device_id": binding["device_id"],
+                    "key_id": binding["key_id"],
+                    "identity_epoch": binding["identity_epoch"],
+                    "server_nonce": challenge["server_nonce"],
+                    "client_nonce": "b" * 64,
+                    "owner_sid": binding["owner_sid"],
+                    "process_image_identity": binding["process_image_identity"],
+                    "terminal_instance_id": binding["terminal_instance_id"],
+                    "capability": CAPABILITY,
+                }
+                handshake = {
+                    "challenge_id": challenge["challenge_id"],
+                    "server_nonce": challenge["server_nonce"],
+                    "client_nonce": transcript["client_nonce"],
+                    "proof": compute_gateway_handshake_mac(key, transcript),
+                    "session_id": binding["session_id"],
+                    "device_id": binding["device_id"],
+                    "key_id": binding["key_id"],
+                    "identity_epoch": binding["identity_epoch"],
+                    "terminal_instance_id": binding["terminal_instance_id"],
+                    "owner_sid": "S-1-5-18",
+                    "process_image_identity": "C:\\Untrusted\\spoof.exe",
+                    "client_pid": 4,
+                }
+                result = server.consume_authenticated_challenge(
+                    store, handshake,
+                    expected_owner_sid=identity.user_sid,
+                    allowed_image_paths=(sys.executable,),
+                    allowed_image_sha256=(digest,),
+                    key_resolver=lambda *_: key,
+                )
+                self.assertEqual(result["handshake_status"], "ACCEPTED")
+                self.assertFalse(result["execution_allowed"])
+                self.assertEqual(store.status(challenge["challenge_id"]), "CONSUMED")
+                with self.assertRaisesRegex(GatewayChallengeError, "challenge_not_issuable"):
+                    server.consume_authenticated_challenge(
+                        store, handshake,
+                        expected_owner_sid=identity.user_sid,
+                        allowed_image_paths=(sys.executable,),
+                        allowed_image_sha256=(digest,),
+                        key_resolver=lambda *_: key,
+                    )
             server.write_frame({"kind": "PONG"}, timeout_ms=3000, max_frame_bytes=1024)
             thread.join(5)
             self.assertFalse(thread.is_alive())
