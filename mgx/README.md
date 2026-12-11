@@ -13,7 +13,7 @@ Current single-core integration and runtime boundary map: [`docs/MGX_UNIFIED_SYS
 ## Modules
 
 - `registry.py`: canonical Forex/Crypto instrument metadata validation and eligible top-N snapshot checks.
-- `source_registry.py`: governed catalogue of candidate external data sources; all nine candidates start `NOT_CONFIGURED`, with HTTPS, category, terms-review and verification-evidence gates. Metadata only; no fetching, scraping, credentials or live provider connections.
+- `source_registry.py`: governed catalogue of candidate external data sources; all 25 candidates start `NOT_CONFIGURED`, with HTTPS, category, terms-review and verification-evidence gates. Metadata only; no fetching, scraping, credentials or live provider connections.
 - `source_adapters.py`: provider-neutral typed observation contract with canonical payload hashing, source/category binding, verification-evidence gates and UTC/freshness checks. It is validation only; it contains no HTTP client, polling or provider-specific adapter.
 - `governance.py`: action-scoped approval evidence, expiry checks, trusted-verifier requirement and unconditional live-order denial.
 - `intelligence.py`: binary Brier score, forecast-record validation and a crisis scenario catalogue.
