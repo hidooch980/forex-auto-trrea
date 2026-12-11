@@ -2,11 +2,11 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from mgx.phase3_runtime import MonotonicSequenceConflict, (
-    Phase3Journal, Phase3StoreError, IdempotencyConflict, GENESIS_HASH,
+from mgx.phase3_runtime import (
+    MonotonicSequenceConflict, Phase3Journal, Phase3StoreError,
+    IdempotencyConflict, GENESIS_HASH,
 )
 
 
