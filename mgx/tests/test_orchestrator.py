@@ -99,6 +99,16 @@ class MGXCoreTests(unittest.TestCase):
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertFalse(result.execution_allowed)
 
+    def test_dossier_preserves_sorted_unique_dataset_lineage(self):
+        core = MGXCore((
+            CapabilityBinding("a", "D01", lambda req: packet("p1", "D01", dataset_id="dataset-z")),
+            CapabilityBinding("b", "D02", lambda req: packet("p2", "D02", dataset_id="dataset-a")),
+            CapabilityBinding("c", "D03", lambda req: packet("p3", "D03", dataset_id="dataset-z")),
+        ))
+        result = core.run_research(request())
+        self.assertEqual(result.dossier.dataset_ids, ("dataset-a", "dataset-z"))
+        self.assertEqual(result.dossier.packet_count, 3)
+
     def test_veto_has_priority_and_no_trade(self):
         core = MGXCore((
             CapabilityBinding("a", "D01", lambda req: packet("p1", "D01", independent_veto=True)),
