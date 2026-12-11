@@ -433,6 +433,44 @@ class WindowsNamedPipeServer:
             except Exception as exc:
                 raise NamedPipeServerError("gateway_challenge_store_failed_closed") from exc
 
+    def serve_one_connection(
+        self, store, *, connect_timeout_ms: int,
+        expected_owner_sid: str, allowed_image_paths: tuple[str, ...],
+        allowed_image_sha256: tuple[str, ...], key_resolver,
+        read_timeout_ms: int = 5000, write_timeout_ms: int = 5000,
+        max_frame_bytes: int = 64 * 1024,
+    ) -> bool:
+        """Accept exactly one client, process one challenge, then recreate the pipe.
+
+        Returns False only when no client connected before the deadline. The
+        server instance is recreated after both success and failure so no
+        connection state or decoder state is reused.
+        """
+        if not self._handle:
+            self.create()
+        connected = False
+        try:
+            connected = self.connect(connect_timeout_ms)
+            if not connected:
+                return False
+            self.serve_challenge_once(
+                store, expected_owner_sid=expected_owner_sid,
+                allowed_image_paths=allowed_image_paths,
+                allowed_image_sha256=allowed_image_sha256,
+                key_resolver=key_resolver,
+                read_timeout_ms=read_timeout_ms,
+                write_timeout_ms=write_timeout_ms,
+                max_frame_bytes=max_frame_bytes,
+            )
+            return True
+        finally:
+            self.close()
+            # Create a fresh kernel pipe instance only if the operation returned
+            # normally or timed out waiting for a client. A raised exception is
+            # propagated and the caller decides whether to restart the service.
+            if connected is False:
+                self.create()
+
     def disconnect(self) -> None:
         if self._handle:
             self._k32.DisconnectNamedPipe(self._handle)
