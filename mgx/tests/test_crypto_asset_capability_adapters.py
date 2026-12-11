@@ -71,6 +71,20 @@ class CryptoAssetCapabilityTests(unittest.TestCase):
                 request(crypto_asset_context=context(contract_address="0xabc12345"))
             )
 
+    def test_unsupported_network_namespace_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "network_namespace_unsupported"):
+            build_crypto_asset_capabilities()[0].run(
+                request(crypto_asset_context=context(network_id="unknown-chain:1"))
+            )
+
+    def test_invalid_concentration_snapshot_identifier_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "concentration_snapshot_id_invalid"):
+            build_crypto_asset_capabilities()[0].run(
+                request(crypto_asset_context=context(
+                    concentration_snapshot_id="bad snapshot", top_10_holder_share=0.4
+                ))
+            )
+
     def test_asof_mismatch_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "asof_mismatch"):
             build_crypto_asset_capabilities()[0].run(
