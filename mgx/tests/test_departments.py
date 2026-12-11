@@ -10,6 +10,22 @@ class DepartmentRegistryTests(unittest.TestCase):
         for d in DEPARTMENTS:
             self.assertGreaterEqual(len(d.required_roles), 4)
             self.assertIn("independent_critic", d.required_roles)
+    def test_dependency_graph_is_acyclic(self):
+        from dataclasses import replace
+        departments = list(DEPARTMENTS)
+        d04 = next(i for i, d in enumerate(departments) if d.department_id == "D04")
+        d09 = next(i for i, d in enumerate(departments) if d.department_id == "D09")
+        departments[d04] = replace(departments[d04], dependencies=("D09",))
+        departments[d09] = replace(departments[d09], dependencies=("D04", "D12"))
+        self.assertTrue(any(error.startswith("dependency_cycle:") for error in validate_department_registry(tuple(departments))))
+
+    def test_broker_identity_gate_precedes_execution_research_without_cycle(self):
+        d09 = next(d for d in DEPARTMENTS if d.department_id == "D09")
+        d04 = next(d for d in DEPARTMENTS if d.department_id == "D04")
+        self.assertEqual(d09.dependencies, ("D12",))
+        self.assertIn("D09", d04.dependencies)
+        self.assertEqual(validate_department_registry(), ())
+
     def test_unknown_department_blocked(self):
         self.assertEqual(department_readiness("D99", dependencies_clear=True, evidence_complete=True, gates_passed=True), DepartmentStatus.BLOCKED)
     def test_blocked_dependency_blocks(self):
