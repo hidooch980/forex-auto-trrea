@@ -76,3 +76,15 @@ Use only these labels in reports:
 - `BLOCKED`
 
 A build artifact is not a device test. A passing unit or CI test is not a live-data test. An unsigned engineering artifact is not a signed production release.
+
+
+## Additional engine work (2026-12-11)
+
+The following source modules were added on the working branch. Their status is source implementation only until the current-head CI and downstream integration checks pass:
+
+- `mgx/monte_carlo_lab.py`: seeded single-instrument bootstrap scenarios, explicit per-period cost deduction, terminal-return distribution, VaR/CVaR, loss and drawdown-breach frequencies. It does not model serial dependence, changing regimes, portfolio correlation/covariance, or forecast returns. It is not yet a production capability adapter.
+- `mgx/market_regime.py`: point-in-time descriptive trend/range/high-volatility/transition labels from closed OHLC bars, with explicit thresholds and rolling-window stability. It is wired into the technical evidence digest when at least 30 closed bars exist. It is heuristic, not a calibrated probability or cross-asset regime model.
+- `mgx/independent_risk_gate.py`: independent proposer/reviewer/risk/auditor identity separation, evidence-hash binding, quality/compliance stops, risk veto, and injected signature-verifier interface. The production identity/signature verifier is not integrated; absence of the verifier blocks. A pass only advances to human review and never approves or enables execution.
+- `mgx/breakout_pullback.py`: research-only breakout, fake-breakout, retest/pullback and compact-range candidates; wired into the technical evidence digest. Follow-up classification requires later closed bars and remains descriptive.
+
+Tests added: `mgx/tests/test_monte_carlo_lab.py`, `mgx/tests/test_market_regime.py`, `mgx/tests/test_independent_risk_gate.py`, and `mgx/tests/test_breakout_pullback.py`. Do not mark these CI-tested until all required checks complete on the current head.
