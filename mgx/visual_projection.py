@@ -54,6 +54,15 @@ def build_chart_view_from_request(
     if len(candles) < 5:
         raise VisualContractError("chart_requires_at_least_five_closed_bars")
     cutoff = _utc(request.as_of_utc)
+    cutoff_dt = datetime.fromisoformat(cutoff.replace("Z", "+00:00"))
+    quality = validate_bars(
+        context.closed_bars,
+        as_of=cutoff_dt,
+        max_age_seconds=context.market_data_max_age_seconds,
+        expected_interval_seconds=context.expected_interval_seconds,
+    )
+    if not quality.valid:
+        raise VisualContractError("chart_market_data_quality_rejected:" + ",".join(quality.errors))
     if candles[-1].timestamp_utc > cutoff:
         raise VisualContractError("chart_contains_bar_after_as_of_cutoff")
 
