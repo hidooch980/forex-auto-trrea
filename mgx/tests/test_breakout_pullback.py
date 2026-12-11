@@ -42,7 +42,7 @@ class BreakoutPullbackTests(unittest.TestCase):
             [9.8, 9.9, 9.85, 9.9, 9.8, 9.9],
             [10, 10.1, 10.0, 10.2, 10.1, 10.0],
         )
-        result = detect_ranges(rows, lookback=6, max_width_fraction=0.06, min_touches=2)
+        result = detect_ranges(rows, lookback=6, max_width_fraction=0.06, min_touches=2, tolerance_fraction=0.02)
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["status"], "inside")
         self.assertFalse(result[0]["is_trade_signal"])
