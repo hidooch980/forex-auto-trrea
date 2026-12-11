@@ -72,6 +72,18 @@ class Mt5SnapshotTrustStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "key_hex_invalid"):
                 load_mt5_snapshot_trust_keyring(path)
 
+    def test_duplicate_json_object_keys_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trust-keyring.json"
+            path.write_text(
+                '{"schema_version":"1","schema_version":"1","keys":[]}',
+                encoding="utf-8",
+            )
+            if os.name == "posix":
+                path.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "json_invalid"):
+                load_mt5_snapshot_trust_keyring(path)
+
     def test_unknown_fields_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             document = self.valid_document()
