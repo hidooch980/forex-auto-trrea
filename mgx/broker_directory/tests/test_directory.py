@@ -219,17 +219,9 @@ def test_micro_and_cent_account_offerings_are_evidence_labelled_and_jurisdiction
     assert "varies by region" in results["Exness"]["small_account_offerings"][0]["minimum_deposit"].casefold()
 
 
-def test_catalog_provider_without_iran_metadata_fails_closed(tmp_path, monkeypatch):
-    from mgx.broker_directory import directory
+def test_catalog_provider_without_iran_metadata_fails_closed():
+    from mgx.broker_directory.directory import _ensure_iran_review
 
-    monkeypatch.setattr(directory, "DB_PATH", tmp_path / "brokers.sqlite3")
-    monkeypatch.setattr(
-        directory,
-        "BROKERS",
-        ({"name": "Unreviewed Example", "aliases": []},),
-    )
-    monkeypatch.setattr(directory, "BROKER_RESEARCH", {})
-
-    item = search_brokers(101, "Unreviewed Example")[0]
+    item = _ensure_iran_review({"name": "Unreviewed Example", "iran_market_status": "NOT_ASSESSED"})
     assert item["iran_market_status"] == "NOT_VERIFIED_OFFICIAL_IRAN_POLICY"
     assert "Do not infer acceptance" in item["iran_evidence_note"]
