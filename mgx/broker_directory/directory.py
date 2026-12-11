@@ -64,6 +64,24 @@ BROKERS: tuple[dict[str, Any], ...] = (
     {"name": "Saxo", "aliases": ["Saxo Bank"]},
     {"name": "Interactive Brokers", "aliases": ["IBKR"]},
     {
+        "name": "FundedNext", "aliases": ["Funded Next"], "entity_type": "prop_firm",
+        "iran_market_status": "CFD_POLICY_CONFLICT_FUTURES_RESTRICTED",
+        "iran_evidence_urls": [
+            "https://help.fundednext.com/en/articles/8020080-are-any-countries-restricted-on-fundednext-cfds",
+            "https://fundednext.com/api_docs/terms-of-service",
+            "https://fundednext.com/cfd-challenge-terms",
+            "https://fundednext.com/api_docs/futures-challenge-terms",
+        ],
+        "iran_evidence_note": (
+            "FundedNext is a prop firm, not a retail broker. Official sources conflict for CFD: "
+            "the Aug 27 2026 FAQ and Terms clause 5.3 omit Iran from the enumerated CFD list, "
+            "while the CFD Challenge Terms explicitly list Iran as restricted. The Terms clause "
+            "5.4 explicitly restricts Iran for Futures. Treat Iranian eligibility as NOT VERIFIED; "
+            "do not onboard or pay until FundedNext confirms the exact product and applicant "
+            "residency/nationality in writing. Never bypass restrictions with VPN, proxy or false details."
+        ),
+    },
+    {
         "name": "FTMO", "aliases": [], "entity_type": "prop_firm",
         "iran_market_status": "CONDITIONAL_EEA_NATIONALITY_EXCEPTION",
         "iran_evidence_urls": ["https://ftmo.com/en/faq/who-can-join-ftmo/"],
