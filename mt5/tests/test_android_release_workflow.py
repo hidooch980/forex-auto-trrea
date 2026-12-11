@@ -31,6 +31,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("STATUS_PENDING_USER_ACTION", updater)
         self.assertIn('setOf("github.com", "release-assets.githubusercontent.com")', updater)
         self.assertIn("MGX_UPDATE_PUBLIC_KEY_PEM", ANDROID_GRADLE.read_text(encoding="utf-8"))
+        self.assertIn('MGX_UPDATE_PUBLIC_KEY_PEM.replace("\\n", "\n")', updater)
 
     def test_android_updater_requires_a_pinned_public_key_and_contract_match(self):
         updater = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "UpdateManager.kt").read_text(encoding="utf-8")
