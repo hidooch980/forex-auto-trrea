@@ -64,6 +64,7 @@ def _market_quality(request: ResearchRequest) -> EvidencePacket:
         as_of=_asof(request.as_of_utc),
         max_age_seconds=context.market_data_max_age_seconds,
         expected_interval_seconds=context.expected_interval_seconds,
+        require_volume=True,
     )
     return EvidencePacket(
         packet_id=f"{request.request_id}:market-quality",
