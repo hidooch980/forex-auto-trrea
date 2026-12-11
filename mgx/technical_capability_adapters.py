@@ -43,6 +43,27 @@ def _candles(request: ResearchRequest) -> tuple[Candle, ...]:
     return tuple(rows)
 
 
+def _build_chart_geometry(request: ResearchRequest, candles: tuple[Candle, ...]):
+    """Build symbol/timeframe-bound geometry only when the operator supplied timeframe."""
+    context = _context(request)
+    timeframe = context.timeframe
+    if timeframe is None:
+        return None
+    if not isinstance(timeframe, str) or not timeframe.strip():
+        raise ValueError("technical_timeframe_invalid")
+    geometry_candles = tuple(GeometryCandle(
+        timestamp_utc=c.timestamp_utc, open=c.open, high=c.high, low=c.low,
+        close=c.close, volume=c.volume, volume_kind="BROKER_TICK",
+    ) for c in candles)
+    report = build_geometry_report(
+        geometry_candles, symbol=request.instrument_id,
+        timeframe=timeframe.strip(), as_of_index=len(geometry_candles) - 1,
+    )
+    if report.is_trade_signal or report.data_quality != "PASS":
+        raise ValueError("chart_geometry_output_must_remain_descriptive_and_valid")
+    return report
+
+
 def _digest(value: object) -> str:
     payload = json.dumps(value, sort_keys=True, ensure_ascii=False,
                          separators=(",", ":"), default=str, allow_nan=False)
@@ -67,21 +88,7 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
     if not quality.valid:
         raise ValueError("technical_market_data_quality_failed:" + ",".join(quality.errors))
     candles = _candles(request)
-    geometry = None
-    geometry_timeframe = context.timeframe
-    if geometry_timeframe is not None:
-        if not isinstance(geometry_timeframe, str) or not geometry_timeframe.strip():
-            raise ValueError("technical_timeframe_invalid")
-        geometry_candles = tuple(GeometryCandle(
-            timestamp_utc=c.timestamp_utc, open=c.open, high=c.high, low=c.low,
-            close=c.close, volume=c.volume, volume_kind="BROKER_TICK",
-        ) for c in candles)
-        geometry = build_geometry_report(
-            geometry_candles, symbol=request.instrument_id,
-            timeframe=geometry_timeframe.strip(), as_of_index=len(geometry_candles) - 1,
-        )
-        if geometry.is_trade_signal or geometry.data_quality != "PASS":
-            raise ValueError("chart_geometry_output_must_remain_descriptive_and_valid")
+    geometry = _build_chart_geometry(request, candles)
     pivots = confirmed_pivots(candles)
     indicators = calculate_technical_indicators(candles, pivots)
     if indicators.indicator_status != "AVAILABLE":
