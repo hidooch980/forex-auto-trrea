@@ -234,3 +234,26 @@ This increment is not yet a complete production server:
 - The new Windows workflow has a step for the new contract test, but its latest run is not yet complete.
 
 Disposition: useful source implementation increment only. Gateway remains NOT_AUTHORIZED, read-only, and production-blocked. execution_allowed remains false and no broker order path is enabled.
+
+
+## Gateway increment — bounded frame transport, process pinning, executable hash and Windows integration tests
+
+Latest implementation commits: b386d9e55d7751be8c9d937234f2aba717663b7e, 7abf6ce84e06847ec829e3bed6419a2da42a2c27, 353a0c19c4a34aad28526c5c023a8be8da73c160, 2f54e55188d9c05554e163ac513f5f9871e3ee45, 52a6a471dbcf43c12b35d8899a030f8f2098645b, e06ec83234135d113081f48cc2ce2099e089f12a, 06e5c6332a9e97fdd98d7d00eec63129e4196f97, c155bd12d97bbeb344197c574ffbe1b202f9680e, 4d37cf1a47760de4f6a3df3ee0fec51dfe0a609f, 7816efc02e3e9f8e884a70cb65f37fb493818c3c, c114aed8bcce7d3830b44f2709fb1e5a59297bc1, and 40039344bd2232290d4003ce0163600487ad0a74.
+
+- Added exact-length overlapped ReadFile/WriteFile transport for the existing 4-byte length-prefixed JSON codec. Header/body reads and writes have independent caller-configurable deadlines; a monotonic total deadline prevents a peer from extending an operation indefinitely with partial progress. Frames are capped by configured maximum and pipe buffer size. Invalid/truncated frames and I/O errors disconnect the peer.
+- Added a one-client service lifecycle helper: bounded accept, one request/response, disconnect, close and fresh pipe recreation. No connection decoder or authenticated peer state is reused.
+- Added a process identity context manager that retains the OpenProcess HANDLE during peer validation and the authenticated operation, and captures the process creation FILETIME. The pipe PID is queried again after OpenProcess to detect a changed binding. This materially narrows the PID reuse race and pins the process object after handle acquisition.
+- Added mandatory configured executable SHA-256 allowlisting to the authenticated path. The Challenge Store process binding is now sha256:<digest> rather than a caller-provided path string. Hash allowlist is trusted host configuration, never accepted from the client frame.
+- The connected client thread token remains authoritative for SID; process primary-token SID is cross-checked. RevertToSelf is guaranteed in finally; failure is a fatal thread-retirement condition.
+- Added Windows-only integration tests for real local pipe connect, frame I/O, wrong expected SID rejection, process handle/creation-time capture, executable hash check, client-supplied fake SID/PID/image fields being ignored for Challenge Store identity, single-use challenge replay rejection, connect timeout, read timeout, abrupt partial-frame disconnect, and pipe recreation.
+- A compileall failure was found on commit c155bd12 (duplicate argument in serve_challenge_once) and fixed in commit 7816efc. The Windows-only integration tests were then expanded in commits c114aed8 and 40039344.
+
+### Explicit remaining security boundaries
+
+- Process HANDLE pinning starts immediately after the OS returns a PID, and the pipe PID is rechecked. Win32's pipe API exposes a PID rather than a process HANDLE; an extremely narrow race between the first PID query and OpenProcess cannot be mathematically eliminated by this API alone. The process creation time is captured for audit and future session binding, but the pipe protocol does not provide an independent expected creation-time value.
+- SHA-256 is checked against an operator-pinned allowlist, but the current hash reader opens the image by path separately from the process image mapping. A file replacement race between process image inspection and hashing is not fully closed. For production, hash the executable through a held file HANDLE opened with restrictive sharing, verify file identity/reparse attributes, or use a properly implemented Authenticode/WinVerifyTrust policy.
+- Windows CI integration tests have been authored but must complete successfully on the latest head. They have not been executed on the user's own Windows host. Remote-client rejection is configured at the kernel pipe level; a remote-network client test requires a separate Windows network test environment.
+- Challenge issuance must use the same OS-derived owner SID and pinned executable digest as the consuming host. No client-provided identity claim is trusted for consumption. Store returns READ_ONLY_TELEMETRY / NOT_AUTHORIZED / execution_allowed=false.
+- No Windows publisher certificate trust policy has been configured; this implementation selects SHA-256 pinning instead. Rotation and secure provisioning of the trusted hash list remain operator responsibilities.
+
+Disposition: implementation and Windows test coverage have advanced, but Gateway remains NOT_AUTHORIZED, read-only and production-blocked until latest Windows CI passes, file-handle hashing closes the executable replacement window, and the residual PID binding limitation is addressed or formally accepted by a security review. No execution route is enabled.
