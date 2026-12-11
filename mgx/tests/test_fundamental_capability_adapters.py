@@ -90,6 +90,13 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(result.failed_capabilities, ("macro_fundamental_context",))
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
 
+    def test_unrelated_currency_macro_observation_fails_closed(self):
+        result = MGXCore(build_fundamental_capabilities()).run_research(
+            request(context(currency="JPY"))
+        )
+        self.assertEqual(result.failed_capabilities, ("macro_fundamental_context",))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
     def test_stale_release_fails_closed(self):
         result = MGXCore(build_fundamental_capabilities()).run_research(
             request(context(published_at_utc="2026-12-08T11:00:00Z"))
