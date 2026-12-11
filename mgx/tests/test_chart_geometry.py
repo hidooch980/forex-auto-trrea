@@ -137,8 +137,9 @@ class ChartGeometryTests(unittest.TestCase):
         high = PivotPoint("HIGH", 2, 4, "2026-01-01T02:00:00Z", 2.0)
         low = PivotPoint("LOW", 6, 8, "2026-01-01T06:00:00Z", 1.0)
         levels = fibonacci_levels(high, low, extension_ratios=(1.618,))
-        self.assertAlmostEqual(levels[0]["price"], 0.382)
-        self.assertEqual(levels[0]["direction"], "DOWN")
+        extension = next(x for x in levels if x["family"] == "EXTENSION")
+        self.assertAlmostEqual(extension["price"], 0.382)
+        self.assertEqual(extension["direction"], "DOWN")
 
     def test_fibonacci_rejects_unconfirmed_or_invalid_anchors_and_ratios(self):
         low = PivotPoint("LOW", 2, 4, "2026-01-01T02:00:00Z", 1.0)
