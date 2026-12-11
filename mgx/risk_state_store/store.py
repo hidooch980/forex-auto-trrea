@@ -267,7 +267,9 @@ class PersistentRiskLedger:
         stamp = self._now(now)
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT active FROM risk_locks WHERE lock_name=?", (lock_name,)).fetchone()
+            row = db.execute("SELECT active,changed_at FROM risk_locks WHERE lock_name=?", (lock_name,)).fetchone()
+            if row and stamp < row["changed_at"]:
+                raise RiskStateError("risk_lock_timestamp_regression")
             if row and row["active"]:
                 db.execute("UPDATE risk_locks SET active=0,reason=?,changed_at=? WHERE lock_name=?",
                            (reason.strip(), stamp, lock_name))
