@@ -437,6 +437,67 @@ BROKER_RESEARCH: dict[str, dict[str, Any]] = {
         "iran_evidence_urls": ["https://www.interactivebrokers.com/support/faq/content/accept-applicants-country-28216848"],
         "iran_evidence_note": "IBKR accepts applications from most countries but excludes citizens or residents of OFAC-sanctioned or otherwise high-risk countries/regions. The reviewed FAQ does not name Iran, so this is not a definitive Iran decision; current available-country list and compliance approval are required.",
     },
+,
+    "RoboForex": {
+        "small_account_offerings": [{
+            "account_name": "ProCent",
+            "account_class": "CENT",
+            "platforms": ["MT4", "MT5"],
+            "minimum_deposit": "10 USD / 10 EUR",
+            "minimum_order_volume": {"MT4": "0.1 lots", "MT5": "0.01 lots"},
+            "account_denominator": "100 account currency units per 1 base currency unit (e.g. 10 USD displays as 1,000 US cents)",
+            "spread_commission": "Floating spread; verify current symbol-specific spread and fees before use",
+            "iran_eligibility": "RESTRICTED_BY_OFFICIAL_POLICY",
+            "eea_eligibility": "PROVIDER_STATES_IT_DOES_NOT_TARGET_EU_EEA_UK_CLIENTS",
+            "evidence_urls": ["https://roboforex.com/forex-trading/trading/cent-account/", "https://roboforex.com/help/faq/payments/what-is-the-minimum-deposit/"],
+            "evidence_note": "Official product page lists ProCent as a cent/micro account, 10 USD/EUR minimum, and different MT4/MT5 minimum volumes. The same page states the provider does not work in Iran and does not target EU/EEA/UK clients. Do not onboard or route orders for restricted residents."
+        }],
+        "small_account_review_status": "PRODUCT_CONFIRMED_RESIDENCE_RESTRICTED",
+    },
+    "XM": {
+        "small_account_offerings": [{
+            "account_name": "Micro (XMTrading product page)",
+            "account_class": "MICRO",
+            "platforms": ["MT4", "MT5"],
+            "minimum_deposit": "5 USD (page-specific; verify contracting entity)",
+            "minimum_order_volume": {"MT4": "0.01 lots", "MT5": "0.1 lots"},
+            "contract_size": "1 Micro lot = 1,000 units of base currency",
+            "spread_commission": "Page states spreads from 1 pip and no commission; product/entity-specific",
+            "iran_eligibility": "RESTRICTED_BY_OFFICIAL_POLICY",
+            "evidence_urls": ["https://www.xmtrading.com/account-types/micro", "https://www.xm.com/legal-documents"],
+            "evidence_note": "The XMTrading Micro page publishes the account specifications above. Do not assume the same offer or legal entity applies to every XM domain or country. The broker directory's Iran review marks the relevant XM policy as restricted; product availability is not onboarding approval."
+        }],
+        "small_account_review_status": "PRODUCT_CONFIRMED_IRAN_RESTRICTED_ENTITY_MATCH_REQUIRED",
+    },
+    "Exness": {
+        "small_account_offerings": [{
+            "account_name": "Standard Cent",
+            "account_class": "CENT",
+            "platforms": ["MT4", "MT5"],
+            "minimum_deposit": "Varies by region and payment method; confirm in Personal Area",
+            "minimum_order_volume": "Cent-lot minimum; exact value depends on instrument and account specification",
+            "spread_commission": "Check current instrument and entity-specific terms",
+            "iran_eligibility": "RESTRICTED_FOR_IRAN_RESIDENTS",
+            "evidence_urls": ["https://get.exness.help/hc/en-us/articles/360011554840-What-is-the-minimum-amount-needed-to-start-trading", "https://www.exness.com/regulation/"],
+            "evidence_note": "Exness confirms Standard Cent as its smallest-volume account and says minimum funding varies by payment method and region. Iran residence is separately marked restricted in the broker's jurisdiction review. Never infer eligibility from IP, VPN or an account selector."
+        }],
+        "small_account_review_status": "PRODUCT_CONFIRMED_REGIONAL_MINIMUM_IRAN_RESTRICTED",
+    },
+    "FBS": {
+        "small_account_offerings": [{
+            "account_name": "Cent",
+            "account_class": "CENT",
+            "platforms": ["MT4", "MT5"],
+            "minimum_deposit": "From 1 USD (published terms; account opening requires partner referral link)",
+            "minimum_order_volume": "0.01 cent lots; 0.01 step (verify current symbol specification)",
+            "account_denominator": "10 USD deposit is displayed as 1,000 USD cents",
+            "spread_commission": "Floating spread from 0.7 pips; commission from 0%",
+            "iran_eligibility": "NOT_VERIFIED_OFFICIAL_POLICY_WRITTEN_CONFIRMATION_REQUIRED",
+            "evidence_urls": ["https://cdn.fbs.com/docs/Trading_conditions_en.pdf", "https://fbs.com/th/hc/What-is-Cent-account", "https://fbs.com/legal"],
+            "evidence_note": "FBS's published terms say Cent accounts are opened only through a Partner referral link, show a minimum deposit from 1 USD and floating spread from 0.7 pips; the FBS help page explains cent denomination. Current Iran acceptance is not established by these product documents. Require written confirmation for the exact legal entity, residence, KYC and withdrawal route before any account action."
+        }],
+        "small_account_review_status": "PRODUCT_CONFIRMED_IRAN_ONBOARDING_UNVERIFIED",
+    },
 }
  
 def _connect():
