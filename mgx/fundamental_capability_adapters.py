@@ -70,6 +70,10 @@ def _fundamental_context(request: ResearchRequest) -> FundamentalResearchContext
         raise ValueError("fundamental_max_age_hours_invalid")
 
     as_of = _utc(request.as_of_utc, "request_asof")
+    instrument = request.instrument_id.strip().upper()
+    if len(instrument) < 6 or not instrument[:6].isalnum():
+        raise ValueError("fundamental_instrument_identity_invalid")
+    relevant_currencies = {instrument[:3], instrument[3:6]}
     normalized = []
     seen_event_ids = set()
     for index, raw in enumerate(context.observations):
@@ -106,6 +110,8 @@ def _fundamental_context(request: ResearchRequest) -> FundamentalResearchContext
                 values[field] = None
         if all(value is None for value in values.values()):
             raise ValueError(f"fundamental_observation_{index}_has_no_reported_values")
+        if currency.upper() not in relevant_currencies:
+            continue
         normalized.append({
             "event_id": event_id.strip(),
             "event_name": event_name.strip(),
@@ -115,6 +121,8 @@ def _fundamental_context(request: ResearchRequest) -> FundamentalResearchContext
             "event_time_utc": event_time.isoformat(),
             **values,
         })
+    if not normalized:
+        raise ValueError("fundamental_observations_not_relevant_to_instrument")
     return FundamentalResearchContext(
         source_id=context.source_id.strip(),
         dataset_id=context.dataset_id.strip(),
