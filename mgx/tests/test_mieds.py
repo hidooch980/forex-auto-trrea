@@ -1,4 +1,5 @@
 import csv
+from dataclasses import replace
 import tempfile
 import unittest
 from pathlib import Path
@@ -321,6 +322,46 @@ class MIEDSEntryTests(unittest.TestCase):
         self.assertEqual(report.waiting_for_confirmation[0].reason,"entry_trigger_not_confirmed")
         self.assertEqual(report.rejected_opportunities[0].reason,"risk_or_prop_veto")
 
+
+    def test_scanner_rejects_nonpassing_supporting_evidence(self):
+        candidate = self.make_opportunity("bad-evidence")
+        rejected_evidence = replace(candidate.supporting_evidence[0],
+                                    verdict=DataVerdict.REJECT)
+        candidate = replace(candidate, supporting_evidence=(rejected_evidence,))
+        report = scan_with_healthy_fixture_sources(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"bad-evidence": True},
+        )
+        self.assertEqual(report.best_opportunities, ())
+        self.assertEqual(report.rejected_opportunities[0].reason,
+                         "supporting_evidence_rejected")
+
+    def test_scanner_waits_for_stale_supporting_evidence(self):
+        candidate = self.make_opportunity("stale-evidence")
+        stale_evidence = replace(candidate.supporting_evidence[0],
+                                 observed_at_utc="2026-12-04T09:00:00Z")
+        candidate = replace(candidate, supporting_evidence=(stale_evidence,))
+        report = scan_with_healthy_fixture_sources(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"stale-evidence": True},
+        )
+        self.assertEqual(report.best_opportunities, ())
+        self.assertEqual(report.waiting_for_confirmation[0].reason,
+                         "evidence_snapshot_stale")
+
+    def test_scanner_waits_for_credible_counter_evidence_review(self):
+        candidate = self.make_opportunity("counter-evidence")
+        counter = replace(candidate.supporting_evidence[0],
+                          evidence_id="counter-1",
+                          statement="credible opposing evidence")
+        candidate = replace(candidate, contradictory_evidence=(counter,))
+        report = scan_with_healthy_fixture_sources(
+            (candidate,), now_utc="2026-12-04T10:01:00Z",
+            trigger_confirmations={"counter-evidence": True},
+        )
+        self.assertEqual(report.best_opportunities, ())
+        self.assertEqual(report.waiting_for_confirmation[0].reason,
+                         "credible_counter_evidence_requires_review")
 
     def test_scanner_surveillance_gate_blocks_alerts_and_missing_coverage(self):
         candidate = self.make_opportunity("surveillance")
