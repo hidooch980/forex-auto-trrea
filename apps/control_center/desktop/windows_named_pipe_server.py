@@ -218,9 +218,12 @@ class WindowsNamedPipeServer:
         self.buffer_bytes = buffer_bytes
         self._handle = None
         self._security_descriptor = None
+        self._poisoned = False
         self._k32, self._adv = _api()
 
     def create(self) -> None:
+        if self._poisoned:
+            raise NamedPipeServerError("pipe_server_thread_poisoned")
         if self._handle:
             raise NamedPipeServerError("pipe_already_created")
         descriptor = wintypes.LPVOID()
@@ -246,6 +249,8 @@ class WindowsNamedPipeServer:
         self._security_descriptor = descriptor
 
     def connect(self, timeout_ms: int) -> bool:
+        if self._poisoned:
+            raise NamedPipeServerError("pipe_server_thread_poisoned")
         if not self._handle:
             raise NamedPipeServerError("pipe_not_created")
         if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or not 1 <= timeout_ms <= 120_000:
@@ -298,6 +303,8 @@ class WindowsNamedPipeServer:
         after RevertToSelf. The process HANDLE remains open across the yielded
         authenticated operation to pin the process object.
         """
+        if self._poisoned:
+            raise NamedPipeServerError("pipe_server_thread_poisoned")
         if not self._handle:
             raise NamedPipeServerError("pipe_not_created")
 
@@ -336,6 +343,8 @@ class WindowsNamedPipeServer:
                     if token:
                         self._k32.CloseHandle(token)
                     if impersonated and not self._adv.RevertToSelf():
+                        self._poisoned = True
+                        self.close()
                         raise NamedPipeServerError(
                             "pipe_revert_to_self_failed_thread_must_retire"
                         )
@@ -360,6 +369,8 @@ class WindowsNamedPipeServer:
             raise NamedPipeServerError("pipe_peer_identity_validation_failed") from exc
 
     def _transfer_exact(self, payload, *, write: bool, timeout_ms: int) -> bytes:
+        if self._poisoned:
+            raise NamedPipeServerError("pipe_server_thread_poisoned")
         if not self._handle:
             raise NamedPipeServerError("pipe_not_created")
         if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or not 1 <= timeout_ms <= 120_000:
@@ -540,9 +551,10 @@ class WindowsNamedPipeServer:
             return True
         finally:
             self.close()
-            # Always start with a fresh pipe instance; the caller can close it
-            # explicitly when shutting down the service.
-            self.create()
+            # Never recreate a pipe after a failed RevertToSelf: this worker
+            # context is poisoned and must be retired by its service supervisor.
+            if not self._poisoned:
+                self.create()
 
     def disconnect(self) -> None:
         if self._handle:
