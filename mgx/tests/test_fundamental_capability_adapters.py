@@ -32,7 +32,7 @@ def context(**overrides):
         "currency": "EUR",
         "importance": "medium",
         "published_at_utc": "2026-12-10T11:55:00Z",
-        "event_time_utc": "2026-12-10T12:30:00Z",
+        "event_time_utc": "2026-12-10T11:50:00Z",
         "actual": 2.5,
         "forecast": 2.4,
         "previous": 2.3,
@@ -114,6 +114,13 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
         result = MGXCore(build_fundamental_capabilities()).run_research(
             request(context(actual=True))
         )
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_actual_value_before_future_event_time_fails_closed(self):
+        result = MGXCore(build_fundamental_capabilities()).run_research(
+            request(context(event_time_utc="2026-12-10T12:30:00Z"))
+        )
+        self.assertEqual(result.failed_capabilities, ("macro_fundamental_context",))
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
 
     def test_no_reported_values_are_not_imputed(self):
