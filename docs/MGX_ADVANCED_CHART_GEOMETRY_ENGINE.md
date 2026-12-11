@@ -29,7 +29,7 @@ Profiles are defined for scalping, day, swing, position, smart-money, order-flow
 |---|---|---|
 | Trendlines | pivots, support/resistance trendline candidates | Partial primitive implemented |
 | Support/resistance | horizontal pivot clusters | Partial primitive implemented |
-| Fibonacci | retracement/extension/fan/arc/time zones/clusters | Not implemented |
+| Fibonacci | confirmed-pivot retracement and extension levels | Partial implementation added; fan/arc/time zones/clusters not implemented |
 | Andrews pitchfork | classic/Schiff variants and parallels | Not implemented |
 | Channels | parallel/regression/Donchian/Keltner/adaptive | Not implemented |
 | Gann | fan/grid/square/box/time cycles | Not implemented; requires explicit price-time scale calibration |
