@@ -19,7 +19,12 @@ BROKERS: tuple[dict[str, Any], ...] = (
     {"name": "Exness", "aliases": ["Exness Group"]},
     {"name": "IC Markets", "aliases": ["International Capital Markets"]},
     {"name": "Pepperstone", "aliases": []},
-    {"name": "XM", "aliases": ["XM Global"]},
+    {
+        "name": "XM", "aliases": ["XM Global"],
+        "iran_market_status": "RESTRICTED_BY_OFFICIAL_POLICY",
+        "iran_evidence_urls": ["https://www.xm.com/legal-documents"],
+        "iran_evidence_note": "XM states it does not provide services to citizens of Iran.",
+    },
     {"name": "FXTM", "aliases": ["ForexTime"]},
     {"name": "HFM", "aliases": ["HotForex"]},
     {"name": "Tickmill", "aliases": []},
@@ -44,7 +49,12 @@ BROKERS: tuple[dict[str, Any], ...] = (
     {"name": "LiteFinance", "aliases": ["LiteForex"]},
     {"name": "JustMarkets", "aliases": ["JustForex"]},
     {"name": "Deriv", "aliases": []},
-    {"name": "VT Markets", "aliases": []},
+    {
+        "name": "VT Markets", "aliases": [],
+        "iran_market_status": "RESTRICTED_BY_OFFICIAL_POLICY",
+        "iran_evidence_urls": ["https://get.vtmarkets.help/hc/en-us/articles/37317976020377-Which-countries-are-accepted-for-registration"],
+        "iran_evidence_note": "VT Markets states it does not accept residents of Iran and cannot accept POI/POA documents issued by restricted countries.",
+    },
     {"name": "PU Prime", "aliases": []},
     {"name": "Moneta Markets", "aliases": []},
     {"name": "Blueberry Markets", "aliases": []},
@@ -53,7 +63,16 @@ BROKERS: tuple[dict[str, Any], ...] = (
     {"name": "IG", "aliases": ["IG Markets"]},
     {"name": "Saxo", "aliases": ["Saxo Bank"]},
     {"name": "Interactive Brokers", "aliases": ["IBKR"]},
-    {"name": "FTMO", "aliases": [], "entity_type": "prop_firm"},
+    {
+        "name": "FTMO", "aliases": [], "entity_type": "prop_firm",
+        "iran_market_status": "CONDITIONAL_EEA_NATIONALITY_EXCEPTION",
+        "iran_evidence_urls": ["https://ftmo.com/en/faq/who-can-join-ftmo/"],
+        "iran_evidence_note": (
+            "FTMO CFDs excludes Iranian nationals and residents, except Iranian nationals "
+            "with verified EEA residency documents and a traditional bank account in their "
+            "name at an EEA bank, subject to FTMO verification. Iranian residents remain excluded."
+        ),
+    },
     {
         "name": "IFC Markets", "aliases": ["IFCM"],
         "iran_market_status": "IRAN_FACING_OFFICIAL_PRESENCE",
