@@ -278,6 +278,58 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
             server.close()
 
     @unittest.skipUnless(__import__("os").name == "nt", "requires Windows kernel Named Pipe APIs")
+    def test_real_windows_close_cancels_pending_read(self):
+        import os
+        import threading
+        import ctypes
+        from ctypes import wintypes
+        from apps.control_center.desktop.windows_peer_identity import inspect_windows_process
+
+        identity = inspect_windows_process(os.getpid())
+        name = rf"\\.\pipe\MGX-cancel-read-{os.getpid()}-{threading.get_ident()}"
+        server = WindowsNamedPipeServer(name, identity.user_sid)
+        server.create()
+        client_ready = threading.Event()
+        client_done = threading.Event()
+
+        def silent_client():
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+            k32.CreateFileW.restype = wintypes.HANDLE
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            handle = k32.CreateFileW(name, 0xC0000000, 0, None, 3, 0, None)
+            if handle != wintypes.HANDLE(-1).value:
+                client_ready.set()
+                client_done.wait(5)
+                k32.CloseHandle(handle)
+
+        client_thread = threading.Thread(target=silent_client, daemon=True)
+        read_result = {}
+
+        def pending_read():
+            try:
+                server.read_frame(timeout_ms=10000, max_frame_bytes=1024)
+            except Exception as exc:
+                read_result["error"] = exc
+
+        try:
+            client_thread.start()
+            self.assertTrue(server.connect(5000))
+            reader = threading.Thread(target=pending_read, daemon=True)
+            reader.start()
+            self.assertTrue(client_ready.wait(2))
+            import time
+            time.sleep(0.1)
+            server.close()
+            reader.join(3)
+            self.assertFalse(reader.is_alive(), "pending read was not cancelled during close")
+            self.assertIn("error", read_result)
+        finally:
+            client_done.set()
+            client_thread.join(2)
+            server.close()
+
+    @unittest.skipUnless(__import__("os").name == "nt", "requires Windows kernel Named Pipe APIs")
     def test_real_windows_connect_timeout_and_pipe_recreation(self):
         import os
         from apps.control_center.desktop.windows_peer_identity import inspect_windows_process
