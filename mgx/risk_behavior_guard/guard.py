@@ -68,6 +68,31 @@ def _finite(name: str, value: float) -> None:
         raise ValueError(f"{name} must be finite numeric")
 
 
+def _validate_limits(limits: RiskLimits) -> None:
+    if not isinstance(limits, RiskLimits):
+        raise ValueError("limits must be RiskLimits")
+    numeric = (
+        "max_trade_risk_pct", "max_daily_loss_pct", "max_weekly_loss_pct",
+        "max_peak_drawdown_pct", "min_reward_risk",
+        "revenge_risk_multiplier", "fomo_risk_multiplier",
+    )
+    for name in numeric:
+        value = getattr(limits, name)
+        _finite(f"limits.{name}", value)
+        if value < 0:
+            raise ValueError(f"limits.{name} must be non-negative")
+    integer = (
+        "max_trades_per_day", "max_consecutive_losses",
+        "max_trades_per_hour", "cooldown_after_loss_minutes",
+    )
+    for name in integer:
+        value = getattr(limits, name)
+        if type(value) is not int:
+            raise ValueError(f"limits.{name} must be an integer")
+        if value < 0:
+            raise ValueError(f"limits.{name} must be non-negative")
+
+
 def evaluate_trade(
     account: AccountRisk,
     proposal: TradeProposal,
@@ -75,6 +100,7 @@ def evaluate_trade(
     limits: RiskLimits = RiskLimits(),
 ) -> GuardDecision:
     """Return a deterministic verdict. Missing/invalid evidence rejects the trade."""
+    _validate_limits(limits)
     if type(account.emergency_stop) is not bool:
         raise ValueError("emergency_stop must be boolean")
     for name, value in (("has_stop_loss", proposal.has_stop_loss),
