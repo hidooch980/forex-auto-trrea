@@ -163,6 +163,87 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
             ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "UpdateManager.kt"
         ).read_text(encoding="utf-8"))
 
+    def test_mobile_manifest_generator_signs_exact_canonical_payload(self):
+        generator = ROOT / "scripts" / "create_mobile_update_manifest.py"
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            apk = temp_path / "candidate.apk"
+            private_key = temp_path / "update-private.pem"
+            public_key = temp_path / "update-public.pem"
+            output = temp_path / "mobile-stable.json"
+            apk.write_bytes(b"MGX test APK bytes")
+            subprocess.run(
+                ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
+                 "rsa_keygen_bits:2048", "-out", str(private_key)],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                ["openssl", "pkey", "-in", str(private_key), "-pubout", "-out", str(public_key)],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                [sys.executable, str(generator), "--apk", str(apk),
+                 "--version-name", "0.1.1", "--version-code", "2",
+                 "--minimum-version-code", "1", "--contract-version", "1.0",
+                 "--artifact-url", "https://github.com/hidooch980/forex-auto-trrea/releases/download/v0.1.1/MGX-Mobile-v0.1.1.apk",
+                 "--private-key", str(private_key), "--output", str(output)],
+                check=True, capture_output=True, text=True,
+            )
+            manifest = json.loads(output.read_text(encoding="utf-8"))
+            signature = __import__("base64").b64decode(manifest.pop("signature"))
+            canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+            canonical_path = temp_path / "canonical.json"
+            signature_path = temp_path / "manifest.sig"
+            canonical_path.write_bytes(canonical)
+            signature_path.write_bytes(signature)
+            subprocess.run(
+                ["openssl", "dgst", "-sha256", "-verify", str(public_key),
+                 "-signature", str(signature_path), str(canonical_path)],
+                check=True, capture_output=True, text=True,
+            )
+            import hashlib
+            self.assertEqual(manifest["artifact_sha256"], hashlib.sha256(apk.read_bytes()).hexdigest())
+            self.assertEqual(manifest["minimum_version_code"], 1)
+            self.assertEqual(manifest["channel"], "stable")
+
+    def test_mobile_manifest_generator_rejects_invalid_rollback_floor(self):
+        generator = ROOT / "scripts" / "create_mobile_update_manifest.py"
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            apk = temp_path / "candidate.apk"
+            key = temp_path / "private.pem"
+            apk.write_bytes(b"candidate")
+            key.write_text("not a key", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(generator), "--apk", str(apk),
+                 "--version-name", "0.1.1", "--version-code", "2",
+                 "--minimum-version-code", "3", "--contract-version", "1.0",
+                 "--artifact-url", "https://github.com/hidooch980/forex-auto-trrea/releases/download/v0.1.1/MGX-Mobile-v0.1.1.apk",
+                 "--private-key", str(key), "--output", str(temp_path / "out.json")],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("minimum version code cannot exceed release version code", result.stderr)
+
+    def test_mobile_manifest_generator_rejects_untrusted_artifact_host(self):
+        generator = ROOT / "scripts" / "create_mobile_update_manifest.py"
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            apk = temp_path / "candidate.apk"
+            key = temp_path / "private.pem"
+            apk.write_bytes(b"candidate")
+            key.write_text("not a key", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(generator), "--apk", str(apk),
+                 "--version-name", "0.1.1", "--version-code", "2",
+                 "--minimum-version-code", "1", "--contract-version", "1.0",
+                 "--artifact-url", "https://evil.example/MGX-Mobile-v0.1.1.apk",
+                 "--private-key", str(key), "--output", str(temp_path / "out.json")],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("approved GitHub HTTPS host", result.stderr)
+
     def test_release_uses_only_environment_scoped_secret_names(self):
         expected = (
             "MGX_RELEASE_KEYSTORE_BASE64",
