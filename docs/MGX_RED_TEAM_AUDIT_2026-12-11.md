@@ -59,7 +59,7 @@ An admin can record a SUCCESS observation. The API response explicitly returns `
 - `MGX_EXECUTION_BUILD_ENABLED` is hard-coded false in the reviewed MT5 EA source; entry and position-management paths return while it is false.
 - The EA contains a second entry gate, final permission re-check, risk-state checks, and durable intent journaling before the broker call site.
 - `mgx.authority.authorize` denies `LIVE_ORDER` for every role and denies owner-gated sensitive actions until a trusted approval adapter exists.
-- The independent risk gate returns blocked when its signature verifier is missing and only advances verified reviews to `READY_FOR_HUMAN_REVIEW`; it does not approve or execute.
+- The independent risk gate now requires distinct reviewer, risk-officer, and auditor signatures over one canonical payload. It only advances verified reviews to `READY_FOR_HUMAN_REVIEW`; it does not approve or execute. The trusted identity-to-key verifier remains an injected host dependency and is not yet deployed or wired to a production identity provider.
 - The local Gateway challenge result explicitly sets `authorization_status=NOT_AUTHORIZED` and `execution_allowed=false`.
 - Mutating control-center API routes reviewed require a session, role check, and CSRF token. Login uses per-source and per-source/account throttling; session tokens are opaque and only their hashes are stored.
 - Research snapshot API labels operator-supplied data as unauthenticated; portfolio preview explicitly says caller-supplied inputs are not verified live account or venue data.
@@ -87,3 +87,16 @@ Do not merge or enable trading until RT-01 and RT-02 are closed with trusted ide
 **Evidence:** A Python CI run reported five failures in `mgx/tests/test_risk_capability_adapters.py`: capability-set expectations differ from the actual canonical registry, and three risk-veto assertions receive `INSUFFICIENT_EVIDENCE` because the test request does not satisfy the full current capability/evidence contract. The failure is not caused by the new council provenance field.
 
 **Disposition:** OPEN. Reconcile test fixtures and expected registry composition against the current canonical 12-capability set. Preserve the invariant that any explicit risk veto produces `NO_TRADE`, even when other required evidence is missing. Do not weaken the production gate merely to make tests pass. Rerun the complete suite after correcting the fixtures or underlying precedence defect.
+
+
+### RT-07 — Boolean-to-number coercion in direct risk guard inputs
+
+**Severity:** MEDIUM (risk-input integrity)
+
+**Affected:** `mgx/risk_behavior_guard/guard.py`, `mgx/portfolio_risk_guard/guard.py`
+
+Python treats `bool` as a subclass of `int`. The direct guard functions previously accepted boolean values in numeric fields and accepted truthy non-boolean safety flags. This could make malformed caller input look like a numeric account/risk measurement or a valid safety state.
+
+**Mitigation committed:** Direct risk guards now reject booleans in numeric fields, require exact boolean safety flags, validate integer counters and validate policy-limit types/ranges. Regression tests cover boolean equity/risk/counter values, non-boolean safety flags, and boolean policy limits.
+
+**Verification:** CI for the latest branch head is still running; do not mark this mitigation verified until the complete Python checks pass. The risk adapters also have their own explicit type checks, but this additional validation protects direct callers of the guard APIs.
