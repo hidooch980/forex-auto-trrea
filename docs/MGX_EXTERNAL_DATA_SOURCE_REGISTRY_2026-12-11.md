@@ -17,17 +17,17 @@ Every entry below is a recommendation only. All begin as `NOT_CONFIGURED`; none 
 | `coinmarketcap` | CoinMarketCap | Crypto market data | API candidate; plan/limits/data rights review | NOT_CONFIGURED |
 | `reuters_markets` | Reuters Markets | Financial news, macro context | Manual; redistribution rights review | NOT_CONFIGURED |
 | `federal_reserve` | Federal Reserve | US rates and monetary policy | Manual primary-source review | NOT_CONFIGURED |
-| `ecb` | European Central Bank | Euro-area monetary policy | Manual primary-source review | NOT_CONFIGURED |
+| `ecb` | European Central Bank | Euro-area monetary policy | Manual primary-source review; API host `data-api.ecb.europa.eu` | NOT_CONFIGURED |
 | `cftc` | CFTC | Derivatives positioning/regulatory data | Manual; publication cadence review | NOT_CONFIGURED |
 | `fred` | FRED | US macroeconomic time series | API candidate; key/attribution/limits review | NOT_CONFIGURED |
 | `imf_data` | IMF Data | International macroeconomic datasets | Manual candidate; dataset terms/cadence review | NOT_CONFIGURED |
-| `world_bank` | World Bank Data | Global development and macro indicators | API candidate; terms/attribution/cadence review | NOT_CONFIGURED |
+| `world_bank` | World Bank Data | Global development and macro indicators | API host `api.worldbank.org`; terms/attribution/cadence review | NOT_CONFIGURED |
 | `bis` | Bank for International Settlements | FX, central-bank and derivatives statistics | Manual candidate; publication/reuse review | NOT_CONFIGURED |
 | `bank_of_england` | Bank of England | GBP monetary policy and statistics | Manual primary-source review | NOT_CONFIGURED |
 | `bank_of_japan` | Bank of Japan | JPY monetary policy and statistics | Manual primary-source review | NOT_CONFIGURED |
 | `snb` | Swiss National Bank | CHF monetary policy and statistics | Manual primary-source review | NOT_CONFIGURED |
 | `rba` | Reserve Bank of Australia | AUD monetary policy and statistics | Manual primary-source review | NOT_CONFIGURED |
-| `gdelt` | GDELT Project | Global event/news metadata | API candidate; coverage/attribution/limits review | NOT_CONFIGURED |
+| `gdelt` | GDELT Project | Global event/news metadata | API host `api.gdeltproject.org`; coverage/attribution/limits review | NOT_CONFIGURED |
 | `binance` | Binance Market Data | Exchange-specific crypto prices/order books | API candidate; regional/API terms review | NOT_CONFIGURED |
 | `kraken` | Kraken Markets | Exchange-specific crypto market data | API candidate; regional/API terms review | NOT_CONFIGURED |
 | `coinbase_exchange` | Coinbase Exchange | Exchange-specific crypto market data | API candidate; product/API terms review | NOT_CONFIGURED |
