@@ -154,7 +154,7 @@ class Mt5RiskStateIngestTests(unittest.TestCase):
                 expected_scope_hash="123_456",
             )
             record_mt5_risk_state_backup(journal, path, **kwargs)
-            path.write_text(make_record(drawdown="0"), encoding="ascii")
+            path.write_text(make_record(peak="13000.00000000", drawdown="1"), encoding="ascii")
             with self.assertRaises(IdempotencyConflict):
                 record_mt5_risk_state_backup(
                     journal, path, **{**kwargs, "imported_at_utc": "2026-12-11T12:01:00Z"}
