@@ -58,7 +58,7 @@ Source-grounded facts:
 | portfolio_risk_veto | D10 | `mgx/risk_capability_adapters.py` | Portfolio risk veto |
 | behavior_risk_veto | D10 | `mgx/risk_capability_adapters.py` | Behavioral risk veto |
 
-**Count:** seven registered capability bindings, owned by six distinct department IDs. This is the verified adapter registry, not the full intended motor catalogue.
+**Current count:** ten registered capability bindings, owned by nine distinct department IDs. This is the verified adapter registry, not the full intended motor catalogue. The count was seven at the time of the initial audit and has since been extended by D11, D09 and D04.
 
 ## 3. Department dependency graph (executable department contracts)
 
@@ -122,7 +122,7 @@ Routing hardening added after the initial map: `ResearchJob` now carries an expl
 | D11 Strategy Validation | Department contract only in this core registry | Frozen dataset, costs, walk-forward and holdout adapters |
 | D12 Independent Audit | Policy/contract exists; not a normal research adapter | Preserve independent veto and audit path outside synthesis authority |
 
-"Department contract only" means no binding in the seven-capability MGXCore registry found during this audit. It does not mean no related modules exist elsewhere in the repository.
+"Department contract only" means no binding in the current MGXCore registry. It does not mean no related modules exist elsewhere in the repository.
 
 ## 6. Cross-cutting control and evidence boundaries
 
@@ -200,7 +200,7 @@ This is common-envelope enforcement only. It does not claim that every departmen
 | broker_due_diligence | D09 | Operator-supplied broker legal/entity/regulatory evidence assessment |
 | broker_execution_cost_research | D04 | Operator-supplied spread, slippage, fill, latency and fee-scenario analysis |
 
-The nine bindings cover eight departments; D10 has two separate risk gates. D02, D04 and D08 do not yet have dedicated capability bindings in the canonical registry. D12's independent governance boundary remains enforced through existing governance controls and is not to be converted into a self-approving research capability. Department contracts for unbound departments remain specifications, not running agents.
+The ten bindings cover nine departments; D10 has two separate risk gates. D02 and D08 do not yet have dedicated capability bindings in the canonical registry. D12's independent governance boundary remains enforced through existing governance controls and is not to be converted into a self-approving research capability. Department contracts for unbound departments remain specifications, not running agents.
 
 ## 13. D11 strategy-validation capability now bound to MGXCore
 
@@ -208,7 +208,7 @@ Added `mgx/validation_capability_adapters.py` with an operator-supplied `Strateg
 
 The adapter is registered in `build_mgx_capabilities()`, and `ResearchRequest` has an optional typed-by-contract D11 context. This is not a live backtest engine: no historical data download, fill simulation, parameter search, multiple-testing correction, or broker connection is performed. The strategy-validation engine explicitly does not claim multiple-testing correction; a policy with `trials_tested > 1` cannot pass. All results remain human-review-only and execution-disabled.
 
-The canonical registry now contains nine bindings across eight departments (D01, D03, D05, D06, D07, D09, D10, D11). D02, D04 and D08 remain without dedicated bindings; D12 remains the independent governance boundary.
+The canonical registry now contains ten bindings across nine departments (D01, D03, D04, D05, D06, D07, D09, D10, D11). D02 and D08 remain without dedicated bindings; D12 remains the independent governance boundary.
 
 ## 14. D09 broker due-diligence capability now bound to MGXCore
 
@@ -216,7 +216,7 @@ Added `mgx/broker_capability_adapters.py` and an optional `BrokerResearchContext
 
 Missing dossier, as-of mismatch, stale/insufficient evidence, regulatory identity hard stop, or any non-candidate status fails closed. The adapter does not fetch regulator registers or current broker terms, verify the truth of uploaded documents, recommend a broker, connect an account, or grant trading authority. All evidence must be supplied and reviewed by the operator; exact country/product/entity eligibility still requires current primary-source verification.
 
-The canonical registry now contains nine bindings across eight departments: D01, D03, D05, D06, D07, D09, D10 and D11. D02, D04 and D08 remain without dedicated bindings. D12 remains the independent governance boundary and is not delegated to this adapter.
+The canonical registry now contains ten bindings across nine departments: D01, D03, D04, D05, D06, D07, D09, D10 and D11. D02 and D08 remain without dedicated bindings. D12 remains the independent governance boundary and is not delegated to this adapter.
 
 ## 15. D04 execution-cost capability now bound to MGXCore
 
