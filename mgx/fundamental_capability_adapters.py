@@ -51,7 +51,7 @@ def _utc(value: object, field: str) -> datetime:
 
 def _digest(value: object) -> str:
     payload = json.dumps(value, sort_keys=True, ensure_ascii=False,
-                         separators=(",", ":"), default=str)
+                         separators=(",", ":"), default=str, allow_nan=False)
     return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
