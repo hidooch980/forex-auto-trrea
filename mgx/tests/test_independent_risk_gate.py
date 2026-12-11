@@ -26,7 +26,7 @@ def request(**changes):
     return IndependentReviewRequest(**values)
 
 
-def verifier(identity, payload, signature):
+def verifier(role, identity, payload, signature):
     expected = {
         "reviewer": "reviewer-signed",
         "risk": "risk-signed",
