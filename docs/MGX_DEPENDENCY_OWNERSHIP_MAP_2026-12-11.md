@@ -61,8 +61,9 @@ Source-grounded facts:
 | broker_due_diligence | D09 | `mgx/broker_capability_adapters.py` | Offline legal-entity/regulatory evidence assessment |
 | broker_execution_cost_research | D04 | `mgx/execution_capability_adapters.py` | Offline spread/slippage/fill/latency and fee-scenario research |
 | quantitative_statistical_research | D02 | `mgx/statistical_capability_adapters.py` | Frozen OOS statistics, bootstrap, multiple-testing correction and Monte Carlo scenarios |
+| crypto_asset_identity_and_protocol_research | D08 | `mgx/crypto_asset_capability_adapters.py` | Operator-supplied network/contract identity, protocol-source and venue provenance checks; no live chain verification |
 
-**Current count:** eleven registered capability bindings, owned by ten distinct department IDs. This is the verified adapter registry, not the full intended motor catalogue. The count was seven at the time of the initial audit and has since been extended by D11, D09 and D04.
+**Current count:** twelve registered capability bindings, owned by eleven distinct department IDs. This is the verified adapter registry, not the full intended motor catalogue. The count was seven at the time of the initial audit and has since been extended by D11, D09 and D04.
 
 ## 3. Department dependency graph (executable department contracts)
 
@@ -243,3 +244,12 @@ Added `mgx/statistical_capability_adapters.py` and an optional `StatisticalResea
 The adapter rejects non-OOS rows, future timestamps, dataset-hash mismatches, missing source/evidence lineage, unfrozen datasets, inadequate sample sizes and invalid run parameters. The sign test concerns the median direction, not the mean; Bonferroni correction depends on the operator-declared trial count. Bootstrap and iid resampling do not establish calibrated probabilities and do not model serial dependence or regime shifts. D02 does not select strategies, guarantee returns, fetch market data, or authorize orders.
 
 The canonical registry now contains eleven bindings across ten departments. D08 remains the only department without a dedicated capability binding; D12 remains the independent governance boundary.
+
+
+## D08 crypto asset adapter (offline evidence only)
+
+- `mgx/crypto_asset_capability_adapters.py` registers `crypto_asset_identity_and_protocol_research` under D08/T09 in the single MGXCore registry.
+- Identity is keyed by operator-supplied canonical asset ID plus network ID and contract address; ticker is descriptive only.
+- Requires source IDs, evidence IDs, protocol source IDs, venue provenance, dataset ID and exact request as-of timestamp. Optional top-10 holder concentration is range-checked and requires a snapshot ID.
+- Deterministic evidence digest and explicit limitations are retained in the EvidencePacket.
+- This is not chain/explorer validation, exchange listing/liquidity verification, protocol audit, holder analysis service, recommendation or execution. Inputs remain operator-supplied claims pending independent primary-source review.
