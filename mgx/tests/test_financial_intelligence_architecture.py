@@ -63,53 +63,53 @@ class FinancialIntelligenceArchitectureTests(unittest.TestCase):
         self.assertFalse(result.execution_allowed)
 
     def test_missing_provenance_fails_closed(self):
-        result=evaluate_research_gate(packet(source_ids=(),evidence_ids=()))
+        result=evaluate(packet(source_ids=(),evidence_ids=()))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
 
     def test_invalid_or_non_utc_timestamp_fails_closed(self):
-        result=evaluate_research_gate(packet(as_of_utc="2026-12-04T12:00:00+02:00"))
+        result=evaluate(packet(as_of_utc="2026-12-04T12:00:00+02:00"))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("as_of_must_be_valid_utc",result.reasons)
 
     def test_invalid_dataset_hash_fails_closed(self):
-        result=evaluate_research_gate(packet(dataset_hash="not-a-sha256"))
+        result=evaluate(packet(dataset_hash="not-a-sha256"))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("dataset_hash_must_be_sha256",result.reasons)
 
     def test_missing_strategy_validation_hash_fails_closed(self):
-        result=evaluate_research_gate(packet(strategy_validation_hash=None))
+        result=evaluate(packet(strategy_validation_hash=None))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("strategy_validation_hash_missing_or_invalid",result.reasons)
 
     def test_malformed_strategy_validation_hash_fails_closed(self):
-        result=evaluate_research_gate(packet(strategy_validation_hash="not-a-hash"))
+        result=evaluate(packet(strategy_validation_hash="not-a-hash"))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("strategy_validation_hash_missing_or_invalid",result.reasons)
 
     def test_missing_pre_trade_council_hash_fails_closed(self):
-        result=evaluate_research_gate(packet(pre_trade_council_hash=None))
+        result=evaluate(packet(pre_trade_council_hash=None))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("pre_trade_council_hash_missing_or_invalid",result.reasons)
 
     def test_malformed_pre_trade_council_hash_fails_closed(self):
-        result=evaluate_research_gate(packet(pre_trade_council_hash="xyz"))
+        result=evaluate(packet(pre_trade_council_hash="xyz"))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
         self.assertIn("pre_trade_council_hash_missing_or_invalid",result.reasons)
 
     def test_bad_quality_fails_closed(self):
-        result=evaluate_research_gate(packet(data_quality="QUARANTINED"))
+        result=evaluate(packet(data_quality="QUARANTINED"))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
 
     def test_prop_rules_have_independent_blocking_priority(self):
-        result=evaluate_research_gate(packet(prop_firm_account=True,prop_compliance_disposition="FAIL"))
+        result=evaluate(packet(prop_firm_account=True,prop_compliance_disposition="FAIL"))
         self.assertEqual(result.disposition,ResearchDisposition.BLOCKED_BY_PROP_RULES)
 
     def test_risk_veto_blocks_even_complete_packet(self):
-        result=evaluate_research_gate(packet(risk_disposition="VETO"))
+        result=evaluate(packet(risk_disposition="VETO"))
         self.assertEqual(result.disposition,ResearchDisposition.BLOCKED_BY_RISK)
 
     def test_risk_reviewer_must_be_separate_from_proposer(self):
-        result=evaluate_research_gate(packet(independent_risk_reviewer_id="researcher"))
+        result=evaluate(packet(independent_risk_reviewer_id="researcher"))
         self.assertEqual(result.disposition,ResearchDisposition.BLOCKED_BY_RISK)
 
     def test_missing_independent_signature_attestation_blocks(self):
@@ -119,29 +119,29 @@ class FinancialIntelligenceArchitectureTests(unittest.TestCase):
     def test_independent_attestation_must_bind_dataset_and_risk_officer(self):
         request = packet().independent_review_request
         from dataclasses import replace as dc_replace
-        result = evaluate_research_gate(packet(
+        result = evaluate(packet(
             independent_review_request=dc_replace(request, evidence_hash="d"*64)
         ))
         self.assertEqual(result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
 
     def test_strategy_validation_required(self):
-        result=evaluate_research_gate(packet(strategy_validation="SHADOW_ONLY"))
+        result=evaluate(packet(strategy_validation="SHADOW_ONLY"))
         self.assertEqual(result.disposition,ResearchDisposition.REJECT)
 
     def test_cost_model_required(self):
-        result=evaluate_research_gate(packet(cost_model_complete=False))
+        result=evaluate(packet(cost_model_complete=False))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
 
     def test_adversarial_review_required(self):
-        result=evaluate_research_gate(packet(adversarial_review_complete=False))
+        result=evaluate(packet(adversarial_review_complete=False))
         self.assertEqual(result.disposition,ResearchDisposition.WAIT)
 
     def test_dissent_blocks_without_erasing_dissent(self):
-        result=evaluate_research_gate(packet(material_conflict=True))
+        result=evaluate(packet(material_conflict=True))
         self.assertEqual(result.disposition,ResearchDisposition.CONFLICTED_NO_TRADE)
 
     def test_audit_flags_block(self):
-        result=evaluate_research_gate(packet(critical_audit_flags=("journal_chain_invalid",)))
+        result=evaluate(packet(critical_audit_flags=("journal_chain_invalid",)))
         self.assertEqual(result.disposition,ResearchDisposition.INSUFFICIENT_DATA)
 
     def test_no_engine_claims_full_implementation_without_audit(self):
