@@ -41,7 +41,7 @@ Operator-supplied local snapshots / explicit request
 
 Source-grounded facts:
 - `mgx/capability_adapters.py:create_mgx_core()` creates the canonical `MGXCore` with `build_mgx_capabilities()`.
-- `build_mgx_capabilities()` composes market, technical, fundamental and risk adapter groups.
+- `build_mgx_capabilities()` composes market, technical, fundamental, risk, validation, broker due-diligence, execution-cost and statistical adapter groups.
 - `mgx/orchestrator.py` invokes registered capabilities, validates typed packet ownership and as-of consistency, synthesizes the dossier, applies workflow gates and returns `execution_allowed=False`, `command=None`.
 - MIEDS is a post-evidence research gate, not a second coordinator.
 - Phase 2 journal bridge is persistence-only; it does not run services or approve decisions.
@@ -56,7 +56,7 @@ Source-grounded facts:
 | technical_indicator_research | D06 | `mgx/technical_capability_adapters.py` | Technical indicator and chart research |
 | macro_fundamental_context | D05 | `mgx/fundamental_capability_adapters.py` | Macro/fundamental context |
 | portfolio_risk_veto | D10 | `mgx/risk_capability_adapters.py` | Portfolio risk veto |
-| behavior_risk_veto | D10 | `mgx/risk_capability_adapters.py` | Behavioral risk veto |
+| behavior_risk_veto | D10 | `mgx/risk_capability_adapters.py` | Behavioral risk veto |\n| strategy_walk_forward_validation | D11 | `mgx/validation_capability_adapters.py` | Operator-supplied walk-forward and frozen-holdout validation |\n| broker_due_diligence | D09 | `mgx/broker_capability_adapters.py` | Offline legal-entity/regulatory evidence assessment |\n| broker_execution_cost_research | D04 | `mgx/execution_capability_adapters.py` | Offline spread/slippage/fill/latency and fee-scenario research |\n| quantitative_statistical_research | D02 | `mgx/statistical_capability_adapters.py` | Frozen OOS statistics, bootstrap, multiple-testing correction and Monte Carlo scenarios |
 
 **Current count:** eleven registered capability bindings, owned by ten distinct department IDs. This is the verified adapter registry, not the full intended motor catalogue. The count was seven at the time of the initial audit and has since been extended by D11, D09 and D04.
 
@@ -110,16 +110,16 @@ Routing hardening added after the initial map: `ResearchJob` now carries an expl
 | Domain / department | Architecture status from inspected code | Required next integration |
 |---|---|---|
 | D01 Market Structure | Capability wired | Broaden end-to-end coverage across all hall-specific instrument schemas |
-| D02 Quantitative Research | Department contract only in this core registry | Define typed adapter contract, baseline/holdout evidence and calibration |
+| D02 Quantitative Research | Capability wired | Expand autocorrelation/regime robustness and validated calibration; current adapter is offline OOS statistics only |
 | D03 Data Quality | Capability wired | Add explicit cross-provider/source-health lineage where available |
-| D04 Liquidity / Execution Research | Department contract only in this core registry | Typed quote/fill/fee evidence; no broker connection assumed |
+| D04 Liquidity / Execution Research | Capability wired | Add independently verified venue fee schedules and operator-supplied quote/fill coverage; no broker connection assumed |
 | D05 Macro/Fundamental | Capability wired | Strengthen primary-source release-time and revision lineage |
 | D06 Technical Pattern | Capability wired | Expand validated geometry and multi-timeframe evidence through the same core |
 | D07 News | Capability wired | Source rights, event-time provenance and source health remain separate gates |
 | D08 Crypto | Department contract only in this core registry | Canonical network/contract identity and venue-specific evidence |
-| D09 Broker Due Diligence | Department contract only in this core registry | Identity/regulatory gate first; consume execution-cost evidence only as later corroboration |
+| D09 Broker Due Diligence | Capability wired | Current adapter only assesses operator-supplied dossiers; primary regulator verification and live source freshness remain manual |
 | D10 Portfolio/Capital Risk | Two capabilities wired | Portfolio-wide position/exposure snapshots remain operator-supplied / bounded |
-| D11 Strategy Validation | Department contract only in this core registry | Frozen dataset, costs, walk-forward and holdout adapters |
+| D11 Strategy Validation | Capability wired | Historical outcomes are operator-supplied; automated point-in-time replay and fill simulation remain unimplemented |
 | D12 Independent Audit | Policy/contract exists; not a normal research adapter | Preserve independent veto and audit path outside synthesis authority |
 
 "Department contract only" means no binding in the current MGXCore registry. It does not mean no related modules exist elsewhere in the repository.
