@@ -381,7 +381,6 @@ class WindowsNamedPipeServer:
         allowed_image_sha256: tuple[str, ...] = (),
         read_timeout_ms: int = 5000, write_timeout_ms: int = 5000,
         max_frame_bytes: int = 64 * 1024,
-        allowed_image_sha256: tuple[str, ...] = (),
     ) -> dict:
         """One request/response cycle. Any framing/auth failure closes the connection."""
         try:
