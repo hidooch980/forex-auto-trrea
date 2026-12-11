@@ -213,6 +213,9 @@ class ChartGeometryTests(unittest.TestCase):
     def test_report_and_strategy_profiles(self):
         report=build_geometry_report(candles(),symbol="EURUSD",timeframe="H1",as_of_index=20)
         self.assertFalse(report.is_trade_signal)
+        self.assertTrue(report.fibonacci)
+        self.assertTrue(all(not x["is_trade_signal"] for x in report.fibonacci))
+        self.assertTrue(all(x["as_of_index"] == 20 for x in report.fibonacci))
         self.assertEqual(set(STRATEGY_GEOMETRY_PROFILES),{
             "SCALPING","DAY_TRADING","SWING_TRADING","POSITION_TRADING","SMART_MONEY",
             "ORDER_FLOW","BREAKOUT","REVERSAL","TREND_FOLLOWING","MEAN_REVERSION",
