@@ -132,6 +132,21 @@ def test_control_center_research_run_fails_closed_without_operator_snapshots():
     result = app_module.mgx_research_run(payload, request)
     assert result["canonical_state"] == "NO_TRADE"
     assert len(result["failed_capabilities"]) == 7
+    assert result["result_event_sequence"] is not None
+    stored = app_module.MGX_STORE.phase3.get_event("mgx-research-result:empty-snapshot-test")
+    assert stored is not None
+    assert stored.event_type == "analysis_run"
+    assert stored.payload["canonical_state"] == "NO_TRADE"
+    assert stored.payload["execution_allowed"] is False
+    replay = app_module.mgx_research_run(payload, request)
+    assert replay["result_event_sequence"] == result["result_event_sequence"]
+    changed = payload.model_dump()
+    changed["instrument_id"] = "GBPUSD"
+    try:
+        app_module.mgx_research_run(app_module.MGXResearchRunPayload(**changed), request)
+        assert False, "reusing a research request id with different inputs must conflict"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 409
     assert result["execution_allowed"] is False
     assert result["command"] is None
 
@@ -762,7 +777,7 @@ def _specialist_council_payload(as_of, *, include_all=True):
             "limitations": ["Synthetic fixture; not market evidence."],
         })
     return {
-        "request_id": "council-api-test",
+        "request_id": "council-api-test-complete" if include_all else "council-api-test-incomplete",
         "expected_scope": "EURUSD:H1",
         "as_of_utc": as_of,
         "max_age_seconds": 900,
@@ -798,6 +813,15 @@ def test_specialist_council_api_complete_council_waits_for_human_review_only():
     result = app_module.mgx_assess_specialist_council(payload, request)
     assert result["status"] == "WAIT_HUMAN_REVIEW"
     assert len(result["specialist_ids"]) == 5
+    assert result["event_sequence"] is not None
+    stored = app_module.MGX_STORE.phase3.get_event(
+        "mgx-specialist-council:council-api-test-complete"
+    )
+    assert stored is not None
+    assert stored.event_type == "decision_review"
+    assert stored.payload["status"] == "WAIT_HUMAN_REVIEW"
+    replay = app_module.mgx_assess_specialist_council(payload, request)
+    assert replay["event_sequence"] == result["event_sequence"]
     assert result["execution_allowed"] is False
     assert result["command"] is None
 
