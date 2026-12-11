@@ -22,3 +22,10 @@ def test_registry_remains_research_only_and_has_no_order_send_permission():
     assert re.search(r'^default_mode: research_only$', source, flags=re.MULTILINE)
     assert re.search(r'^live_execution_enabled: false$', source, flags=re.MULTILINE)
     assert not re.search(r'^\s+order_send: true\s*$', source, flags=re.MULTILINE)
+
+
+def test_every_registry_role_declares_fail_closed_true():
+    source = REGISTRY.read_text(encoding="utf-8")
+    role_blocks = re.split(r"^  - id: ", source, flags=re.MULTILINE)[1:]
+    assert len(role_blocks) == 12
+    assert all(re.search(r"^    fail_closed: true$", block, flags=re.MULTILINE) for block in role_blocks)
