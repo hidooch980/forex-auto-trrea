@@ -106,6 +106,28 @@ class Mt5SnapshotAttestationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "attestation_expired_or_stale"):
             self.verify(att, snap)
 
+    def test_naive_verification_clock_and_invalid_freshness_limits_rejected(self):
+        snap = snapshot()
+        att = attestation(snap)
+        with self.assertRaisesRegex(ValueError, "now_must_be_timezone_aware"):
+            verify_mt5_snapshot_attestation(
+                att, snap, key_resolver=lambda *args: KEY,
+                expected_device_id=DEVICE, expected_identity_epoch=EPOCH,
+                expected_terminal_instance_id=TERMINAL,
+                expected_account_fingerprint=ACCOUNT,
+                now=datetime(2026, 12, 10, 12, 0),
+            )
+        for kwargs in ({"max_ttl_seconds": float("nan")}, {"max_age_seconds": 0},
+                       {"max_future_skew_seconds": -1}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaisesRegex(ValueError, "_invalid"):
+                    verify_mt5_snapshot_attestation(
+                        att, snap, key_resolver=lambda *args: KEY,
+                        expected_device_id=DEVICE, expected_identity_epoch=EPOCH,
+                        expected_terminal_instance_id=TERMINAL,
+                        expected_account_fingerprint=ACCOUNT, now=NOW, **kwargs,
+                    )
+
     def test_unknown_fields_and_short_key_rejected(self):
         snap = snapshot()
         att = attestation(snap)
