@@ -198,6 +198,7 @@ This is common-envelope enforcement only. It does not claim that every departmen
 | behavior_risk_veto | D10 | Behavioral/account risk assessment and veto |
 | strategy_walk_forward_validation | D11 | Operator-supplied walk-forward and frozen-holdout validation |
 | broker_due_diligence | D09 | Operator-supplied broker legal/entity/regulatory evidence assessment |
+| broker_execution_cost_research | D04 | Operator-supplied spread, slippage, fill, latency and fee-scenario analysis |
 
 The nine bindings cover eight departments; D10 has two separate risk gates. D02, D04 and D08 do not yet have dedicated capability bindings in the canonical registry. D12's independent governance boundary remains enforced through existing governance controls and is not to be converted into a self-approving research capability. Department contracts for unbound departments remain specifications, not running agents.
 
@@ -217,6 +218,14 @@ Missing dossier, as-of mismatch, stale/insufficient evidence, regulatory identit
 
 The canonical registry now contains nine bindings across eight departments: D01, D03, D05, D06, D07, D09, D10 and D11. D02, D04 and D08 remain without dedicated bindings. D12 remains the independent governance boundary and is not delegated to this adapter.
 
-## 15. Scope and limitations
+## 15. D04 execution-cost capability now bound to MGXCore
+
+Added `mgx/execution_capability_adapters.py` and an optional `ExecutionResearchContext` on `ResearchRequest`. The adapter consumes operator-supplied CSV observations and dated fee schedules, calls the existing execution lab, validates UTC freshness and instrument/dataset identity, requires a fee schedule for every observed broker, and emits a D04 packet with source/evidence lineage. It reports spread, adverse slippage, fill/reject/requote rates and latency by matching symbol/account/session/event strata. Commission and swap are explicitly modeled scenarios using declared lot size and holding duration; they are not represented as observed account charges.
+
+The adapter does not fetch broker feeds, infer missing fees, normalize currencies, build a composite ranking, endorse a broker, connect an account or submit orders. Fee schedules and observations remain operator-supplied and require independent verification. Comparisons are descriptive and sample-threshold gated; no ranking is permitted.
+
+The canonical registry now contains ten bindings across nine departments: D01, D03, D04, D05, D06, D07, D09, D10 and D11. D02 and D08 remain without dedicated capability bindings. D12 remains the independent governance boundary.
+
+## 16. Scope and limitations
 
 This is a source-audited dependency map, not a runtime topology measurement. It does not assert that the 12 departments, 6 halls, 24 desks, agent blueprints, live providers, broker connections, Windows Gateway, Android release, or MT5 command channel are operational. No new external dependency or cost is introduced.
