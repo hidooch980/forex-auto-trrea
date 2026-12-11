@@ -713,6 +713,7 @@ def scan_opportunities(
         score = opportunity.score.score
         item = None
         evidence_source_ids: set[str] = set()
+        evidence_ids_seen: set[str] = set()
         evidence_issue: tuple[str, str] | None = None
         for evidence in opportunity.supporting_evidence + opportunity.contradictory_evidence:
             if not isinstance(evidence, Evidence):
@@ -723,6 +724,9 @@ def scan_opportunities(
                     or not isinstance(evidence.source_ids, tuple) or not evidence.source_ids
                     or not isinstance(evidence.verdict, DataVerdict)):
                 raise MIEDSError("scanner_evidence_contract_invalid")
+            if evidence.evidence_id in evidence_ids_seen:
+                raise MIEDSError("scanner_evidence_ids_must_be_unique")
+            evidence_ids_seen.add(evidence.evidence_id)
             observed = _utc(evidence.observed_at_utc, "evidence_observed_at_utc")
             if observed > now:
                 evidence_issue = ("REJECTED", "future_evidence_observation")
