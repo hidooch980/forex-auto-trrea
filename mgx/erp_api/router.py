@@ -160,10 +160,38 @@ def build_erp_router(require_role: Callable, ledger: PersistentRiskLedger) -> AP
             if not quality.valid:
                 raise PipelineError("invalid_evidence", "Market data rejected: " + ",".join(quality.errors))
             packets = []
+            specialist_roles = {
+                "technical": "T04",
+                "technical_structure": "T04",
+                "price_action": "T04",
+                "news": "T07",
+                "news_intelligence": "T07",
+                "news_verification": "T07",
+                "macro": "T02",
+                "risk": "T06",
+                "independent_risk": "T15",
+                "critic": "T14",
+                "independent_critic": "T14",
+                "market_data_sentinel": "T13",
+            }
             for item in raw["agents"]:
-                validated = validate_agent_output(item, now=now, max_age_seconds=900)
+                # Agent payloads carry additional dossier provenance fields.
+                # The strict agent validator accepts only the agent-output
+                # contract, so validate that exact subset and retain the
+                # separately validated identifiers below.
+                agent_contract = {
+                    key: item[key] for key in (
+                        "agent_id", "schema_version", "scope", "as_of",
+                        "source_ids", "data_quality", "confidence", "stance",
+                        "rationale", "invalidations", "limitations",
+                    ) if key in item
+                }
+                validated = validate_agent_output(agent_contract, now=now, max_age_seconds=900)
                 if validated.scope.upper() != raw["symbol"].upper():
                     raise PipelineError("schema_violation", "Agent scope does not match requested symbol")
+                specialist_role_id = specialist_roles.get(validated.agent_id.lower())
+                if specialist_role_id is None:
+                    raise PipelineError("schema_violation", "Agent identity has no approved MGX specialist-role mapping")
                 stance = {
                     "bullish": Stance.BULLISH,
                     "bearish": Stance.BEARISH,
@@ -173,7 +201,7 @@ def build_erp_router(require_role: Callable, ledger: PersistentRiskLedger) -> AP
                 packets.append(EvidencePacket(
                     packet_id=f"{run_id}:{validated.agent_id}",
                     department_id=item["department_id"],
-                    specialist_role_id=validated.agent_id,
+                    specialist_role_id=specialist_role_id,
                     stance=stance,
                     evidence_ids=tuple(item["evidence_ids"]),
                     source_ids=tuple(item["source_ids"]),
