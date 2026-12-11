@@ -106,7 +106,7 @@ def _api():
     k32.DisconnectNamedPipe.restype = wintypes.BOOL
     k32.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(_Overlapped)]
     k32.ReadFile.restype = wintypes.BOOL
-    k32.WriteFile.argtypes = [wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(_Overlapped)]
+    k32.WriteFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(_Overlapped)]
     k32.WriteFile.restype = wintypes.BOOL
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
     k32.CloseHandle.restype = wintypes.BOOL
@@ -465,11 +465,9 @@ class WindowsNamedPipeServer:
             return True
         finally:
             self.close()
-            # Create a fresh kernel pipe instance only if the operation returned
-            # normally or timed out waiting for a client. A raised exception is
-            # propagated and the caller decides whether to restart the service.
-            if connected is False:
-                self.create()
+            # Always start with a fresh pipe instance; the caller can close it
+            # explicitly when shutting down the service.
+            self.create()
 
     def disconnect(self) -> None:
         if self._handle:
