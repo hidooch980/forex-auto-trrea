@@ -165,3 +165,9 @@ Tests added: `mgx/tests/test_monte_carlo_lab.py`, `mgx/tests/test_market_regime.
 - Each change records the frame cutoff, stable overlay ID, prior/current status and canonical SHA-256 digests of the previous/current geometry. No future frame is consulted when calculating a transition.
 - Added regression coverage for deterministic diffs and newly confirmed chart geometry.
 - This remains a descriptive chart-history feature; it is not a strategy backtest, signal generator, renderer, or execution interface. Current-head CI must pass before marking it CI-tested.
+
+
+## Dependency and ownership map (2026-12-11)
+
+Added [MGX Dependency and Ownership Map](MGX_DEPENDENCY_OWNERSHIP_MAP_2026-12-11.md), based on the executable department registry, six market-hall routing contracts and the single seven-binding MGXCore capability registry. It distinguishes declared routing contracts from active workers/providers and identifies departments without a binding in the current seven-capability core. The map is source-audited; current-head CI and runtime/device validation remain separate gates.
+
