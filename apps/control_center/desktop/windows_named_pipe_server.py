@@ -556,12 +556,20 @@ class WindowsNamedPipeServer:
             if not self._poisoned:
                 self.create()
 
+    def cancel_pending_io(self) -> None:
+        """Cancel every overlapped operation on this pipe handle, if any."""
+        if self._handle:
+            # ERROR_NOT_FOUND means no matching pending operation; both this
+            # and a concurrently completed operation are harmless during close.
+            self._k32.CancelIoEx(self._handle, None)
+
     def disconnect(self) -> None:
         if self._handle:
             self._k32.DisconnectNamedPipe(self._handle)
 
     def close(self) -> None:
         if self._handle:
+            self.cancel_pending_io()
             self.disconnect()
             self._k32.CloseHandle(self._handle)
             self._handle = None
