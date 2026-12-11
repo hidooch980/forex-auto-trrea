@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 import hashlib
 import math
 from pathlib import Path
@@ -21,10 +22,10 @@ EXPECTED_FIELDS = (
     "retcode", "correlation", "time_server_epoch", "previous_hash", "record_hash",
 )
 GENESIS = "GENESIS"
-HASH_RE = re.compile(r"[A-F0-9]{64}\\Z")
-UINT_RE = re.compile(r"(?:0|[1-9][0-9]*)\\Z")
-POSITIVE_UINT_RE = re.compile(r"[1-9][0-9]*\\Z")
-DECIMAL_RE = re.compile(r"(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?\\Z")
+HASH_RE = re.compile(r"[A-F0-9]{64}")
+UINT_RE = re.compile(r"(?:0|[1-9][0-9]*)")
+POSITIVE_UINT_RE = re.compile(r"[1-9][0-9]*")
+DECIMAL_RE = re.compile(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
 
 TRANSITIONS = {
     "INTENT_RECORDED": {"ACCEPTED_WORKING", "PARTIALLY_FILLED", "FILLED",
@@ -74,11 +75,14 @@ class LifecycleImportResult:
     execution_allowed: bool = False
 
 
-def _positive_decimal(value: str, field: str, line: int, *, allow_zero: bool = False) -> float:
+def _positive_decimal(value: str, field: str, line: int, *, allow_zero: bool = False) -> Decimal:
     if not DECIMAL_RE.fullmatch(value):
         raise ValueError(f"line_{line}_{field}_format_invalid")
-    number = float(value)
-    if not math.isfinite(number) or (number < 0 if allow_zero else number <= 0):
+    try:
+        number = Decimal(value)
+    except InvalidOperation as exc:
+        raise ValueError(f"line_{line}_{field}_format_invalid") from exc
+    if not number.is_finite() or (number < 0 if allow_zero else number <= 0):
         raise ValueError(f"line_{line}_{field}_range_invalid")
     return number
 
@@ -111,6 +115,7 @@ def audit_mt5_order_lifecycle_csv(
     the complete file; no partial import is exposed.
     """
     states: dict[str, str] = {}
+    last_filled: dict[str, Decimal] = {}
     immutable: dict[str, tuple[str, str, str, str, str, str, str]] = {}
     previous_hash = GENESIS
     identity: tuple[str, str, str, str, str] | None = None
@@ -151,7 +156,7 @@ def audit_mt5_order_lifecycle_csv(
             filled = _positive_decimal(row["filled_volume"], "filled_volume", line, allow_zero=True)
             _positive_decimal(row["stop_loss"], "stop_loss", line)
             _positive_decimal(row["take_profit"], "take_profit", line)
-            if filled > requested + 1e-8:
+            if filled > requested + Decimal("0.00000001"):
                 raise ValueError(f"line_{line}_filled_volume_exceeds_requested")
             if row["previous_hash"] != previous_hash:
                 raise ValueError(f"line_{line}_previous_hash_mismatch")
@@ -176,6 +181,7 @@ def audit_mt5_order_lifecycle_csv(
                 if filled != 0:
                     raise ValueError(f"line_{line}_initial_filled_volume_not_zero")
                 states[intent_id] = event
+                last_filled[intent_id] = filled
                 immutable[intent_id] = (
                     row["correlation"], row["signal_bar_server_epoch"],
                     row["requested_volume"], row["stop_loss"],
@@ -184,6 +190,8 @@ def audit_mt5_order_lifecycle_csv(
             elif event in READ_ONLY_EVENTS:
                 if intent_id not in states:
                     raise ValueError(f"line_{line}_evidence_unknown_intent")
+                if filled != last_filled[intent_id]:
+                    raise ValueError(f"line_{line}_evidence_filled_volume_changed")
             else:
                 if intent_id not in states:
                     raise ValueError(f"line_{line}_transition_unknown_intent")
@@ -197,9 +205,14 @@ def audit_mt5_order_lifecycle_csv(
                 )
                 if actual_immutable != expected_immutable:
                     raise ValueError(f"line_{line}_intent_fields_changed")
+                if filled < last_filled[intent_id]:
+                    raise ValueError(f"line_{line}_filled_volume_decreased")
+                if event not in {"PARTIALLY_FILLED", "CANCELLED_PARTIAL", "FILLED"} and filled != last_filled[intent_id]:
+                    raise ValueError(f"line_{line}_non_fill_event_changed_filled_volume")
                 if event in {"PARTIALLY_FILLED", "CANCELLED_PARTIAL", "FILLED"} and filled <= 0:
                     raise ValueError(f"line_{line}_fill_event_without_volume")
                 states[intent_id] = event
+                last_filled[intent_id] = filled
 
             previous_hash = row["record_hash"]
             rows_seen += 1
