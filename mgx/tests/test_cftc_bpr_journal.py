@@ -1,5 +1,4 @@
 from dataclasses import replace
-from decimal import Decimal
 import tempfile
 import unittest
 from pathlib import Path
@@ -60,7 +59,7 @@ class CFTCBPRJournalTests(unittest.TestCase):
 
     def test_different_months_are_distinct_events(self):
         first = sample_report()
-        later = replace(first, report_date="2026-11-01")
+        later = replace(first, report_date="2026-11-01", positions=tuple(replace(p, report_date="2026-11-01") for p in first.positions))
         a, b = self.append(first), self.append(later)
         self.assertNotEqual(a.event_id, b.event_id)
         self.assertEqual(self.journal.count, 2)
