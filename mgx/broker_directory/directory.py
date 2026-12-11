@@ -64,24 +64,24 @@ BROKERS: tuple[dict[str, Any], ...] = (
     {"name": "Interactive Brokers", "aliases": ["IBKR"]},
     {
         "name": "FundedNext", "aliases": ["Funded Next"], "entity_type": "prop_firm",
-        "iran_market_status": "IRAN_RESIDENTS_RESTRICTED_GENERAL_TERMS_CFD_FAQ_OMITS_IRAN",
+        "iran_market_status": "IRAN_RESIDENTS_RESTRICTED_CFD_PAGE_AND_FUTURES_TERMS",
         "iran_evidence_urls": [
-            "https://fundednext.com/terms-of-service",
+            "https://fundednext.com/api-doc/terms-of-service",
             "https://help.fundednext.com/en/articles/8020080-are-any-countries-restricted-on-fundednext-cfds",
             "https://fundednext.com/cfd-challenge-terms",
+            "https://fundednext.com/api_docs/futures-challenge-terms",
             "https://helpfutures.fundednext.com/en/articles/17228971-are-any-countries-restricted-on-fundednext-futures",
-            "https://fundednext.com/futures-challenge-terms",
         ],
         "iran_evidence_note": (
-            "FundedNext is a prop firm, not a retail broker. Its General Terms jurisdictional "
-            "restrictions state that FundedNext entities do not offer services to residents of Iran; "
-            "the Futures restricted-country list also names Iran. The CFD FAQ and CFD clause 5.3 "
-            "omit Iran from their enumerated lists, creating a product-document inconsistency, "
-            "but the General Terms include a broader Iran-resident restriction and state that the "
-            "Terms prevail in case of conflict. Treat residents of Iran as NOT ELIGIBLE unless "
-            "FundedNext confirms otherwise in writing. The reviewed text does not establish a "
-            "blanket nationality-only ban for Iranian nationals residing elsewhere. Never bypass "
-            "geographic or KYC restrictions with VPN, proxy or false details."
+            "FundedNext is a prop firm, not a retail broker; all programme activity is simulated. "
+            "Its current CFD Challenge Terms page carries a Jurisdictional Restrictions notice "
+            "listing Iran for residents (page footer), while the CFD Help FAQ and General Terms "
+            "section 5.3 enumerate other CFD restricted countries but omit Iran. The General Terms "
+            "section 5.4 and Futures terms explicitly list Iran for Futures residents. This is a "
+            "document-level inconsistency for CFD eligibility; treat Iranian residents as RESTRICTED "
+            "pending written product-specific confirmation. The reviewed restrictions are stated "
+            "in terms of residence; do not infer a blanket nationality-only ban for Iranian nationals "
+            "residing elsewhere. Never bypass geographic or KYC restrictions with VPN, proxy or false details."
         ),
     },
     {
