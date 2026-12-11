@@ -1,0 +1,35 @@
+name: MGX Public Source Probes
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mgx-public-source-probes
+  cancel-in-progress: true
+
+jobs:
+  public-source-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Probe approved public endpoints
+        run: |
+          python -m mgx.public_source_probe > mgx-public-source-report.json
+      - name: Upload source report
+        uses: actions/upload-artifact@v4
+        with:
+          name: mgx-public-source-report-${{ github.run_id }}
+          path: mgx-public-source-report.json
+          if-no-files-found: error
+          retention-days: 14
