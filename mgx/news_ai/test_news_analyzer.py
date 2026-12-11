@@ -88,15 +88,18 @@ def test_conflicting_news_payload_with_same_identity_quarantines_all_variants():
         assert result["articles_invalid"] == len(articles)
 
 
-def test_missing_source_does_not_create_a_shared_deduplication_namespace():
+def test_missing_source_or_stable_identity_is_quarantined():
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     first = {"id": "wire-shared", "title": "Strong growth",
         "currencies": ["USD"], "published_at": now, "impact": "high"}
     second = dict(first, title="Weak decline")
-    result = analyze_news([first, second], now=now)
-    assert result["articles_used"] == 2
+    third = {"source": "Desk", "title": "Growth", "currencies": ["USD"],
+        "published_at": now, "impact": "high"}
+    result = analyze_news([first, second, third], now=now)
+    assert result["articles_used"] == 0
     assert result["articles_identity_conflicts"] == 0
-    assert result["articles_invalid"] == 0
+    assert result["articles_invalid"] == 3
+    assert result["available"] is False
 
 
 def test_duplicate_detection_is_scoped_to_source_identity():
