@@ -336,6 +336,17 @@ class MIEDSEntryTests(unittest.TestCase):
         self.assertEqual(report.rejected_opportunities[0].reason,
                          "supporting_evidence_rejected")
 
+    def test_scanner_rejects_duplicate_evidence_ids_across_both_sides(self):
+        candidate = self.make_opportunity("duplicate-evidence")
+        duplicate = replace(candidate.supporting_evidence[0],
+                            statement="same identity with conflicting role")
+        candidate = replace(candidate, contradictory_evidence=(duplicate,))
+        with self.assertRaisesRegex(MIEDSError, "scanner_evidence_ids_must_be_unique"):
+            scan_with_healthy_fixture_sources(
+                (candidate,), now_utc="2026-12-04T10:01:00Z",
+                trigger_confirmations={"duplicate-evidence": True},
+            )
+
     def test_scanner_waits_for_stale_supporting_evidence(self):
         candidate = self.make_opportunity("stale-evidence")
         stale_evidence = replace(candidate.supporting_evidence[0],
