@@ -13,6 +13,7 @@ Current single-core integration and runtime boundary map: [`docs/MGX_UNIFIED_SYS
 ## Modules
 
 - `registry.py`: canonical Forex/Crypto instrument metadata validation and eligible top-N snapshot checks.
+- `source_registry.py`: governed catalogue of candidate external data sources; all nine candidates start `NOT_CONFIGURED`, with HTTPS, category, terms-review and verification-evidence gates. Metadata only; no fetching, scraping, credentials or live provider connections.
 - `governance.py`: action-scoped approval evidence, expiry checks, trusted-verifier requirement and unconditional live-order denial.
 - `intelligence.py`: binary Brier score, forecast-record validation and a crisis scenario catalogue.
 - `ledger.py`: local hash-chained research event ledger; corrections append new linked events and JSONL import verifies tampering. Local files are not immutable production storage.
@@ -135,3 +136,8 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - `tests/test_phase2_services.py`: regression tests for lifecycle safety, gross exposure, scenario arithmetic, execution-cost math, model validation and research provenance.
 - Charter: `docs/MGX_PHASE2_OFFLINE_FINANCIAL_INTELLIGENCE_SERVICES.md`.
 - All services are deterministic and offline. No external market feed, broker, account, hosted database, payment, custody, settlement, order route or live model is enabled. Production persistence, authenticated identities, source adapters and end-to-end UI/API/EA integration remain separate gates.
+
+
+## External data source registry
+
+See `docs/MGX_EXTERNAL_DATA_SOURCE_REGISTRY_2026-12-11.md`. The nine candidate sources (Trading Economics, Forex Factory, Investing.com, CoinGecko, CoinMarketCap, Reuters Markets, Federal Reserve, ECB and CFTC) are catalogue entries only and all remain `NOT_CONFIGURED`. No external collection or live provider health check is enabled.
