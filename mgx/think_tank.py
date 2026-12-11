@@ -93,7 +93,8 @@ class CentralDossier:
     stances: tuple[str, ...]
     evidence_ids: tuple[str, ...]
     source_ids: tuple[str, ...]
-    unresolved_limitations: tuple[str, ...]
+    dataset_ids: tuple[str, ...]
+    unresolved_limitations: tuple[str, ...>
     governance_flags: tuple[str, ...]
 
 
@@ -208,6 +209,7 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
         flags.extend(f"required_department_missing:{d}" for d in missing)
     evidence = tuple(sorted({e for p in rows if isinstance(p.evidence_ids, tuple) for e in p.evidence_ids if isinstance(e, str)}))
     sources = tuple(sorted({s for p in rows if isinstance(p.source_ids, tuple) for s in p.source_ids if isinstance(s, str)}))
+    datasets = tuple(sorted({p.dataset_id for p in rows if isinstance(p.dataset_id, str) and p.dataset_id.strip()}))
     limitations = tuple(sorted({x for p in rows if isinstance(p.limitations, tuple) for x in p.limitations if isinstance(x, str)}))
     stances = tuple(sorted({p.stance.value for p in rows if isinstance(p.stance, Stance) and p.stance != Stance.NO_VIEW}))
     if ("independent_veto" in flags or "hard_risk_flag" in flags
@@ -223,6 +225,6 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
         dossier_id=dossier_id, instrument_id=instrument_id, hall_id=hall_id,
         as_of_utc=as_of_utc, status=status, disposition=disposition,
         packet_count=len(rows), departments_covered=covered, stances=stances,
-        evidence_ids=evidence, source_ids=sources,
+        evidence_ids=evidence, source_ids=sources, dataset_ids=datasets,
         unresolved_limitations=limitations, governance_flags=tuple(sorted(set(flags))),
     )
