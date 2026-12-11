@@ -99,6 +99,10 @@ def _api():
     k32.CancelIoEx.restype = wintypes.BOOL
     k32.DisconnectNamedPipe.argtypes = [wintypes.HANDLE]
     k32.DisconnectNamedPipe.restype = wintypes.BOOL
+    k32.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(_Overlapped)]
+    k32.ReadFile.restype = wintypes.BOOL
+    k32.WriteFile.argtypes = [wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(_Overlapped)]
+    k32.WriteFile.restype = wintypes.BOOL
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
     k32.CloseHandle.restype = wintypes.BOOL
     k32.GetCurrentThread.argtypes = []
@@ -249,6 +253,109 @@ class WindowsNamedPipeServer:
                 # This is a fatal thread-integrity failure; caller must retire
                 # this worker thread instead of servicing another request.
                 raise NamedPipeServerError("pipe_revert_to_self_failed_thread_must_retire")
+
+    def _transfer_exact(self, payload, *, write: bool, timeout_ms: int) -> bytes:
+        if not self._handle:
+            raise NamedPipeServerError("pipe_not_created")
+        if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or not 1 <= timeout_ms <= 120_000:
+            raise NamedPipeServerError("pipe_io_timeout_invalid")
+        total = len(payload) if write else payload
+        if isinstance(total, bool) or not isinstance(total, int) or total < 0 or total > self.buffer_bytes:
+            raise NamedPipeServerError("pipe_io_length_invalid")
+        output = bytearray() if not write else None
+        offset = 0
+        while offset < total:
+            event = self._k32.CreateEventW(None, True, False, None)
+            if not event:
+                raise NamedPipeServerError("pipe_io_event_failed")
+            ov = _Overlapped()
+            ov.hEvent = event
+            chunk_len = min(total - offset, self.buffer_bytes)
+            if write:
+                chunk = (ctypes.c_ubyte * chunk_len).from_buffer_copy(payload[offset:offset + chunk_len])
+                ok = self._k32.WriteFile(self._handle, chunk, chunk_len, None, ctypes.byref(ov))
+            else:
+                chunk = (ctypes.c_ubyte * chunk_len)()
+                ok = self._k32.ReadFile(self._handle, chunk, chunk_len, None, ctypes.byref(ov))
+            try:
+                if not ok:
+                    error = ctypes.get_last_error()
+                    if error != ERROR_IO_PENDING:
+                        raise NamedPipeServerError("pipe_write_failed" if write else "pipe_read_failed")
+                    waited = self._k32.WaitForSingleObject(event, timeout_ms)
+                    if waited == WAIT_TIMEOUT:
+                        self._k32.CancelIoEx(self._handle, ctypes.byref(ov))
+                        transferred = wintypes.DWORD(0)
+                        self._k32.GetOverlappedResult(self._handle, ctypes.byref(ov), ctypes.byref(transferred), True)
+                        raise NamedPipeServerError("pipe_write_timeout" if write else "pipe_read_timeout")
+                    if waited != WAIT_OBJECT_0:
+                        self._k32.CancelIoEx(self._handle, ctypes.byref(ov))
+                        transferred = wintypes.DWORD(0)
+                        self._k32.GetOverlappedResult(self._handle, ctypes.byref(ov), ctypes.byref(transferred), True)
+                        raise NamedPipeServerError("pipe_io_wait_failed")
+                transferred = wintypes.DWORD(0)
+                if not self._k32.GetOverlappedResult(self._handle, ctypes.byref(ov), ctypes.byref(transferred), True):
+                    raise NamedPipeServerError("pipe_io_completion_failed")
+                if transferred.value <= 0 or transferred.value > chunk_len:
+                    raise NamedPipeServerError("pipe_io_zero_or_invalid_transfer")
+                if write:
+                    offset += transferred.value
+                else:
+                    output.extend(bytes(chunk[:transferred.value]))
+                    offset += transferred.value
+            finally:
+                self._k32.CloseHandle(event)
+        return b"" if write else bytes(output)
+
+    def read_frame(self, *, timeout_ms: int = 5000, max_frame_bytes: int = 64 * 1024) -> dict:
+        from mgx.contracts.local_gateway_frame import GatewayFrameDecoder, GatewayFrameError
+        if isinstance(max_frame_bytes, bool) or not isinstance(max_frame_bytes, int) or not 1 <= max_frame_bytes <= self.buffer_bytes:
+            raise NamedPipeServerError("pipe_frame_limit_invalid")
+        try:
+            header = self._transfer_exact(4, write=False, timeout_ms=timeout_ms)
+            length = int.from_bytes(header, "big")
+            if length <= 0 or length > max_frame_bytes:
+                raise NamedPipeServerError("pipe_frame_size_rejected")
+            body = self._transfer_exact(length, write=False, timeout_ms=timeout_ms)
+            decoder = GatewayFrameDecoder(max_frame_bytes=max_frame_bytes)
+            messages = decoder.feed(header + body)
+            decoder.finish()
+            if len(messages) != 1:
+                raise NamedPipeServerError("pipe_frame_count_invalid")
+            return messages[0]
+        except (GatewayFrameError, NamedPipeServerError):
+            self.disconnect()
+            raise
+
+    def write_frame(self, message: dict, *, timeout_ms: int = 5000, max_frame_bytes: int = 64 * 1024) -> None:
+        from mgx.contracts.local_gateway_frame import encode_gateway_frame, GatewayFrameError
+        try:
+            frame = encode_gateway_frame(message, max_frame_bytes=max_frame_bytes)
+            if len(frame) - 4 > self.buffer_bytes:
+                raise NamedPipeServerError("pipe_frame_size_rejected")
+            self._transfer_exact(frame, write=True, timeout_ms=timeout_ms)
+        except (GatewayFrameError, NamedPipeServerError):
+            self.disconnect()
+            raise
+
+    def serve_challenge_once(
+        self, store, *, expected_owner_sid: str,
+        allowed_image_paths: tuple[str, ...], key_resolver,
+        read_timeout_ms: int = 5000, write_timeout_ms: int = 5000,
+        max_frame_bytes: int = 64 * 1024,
+    ) -> dict:
+        """One request/response cycle. Any framing/auth failure closes the connection."""
+        try:
+            frame = self.read_frame(timeout_ms=read_timeout_ms, max_frame_bytes=max_frame_bytes)
+            result = self.consume_authenticated_challenge(
+                store, frame, expected_owner_sid=expected_owner_sid,
+                allowed_image_paths=allowed_image_paths, key_resolver=key_resolver,
+            )
+            self.write_frame(result, timeout_ms=write_timeout_ms, max_frame_bytes=max_frame_bytes)
+            return result
+        except Exception:
+            self.disconnect()
+            raise
 
     def consume_authenticated_challenge(
         self, store, frame: dict, *, expected_owner_sid: str,
