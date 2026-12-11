@@ -45,3 +45,27 @@ def test_ftmo_catalog_entry_is_classified_as_prop_firm_not_broker():
     assert results == [{
         "name": "FTMO", "source": "catalog", "entity_type": "prop_firm"
     }]
+
+
+
+def test_iran_facing_broker_candidates_are_evidence_labelled_not_approved():
+    results = {item["name"]: item for item in search_brokers(101, "IFC")}
+    ifc = results["IFC Markets"]
+    assert ifc["iran_market_status"] == "IRAN_FACING_OFFICIAL_PRESENCE"
+    assert ifc["iran_evidence_urls"]
+    assert "confirmed" in ifc["iran_evidence_note"].lower() or "confirm" in ifc["iran_evidence_note"].lower()
+
+
+def test_litefinance_iran_candidate_discloses_entity_residency_check():
+    results = {item["name"]: item for item in search_brokers(101, "LiteFinance")}
+    lite = results["LiteFinance"]
+    assert lite["iran_market_status"] == "IRAN_TARGETED_OFFICIAL_PROMOTION_ENTITY_CHECK"
+    assert "EEA" in lite["iran_evidence_note"]
+    assert len(lite["iran_evidence_urls"]) >= 2
+
+
+def test_investizo_is_historical_unverified_not_approved():
+    results = {item["name"]: item for item in search_brokers(101, "Investizo")}
+    item = results["Investizo"]
+    assert item["iran_market_status"] == "IRAN_PROMOTION_EVIDENCE_STALE_REVERIFY"
+    assert "historical" in item["iran_evidence_note"].lower()
