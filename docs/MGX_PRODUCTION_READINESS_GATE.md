@@ -101,3 +101,18 @@ This repository's CI can test source contracts but cannot establish a continuous
 - **Not verified:** signed Android release, physical Android installation, MetaEditor compile, MT5 terminal operation, production named-pipe authentication, production identity provider, live market/news data, broker account reconciliation, persistent deployed scheduler, external backup anchor, live order route.
 - **Execution posture:** remain disabled. No live broker order path, account authorization, or production readiness is established by these CI results.
 - **Next engineering priorities:** (a) resolve the zero-job Broker Intelligence workflow from workflow/run metadata without speculative edits; (b) implement and adversarially test OS-bound named-pipe peer authentication; (c) integrate a trusted identity/role verifier without making the research gate an execution permit; (d) add independently protected journal checkpoints and restore evidence; (e) add tests that assert no source route can produce an executable order command.
+
+
+## Follow-up audit — workflow registration and execution-route invariants
+
+**Reviewed head:** `0d33e3fdca643128fa05aa6caea46d7e5e9a88c3`.
+
+- The dedicated Broker Intelligence workflow exists and is marked active by GitHub. Its latest push run (`48870741548`) is marked failed while the Jobs API returns an empty job list. This does not identify a failed test or a job-level error.
+- The PR base branch `feature/one-ea-four-account-profiles-2026-12-09` contains an older copy of the workflow: it only lists `mgx/metatrader-ea-offline-v1` under push branches and does not include the newer readiness-document path or broker-directory pytest step. The feature head has a different workflow definition. This base/head workflow-definition mismatch is confirmed; whether it explains the zero-job push run is **not established**.
+- The main `.github/workflows/ci.yml` contains broker due-diligence tests, broker-directory pytest tests, and a full MGX pytest compatibility run. The separate workflow is therefore currently redundant for core test coverage, although its independent check remains desirable.
+- Source review of `mgx/orchestrator.py` confirms all returned core and MIEDS results set `execution_allowed=False` and `command=None`; independent review is hard-coded incomplete. Existing tests assert risk veto precedence, conflict-to-NO_TRADE, candidate-only human review, and no-command behavior. No order-submission interface is exposed by this orchestrator module.
+- This is a bounded source review, not a whole-repository proof that no EA or external adapter can submit orders. MT5 source validation remains a separate CI check, and no real terminal was available for runtime inspection.
+
+### Safe disposition
+
+Do not infer a production broker feed or broker-order integration from the broker directory. Its catalog and user-maintained server names are research/discovery metadata; no verified live account connection is established. Keep the broker workflow anomaly open until a run with a real job and explicit test results is observed. Avoid speculative workflow edits or changing the PR base branch merely to make the check green.
