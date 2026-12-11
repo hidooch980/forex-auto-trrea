@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from mgx.independent_risk_gate import IndependentReviewRequest, assess_independent_gate
+from mgx.independent_risk_gate import IndependentReviewRequest
 from mgx.financial_intelligence_architecture import (
     ENGINE_CONTRACTS, ImplementationState, ResearchDisposition, ResearchPacket,
     evaluate_research_gate, validate_engine_registry,
@@ -21,8 +21,7 @@ def packet(**changes):
         critical_audit_flags=(),
         strategy_validation_hash="b"*64,
         pre_trade_council_hash="c"*64,
-        independent_review_report=assess_independent_gate(
-            IndependentReviewRequest(
+        independent_review_request=IndependentReviewRequest(
                 decision_id="R-001", proposer_identity_id="researcher",
                 reviewer_identity_id="independent-reviewer",
                 risk_officer_identity_id="risk-reviewer",
@@ -30,14 +29,19 @@ def packet(**changes):
                 evidence_hash="a"*64, data_quality_status="PASS",
                 compliance_status="PASS", critical_risk_flags=(),
                 unresolved_conflicts=(), reviewer_signature="test-signature",
-            ),
-            signature_verifier=lambda identity, payload, signature: (
-                identity == "independent-reviewer" and signature == "test-signature"
-            ),
         ),
     )
     values.update(changes)
     return ResearchPacket(**values)
+
+
+def evaluate(candidate):
+    return evaluate_research_gate(
+        candidate,
+        signature_verifier=lambda identity, payload, signature: (
+            identity == "independent-reviewer" and signature == "test-signature"
+        ),
+    )
 
 
 class FinancialIntelligenceArchitectureTests(unittest.TestCase):
@@ -53,7 +57,7 @@ class FinancialIntelligenceArchitectureTests(unittest.TestCase):
         self.assertIn("mgx/phase2_services.py",by_id["RISK"].existing_modules)
 
     def test_complete_packet_only_reaches_human_review(self):
-        result=evaluate_research_gate(packet())
+        result=evaluate(packet())
         self.assertEqual(result.disposition,ResearchDisposition.READY_FOR_HUMAN_REVIEW)
         self.assertTrue(result.human_approval_required)
         self.assertFalse(result.execution_allowed)
@@ -109,14 +113,14 @@ class FinancialIntelligenceArchitectureTests(unittest.TestCase):
         self.assertEqual(result.disposition,ResearchDisposition.BLOCKED_BY_RISK)
 
     def test_missing_independent_signature_attestation_blocks(self):
-        result = evaluate_research_gate(packet(independent_review_report=None))
+        result = evaluate_research_gate(packet(independent_review_request=None))
         self.assertEqual(result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
 
     def test_independent_attestation_must_bind_dataset_and_risk_officer(self):
-        report = packet().independent_review_report
+        request = packet().independent_review_request
         from dataclasses import replace as dc_replace
         result = evaluate_research_gate(packet(
-            independent_review_report=dc_replace(report, evidence_hash="d"*64)
+            independent_review_request=dc_replace(request, evidence_hash="d"*64)
         ))
         self.assertEqual(result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
 
