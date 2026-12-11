@@ -1,6 +1,6 @@
 import pytest
 
-from mgx.broker_directory.directory import list_servers, save_server, search_brokers
+from mgx.broker_directory.directory import BROKERS, list_servers, save_server, search_brokers
 
 
 def test_catalog_search_finds_known_broker():
@@ -96,3 +96,8 @@ def test_fundednext_is_prop_firm_and_iran_eligibility_conflict_is_explicit():
     assert "Futures" in note
     assert "nationality-only ban" in note
     assert "VPN" in note
+
+
+def test_broker_catalog_names_are_unique_case_insensitively():
+    names = [item["name"].casefold() for item in BROKERS]
+    assert len(names) == len(set(names))
