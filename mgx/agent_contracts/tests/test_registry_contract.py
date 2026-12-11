@@ -29,3 +29,19 @@ def test_every_registry_role_declares_fail_closed_true():
     role_blocks = re.split(r"^  - id: ", source, flags=re.MULTILINE)[1:]
     assert len(role_blocks) == 12
     assert all(re.search(r"^    fail_closed: true$", block, flags=re.MULTILINE) for block in role_blocks)
+
+
+def test_registry_permissions_stay_inside_read_and_research_allowlist():
+    source = REGISTRY.read_text(encoding="utf-8")
+    permission_lines = re.findall(r"^    permissions: \[(.*?)\]$", source, flags=re.MULTILINE)
+    assert len(permission_lines) == 12
+    allowed = {
+        "read_market_data", "read_agent_outputs", "read_source_evidence",
+        "read_validated_market_data", "read_external_evidence",
+        "read_research_data", "write_candidate_artifacts", "read_mt5",
+        "evaluate_behavior_metrics", "evaluate_policy", "fuse_research_outputs",
+    }
+    for line in permission_lines:
+        permissions = {item.strip() for item in line.split(",") if item.strip()}
+        assert permissions
+        assert permissions <= allowed
