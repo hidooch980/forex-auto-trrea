@@ -2,7 +2,7 @@ name: MGX Broker Intelligence Tests
 
 on:
   push:
-    branches: ["mgx/metatrader-ea-offline-v1"]
+    branches: ["mgx/metatrader-ea-offline-v1", "feature/mgx-unified-structure-2026-12-10"]
     paths:
       - "mgx/**"
       - "docs/MGX_BROKER_INTELLIGENCE.md"
