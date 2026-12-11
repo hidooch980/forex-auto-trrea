@@ -10,9 +10,9 @@ from mgx.source_registry import (
 class SourceRegistryTests(unittest.TestCase):
     def test_candidate_catalogue_is_valid_and_all_sources_are_unconfigured(self):
         items = validate_catalogue(CANDIDATE_SOURCES)
-        self.assertEqual(len(items), 9)
+        self.assertEqual(len(items), 25)
         summary = source_status_summary(items)
-        self.assertEqual(summary["NOT_CONFIGURED"], 9)
+        self.assertEqual(summary["NOT_CONFIGURED"], 25)
         self.assertEqual(summary["CONNECTED"], 0)
         self.assertEqual(summary["TESTED"], 0)
 
