@@ -33,6 +33,7 @@ as live market news.
 
 ## Local evidence safeguards added
 
+- Every article must carry a stable source namespace plus an article ID or URL; unkeyed records are quarantined and counted invalid rather than contributing sentiment.
 - Repeated articles with the same source-scoped ID or URL are counted once.
 - Reuse of the same source-scoped identity with a different payload is quarantined as an identity conflict and counted invalid; the first observed payload remains the only one considered in that analysis run.
 - Records that are not mappings are counted invalid rather than crashing the analysis batch.
