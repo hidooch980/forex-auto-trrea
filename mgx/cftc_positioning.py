@@ -11,6 +11,8 @@ from datetime import date, datetime, timezone
 import re
 from typing import Any, Mapping
 
+from mgx.gfimac import DataRecord, DataStatus
+
 
 class CFTCPositioningError(ValueError):
     """CFTC positioning evidence is incomplete or semantically unsafe."""
@@ -156,6 +158,53 @@ class CFTCPositioningRecord:
         period = date.fromisoformat(self.report_period_date)
         if publication.date() < period or retrieved < publication or processed < retrieved:
             raise CFTCPositioningError("positioning_timestamp_order_invalid")
+
+    def to_gfimac_data_record(self, *, record_id: str | None = None) -> DataRecord:
+        """Create an explicitly unverified GFIMAC record without symbol inference.
+
+        The record is deliberately not source-reviewed or rights-cleared. It
+        can be inspected by GFIMAC contracts, but assess_record/fuse_evidence
+        must keep it UNVERIFIED until independent governance requirements pass.
+        """
+        self.validate()
+        identity = "|".join((
+            self.source_id, self.dataset_id, self.dataset_variant,
+            self.market_name, self.report_period_date,
+        ))
+        stable_id = record_id or "cftc-positioning-" + __import__("hashlib").sha256(
+            identity.encode("utf-8")
+        ).hexdigest()
+        result = DataRecord(
+            record_id=stable_id,
+            source_id=self.source_id,
+            source_version=self.dataset_id + ":" + self.dataset_variant,
+            symbol=self.market_name,
+            asset_class="FUTURES",
+            category=self.category,
+            event_time_utc=self.publication_time_utc,
+            receive_time_utc=self.retrieved_at_utc,
+            processing_time_utc=self.processed_at_utc,
+            timezone_name="UTC",
+            value={
+                "report_period_date": self.report_period_date,
+                "positions": dict(self.positions),
+                "is_live_otc_fx": False,
+                "is_complete_market_report": False,
+            },
+            unit="contracts",
+            quality_status=DataStatus.UNVERIFIED,
+            confidence_metadata={
+                "market_scope": self.market_scope,
+                "publication_time_independently_verified": False,
+                "rights_reviewed": False,
+                "symbol_mapping_applied": False,
+            },
+            version="1",
+            market_scope=self.market_scope,
+            rights_basis="UNVERIFIED",
+        )
+        result.validate()
+        return result
 
     def to_evidence_dict(self) -> dict[str, Any]:
         self.validate()
