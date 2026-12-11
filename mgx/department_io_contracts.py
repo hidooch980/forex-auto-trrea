@@ -91,3 +91,49 @@ def validate_department_io_contracts(
 
 def get_department_io_contract(department_id: str) -> DepartmentIOContract | None:
     return next((contract for contract in CONTRACTS if contract.department_id == department_id), None)
+
+
+def validate_evidence_packet_envelope(packet, *, expected_department_id: str) -> tuple[str, ...]:
+    """Validate the shared EvidencePacket envelope before MGXCore accepts it.
+
+    Department-specific payloads remain adapter-owned; this gate validates the
+    common provenance and governance envelope only.
+    """
+    from mgx.think_tank import EvidencePacket, Stance
+
+    errors: list[str] = []
+    contract = get_department_io_contract(expected_department_id)
+    if contract is None:
+        return ("unknown_department_contract",)
+    if not isinstance(packet, EvidencePacket):
+        return ("evidence_packet_type_invalid",)
+    if packet.department_id != expected_department_id:
+        errors.append("evidence_packet_department_mismatch")
+    for field in ("packet_id", "department_id", "specialist_role_id", "dataset_id", "as_of_utc", "quality_status"):
+        value = getattr(packet, field)
+        if not isinstance(value, str) or not value.strip():
+            errors.append(f"evidence_packet_{field}_missing")
+    if not isinstance(packet.stance, Stance):
+        errors.append("evidence_packet_stance_invalid")
+    for field in ("source_ids", "evidence_ids"):
+        values = getattr(packet, field)
+        if (not isinstance(values, tuple) or not values
+                or any(not isinstance(value, str) or not value.strip() for value in values)
+                or len(values) != len(set(values))):
+            errors.append(f"evidence_packet_{field}_invalid")
+    if not isinstance(packet.limitations, tuple) or any(
+        not isinstance(value, str) or not value.strip() for value in packet.limitations
+    ):
+        errors.append("evidence_packet_limitations_invalid")
+    if type(packet.hard_risk_flag) is not bool or type(packet.independent_veto) is not bool:
+        errors.append("evidence_packet_governance_flags_invalid")
+    if packet.quality_status != "PASS":
+        errors.append("evidence_packet_quality_not_pass")
+    try:
+        from datetime import datetime
+        parsed = datetime.fromisoformat(packet.as_of_utc.replace("Z", "+00:00"))
+        if parsed.tzinfo is None or parsed.utcoffset() is None or parsed.utcoffset().total_seconds() != 0:
+            errors.append("evidence_packet_asof_not_utc")
+    except (AttributeError, TypeError, ValueError):
+        errors.append("evidence_packet_asof_invalid")
+    return tuple(errors)
