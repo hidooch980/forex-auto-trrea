@@ -57,6 +57,8 @@ def load_mt5_snapshot_trust_keyring(
 
     try:
         raw = keyring_path.read_bytes()
+        if len(raw) > _MAX_KEYRING_BYTES:
+            raise ValueError("trust_keyring_size_invalid")
         document: Any = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise ValueError("trust_keyring_json_invalid") from exc
