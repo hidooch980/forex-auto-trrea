@@ -237,14 +237,18 @@ def ingest_mt5_account_snapshots(
                     expected_account_fingerprint=data["account_fingerprint"],
                 )
                 nonce_hash = hashlib.sha256(attestation["nonce"].encode("ascii")).hexdigest()
-                nonce_key = (f'mt5-attestation-nonce:{attestation["device_id"]}:'
-                             f'{attestation["identity_epoch"]}:{nonce_hash}')
+                nonce_scope = hashlib.sha256(
+                    f'{attestation["device_id"]}:{attestation["identity_epoch"]}:{nonce_hash}'.encode("utf-8")
+                ).hexdigest()
+                nonce_key = f"mt5-attestation-nonce:{nonce_scope}"
                 # Consume the nonce before accepting the snapshot. A crash here burns it safely.
                 journal.append(
                     event_id=f'mt5-attestation-nonce-{nonce_hash}',
                     event_type="security_event", subject_id=attestation["device_id"],
                     actor_ref=actor_ref,
-                    recorded_at_utc=_utc(attestation["issued_at_utc"]),
+                    recorded_at_utc=datetime.fromisoformat(
+                        attestation["issued_at_utc"].replace("Z", "+00:00")
+                    ).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     idempotency_key=nonce_key,
                     payload={
                         "event": "MT5_SNAPSHOT_ATTESTATION_NONCE_CONSUMED",
