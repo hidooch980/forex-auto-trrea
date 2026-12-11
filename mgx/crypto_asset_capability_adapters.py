@@ -8,8 +8,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
-import re
-from typing import Mapping
 
 from mgx.orchestrator import CapabilityBinding, ResearchRequest
 from mgx.think_tank import EvidencePacket, Stance
@@ -59,9 +57,20 @@ def _crypto_asset_research(request: ResearchRequest) -> EvidencePacket:
     dataset_id = _clean_id(context.dataset_id, "dataset_id")
 
     # Identity is a composite (network, contract); ticker/symbol is never used
-    # as a unique key. We intentionally do not claim chain-level verification.
-    if len(contract) < 8:
-        raise ValueError("crypto_contract_identity_too_short")
+    # as a unique key. Validate common address encodings locally, without
+    # claiming that the address exists or is verified on the named network.
+    if network_id.startswith("eip155:"):
+        chain_number = network_id.removeprefix("eip155:")
+        if (not chain_number.isdigit() or int(chain_number) < 1
+                or len(contract) != 42 or not contract.startswith("0x")
+                or any(ch not in "0123456789abcdefABCDEF" for ch in contract[2:])):
+            raise ValueError("crypto_evm_network_or_contract_format_invalid")
+    elif network_id == "solana:mainnet":
+        alphabet = set("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
+        if not 32 <= len(contract) <= 44 or any(ch not in alphabet for ch in contract):
+            raise ValueError("crypto_solana_contract_format_invalid")
+    else:
+        raise ValueError("crypto_network_namespace_unsupported")
     if not isinstance(context.source_ids, tuple) or not context.source_ids:
         raise ValueError("crypto_source_ids_missing")
     if not isinstance(context.evidence_ids, tuple) or not context.evidence_ids:
