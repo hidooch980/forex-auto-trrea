@@ -169,3 +169,24 @@ Do not infer a production broker feed or broker-order integration from the broke
 - Fail-closed status remains: the primitives return `authorization_status=NOT_AUTHORIZED` and `execution_allowed=False`; no trade permission is issued.
 
 **Required next implementation gate:** build a Windows-only named-pipe server with restrictive pipe ACLs, OS-derived client PID acquisition, process-token SID validation, executable signer/hash policy, bounded framing, challenge/key binding, connection timeouts, and tests for PID spoofing, SID mismatch, image replacement, replay, race conditions, and disconnects. Until that exists, Gateway production readiness is **BLOCKED**.
+
+## Follow-up CI checkpoint — Gateway boundary and current PR head
+
+**Reviewed head:** `b9214be5ce3692f6d4a2a317da044b8931d742a2`  
+**PR:** #245 — open, Draft, unmerged.  
+**Scope:** hosted GitHub Actions status and source review; not a production or live-security certification.
+
+- **Python checks — PASS.** Pull-request run `48874064281` completed successfully. Its job reports successful compilation and the listed MGX research, risk, broker-governance, journal, control-center, and integration test steps.
+- **Windows engineering build — PASS.** Run `48874064138` completed the Windows launcher, update-manifest, MT5 identity HMAC, DPAPI, Windows Gateway peer-process identity, and storage ACL test steps; it also built and uploaded an **unsigned engineering artifact**. The Windows peer helper tests therefore ran on a Windows runner, but they test the helper, not an end-to-end named-pipe handshake.
+- **MT5 EA source validation — PASS.** Run `48874064155` completed source validation. This is not MetaEditor compilation or MT5 terminal execution.
+- **MGX Registry Tests — PASS.** Run `48874064283` completed successfully.
+- **Android APK — IN PROGRESS at checkpoint.** Run `48874064149` had the debug APK build/release-variant compilation step running; the signed-release job was skipped. No signed release or physical-device test is established by this checkpoint.
+- **Broker Intelligence standalone workflow — FAILED WITH ZERO JOBS.** Push run `48874054058` returned no jobs from the Jobs API. This is a workflow/check-suite anomaly, not evidence of a broker test failure; the main Python CI completed the broker governance and broker directory test steps successfully. Root cause remains unknown.
+
+### Gateway security disposition
+
+The current Windows runner validates the existing process-identity helper and storage ACL tests. The repository still has no demonstrated named-pipe server that obtains the connected PID from the pipe handle (for example, through `GetNamedPipeClientProcessId`) and binds that OS-derived identity to challenge issue/consume. The challenge-store API still accepts SID and image-identity strings from its caller. Consequently, the helper CI success does **not** close the Gateway production blocker.
+
+**Required next gate:** implement and review a Windows-only local named-pipe host with restrictive local-only DACLs, OS-derived peer PID, same-process token/image checks, trusted signer or pinned-image policy, bounded framing, deadlines, and adversarial Windows integration tests for spoofing, SID mismatch, replay, replacement/race, remote access, and disconnect. Until those tests run against the actual host, keep Gateway unauthorized and read-only.
+
+**Execution posture:** unchanged — `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`; no trade permission or live order action.
