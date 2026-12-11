@@ -51,7 +51,7 @@ def test_ftmo_catalog_entry_is_classified_as_prop_firm_not_broker():
 def test_iran_facing_broker_candidates_are_evidence_labelled_not_approved():
     results = {item["name"]: item for item in search_brokers(101, "IFC")}
     ifc = results["IFC Markets"]
-    assert ifc["iran_market_status"] == "IRAN_FACING_OFFICIAL_PRESENCE"
+    assert ifc["iran_market_status"] == "IRAN_FACING_PRESENCE_ACCEPTANCE_REQUIRES_WRITTEN_CONFIRMATION"
     assert ifc["iran_evidence_urls"]
     assert "confirmed" in ifc["iran_evidence_note"].lower() or "confirm" in ifc["iran_evidence_note"].lower()
 
@@ -152,3 +152,16 @@ def test_roboforex_is_restricted_for_iran_residents_and_not_order_routable():
 def test_broker_catalog_names_are_unique_case_insensitively():
     names = [item["name"].casefold() for item in BROKERS]
     assert len(names) == len(set(names))
+
+def test_every_catalog_provider_has_explicit_iran_review_status():
+    results = search_brokers(101, "", limit=50)
+    assert len(results) == len(BROKERS)
+    for item in results:
+        assert item["entity_type"] in {"broker", "prop_firm"}
+        assert item["iran_market_status"] not in {"NOT_ASSESSED", ""}
+        assert item["iran_evidence_note"]
+    assert search_brokers(101, "Exness")[0]["iran_market_status"] == "RESTRICTED_FOR_IRAN_AND_EEA_RESIDENTS"
+    assert search_brokers(101, "IC Markets")[0]["iran_market_status"] == "RESTRICTED_ACCOUNT_ORIGIN_IRAN"
+    assert search_brokers(101, "Pepperstone")[0]["iran_market_status"] == "IRAN_RESIDENCY_LEGACY_FORM_REQUIRES_CURRENT_CONFIRMATION"
+    assert search_brokers(101, "PU Prime")[0]["iran_market_status"] == "RESTRICTED_FOR_IRAN_RESIDENTS_AND_IRAN_DOCUMENTS"
+    assert search_brokers(101, "Interactive Brokers")[0]["iran_market_status"] == "SANCTIONS_AND_COUNTRY_REVIEW_REQUIRED_NO_IRAN_DECISION"
