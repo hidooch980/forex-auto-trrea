@@ -2,7 +2,7 @@ import unittest
 
 from mgx.cftc_bpr_import import import_bpr_table_text
 from mgx.cftc_bpr_gfimac import to_gfimac_data_records
-from mgx.gfimac import DataStatus
+from mgx.gfimac import DataStatus, FreshnessPolicy, fuse_evidence
 
 NOW = "2026-12-08T12:00:00Z"
 TABLE = """COMMODITY | BANK TYPE | BANK COUNT | LONG FUTURES | % | SHORT FUTURES | % | OPEN INTEREST
@@ -53,6 +53,17 @@ class CFTCBPRGfimacAdapterTests(unittest.TestCase):
             self.convert(retrieved_at_utc="2026-12-04T14:59:00Z")
         with self.assertRaisesRegex(ValueError, "publication_time_before_report_date"):
             self.convert(publication_time_utc="2026-11-30T15:00:00Z")
+
+    def test_unverified_bpr_record_is_rejected_by_gfimac_fusion(self):
+        record = self.convert()[0]
+        result = fuse_evidence(
+            (record,),
+            policies={"derivatives_positioning": FreshnessPolicy("derivatives_positioning", 86400)},
+            as_of_utc="2026-12-05T00:00:00Z",
+        )
+        self.assertEqual(result.accepted_record_ids, ())
+        self.assertEqual(result.rejected_record_ids, (record.record_id,))
+        self.assertEqual(result.status, "INSUFFICIENT_DATA")
 
     def test_exact_record_identity_is_stable(self):
         first, second = self.convert(), self.convert()
