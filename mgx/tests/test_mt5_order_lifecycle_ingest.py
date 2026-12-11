@@ -4,8 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from mgx.phase3_runtime import IdempotencyConflict, Phase3Journal
 from mgx.mt5_order_lifecycle_ingest import (
     EXPECTED_FIELDS, GENESIS, audit_mt5_order_lifecycle_csv,
+    record_mt5_order_lifecycle_csv,
 )
 
 
@@ -73,6 +75,63 @@ class Mt5OrderLifecycleIngestTests(unittest.TestCase):
         self.addCleanup(lambda: path.unlink(missing_ok=True))
         result = audit_mt5_order_lifecycle_csv(path)
         self.assertEqual(result.final_states["intent-001"], "REJECTED_FINAL")
+
+    def test_journal_import_is_audit_only_and_exact_retry_deduplicates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Phase3Journal.create_new(Path(directory) / "phase3.sqlite3")
+            first = record_mt5_order_lifecycle_csv(
+                journal, self.path, actor_ref="operator:test",
+                imported_at_utc="2026-12-11T12:00:00Z",
+            )
+            count = journal.count
+            second = record_mt5_order_lifecycle_csv(
+                journal, self.path, actor_ref="operator:test",
+                imported_at_utc="2026-12-11T12:05:00Z",
+            )
+            self.assertEqual(len(first), 4)
+            self.assertEqual(len(second), 4)
+            self.assertEqual(journal.count, count)
+            self.assertEqual(first[0].event_hash, second[0].event_hash)
+            self.assertTrue(all(e.payload["execution_allowed"] is False for e in first))
+            self.assertTrue(all(e.payload["gfimac_ingestion"] is False for e in first))
+            self.assertTrue(all(e.payload["trade_signal"] == "NO_TRADE" for e in first))
+            self.assertTrue(journal.verify())
+
+    def test_changed_evidence_for_existing_sequence_conflicts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Phase3Journal.create_new(Path(directory) / "phase3.sqlite3")
+            one = write_journal([self.rows[0]])
+            self.addCleanup(lambda: one.unlink(missing_ok=True))
+            record_mt5_order_lifecycle_csv(
+                journal, one, actor_ref="operator:test",
+                imported_at_utc="2026-12-11T12:00:00Z",
+            )
+            changed, _ = make_row(
+                1, "INTENT_RECORDED", previous_hash=GENESIS,
+                correlation="corr-corrected",
+            )
+            changed_path = write_journal([changed])
+            self.addCleanup(lambda: changed_path.unlink(missing_ok=True))
+            with self.assertRaises(IdempotencyConflict):
+                record_mt5_order_lifecycle_csv(
+                    journal, changed_path, actor_ref="operator:test",
+                    imported_at_utc="2026-12-11T12:01:00Z",
+                )
+            self.assertEqual(journal.count, 1)
+
+    def test_invalid_file_is_rejected_before_any_journal_append(self):
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Phase3Journal.create_new(Path(directory) / "phase3.sqlite3")
+            bad = [list(row) for row in self.rows]
+            bad[1][10] = "0.05"
+            path = write_journal(bad)
+            self.addCleanup(lambda: path.unlink(missing_ok=True))
+            with self.assertRaisesRegex(ValueError, "record_hash_mismatch"):
+                record_mt5_order_lifecycle_csv(
+                    journal, path, actor_ref="operator:test",
+                    imported_at_utc="2026-12-11T12:00:00Z",
+                )
+            self.assertEqual(journal.count, 0)
 
     def test_hash_tampering_is_rejected(self):
         rows = [list(row) for row in self.rows]
