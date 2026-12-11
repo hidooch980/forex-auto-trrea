@@ -324,9 +324,13 @@ BROKER_RESEARCH: dict[str, dict[str, Any]] = {
         "iran_evidence_note": "The official legal page for Versustrategy Inc (Saint Lucia, registration 2025-00917) says the entity does not provide services to residents of Iran and also disclaims access from Iran. It additionally restricts EU residents/access; this is a material obstacle for EEA residents.",
     },
     "Vantage": {
-        "iran_market_status": "BROKER_ONBOARDING_UNVERIFIED_IB_ONLY_IRAN_RESTRICTION",
-        "iran_evidence_urls": ["https://global.vantagehelpcenter.com/hc/en-us/articles/11253467709839-Why-can-t-I-register-as-an-IB"],
-        "iran_evidence_note": "The official source found lists Iran as restricted for the Introducing Broker (IB) programme only. It does NOT establish the same restriction for retail brokerage accounts. Current broker onboarding for Iran must be confirmed directly; do not misapply the IB rule.",
+        "iran_market_status": "RESTRICTED_FOR_IRAN_RESIDENTS_UNDER_FATF_CALL_FOR_ACTION_POLICY",
+        "iran_evidence_urls": [
+            "https://global.vantagehelpcenter.com/hc/en-us/articles/10565539182351-What-countries-does-Vantage-not-accept-clients-from",
+            "https://www.fatf-gafi.org/en/publications/High-risk-and-other-monitored-jurisdictions/call-for-action-october-2026.html",
+            "https://global.vantagehelpcenter.com/hc/en-us/articles/11253467709839-Why-can-t-I-register-as-an-IB",
+        ],
+        "iran_evidence_note": "Correction to the earlier IB-only assessment: Vantage's official retail-client country policy says it does not offer products or services in jurisdictions on the FATF High-Risk Jurisdictions subject to a Call for Action list. FATF's 30 October 2026 list explicitly includes Iran. Vantage separately lists Iran as ineligible for its IB programme. Therefore the reviewed policy supports a restriction for Iran-resident retail applicants as well as IB applicants; nationality-only treatment for Iranian nationals legally resident elsewhere is not established and must be confirmed with the contracting entity.",
     },
     "Fusion Markets": {
         "iran_market_status": "RESTRICTED_FOR_IRAN_APPLICANTS",
