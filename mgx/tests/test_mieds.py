@@ -344,6 +344,7 @@ class MIEDSEntryTests(unittest.TestCase):
         report = scan_with_healthy_fixture_sources(
             (candidate,), now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"stale-evidence": True},
+            evidence_max_age_seconds=300,
         )
         self.assertEqual(report.best_opportunities, ())
         self.assertEqual(report.waiting_for_confirmation[0].reason,
@@ -359,9 +360,10 @@ class MIEDSEntryTests(unittest.TestCase):
             (candidate,), now_utc="2026-12-04T10:01:00Z",
             trigger_confirmations={"counter-evidence": True},
         )
-        self.assertEqual(report.best_opportunities, ())
-        self.assertEqual(report.waiting_for_confirmation[0].reason,
-                         "credible_counter_evidence_requires_review")
+        self.assertEqual(report.best_opportunities[0].disposition,
+                         "CANDIDATE_FOR_HUMAN_REVIEW")
+        self.assertEqual(report.best_opportunities[0].opportunity_id,
+                         "counter-evidence")
 
     def test_scanner_surveillance_gate_blocks_alerts_and_missing_coverage(self):
         candidate = self.make_opportunity("surveillance")
