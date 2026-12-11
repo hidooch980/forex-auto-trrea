@@ -165,6 +165,19 @@ def ingest_mt5_account_snapshots(
     nonempty_lines = [line for line in raw.splitlines() if line.strip()]
     if len(nonempty_lines) > max_rows:
         raise ValueError("snapshot_batch_exceeds_max_rows")
+    if attestations_by_snapshot_id is not None:
+        if any(not isinstance(key, str) for key in attestations_by_snapshot_id):
+            raise ValueError("attestation_snapshot_ids_invalid")
+        batch_snapshot_ids = set()
+        for raw_line in nonempty_lines:
+            try:
+                candidate = json.loads(raw_line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(candidate, dict) and isinstance(candidate.get("snapshot_id"), str):
+                batch_snapshot_ids.add(candidate["snapshot_id"])
+        if set(attestations_by_snapshot_id) - batch_snapshot_ids:
+            raise ValueError("attestation_snapshot_id_not_in_batch")
     rows_seen = rows_accepted = rows_rejected = 0
     reasons: list[str] = []
     checkpoint = "0"
@@ -243,7 +256,7 @@ def ingest_mt5_account_snapshots(
                 nonce_key = f"mt5-attestation-nonce:{nonce_scope}"
                 # Consume the nonce before accepting the snapshot. A crash here burns it safely.
                 journal.append(
-                    event_id=f'mt5-attestation-nonce-{nonce_hash}',
+                    event_id=f'mt5-attestation-nonce-{nonce_scope}',
                     event_type="security_event", subject_id=attestation["device_id"],
                     actor_ref=actor_ref,
                     recorded_at_utc=datetime.fromisoformat(
