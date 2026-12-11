@@ -40,3 +40,17 @@ All roles remain research-only. live_execution_enabled=false; execution locks st
 The typed contract lives in `mgx.agent_contracts`; the deterministic council assessment is `assess_specialist_council`. It requires exactly one fresh, provenance-bearing output for each of the five specialist IDs, aligned scope and point-in-time timestamp, and a non-empty Skeptic invalidation review. Missing/invalid/stale output, scope or timestamp mismatch, duplicate/unexpected roles, or opposing bullish/bearish stances returns `NO_TRADE`. A complete, consistent council can only return `WAIT_HUMAN_REVIEW`; it always sets `execution_allowed=false` and `command=null`.
 
 The Control Center exposes `POST /api/mgx/agents/council/assess` for authenticated analysts, traders, and administrators to submit specialist reports for contract validation. This endpoint validates supplied reports; it does not invoke LLM agents, fetch live feeds, or authenticate provider provenance. A fail-closed provider runtime now exists in `mgx/agent_runtime.py`. It invokes only explicitly registered providers, constrains provider source IDs to the supplied evidence context, and forces `NO_TRADE` when any required provider is missing, fails, or returns invalid provenance. No production specialist providers, LLM credentials, live market/news feeds, or autonomous data acquisition are configured by this runtime; those integrations still require separate reviewed implementations and source verification. The endpoint remains research-only and cannot authorize orders.
+
+
+## Runtime activation audit (2026-12-11)
+
+The registry contains 12 role definitions. This is a role catalogue, not evidence that 12 autonomous agents are deployed.
+
+- The current SpecialistRuntime provider contract executes only the five required research specialists listed above. Providers are dependency-injected; none are configured by default.
+- Macro, Regime, Strategy Research, Execution Observer, Behavior Risk, FTMO Risk Controller, and Master Brain remain registry-defined roles with supporting research or deterministic policy components in the wider codebase. They are not represented as independently running LLM providers by the five-specialist runtime.
+- The runtime validates its freshness policy and clock before invoking any provider. Invalid policy is rejected before provider side effects; missing/failing providers force NO_TRADE.
+- A provider's claimed agent_id and source_ids are schema/context checks, not cryptographic identity or proof that a human or model actually produced the output.
+- Provider outputs remain point-in-time research evidence. The deterministic risk/compliance gate retains independent veto authority; no agent has an order API.
+- Runtime observability is limited to per-specialist registration/output/failure status and council flags. It is not a continuous heartbeat, deployment monitor, or model trace service.
+
+Activation gates for each role: reviewed provider implementation; explicit read-only tool allowlist; authenticated provider identity; source and timestamp provenance; per-role input/output evaluation set; timeout and retry budget; trace correlation; failure/circuit-breaker tests; and human review where an action could have side effects. Do not mark a role active until these gates are independently verified.
