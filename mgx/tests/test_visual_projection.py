@@ -1,33 +1,29 @@
 import unittest
-from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from mgx.capability_adapters import MarketResearchContext
+from mgx.orchestrator import ResearchRequest
 from mgx.visual_projection import build_chart_view_from_request
 from mgx.visual_contracts import VisualContractError
-
-@dataclass
-class Context:
-    market_dataset_id: str
-    market_source_id: str
-    closed_bars: tuple
-
-@dataclass
-class Request:
-    request_id: str
-    as_of_utc: str
-    context: object
 
 class ProjectionTests(unittest.TestCase):
     def make_request(self):
         bars=[]
         start=1765000000
-        # Deterministic oscillating closed bars with enough history for pivots.
         closes=[100,101,102,101,100,99,98,99,100,101,102,103,102,101,100,99,98,99,100,101,102,103,104,103,102,101,100,99,100,101,102,103]
         for i,close in enumerate(closes):
             bars.append({"time":start+i*3600,"open":close-0.2,"high":close+0.6,
                          "low":close-0.6,"close":close,"volume":100+i})
         as_of=datetime.fromtimestamp(bars[-1]["time"],tz=timezone.utc).isoformat().replace("+00:00","Z")
-        return Request("req-1",as_of,Context("dataset-1","source-1",tuple(bars)))
+        context=MarketResearchContext(
+            market_source_id="source-1",market_dataset_id="dataset-1",
+            closed_bars=tuple(bars),news_dataset_id="news-dataset-1",
+            news_articles=tuple(),
+        )
+        return ResearchRequest(
+            request_id="req-1",instrument_id="EURUSD",hall_id="FX",
+            as_of_utc=as_of,market_context=context,
+        )
 
     def test_projection_preserves_evidence_and_no_trade_authority(self):
         view=build_chart_view_from_request(self.make_request(),symbol="EURUSD",timeframe="H1")
@@ -39,7 +35,11 @@ class ProjectionTests(unittest.TestCase):
 
     def test_projection_rejects_future_bar(self):
         request=self.make_request()
-        request.as_of_utc="2020-01-01T00:00:00Z"
+        request=ResearchRequest(
+            request_id=request.request_id,instrument_id=request.instrument_id,
+            hall_id=request.hall_id,as_of_utc="2020-01-01T00:00:00Z",
+            market_context=request.market_context,
+        )
         with self.assertRaisesRegex(VisualContractError,"after_as_of"):
             build_chart_view_from_request(request,symbol="EURUSD",timeframe="H1")
 
