@@ -94,5 +94,86 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
             )
 
 
+
+    @unittest.skipUnless(__import__("os").name == "nt", "requires Windows kernel Named Pipe APIs")
+    def test_real_windows_pipe_connect_frame_io_timeout_and_process_handle(self):
+        import hashlib
+        import os
+        import sys
+        import threading
+        import ctypes
+        from ctypes import wintypes
+        from apps.control_center.desktop.windows_peer_identity import inspect_windows_process
+
+        identity = inspect_windows_process(os.getpid())
+        with open(sys.executable, "rb") as executable:
+            digest = hashlib.sha256(executable.read()).hexdigest()
+        pipe_name = rf"\\.\pipe\MGX-test-{os.getpid()}-{threading.get_ident()}"
+        server = WindowsNamedPipeServer(pipe_name, identity.user_sid, buffer_bytes=4096)
+        server.create()
+        client_result = {}
+
+        def client():
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+            k32.CreateFileW.restype = wintypes.HANDLE
+            k32.WriteFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+            k32.WriteFile.restype = wintypes.BOOL
+            k32.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+            k32.ReadFile.restype = wintypes.BOOL
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            handle = k32.CreateFileW(pipe_name, 0xC0000000, 0, None, 3, 0, None)
+            if handle == wintypes.HANDLE(-1).value:
+                client_result["error"] = ctypes.get_last_error()
+                return
+            try:
+                from mgx.contracts.local_gateway_frame import encode_gateway_frame
+                payload = encode_gateway_frame({"kind": "PING", "owner_sid": "S-1-5-18"})
+                written = wintypes.DWORD()
+                buf = ctypes.create_string_buffer(payload)
+                if not k32.WriteFile(handle, buf, len(payload), ctypes.byref(written), None):
+                    client_result["error"] = ctypes.get_last_error()
+                    return
+                response = (ctypes.c_ubyte * 128)()
+                received = wintypes.DWORD()
+                if not k32.ReadFile(handle, response, 128, ctypes.byref(received), None):
+                    client_result["error"] = ctypes.get_last_error()
+                    return
+                client_result["response"] = bytes(response[:received.value])
+            finally:
+                k32.CloseHandle(handle)
+
+        thread = threading.Thread(target=client, daemon=True)
+        try:
+            thread.start()
+            self.assertTrue(server.connect(5000))
+            request = server.read_frame(timeout_ms=3000, max_frame_bytes=1024)
+            self.assertEqual(request["kind"], "PING")
+            self.assertEqual(request["owner_sid"], "S-1-5-18")
+            with server.authenticated_peer(identity.user_sid, (sys.executable,), (digest,)) as peer:
+                self.assertEqual(peer.pid, os.getpid())
+                self.assertGreater(peer.process_creation_time, 0)
+                self.assertEqual(peer.image_sha256, digest)
+            server.write_frame({"kind": "PONG"}, timeout_ms=3000, max_frame_bytes=1024)
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
+            self.assertNotIn("error", client_result)
+            self.assertTrue(client_result["response"])
+        finally:
+            server.close()
+
+    @unittest.skipUnless(__import__("os").name == "nt", "requires Windows kernel Named Pipe APIs")
+    def test_real_windows_connect_timeout_and_pipe_recreation(self):
+        import os
+        from apps.control_center.desktop.windows_peer_identity import inspect_windows_process
+        identity = inspect_windows_process(os.getpid())
+        name = rf"\\.\pipe\MGX-timeout-{os.getpid()}"
+        server = WindowsNamedPipeServer(name, identity.user_sid)
+        server.create()
+        self.assertFalse(server.connect(50))
+        server.close()
+        server.create()
+        server.close()
+
 if __name__ == "__main__":
     unittest.main()
