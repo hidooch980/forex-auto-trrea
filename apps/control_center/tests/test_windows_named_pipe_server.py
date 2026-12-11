@@ -240,6 +240,44 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
             server.close()
 
     @unittest.skipUnless(__import__("os").name == "nt", "requires Windows kernel Named Pipe APIs")
+    def test_real_windows_client_process_exit_during_authentication_fails_closed(self):
+        import os
+        import subprocess
+        import sys
+        import time
+        from apps.control_center.desktop.windows_peer_identity import inspect_windows_process
+
+        identity = inspect_windows_process(os.getpid())
+        name = rf"\\.\pipe\MGX-exit-race-{os.getpid()}-{time.time_ns()}"
+        server = WindowsNamedPipeServer(name, identity.user_sid)
+        server.create()
+        child_code = (
+            "import ctypes,sys; from ctypes import wintypes; "
+            "k=ctypes.WinDLL('kernel32',use_last_error=True); "
+            "k.CreateFileW.argtypes=[wintypes.LPCWSTR,wintypes.DWORD,wintypes.DWORD,"
+            "wintypes.LPVOID,wintypes.DWORD,wintypes.DWORD,wintypes.HANDLE]; "
+            "k.CreateFileW.restype=wintypes.HANDLE; "
+            "h=k.CreateFileW(sys.argv[1],0xC0000000,0,None,3,0,None); "
+            "sys.exit(0 if h != wintypes.HANDLE(-1).value else 7)"
+        )
+        child = subprocess.Popen([sys.executable, "-c", child_code, name])
+        try:
+            self.assertTrue(server.connect(5000))
+            self.assertEqual(child.wait(timeout=5), 0)
+            # Once the peer exits, identity acquisition must fail closed rather
+            # than trusting a stale PID or any client-supplied identity field.
+            with self.assertRaises((OSError, NamedPipeServerError)):
+                with server.authenticated_peer(
+                    identity.user_sid, (sys.executable,), ("0" * 64,)
+                ):
+                    self.fail("terminated pipe peer unexpectedly authenticated")
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+            server.close()
+
+    @unittest.skipUnless(__import__("os").name == "nt", "requires Windows kernel Named Pipe APIs")
     def test_real_windows_connect_timeout_and_pipe_recreation(self):
         import os
         from apps.control_center.desktop.windows_peer_identity import inspect_windows_process
