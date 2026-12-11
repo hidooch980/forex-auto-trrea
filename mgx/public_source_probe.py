@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -133,10 +134,70 @@ def probe_ecb() -> dict[str, Any]:
     }
 
 
+def probe_cftc_tff() -> dict[str, Any]:
+    """Fetch one latest official TFF Futures-Only row from CFTC Public Reporting."""
+    fields = (
+        "market_and_exchange_names", "report_date_as_yyyy_mm_dd",
+        "open_interest_all", "dealer_positions_long_all",
+        "dealer_positions_short_all", "dealer_positions_spread_all",
+        "asset_mgr_positions_long", "asset_mgr_positions_short",
+        "asset_mgr_positions_spread", "lev_money_positions_long",
+        "lev_money_positions_short", "lev_money_positions_spread",
+        "other_rept_positions_long", "other_rept_positions_short",
+        "other_rept_positions_spread", "nonrept_positions_long_all",
+        "nonrept_positions_short_all",
+    )
+    params = {
+        "$select": ",".join(fields),
+        "$order": "report_date_as_yyyy_mm_dd DESC",
+        "$limit": "1",
+    }
+    url = "https://publicreporting.cftc.gov/resource/gpe5-46if.json?" + urllib.parse.urlencode(params)
+    payload = _get_json(url)
+    if not isinstance(payload, list) or len(payload) != 1 or not isinstance(payload[0], dict):
+        raise SourceProbeError("CFTC TFF response must contain exactly one row")
+    row = payload[0]
+    required = set(fields)
+    if not required.issubset(row):
+        raise SourceProbeError("CFTC TFF response omitted required positioning fields")
+    market = row.get("market_and_exchange_names")
+    raw_date = row.get("report_date_as_yyyy_mm_dd")
+    if not isinstance(market, str) or not market.strip():
+        raise SourceProbeError("CFTC TFF market name is missing")
+    if not isinstance(raw_date, str) or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}(?:T.*)?", raw_date):
+        raise SourceProbeError("CFTC TFF report date is invalid")
+    try:
+        report_date = datetime.fromisoformat(raw_date.replace("Z", "+00:00")).date().isoformat()
+    except ValueError as exc:
+        raise SourceProbeError("CFTC TFF report date is invalid") from exc
+    for field in fields[2:]:
+        value = row[field]
+        if isinstance(value, bool) or not str(value).isdigit():
+            raise SourceProbeError("CFTC TFF numeric field is invalid: " + field)
+    return {
+        "source_id": "cftc",
+        "category": "derivatives_positioning",
+        "dataset_id": "gpe5-46if",
+        "dataset_variant": "TFF_FUTURES_ONLY",
+        "record_count": 1,
+        "market": market,
+        "report_date": report_date,
+        "open_interest": int(row["open_interest_all"]),
+        "source_url": "https://publicreporting.cftc.gov/Commitments-of-Traders/TFF-Futures-Only/gpe5-46if",
+        "data_url": url,
+        "limitations": [
+            "Weekly futures-only positioning is not live OTC spot FX positioning.",
+            "One row is a connectivity/schema sample, not a complete market report.",
+            "The sample is not ingested into MGX research or source-health state.",
+        ],
+    }
+
+
 PROBES = {
     "world_bank": probe_world_bank,
     "gdelt": probe_gdelt,
     "ecb": probe_ecb,
+    "cftc": probe_cftc_tff,
 }
 
 
