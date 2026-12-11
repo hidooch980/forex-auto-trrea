@@ -117,6 +117,22 @@ class IndependentRiskGateTests(unittest.TestCase):
         self.assertFalse(report.approval_granted)
         self.assertFalse(report.execution_allowed)
 
+    def test_verifier_exceptions_fail_closed_for_each_independent_role(self):
+        for failing_role in ("reviewer", "risk_officer", "auditor"):
+            def raising_verifier(role, identity, payload, signature):
+                if role == failing_role:
+                    raise RuntimeError("identity provider unavailable")
+                return True
+
+            with self.subTest(role=failing_role):
+                report = assess_independent_gate(
+                    request(), signature_verifier=raising_verifier,
+                )
+                self.assertEqual(report.status, "BLOCKED")
+                self.assertEqual(report.reason, failing_role + "_signature_not_verified")
+                self.assertFalse(report.approval_granted)
+                self.assertFalse(report.execution_allowed)
+
     def test_quality_compliance_and_conflict_fail_closed(self):
         for changed in (
             {"data_quality_status": "REVIEW"},
