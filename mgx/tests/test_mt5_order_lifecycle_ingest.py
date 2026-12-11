@@ -133,6 +133,36 @@ class Mt5OrderLifecycleIngestTests(unittest.TestCase):
                 )
             self.assertEqual(journal.count, 0)
 
+    def test_decreasing_cumulative_fill_is_rejected(self):
+        rows = [self.rows[0], self.rows[1]]
+        decreased, _ = make_row(
+            3, "PARTIALLY_FILLED", previous_hash=self.rows[1][-1],
+            filled="0.03", order_ticket="77", deal_ticket="90",
+        )
+        path = write_journal(rows + [decreased])
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        with self.assertRaisesRegex(ValueError, "filled_volume_decreased"):
+            audit_mt5_order_lifecycle_csv(path)
+
+    def test_read_only_reconciliation_cannot_change_intent_fields(self):
+        changed, _ = make_row(
+            2, "RECONCILIATION_NO_MATCH", previous_hash=self.rows[0][-1],
+            correlation="other-correlation",
+        )
+        path = write_journal([self.rows[0], changed])
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        with self.assertRaisesRegex(ValueError, "intent_fields_changed"):
+            audit_mt5_order_lifecycle_csv(path)
+
+    def test_zero_magic_number_is_allowed_by_mql5_contract(self):
+        first, _ = make_row(
+            1, "INTENT_RECORDED", previous_hash=GENESIS, magic="0",
+        )
+        path = write_journal([first])
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        result = audit_mt5_order_lifecycle_csv(path, expected_magic_number=0)
+        self.assertEqual(result.magic_number, 0)
+
     def test_hash_tampering_is_rejected(self):
         rows = [list(row) for row in self.rows]
         rows[1][10] = "0.05"
