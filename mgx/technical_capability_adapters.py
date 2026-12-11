@@ -11,6 +11,7 @@ import json
 import math
 
 from mgx.market_data_quality.quality import validate_bars
+from mgx.chart_geometry import GeometryCandle, build_geometry_report
 from mgx.breakout_pullback import detect_breakouts, detect_pullbacks, detect_ranges
 from mgx.market_regime import classify_market_regime
 from mgx.market_structure import (
@@ -66,6 +67,21 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
     if not quality.valid:
         raise ValueError("technical_market_data_quality_failed:" + ",".join(quality.errors))
     candles = _candles(request)
+    geometry = None
+    geometry_timeframe = context.timeframe
+    if geometry_timeframe is not None:
+        if not isinstance(geometry_timeframe, str) or not geometry_timeframe.strip():
+            raise ValueError("technical_timeframe_invalid")
+        geometry_candles = tuple(GeometryCandle(
+            timestamp_utc=c.timestamp_utc, open=c.open, high=c.high, low=c.low,
+            close=c.close, volume=c.volume, volume_kind="BROKER_TICK",
+        ) for c in candles)
+        geometry = build_geometry_report(
+            geometry_candles, symbol=request.instrument_id,
+            timeframe=geometry_timeframe.strip(), as_of_index=len(geometry_candles) - 1,
+        )
+        if geometry.is_trade_signal or geometry.data_quality != "PASS":
+            raise ValueError("chart_geometry_output_must_remain_descriptive_and_valid")
     pivots = confirmed_pivots(candles)
     indicators = calculate_technical_indicators(candles, pivots)
     if indicators.indicator_status != "AVAILABLE":
@@ -97,6 +113,7 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
         "pullbacks_retests": pullbacks,
         "ranges": ranges,
         "market_regime": regime if regime is not None else "INSUFFICIENT_HISTORY",
+        "chart_geometry": geometry if geometry is not None else "UNAVAILABLE_TIMEFRAME_NOT_PROVIDED",
     })
     technical_digest = _digest({
         "candle_digest": candle_digest,
@@ -120,7 +137,9 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
                      "pivots_are_confirmed_only_after_right_window",
                      f"validated_closed_bars:{quality.rows}",
                      f"market_data_age_seconds:{quality.age_seconds}",
-                     f"market_data_gap_count:{quality.gap_count}"),
+                     f"market_data_gap_count:{quality.gap_count}",
+                     (f"chart_geometry:{geometry.timeframe}:pivots={len(geometry.pivots)}:trendlines={len(geometry.lines)}:fibonacci={len(geometry.fibonacci)}"
+                      if geometry is not None else "chart_geometry_unavailable:explicit_timeframe_required")),
         **common,
     )
     technical = EvidencePacket(
