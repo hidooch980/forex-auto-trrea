@@ -65,6 +65,69 @@ def confirmed_pivots(candles: Iterable[Candle], *, left: int = 2, right: int = 2
             found.append(Pivot("low", i, i + right, rows[i].low))
     return tuple(sorted(found, key=lambda p: (p.confirmed_index, p.index, p.kind)))
 
+def detect_structure_breaks(candles: Iterable[Candle], *, left: int = 2,
+                             right: int = 2,
+                             as_of_index: int | None = None) -> tuple[dict, ...]:
+    """Detect close-confirmed BOS/CHoCH events from already-confirmed swing pivots.
+
+    The first directional break bootstraps structure as BOS. A later break in
+    the opposite direction is CHoCH; a same-direction break is BOS. Only bars
+    through the inclusive as_of_index participate. This is descriptive evidence,
+    not an entry signal or execution permission.
+    """
+    all_rows = validate_candles(candles)
+    if isinstance(as_of_index, bool) or (
+        as_of_index is not None and not isinstance(as_of_index, int)
+    ):
+        raise MarketStructureError("as_of_index must be an integer candle index")
+    cutoff = len(all_rows) - 1 if as_of_index is None else as_of_index
+    if cutoff < 4 or cutoff >= len(all_rows):
+        raise MarketStructureError("as_of_index must select at least five available candles")
+    rows = all_rows[:cutoff + 1]
+    pivots = confirmed_pivots(rows, left=left, right=right)
+    broken: set[tuple[str, int]] = set()
+    prior_direction = None
+    events = []
+    for index in range(1, len(rows)):
+        eligible = [p for p in pivots if p.confirmed_index < index]
+        candidates = []
+        for kind, direction in (("high", "BULLISH"), ("low", "BEARISH")):
+            levels = [p for p in eligible if p.kind == kind]
+            if not levels:
+                continue
+            pivot = max(levels, key=lambda p: p.confirmed_index)
+            key = (kind, pivot.index)
+            if key in broken:
+                continue
+            crossed = (
+                rows[index - 1].close <= pivot.price < rows[index].close
+                if direction == "BULLISH" else
+                rows[index - 1].close >= pivot.price > rows[index].close
+            )
+            if crossed:
+                candidates.append((pivot, direction, key))
+        # A single candle crossing both levels is ambiguous; retain neither.
+        if len(candidates) != 1:
+            continue
+        pivot, direction, key = candidates[0]
+        event_type = "CHoCH" if prior_direction and direction != prior_direction else "BOS"
+        events.append({
+            "event_type": event_type,
+            "direction": direction,
+            "break_index": index,
+            "break_timestamp_utc": rows[index].timestamp_utc,
+            "pivot_index": pivot.index,
+            "pivot_confirmed_index": pivot.confirmed_index,
+            "broken_level": pivot.price,
+            "prior_structure_direction": prior_direction or "UNKNOWN",
+            "as_of_index": cutoff,
+            "is_trade_signal": False,
+        })
+        broken.add(key)
+        prior_direction = direction
+    return tuple(events)
+
+
 def detect_order_blocks(candles: Iterable[Candle], *, pivot_left: int = 2,
                          pivot_right: int = 2, lookback: int = 12,
                          as_of_index: int | None = None) -> tuple[dict, ...]:
