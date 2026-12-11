@@ -137,3 +137,11 @@ Tests added: `mgx/tests/test_monte_carlo_lab.py`, `mgx/tests/test_market_regime.
 - Added deterministic replay tests for prefix-only evidence, repeatability and invalid ranges. This is bar-level structural replay, not tick-accurate broker simulation or a strategy backtest.
 - Corrected ERP brain-pipeline validation to pass only the strict agent-output schema into `validate_agent_output`; dossier provenance fields (department, dataset and evidence IDs) remain separately retained. Added explicit approved agent-to-specialist-role mappings and fail-closed rejection for unknown identities.
 - CI status for the fix and replay additions: pending on current head. Execution remains disabled.
+
+
+## Visual-data integrity and confluence audit (2026-12-11)
+
+- Chart projection now runs the canonical OHLC quality validator against the chart's own UTC cutoff and configured age/interval constraints. Invalid OHLC, stale, future, unordered, duplicate or gapped data is rejected rather than annotated.
+- Multi-timeframe confluence now admits at most one observation from each timeframe into a cluster, preventing multiple overlays from one timeframe from overweighting the cluster center. Added regression coverage.
+- Added projection regression tests for invalid OHLC and out-of-order bars.
+- These are source-level controls; CI on the latest head is pending. No rendering UI, live data feed, calibrated confluence probability or trading authority is implied.
