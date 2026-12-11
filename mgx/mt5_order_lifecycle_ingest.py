@@ -10,10 +10,8 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
-import math
 from pathlib import Path
 import re
-from typing import Any
 
 
 EXPECTED_FIELDS = (
@@ -156,8 +154,8 @@ def audit_mt5_order_lifecycle_csv(
                 raise ValueError(f"line_{line}_symbol_invalid")
             if not re.fullmatch(r"PERIOD_[A-Z0-9]+", row["timeframe"]):
                 raise ValueError(f"line_{line}_timeframe_invalid")
-            signal_bar = _uint(row["signal_bar_server_epoch"], "signal_bar_server_epoch", line, positive=True)
-            magic = _uint(row["magic_number"], "magic_number", line)
+            _uint(row["signal_bar_server_epoch"], "signal_bar_server_epoch", line, positive=True)
+            _uint(row["magic_number"], "magic_number", line)
             _uint(row["time_server_epoch"], "time_server_epoch", line, positive=True)
             _uint(row["retcode"], "retcode", line)
             for field in ("order_ticket", "deal_ticket"):
