@@ -270,7 +270,7 @@ BROKER_RESEARCH: dict[str, dict[str, Any]] = {
             "https://svgfsa.com/wp-content/uploads/2022/02/UNLICENSED-FOREX.pdf",
             "https://investizo.com/fa/contacts?language_switch=true",
         ],
-        "regulatory_review_note": "The Bank of Russia warning list names Investizo / Investizo LTD and identifies signs of illegal professional securities-market participant activity; this is a regulator warning, not a court judgment. SVG FSA states that forex brokerage is not licensed in Saint Vincent and the Grenadines, so SVG company registration is not a forex broker licence. No verified financial-services broker licence was established in this review. Treat as high offshore regulatory risk and do not route orders or recommend funding.",
+        "regulatory_review_note": "The Bank of Russia warning list names Investizo / Investizo LTD and identifies signs of illegal professional securities-market participant activity; this is a regulator warning, not a court judgment. SVG FSA states it does NOT issue forex/broker licences and does not regulate BCs/LLCs conducting forex brokerage; SVG company registration is not a forex broker licence. No verified financial-services broker licence was established in this review. Treat as high offshore regulatory risk and do not route orders or recommend funding.",
         "iran_market_status": "IRAN_NOT_NAMED_BUT_CATCH_ALL_RESTRICTIONS_WRITTEN_CONFIRMATION_REQUIRED",
         "iran_evidence_urls": [
             "https://investizo.com/fa/contacts?language_switch=true",
