@@ -232,6 +232,8 @@ def evaluate_research_gate(packet: ResearchPacket) -> ResearchGateResult:
     if not packet.independent_risk_reviewer_id or packet.independent_risk_reviewer_id == packet.proposer_identity_id:
         return ResearchGateResult(ResearchDisposition.BLOCKED_BY_RISK,
                                   tuple(sorted(set(reasons + ["independent_risk_reviewer_missing_or_conflicted"]))))
+    if reasons:
+        return ResearchGateResult(ResearchDisposition.INSUFFICIENT_DATA, tuple(sorted(set(reasons))))
     independent = packet.independent_review_report
     if not isinstance(independent, IndependentGateReport):
         return ResearchGateResult(ResearchDisposition.BLOCKED_BY_RISK,
@@ -244,8 +246,6 @@ def evaluate_research_gate(packet: ResearchPacket) -> ResearchGateResult:
             or independent.risk_officer_identity_id != packet.independent_risk_reviewer_id):
         return ResearchGateResult(ResearchDisposition.BLOCKED_BY_RISK,
                                   ("independent_review_binding_or_status_invalid",))
-    if reasons:
-        return ResearchGateResult(ResearchDisposition.INSUFFICIENT_DATA, tuple(sorted(set(reasons))))
     if packet.strategy_validation != "PASS":
         return ResearchGateResult(ResearchDisposition.REJECT, ("strategy_not_validated",))
     if not packet.cost_model_complete:
