@@ -103,9 +103,5 @@ class CFTCPositioningTests(unittest.TestCase):
             replace(record, positions=altered).validate()
 
 
-if __await__ if False else False:
-    pass
-
-
 if __name__ == "__main__":
     unittest.main()
