@@ -291,61 +291,73 @@ class WindowsNamedPipeServer:
         self, expected_owner_sid: str, allowed_image_paths: tuple[str, ...],
         allowed_image_sha256: tuple[str, ...] = (),
     ):
-        """Impersonate the pipe client, inspect its thread token, always revert.
+        """Authenticate the connected client, then revert before host work.
 
-        RevertToSelf is mandatory even if token inspection or process inspection
-        fails. If revert itself fails, the worker thread must be considered
-        poisoned and never returned to a thread pool.
+        The client token is used only to read the pipe client's SID. Challenge
+        Store access, key resolution and all subsequent host callbacks execute
+        after RevertToSelf. The process HANDLE remains open across the yielded
+        authenticated operation to pin the process object.
         """
         if not self._handle:
             raise NamedPipeServerError("pipe_not_created")
-        if not self._adv.ImpersonateNamedPipeClient(self._handle):
-            raise NamedPipeServerError("pipe_client_impersonation_failed")
-        token = wintypes.HANDLE()
-        peer = None
+
+        pid = get_named_pipe_client_pid(self._handle)
         try:
-            thread = self._k32.GetCurrentThread()
-            if not self._adv.OpenThreadToken(thread, TOKEN_QUERY, True, ctypes.byref(token)):
-                raise NamedPipeServerError("pipe_client_thread_token_unavailable")
-            sid = _token_sid(token, self._k32, self._adv)
-            if sid.casefold() != expected_owner_sid.casefold():
-                raise NamedPipeServerError("pipe_client_owner_sid_mismatch")
-            pid = get_named_pipe_client_pid(self._handle)
-            # Open immediately and keep the process object alive for the entire
-            # authenticated operation. A second pipe PID query detects a
-            # disconnect/rebind during acquisition; the handle pins this process
-            # object after OpenProcess succeeds.
-            with open_windows_process_identity(pid) as (process, creation_time):
+            process_context = open_windows_process_identity(pid)
+            with process_context as (process, creation_time):
                 if get_named_pipe_client_pid(self._handle) != pid:
                     raise NamedPipeServerError("pipe_peer_pid_changed_during_binding")
-                if process.user_sid.casefold() != sid.casefold():
+                if process.user_sid.casefold() != expected_owner_sid.casefold():
                     raise NamedPipeServerError("pipe_process_token_sid_mismatch")
                 if not isinstance(allowed_image_paths, tuple) or not allowed_image_paths:
                     raise NamedPipeServerError("pipe_image_allowlist_invalid")
-                from .windows_peer_identity import validate_windows_peer_process
-                validate_windows_peer_process(
-                    pid, expected_owner_sid=sid, allowed_image_paths=allowed_image_paths
-                )
+                from .windows_peer_identity import _canonical_local_image
+                allowed_paths = {_canonical_local_image(path) for path in allowed_image_paths}
+                if _canonical_local_image(process.image_path) not in allowed_paths:
+                    raise NamedPipeServerError("pipe_peer_image_not_allowlisted")
+
+                token = wintypes.HANDLE()
+                impersonated = False
+                try:
+                    if not self._adv.ImpersonateNamedPipeClient(self._handle):
+                        raise NamedPipeServerError("pipe_client_impersonation_failed")
+                    impersonated = True
+                    thread = self._k32.GetCurrentThread()
+                    if not self._adv.OpenThreadToken(
+                        thread, TOKEN_QUERY, True, ctypes.byref(token)
+                    ):
+                        raise NamedPipeServerError("pipe_client_thread_token_unavailable")
+                    sid = _token_sid(token, self._k32, self._adv)
+                    if sid.casefold() != expected_owner_sid.casefold():
+                        raise NamedPipeServerError("pipe_client_owner_sid_mismatch")
+                    if get_named_pipe_client_pid(self._handle) != pid:
+                        raise NamedPipeServerError("pipe_peer_pid_changed_during_impersonation")
+                finally:
+                    if token:
+                        self._k32.CloseHandle(token)
+                    if impersonated and not self._adv.RevertToSelf():
+                        raise NamedPipeServerError(
+                            "pipe_revert_to_self_failed_thread_must_retire"
+                        )
+
                 if not isinstance(allowed_image_sha256, tuple) or not allowed_image_sha256:
                     raise NamedPipeServerError("pipe_image_sha256_allowlist_required")
-                image_hash = _hash_image_with_locked_handle(self._k32, process.image_path)
-                if any(not isinstance(item, str) or len(item) != 64 or any(ch not in "0123456789abcdefABCDEF" for ch in item) for item in allowed_image_sha256):
+                if any(
+                    not isinstance(item, str) or len(item) != 64
+                    or any(ch not in "0123456789abcdefABCDEF" for ch in item)
+                    for item in allowed_image_sha256
+                ):
                     raise NamedPipeServerError("pipe_image_sha256_allowlist_invalid")
+                image_hash = _hash_image_with_locked_handle(self._k32, process.image_path)
                 normalized_hashes = {item.casefold() for item in allowed_image_sha256}
                 if image_hash.casefold() not in normalized_hashes:
                     raise NamedPipeServerError("pipe_peer_image_hash_mismatch")
-                peer = AuthenticatedPipePeer(
+
+                yield AuthenticatedPipePeer(
                     pid, sid, process.image_path, creation_time, image_hash
                 )
-                yield peer
-
-        finally:
-            if token:
-                self._k32.CloseHandle(token)
-            if not self._adv.RevertToSelf():
-                # This is a fatal thread-integrity failure; caller must retire
-                # this worker thread instead of servicing another request.
-                raise NamedPipeServerError("pipe_revert_to_self_failed_thread_must_retire")
+        except WindowsPeerIdentityError as exc:
+            raise NamedPipeServerError("pipe_peer_identity_validation_failed") from exc
 
     def _transfer_exact(self, payload, *, write: bool, timeout_ms: int) -> bytes:
         if not self._handle:
