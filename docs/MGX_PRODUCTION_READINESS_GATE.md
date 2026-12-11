@@ -16,6 +16,28 @@ The current branch CI evidence was observed on commit `8e374c1e9258a0a8b375cc783
 
 These results establish CI verification only. They do not establish live service availability, deployment, production signing, or real-device operation.
 
+## Gateway identity implementation boundary (Red Team update)
+
+The repository now contains `apps/control_center/desktop/windows_peer_identity.py`, an OS-query helper that opens a process by PID, reads its primary-token user SID, obtains the OS-reported image path, and checks an exact canonical-path allowlist. Its Windows-only tests cover the current process, a wrong SID, a wrong image path, and malformed PID/allowlist inputs. The Windows engineering CI job reported these test steps successful on its runner.
+
+This is meaningful source-level progress, but it is not yet end-to-end named-pipe peer authentication:
+
+- `inspect_windows_process(pid)` accepts a PID argument. The repository has not demonstrated a named-pipe server that obtains that PID directly from the connected pipe using the Windows API (for example, `GetNamedPipeClientProcessId`) and passes it without trusting a frame field.
+- The peer helper checks SID and canonical executable path; it does not establish Authenticode signer identity or pin a cryptographic image hash. Exact path alone does not prevent replacement of the executable at that path by an actor who can modify the installation directory.
+- The helper is not shown wired into challenge issuance/consumption as a mandatory host-side precondition. The challenge store deliberately treats supplied `owner_sid` and `process_image_identity` as caller-provided bindings and documents that the caller must validate them first.
+- The CI tests run on a Windows runner, but they are not adversarial tests of a live pipe server, cross-session access, remote pipe access, PID reuse, executable replacement, or a complete handshake.
+
+Required acceptance tests before treating Gateway identity as operational:
+
+1. Implement a local-only named-pipe server with an explicit restrictive DACL; deny remote/network clients and unintended logon sessions.
+2. Obtain the connected client PID from the pipe handle via the OS API; never accept PID/SID/image identity from JSON or another caller-controlled frame.
+3. Query SID and executable identity from the same opened process handle; define and test behavior for process exit/PID reuse during validation.
+4. Verify an approved signer or pinned binary digest and protect the installation directory against untrusted modification; do not rely on path equality alone.
+5. Bind the validated host identity to challenge issuance and consumption, and fail closed if validation is absent or errors.
+6. Add Windows integration tests for unauthorized SID, wrong image/signer, remote client, other session, replay, process replacement, and pipe ACL bypass attempts.
+
+Microsoft's named-pipe guidance confirms that pipe access is governed by security descriptors and that pipes can be remotely accessible unless local-only access is enforced. Its impersonation guidance also requires checking impersonation API failures and reverting the thread security context. See the platform references in the project security review.
+
 ## Explicit unresolved security and operational blockers
 
 - Windows Gateway challenge fields include `owner_sid` and `process_image_identity`, but the repository-side protocol primitive does not itself prove those values came from the Windows operating system. Production use requires an OS-bound host implementation and adversarial tests against caller spoofing.
