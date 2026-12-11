@@ -189,3 +189,9 @@ Added `mgx/department_io_contracts.py` with versioned 1.0.0 contracts for all 12
 
 `mgx/market_halls.py` now requires an explicit supplied-data-fields manifest and checks it against each hall's required field set before accepting a research route. It rejects non-UTC/invalid as-of timestamps, malformed or duplicate field/dept manifests, and boolean/negative active-load values. Regression tests cover missing hall fields, non-UTC timestamps and bool active-load. This helper still does not authenticate canonical instrument identity or start workers; those remain separate gates.
 
+
+
+## Canonical evidence envelope enforcement (2026-12-11)
+
+The single `MGXCore` now validates every capability's `EvidencePacket` against its declared department contract before it can enter the dossier. The gate requires valid packet/department/specialist/dataset identity, UTC timestamp, non-empty unique source and evidence IDs, immutable limitations, boolean governance flags and PASS quality. Failures are recorded as capability failures and fail closed. Regression tests cover missing source lineage, wrong department, stale quality and core-level rejection. This is common envelope validation, not yet per-department output payload validation. The seven current capability bindings cover six departments; D02, D04, D08, D09, D11 and D12 lack dedicated core bindings (D12 remains an independent control boundary).
+
