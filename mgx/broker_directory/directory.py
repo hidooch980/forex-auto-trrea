@@ -261,7 +261,7 @@ BROKER_RESEARCH: dict[str, dict[str, Any]] = {
             "https://www.litefinance.org/support/faq/",
             "https://www.litefinance.org/trading/payment-method/",
         ],
-        "iran_evidence_note": "Iran appearing in the provider's swap-free eligibility material is NOT proof of account onboarding approval. LiteFinance operates multiple legal entities: the CySEC-regulated Liteforex (Europe) Ltd, the Mauritius entity, and the SVG-registered LiteFinance Global LLC. The global entity says it does not serve EEA residents; the exact entity, Iran residence eligibility, payment method and same-name withdrawal route remain NOT VERIFIED. Do not infer access or approval from a swap-free list.",
+        "iran_evidence_note": "Iran appearing in the provider's swap-free eligibility material is NOT proof of account onboarding approval. LiteFinance operates multiple legal entities: the CySEC-regulated Liteforex (Europe) Ltd, the Mauritius entity, and the SVG-registered LiteFinance Global LLC. The global entity says it does not serve EEA residents; its published terms also disclose no compensation scheme for that entity. The provider states withdrawals are generally returned through the same payment system used for deposit. The exact entity, Iran residence eligibility, accepted payment method and same-name withdrawal route remain NOT VERIFIED. Do not infer access or approval from a swap-free list.",
     },
     "Investizo": {
         "regulatory_status": "NO_VERIFIED_FOREX_BROKER_LICENSE_OFFSHORE_REGISTRATION_ONLY",
