@@ -89,8 +89,8 @@ def load_closed_ohlc_csv(
                 raise ValueError(f"line_{line}_broker_server_id_invalid")
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,95}", terminal):
                 raise ValueError(f"line_{line}_terminal_instance_id_invalid")
-            if not evidence or len(evidence) > 512:
-                raise ValueError(f"line_{line}_offset_evidence_ref_required")
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,511}", evidence):
+                raise ValueError(f"line_{line}_offset_evidence_ref_invalid")
 
             symbol = row["symbol"].strip().upper()
             timeframe = row["timeframe"].strip().upper()
