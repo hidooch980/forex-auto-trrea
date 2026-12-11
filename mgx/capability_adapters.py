@@ -29,6 +29,8 @@ class MarketResearchContext:
     market_data_max_age_seconds: float = 180.0
     expected_interval_seconds: int | None = None
     news_max_age_hours: float = 24.0
+    # Required only to activate symbol/timeframe-bound chart geometry; never inferred.
+    timeframe: str | None = None
 
 
 def _asof(value: str) -> datetime:
