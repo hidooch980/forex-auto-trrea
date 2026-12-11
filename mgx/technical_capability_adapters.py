@@ -61,6 +61,7 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
         as_of=as_of.astimezone(timezone.utc),
         max_age_seconds=context.market_data_max_age_seconds,
         expected_interval_seconds=context.expected_interval_seconds,
+        require_volume=True,
     )
     if not quality.valid:
         raise ValueError("technical_market_data_quality_failed:" + ",".join(quality.errors))
