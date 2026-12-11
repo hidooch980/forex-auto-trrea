@@ -82,7 +82,9 @@ BROKERS: tuple[dict[str, Any], ...] = (
             "FundedNext confirms otherwise in writing. The reviewed text does not establish a "
             "blanket nationality-only ban for Iranian nationals residing elsewhere. Never bypass "
             "geographic or KYC restrictions with VPN, proxy or false details."
-        ),    {
+        ),
+    },
+    {
         "name": "FTMO", "aliases": [], "entity_type": "prop_firm",
         "iran_market_status": "CONDITIONAL_EEA_NATIONALITY_EXCEPTION",
         "iran_evidence_urls": ["https://ftmo.com/en/faq/who-can-join-ftmo/"],
