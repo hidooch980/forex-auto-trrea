@@ -104,7 +104,7 @@ BROKERS: tuple[dict[str, Any], ...] = (
             "document-level inconsistency for CFD eligibility; treat Iranian residents as RESTRICTED "
             "pending written product-specific confirmation. The reviewed restrictions are stated "
             "in terms of residence; do not infer a blanket nationality-only ban for Iranian nationals "
-            "residing elsewhere. Never bypass geographic or KYC restrictions with VPN, proxy or false details."
+            "residing elsewhere. This product-specific broker rule is separate from MGX app connectivity: MGX does not detect or block VPNs and does not infer residence from IP. Never bypass geographic or KYC restrictions with VPN, proxy or false details."
         ),
     },
     {
