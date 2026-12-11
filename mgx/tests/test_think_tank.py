@@ -52,6 +52,43 @@ class CentralBrainTests(unittest.TestCase):
 
 
 
+    def test_shared_evidence_id_with_same_lineage_is_allowed(self):
+        shared = packet("p2", "D02", evidence_ids=("shared-evidence",),
+                        source_ids=("shared-source",), dataset_id="shared-dataset")
+        first = packet("p1", "D01", evidence_ids=("shared-evidence",),
+                       source_ids=("shared-source",), dataset_id="shared-dataset")
+        third = packet("p3", "D03")
+        result = synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=(first, shared, third),
+        )
+        self.assertEqual(result.status, DossierStatus.READY_FOR_HUMAN_REVIEW)
+        self.assertEqual(result.evidence_ids.count("shared-evidence"), 1)
+
+    def test_shared_evidence_id_with_different_dataset_is_rejected(self):
+        first = packet("p1", "D01", evidence_ids=("reused-id",),
+                       source_ids=("source-a",), dataset_id="dataset-a")
+        second = packet("p2", "D02", evidence_ids=("reused-id",),
+                        source_ids=("source-a",), dataset_id="dataset-b")
+        result = synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=(first, second, self.packets[2]),
+        )
+        self.assertEqual(result.status, DossierStatus.INSUFFICIENT_EVIDENCE)
+        self.assertIn("evidence_identity_collision:reused-id", result.governance_flags)
+
+    def test_shared_evidence_id_with_different_source_is_rejected(self):
+        first = packet("p1", "D01", evidence_ids=("reused-id",),
+                       source_ids=("source-a",), dataset_id="dataset-a")
+        second = packet("p2", "D02", evidence_ids=("reused-id",),
+                        source_ids=("source-b",), dataset_id="dataset-a")
+        result = synthesize_dossier(
+            dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
+            as_of_utc=ASOF, packets=(first, second, self.packets[2]),
+        )
+        self.assertEqual(result.status, DossierStatus.INSUFFICIENT_EVIDENCE)
+        self.assertIn("evidence_identity_collision:reused-id", result.governance_flags)
+
     def test_invalid_packet_type_fails_closed_without_exception(self):
         result=synthesize_dossier(
             dossier_id="d1", instrument_id="EURUSD", hall_id="H01",
