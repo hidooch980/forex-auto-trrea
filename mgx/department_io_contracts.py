@@ -127,12 +127,19 @@ def validate_evidence_packet_envelope(packet, *, expected_department_id: str) ->
         errors.append("evidence_packet_limitations_invalid")
     if type(packet.hard_risk_flag) is not bool or type(packet.independent_veto) is not bool:
         errors.append("evidence_packet_governance_flags_invalid")
-    # A failed quality check may itself be the risk-control result. Preserve an
-    # explicit D10/D12 veto packet so synthesis can block the dossier; never
-    # treat it as ordinary valid evidence or allow a non-veto failure through.
+    # Only the D10 risk capability may assert risk flags. D12 remains a
+    # separate governance control plane, not a self-asserted packet identity.
+    has_risk_flag = packet.independent_veto is True or packet.hard_risk_flag is True
+    if has_risk_flag and expected_department_id != "D10":
+        errors.append("evidence_packet_governance_flag_unauthorized_department")
+    # A failed quality check is preserved only as an explicit D10 veto packet.
+    # It remains a blocking finding, never ordinary valid research evidence.
     veto_failure = (
-        packet.quality_status == "FAIL"
-        and (packet.independent_veto is True or packet.hard_risk_flag is True)
+        expected_department_id == "D10"
+        and packet.department_id == "D10"
+        and packet.specialist_role_id == "T15"
+        and packet.quality_status == "FAIL"
+        and packet.independent_veto is True
     )
     if packet.quality_status != "PASS" and not veto_failure:
         errors.append("evidence_packet_quality_not_pass")
