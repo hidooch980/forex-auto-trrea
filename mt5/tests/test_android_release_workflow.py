@@ -214,6 +214,30 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
             self.assertEqual(manifest["minimum_version_code"], 1)
             self.assertEqual(manifest["channel"], "stable")
 
+    def test_mobile_manifest_generator_rejects_non_3072_bit_signing_key(self):
+        generator = ROOT / "scripts" / "create_mobile_update_manifest.py"
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            apk = temp_path / "candidate.apk"
+            key = temp_path / "private-2048.pem"
+            apk.write_bytes(b"candidate")
+            subprocess.run(
+                ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
+                 "rsa_keygen_bits:2048", "-out", str(key)],
+                check=True, capture_output=True,
+            )
+            result = subprocess.run(
+                [sys.executable, str(generator), "--apk", str(apk),
+                 "--version-name", "0.1.1", "--version-code", "2",
+                 "--minimum-version-code", "1", "--contract-version", "1.0",
+                 "--artifact-url", "https://github.com/hidooch980/forex-auto-trrea/releases/download/v0.1.1/MGX-Mobile-v0.1.1.apk",
+                 "--private-key", str(key), "--output", str(temp_path / "out.json")],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("manifest signing key must be RSA-3072", result.stderr)
+            self.assertFalse((temp_path / "out.json").exists())
+
     def test_mobile_manifest_generator_rejects_invalid_rollback_floor(self):
         generator = ROOT / "scripts" / "create_mobile_update_manifest.py"
         with tempfile.TemporaryDirectory() as temp:
