@@ -12,6 +12,7 @@ import ctypes
 import os
 from ctypes import wintypes
 from dataclasses import dataclass
+import hashlib
 
 from .windows_peer_identity import (
     WindowsPeerIdentityError,
@@ -19,6 +20,7 @@ from .windows_peer_identity import (
     _windows_apis,
     get_named_pipe_client_pid,
     inspect_windows_process,
+    open_windows_process_identity,
 )
 from mgx.contracts.gateway_challenge_store import GatewayChallengeError
 
@@ -67,6 +69,8 @@ class AuthenticatedPipePeer:
     pid: int
     owner_sid: str
     image_path: str
+    process_creation_time: int = 0
+    image_sha256: str = ""
 
 
 def _api():
@@ -212,7 +216,10 @@ class WindowsNamedPipeServer:
             self._k32.CloseHandle(event)
 
     @contextmanager
-    def authenticated_peer(self, expected_owner_sid: str, allowed_image_paths: tuple[str, ...]):
+    def authenticated_peer(
+        self, expected_owner_sid: str, allowed_image_paths: tuple[str, ...],
+        allowed_image_sha256: tuple[str, ...] = (),
+    ):
         """Impersonate the pipe client, inspect its thread token, always revert.
 
         RevertToSelf is mandatory even if token inspection or process inspection
@@ -233,19 +240,41 @@ class WindowsNamedPipeServer:
             if sid.casefold() != expected_owner_sid.casefold():
                 raise NamedPipeServerError("pipe_client_owner_sid_mismatch")
             pid = get_named_pipe_client_pid(self._handle)
-            process = inspect_windows_process(pid)
-            # The impersonated thread-token SID is authoritative; process token
-            # is retained only as a cross-check and must match the same owner.
-            if process.user_sid.casefold() != sid.casefold():
-                raise NamedPipeServerError("pipe_process_token_sid_mismatch")
-            if not isinstance(allowed_image_paths, tuple) or not allowed_image_paths:
-                raise NamedPipeServerError("pipe_image_allowlist_invalid")
-            from .windows_peer_identity import validate_windows_peer_process
-            validate_windows_peer_process(
-                pid, expected_owner_sid=sid, allowed_image_paths=allowed_image_paths
-            )
-            peer = AuthenticatedPipePeer(pid, sid, process.image_path)
-            yield peer
+            # Open immediately and keep the process object alive for the entire
+            # authenticated operation. A second pipe PID query detects a
+            # disconnect/rebind during acquisition; the handle pins this process
+            # object after OpenProcess succeeds.
+            with open_windows_process_identity(pid) as (process, creation_time):
+                if get_named_pipe_client_pid(self._handle) != pid:
+                    raise NamedPipeServerError("pipe_peer_pid_changed_during_binding")
+                if process.user_sid.casefold() != sid.casefold():
+                    raise NamedPipeServerError("pipe_process_token_sid_mismatch")
+                if not isinstance(allowed_image_paths, tuple) or not allowed_image_paths:
+                    raise NamedPipeServerError("pipe_image_allowlist_invalid")
+                from .windows_peer_identity import validate_windows_peer_process
+                validate_windows_peer_process(
+                    pid, expected_owner_sid=sid, allowed_image_paths=allowed_image_paths
+                )
+                if not isinstance(allowed_image_sha256, tuple) or not allowed_image_sha256:
+                    raise NamedPipeServerError("pipe_image_sha256_allowlist_required")
+                try:
+                    digest = hashlib.sha256()
+                    with open(process.image_path, "rb") as image_file:
+                        for block in iter(lambda: image_file.read(1024 * 1024), b""):
+                            digest.update(block)
+                    image_hash = digest.hexdigest()
+                except OSError as exc:
+                    raise NamedPipeServerError("pipe_peer_image_hash_unavailable") from exc
+                normalized_hashes = {item.casefold() for item in allowed_image_sha256}
+                if any(not isinstance(item, str) or len(item) != 64 for item in allowed_image_sha256):
+                    raise NamedPipeServerError("pipe_image_sha256_allowlist_invalid")
+                if image_hash.casefold() not in normalized_hashes:
+                    raise NamedPipeServerError("pipe_peer_image_hash_mismatch")
+                peer = AuthenticatedPipePeer(
+                    pid, sid, process.image_path, creation_time, image_hash
+                )
+                yield peer
+
         finally:
             if token:
                 self._k32.CloseHandle(token)
@@ -341,6 +370,7 @@ class WindowsNamedPipeServer:
     def serve_challenge_once(
         self, store, *, expected_owner_sid: str,
         allowed_image_paths: tuple[str, ...], key_resolver,
+        allowed_image_sha256: tuple[str, ...] = (),
         read_timeout_ms: int = 5000, write_timeout_ms: int = 5000,
         max_frame_bytes: int = 64 * 1024,
     ) -> dict:
@@ -371,7 +401,7 @@ class WindowsNamedPipeServer:
         )
         if any(not isinstance(frame.get(key), str) or not frame[key] for key in required):
             raise NamedPipeServerError("gateway_handshake_fields_invalid")
-        with self.authenticated_peer(expected_owner_sid, allowed_image_paths) as peer:
+        with self.authenticated_peer(expected_owner_sid, allowed_image_paths, allowed_image_sha256) as peer:
             try:
                 return store.consume_challenge(
                     challenge_id=frame["challenge_id"],
@@ -385,7 +415,7 @@ class WindowsNamedPipeServer:
                     terminal_instance_id=frame["terminal_instance_id"],
                     # These values are deliberately overwritten from OS state.
                     owner_sid=peer.owner_sid,
-                    process_image_identity=peer.image_path,
+                    process_image_identity="sha256:" + peer.image_sha256,
                     key_resolver=key_resolver,
                 )
             except GatewayChallengeError:
