@@ -238,6 +238,38 @@ class Mt5SnapshotIngestTests(unittest.TestCase):
             result.receipt["source_snapshot_id"], "00000000-0000-0000-0000-000000000000"
         )
 
+
+    def test_duplicate_json_keys_are_rejected_including_nested_objects(self):
+        item = snapshot()
+        encoded = json.dumps(item)
+        # Duplicate a top-level key with a conflicting value.
+        duplicate_top = encoded[:-1] + ',"equity":999999}'
+        self.path.write_text(duplicate_top + "\\n", encoding="utf-8")
+        result = ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678"
+        )
+        self.assertEqual((result.rows_accepted, result.rows_rejected), (0, 1))
+        self.assertIn("json_duplicate_object_key", result.rejection_reasons[0])
+        self.assertEqual(self.journal.count, 0)
+
+        item = snapshot()
+        item["positions"] = [{
+            "position_identifier": "12345", "symbol": "EURUSD", "side": "BUY",
+            "volume": 0.1, "open_price": 1.1, "current_price": 1.101,
+            "stop_loss": None, "take_profit": 1.12,
+            "profit_account_currency": 10.0, "magic_number": "0",
+        }]
+        nested = json.dumps(item).replace(
+            '"symbol": "EURUSD"', '"symbol": "EURUSD", "symbol": "GBPUSD"'
+        )
+        self.path.write_text(nested + "\\n", encoding="utf-8")
+        result = ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678"
+        )
+        self.assertEqual((result.rows_accepted, result.rows_rejected), (0, 1))
+        self.assertIn("json_duplicate_object_key", result.rejection_reasons[0])
+        self.assertEqual(self.journal.count, 0)
+
     def test_raw_login_and_unknown_fields_are_rejected(self):
         item = snapshot()
         item["login"] = "123456"
