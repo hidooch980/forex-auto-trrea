@@ -475,11 +475,12 @@ BROKER_RESEARCH: dict[str, dict[str, Any]] = {
             "account_class": "CENT",
             "platforms": ["MT4", "MT5"],
             "minimum_deposit": "Varies by region and payment method; confirm in Personal Area",
-            "minimum_order_volume": "Cent-lot minimum; exact value depends on instrument and account specification",
-            "spread_commission": "Check current instrument and entity-specific terms",
+            "minimum_order_volume": "0.01 cent lots (100,000 cents); 1 cent lot = 0.01 standard lot = 1,000 base-currency units",
+            "spread_commission": "Spread from 0.3 pips; no commission (provider-published starting terms; variable by instrument/entity)",
+            "regional_availability": "Available only in certain regions; minimum funding varies by payment method and geography",
             "iran_eligibility": "RESTRICTED_FOR_IRAN_RESIDENTS",
-            "evidence_urls": ["https://get.exness.help/hc/en-us/articles/360011554840-What-is-the-minimum-amount-needed-to-start-trading", "https://www.exness.com/regulation/"],
-            "evidence_note": "Exness confirms Standard Cent as its smallest-volume account and says minimum funding varies by payment method and region. Iran residence is separately marked restricted in the broker's jurisdiction review. Never infer eligibility from IP, VPN or an account selector."
+            "evidence_urls": ["https://get.exness.help/hc/en-us/articles/17537782786588-Standard-Cent-account", "https://get.exness.help/hc/en-us/articles/360011554840-What-is-the-minimum-amount-needed-to-start-trading", "https://www.exness.com/regulation/"],
+            "evidence_note": "Exness's current Standard Cent specification lists MT4 and MT5, 0.01 cent-lot minimum volume, 1 cent lot as 0.01 standard lot, spreads from 0.3 pips and no commission. The provider says Standard Cent is available only in certain regions and minimum funding varies by payment method and geography. Iran residence is separately marked restricted in the broker's jurisdiction review. Never infer eligibility from IP, VPN or an account selector."
         }],
         "small_account_review_status": "PRODUCT_CONFIRMED_REGIONAL_MINIMUM_IRAN_RESTRICTED",
     },
