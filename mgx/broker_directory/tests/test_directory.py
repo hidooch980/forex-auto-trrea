@@ -216,4 +216,20 @@ def test_micro_and_cent_account_offerings_are_evidence_labelled_and_jurisdiction
     assert results["RoboForex"]["small_account_offerings"][0]["minimum_deposit"] == "10 USD / 10 EUR"
     assert results["XM"]["small_account_offerings"][0]["contract_size"] == "1 Micro lot = 1,000 units of base currency"
     assert "Partner referral link" in results["FBS"]["small_account_offerings"][0]["evidence_note"]
-    assert "varies by region" in results["Exness"]["small_account_offerings"][0]["minimum_deposit"]
+    assert "varies by region" in results["Exness"]["small_account_offerings"][0]["minimum_deposit"].casefold()
+
+
+def test_catalog_provider_without_iran_metadata_fails_closed(tmp_path, monkeypatch):
+    from mgx.broker_directory import directory
+
+    monkeypatch.setattr(directory, "DB_PATH", tmp_path / "brokers.sqlite3")
+    monkeypatch.setattr(
+        directory,
+        "BROKERS",
+        ({"name": "Unreviewed Example", "aliases": []},),
+    )
+    monkeypatch.setattr(directory, "BROKER_RESEARCH", {})
+
+    item = search_brokers(101, "Unreviewed Example")[0]
+    assert item["iran_market_status"] == "NOT_VERIFIED_OFFICIAL_IRAN_POLICY"
+    assert "Do not infer acceptance" in item["iran_evidence_note"]
