@@ -67,3 +67,24 @@ def test_invalid_existing_position_data_blocks():
     result = evaluate_portfolio(PortfolioSnapshot(10000, book), intent())
     assert not result.approved
     assert "position_0_data_invalid" in result.reasons
+
+
+def test_boolean_cannot_be_used_as_numeric_risk_or_equity():
+    with pytest.raises(ValueError, match="finite"):
+        evaluate_portfolio(PortfolioSnapshot(10000, ()), intent(stop_risk_usd=True))
+    with pytest.raises(ValueError, match="finite"):
+        evaluate_portfolio(PortfolioSnapshot(True, ()), intent())
+
+
+def test_non_boolean_safety_flags_and_invalid_limits_rejected():
+    from mgx.portfolio_risk_guard import PortfolioLimits
+    with pytest.raises(ValueError, match="must be boolean"):
+        evaluate_portfolio(PortfolioSnapshot(10000, (), emergency_stop=1), intent())
+    with pytest.raises(ValueError, match="limits.max_total_open_risk_pct"):
+        evaluate_portfolio(PortfolioSnapshot(10000, ()), intent(),
+                           replace_limits(PortfolioLimits(), max_total_open_risk_pct=True))
+
+
+def replace_limits(limits, **changes):
+    from dataclasses import replace
+    return replace(limits, **changes)
