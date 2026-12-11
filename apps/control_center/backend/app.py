@@ -445,6 +445,44 @@ def mgx_live_report(request: Request, max_age_seconds: int = 30):
         ) from exc
 
 
+def _append_mgx_event_once(*, event_id: str, event_type: str, subject_id: str,
+                          actor_ref: str, payload: dict[str, Any]):
+    """Append one immutable result event; identical retries return the first event."""
+    journal = MGX_STORE.phase3
+
+    def matching(existing):
+        return (
+            existing is not None
+            and existing.event_type == event_type
+            and existing.subject_id == subject_id
+            and existing.actor_ref == actor_ref
+            and existing.payload == payload
+        )
+
+    existing = journal.get_event(event_id)
+    if existing is not None:
+        if matching(existing):
+            return existing
+        raise IdempotencyConflict("MGX event identity was reused with different result data")
+
+    try:
+        return journal.append(
+            event_id=event_id,
+            event_type=event_type,
+            subject_id=subject_id,
+            actor_ref=actor_ref,
+            recorded_at_utc=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            idempotency_key=event_id,
+            payload=payload,
+        )
+    except IdempotencyConflict:
+        # A concurrent identical request may win between get_event and append.
+        existing = journal.get_event(event_id)
+        if matching(existing):
+            return existing
+        raise
+
+
 @app.get("/api/mgx/core/status")
 def mgx_core_status(request: Request):
     """Expose the canonical local research registry; this endpoint never runs trades."""
@@ -588,6 +626,55 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
         market_context=market_context,
     )
     result = MGX_CORE.run_research(research_request)
+    mieds_result = result.mieds_result
+    result_event_payload = {
+        "artifact_kind": "mgx_canonical_research_result_v1",
+        "instrument_id": payload.instrument_id,
+        "hall_id": payload.hall_id,
+        "as_of_utc": normalized_as_of,
+        "canonical_state": result.canonical_state.value,
+        "dossier": {
+            "status": result.dossier.status.value,
+            "disposition": result.dossier.disposition,
+            "packet_count": result.dossier.packet_count,
+            "departments_covered": list(result.dossier.departments_covered),
+            "stances": list(result.dossier.stances),
+            "evidence_ids": list(result.dossier.evidence_ids),
+            "source_ids": list(result.dossier.source_ids),
+            "unresolved_limitations": list(result.dossier.unresolved_limitations),
+            "governance_flags": list(result.dossier.governance_flags),
+        },
+        "workflow": {
+            "status": result.workflow.status.value,
+            "reason": result.workflow.reason,
+        },
+        "failed_capabilities": list(result.failed_capabilities),
+        "mieds": ({
+            "status": mieds_result.status,
+            "reason": mieds_result.reason,
+            "context_digest": mieds_result.context_digest,
+            "candidate_ids": list(mieds_result.candidate_ids),
+        } if mieds_result is not None else None),
+        "input_snapshot_event_id": (
+            persisted_snapshot_event.event_id if persisted_snapshot_event is not None else None
+        ),
+        "execution_allowed": False,
+        "command": None,
+    }
+    result_event_id = f"mgx-research-result:{payload.request_id}"
+    try:
+        result_event = _append_mgx_event_once(
+            event_id=result_event_id,
+            event_type="analysis_run",
+            subject_id=payload.instrument_id,
+            actor_ref=f"local-user:{actor['id']}",
+            payload=result_event_payload,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail="mgx_research_request_id_reused_with_different_result") from exc
+    except Phase3StoreError as exc:
+        raise HTTPException(status_code=503, detail="mgx_research_result_persistence_failed") from exc
+
     return {
         "request_id": result.request_id,
         "market_snapshot_ingestion": (
@@ -605,6 +692,8 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
         "snapshot_event_hash": (
             persisted_snapshot_event.event_hash if persisted_snapshot_event is not None else None
         ),
+        "result_event_sequence": result_event.sequence,
+        "result_event_hash": result_event.event_hash,
         "canonical_state": result.canonical_state.value,
         "dossier_status": result.dossier.status.value,
         "workflow_status": result.workflow.status.value,
@@ -647,8 +736,36 @@ def mgx_assess_specialist_council(payload: MGXSpecialistCouncilPayload, request:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    council_event_payload = {
+        "artifact_kind": "mgx_specialist_council_assessment_v1",
+        "expected_scope": payload.expected_scope,
+        "as_of_utc": as_of.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "status": assessment.status,
+        "disposition": assessment.disposition,
+        "specialist_ids": list(assessment.specialist_ids),
+        "unresolved_flags": list(assessment.unresolved_flags),
+        "outputs": [item.to_dict() for item in assessment.outputs],
+        "execution_allowed": False,
+        "command": None,
+    }
+    council_event_id = f"mgx-specialist-council:{payload.request_id}"
+    try:
+        council_event = _append_mgx_event_once(
+            event_id=council_event_id,
+            event_type="decision_review",
+            subject_id=payload.expected_scope,
+            actor_ref=f"local-user:{actor['id']}",
+            payload=council_event_payload,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail="mgx_council_request_id_reused_with_different_result") from exc
+    except Phase3StoreError as exc:
+        raise HTTPException(status_code=503, detail="mgx_council_result_persistence_failed") from exc
+
     return {
         "request_id": payload.request_id,
+        "event_sequence": council_event.sequence,
+        "event_hash": council_event.event_hash,
         "status": assessment.status,
         "disposition": assessment.disposition,
         "specialist_ids": list(assessment.specialist_ids),
