@@ -103,13 +103,17 @@ def build_multi_timeframe_report(
     while remaining:
         seed = remaining.pop(0)
         members = [seed]
-        midpoint = seed.level
+        member_timeframes = {seed.timeframe}
         index = 0
         while index < len(remaining):
             item = remaining[index]
             center = sum(x.level for x in members) / len(members)
-            if abs(item.level - center) / center <= tolerance_fraction:
+            close_enough = abs(item.level - center) / center <= tolerance_fraction
+            # A timeframe contributes at most one observation to a cluster;
+            # otherwise several same-timeframe overlays could overweight it.
+            if close_enough and item.timeframe not in member_timeframes:
                 members.append(item)
+                member_timeframes.add(item.timeframe)
                 remaining.pop(index)
             else:
                 index += 1
