@@ -300,6 +300,14 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("PackageInstaller.STATUS_PENDING_USER_ACTION", updater)
         self.assertIn("Intent.EXTRA_INTENT", updater)
 
+    def test_updater_prevents_duplicate_pending_installs(self):
+        updater = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "UpdateManager.kt").read_text(encoding="utf-8")
+        self.assertIn("private val installPending = AtomicBoolean(false)", updater)
+        self.assertIn("if (installPending.get() || !updateCheckRunning.compareAndSet(false, true)) return", updater)
+        self.assertIn("if (!installPending.compareAndSet(false, true))", updater)
+        self.assertIn("installPending.set(false)", updater)
+        self.assertIn("UpdateManager.onInstallFinished()", updater)
+
 
 if __name__ == "__main__":
     unittest.main()
