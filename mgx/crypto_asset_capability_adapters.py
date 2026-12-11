@@ -92,6 +92,13 @@ def _crypto_asset_research(request: ResearchRequest) -> EvidencePacket:
                 or len(values) != len(set(values))):
             raise ValueError(f"crypto_{field}_invalid")
 
+    if context.symbol and (not isinstance(context.symbol, str)
+                           or len(context.symbol) > 64
+                           or any(ord(ch) < 33 for ch in context.symbol)):
+        raise ValueError("crypto_symbol_label_invalid")
+    if context.concentration_snapshot_id is not None:
+        _clean_id(context.concentration_snapshot_id, "concentration_snapshot_id")
+
     concentration = context.top_10_holder_share
     if concentration is not None:
         if (isinstance(concentration, bool)
