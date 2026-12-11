@@ -103,6 +103,20 @@ def test_fundednext_is_prop_firm_and_iran_eligibility_conflict_is_explicit():
     assert "VPN" in note
 
 
+def test_ifc_markets_is_iran_facing_but_not_automatically_approved():
+    item = search_brokers(101, "IFC Markets")[0]
+    assert item["entity_type"] == "broker"
+    assert item["service_model"] == "STP_AS_DESCRIBED_BY_PROVIDER"
+    assert item["iran_market_status"] == "IRAN_FACING_PRESENCE_ACCEPTANCE_REQUIRES_WRITTEN_CONFIRMATION"
+    assert len(item["iran_evidence_urls"]) >= 5
+    note = item["iran_evidence_note"]
+    assert "BVI FSC" in note
+    assert "Customer Agreement" in note
+    assert "written confirmation" in note
+    assert "withdrawal route" in note
+    assert "not a guarantee of acceptance" in note
+
+
 def test_roboforex_is_restricted_for_iran_residents_and_not_order_routable():
     item = search_brokers(101, "RoboForex")[0]
     assert item["entity_type"] == "broker"
