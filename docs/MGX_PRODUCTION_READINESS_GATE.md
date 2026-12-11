@@ -143,3 +143,15 @@ Do not infer a production broker feed or broker-order integration from the broke
 - Execution remains disabled. No broker request, cancellation, terminal connection, or live trading was performed.
 
 **Remaining limitation:** the EA source still contains dormant broker-facing operations for a future separately reviewed build. Keep the compile-time switch false; do not treat source validation as production authorization.
+
+
+## Follow-up Red Team — MGXCore capability boundary
+
+**Reviewed head:** `2c4a72e5054bf88caa8fd0652df5e735098fccdb`.
+
+- `MGXCore.run_research` invokes registered `CapabilityBinding.run` Python callables in-process. The core validates the returned evidence packet and fails closed on exceptions or malformed output, but Python callables are not sandboxed and the type contract cannot prove that a runner has no side effects.
+- Reviewed the nine current adapter implementations: broker, market-data, crypto-asset, execution-cost research, fundamental/calendar, risk, statistical, technical, and validation. Their declared inputs are operator-supplied local snapshots/records; source inspection found no broker order-submission calls or network fetch calls in these adapter files.
+- This is a bounded review of the current adapter implementations, not a sandbox guarantee for arbitrary future registrations. Only reviewed, trusted in-process adapters may be registered; do not load executable capability code from untrusted packets, plugins, or remote sources.
+- The central result continues to set `execution_allowed=False` and `command=None`; independent review is hard-coded incomplete. The core has no EA transport or broker order interface.
+
+**Remaining limitation:** there is no runtime sandbox or operating-system capability isolation for arbitrary Python callbacks. Production isolation requires a separately designed and tested process boundary; it must not be inferred from type annotations or the research-only interface.
