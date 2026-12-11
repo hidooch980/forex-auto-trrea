@@ -37,6 +37,7 @@ from mgx.erp_api.router import build_erp_router, default_ledger_path
 from mgx.risk_state_store import PersistentRiskLedger
 from mgx.capability_adapters import create_mgx_core
 from mgx.orchestrator import ResearchRequest
+from mgx.source_registry import CANDIDATE_SOURCES, source_status_summary
 
 app = FastAPI(title="Meta MGX 5", version="5.2.0")
 cfg = AppConfig()
@@ -495,6 +496,33 @@ def mgx_core_status(request: Request):
         "research_inputs_required": True,
         "execution_allowed": False,
         "command": None,
+    }
+
+
+@app.get("/api/mgx/sources/status")
+def mgx_source_registry_status(request: Request):
+    """Expose candidate source metadata; this endpoint performs no network access."""
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    return {
+        "collection_enabled": False,
+        "network_requests_enabled": False,
+        "sources": [
+            {
+                "source_id": source.source_id,
+                "name": source.name,
+                "base_url": source.base_url,
+                "categories": list(source.categories),
+                "access_method": source.access_method,
+                "status": source.status,
+                "terms_reviewed": source.terms_reviewed,
+                "connectivity_verified": source.connectivity_verified,
+                "verification_evidence_id": source.verification_evidence_id,
+                "last_verified_at_utc": source.last_verified_at_utc,
+                "notes": source.notes,
+            }
+            for source in CANDIDATE_SOURCES
+        ],
+        "status_summary": source_status_summary(CANDIDATE_SOURCES),
     }
 
 
