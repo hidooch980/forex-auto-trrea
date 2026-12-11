@@ -141,4 +141,4 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 
 ## External data source registry
 
-See `docs/MGX_EXTERNAL_DATA_SOURCE_REGISTRY_2026-12-11.md`. The nine candidate sources (Trading Economics, Forex Factory, Investing.com, CoinGecko, CoinMarketCap, Reuters Markets, Federal Reserve, ECB and CFTC) are catalogue entries only and all remain `NOT_CONFIGURED`. No external collection or live provider health check is enabled.
+See `docs/MGX_EXTERNAL_DATA_SOURCE_REGISTRY_2026-12-11.md` for 25 candidate sources; all registry entries remain `NOT_CONFIGURED`. `public_source_probe.py` provides bounded read-only probes for World Bank V2, GDELT DOC 2.0 and ECB SDMX, with a manual/six-hour GitHub Actions workflow. Probe reports are connectivity evidence only: they are not ingested into GFIMAC/MGXCore and do not promote registry status. Scheduled runs require the workflow to be merged to the default branch; the Draft feature branch is not a permanent live service.
