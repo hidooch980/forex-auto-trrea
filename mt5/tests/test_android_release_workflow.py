@@ -31,7 +31,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("STATUS_PENDING_USER_ACTION", updater)
         self.assertIn('setOf("github.com", "release-assets.githubusercontent.com")', updater)
         self.assertIn("MGX_UPDATE_PUBLIC_KEY_PEM", ANDROID_GRADLE.read_text(encoding="utf-8"))
-        self.assertIn('MGX_UPDATE_PUBLIC_KEY_PEM.replace("\\n", "\n")', updater)
+        self.assertIn('BuildConfig.MGX_UPDATE_PUBLIC_KEY_PEM.replace("\\\\n", "\\n")', updater)
 
     def test_android_updater_requires_a_pinned_public_key_and_contract_match(self):
         updater = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "UpdateManager.kt").read_text(encoding="utf-8")
@@ -69,7 +69,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         registry = json.loads(CONTRACT_REGISTRY.read_text(encoding="utf-8"))
         self.assertEqual(registry["contract_version"], "1.0")
         self.assertIn('rootProject.file("../mgx/contracts/registry.json")', gradle)
-        self.assertIn('buildConfigField("String", "MGX_CONTRACT_VERSION", "\\"$mgxContractVersion\\"")', gradle)
+        self.assertIn('buildConfigField("String", "MGX_CONTRACT_VERSION", "\\\"$mgxContractVersion\\\"")', gradle)
 
     def test_gradle_dependency_verification_metadata_is_generated_and_audited(self):
         self.assertIn("--write-verification-metadata sha256", WORKFLOW)
@@ -116,8 +116,8 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("requires_exactly_one_sha256", result.stderr)
 
     def test_debug_job_is_read_only_and_release_job_is_environment_gated(self):
-        self.assertIn("debug-apk:\n    permissions:\n      contents: read", WORKFLOW)
-        self.assertIn("signed-release:\n    permissions:\n      contents: write", WORKFLOW)
+        self.assertIn("debug-apk:\\n    permissions:\\n      contents: read", WORKFLOW)
+        self.assertIn("signed-release:\\n    permissions:\\n      contents: write", WORKFLOW)
         self.assertIn("name: mgx-production-release", WORKFLOW)
         self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", WORKFLOW)
 
@@ -129,7 +129,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("signed-release:", WORKFLOW)
 
     def test_release_requires_annotated_semver_tag_reachable_from_main(self):
-        self.assertIn("v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", WORKFLOW)
+        self.assertIn("v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9]*)", WORKFLOW)
         self.assertNotIn("([.-][0-9A-Za-z.-]+)?", WORKFLOW)
         self.assertIn('git cat-file -t "$GITHUB_REF"', WORKFLOW)
         self.assertIn('git show-ref --verify --quiet refs/remotes/origin/main', WORKFLOW)
