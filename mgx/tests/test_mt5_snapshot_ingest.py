@@ -5,6 +5,10 @@ from pathlib import Path
 import tempfile
 import unittest
 from uuid import uuid4
+from datetime import datetime, timezone, timedelta
+import hashlib
+
+from mgx.contracts.mt5_snapshot_attestation import canonical_snapshot_bytes, compute_attestation_mac
 
 from mgx.mt5_snapshot_ingest import ingest_mt5_account_snapshots, validate_snapshot
 from mgx.phase3_runtime import Phase3Journal
@@ -56,6 +60,87 @@ class Mt5SnapshotIngestTests(unittest.TestCase):
         self.assertEqual(event.payload["execution_authority"], "MGX_CORE_ONLY")
         self.assertEqual(result.receipt["status"], "ACCEPTED")
         self.assertTrue(self.journal.verify())
+
+    def _attestation(self, item, nonce="b" * 64):
+        key = bytes(range(32))
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        value = {
+            "contract_family": "MGX_MT5_SNAPSHOT_ATTESTATION",
+            "contract_version": "1.0", "algorithm": "HMAC-SHA-256",
+            "attestation_id": "attestation-0001", "device_id": "device-local-0001",
+            "identity_epoch": "identity-epoch-01", "key_id": "key-id-local-0001",
+            "terminal_instance_id": item["terminal_instance_id"],
+            "account_fingerprint": item["account_fingerprint"],
+            "sequence": int(item["sequence"]), "nonce": nonce,
+            "issued_at_utc": now.isoformat(),
+            "expires_at_utc": (now + timedelta(seconds=60)).isoformat(),
+            "snapshot_sha256": hashlib.sha256(canonical_snapshot_bytes(item)).hexdigest(),
+            "mac": "0" * 64,
+        }
+        value["mac"] = compute_attestation_mac(key, value)
+        return value, key
+
+    def _ingest_attested(self, item, att, key):
+        self.write([item])
+        return ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678",
+            attestations_by_snapshot_id={item["snapshot_id"]: att},
+            attestation_key_resolver=lambda key_id, device_id, epoch: key,
+            expected_device_id="device-local-0001",
+            expected_identity_epoch="identity-epoch-01",
+        )
+
+    def test_attestation_is_verified_and_nonce_consumed_durably(self):
+        item = snapshot()
+        att, key = self._attestation(item)
+        result = self._ingest_attested(item, att, key)
+        self.assertEqual((result.rows_accepted, result.rows_rejected), (1, 0))
+        events = self.journal.list_events(limit=10)
+        self.assertEqual(events[0].event_type, "security_event")
+        self.assertEqual(events[0].payload["event"], "MT5_SNAPSHOT_ATTESTATION_NONCE_CONSUMED")
+        self.assertEqual(events[1].event_type, "account_twin_snapshot")
+        self.assertEqual(events[1].payload["attestation"]["verification_status"], "MAC_VERIFIED")
+        self.assertEqual(events[1].payload["effective_trust_status"], "UNVERIFIED")
+        self.assertFalse(events[1].payload["attestation"]["execution_allowed"])
+        self.assertTrue(self.journal.verify())
+
+    def test_nonce_reuse_for_different_snapshot_is_rejected(self):
+        first = snapshot(sequence="1")
+        att, key = self._attestation(first)
+        self.assertEqual(self._ingest_attested(first, att, key).rows_accepted, 1)
+        second = snapshot(sequence="2", snapshot_id=str(uuid4()), equity=777.0)
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        reused = dict(att)
+        reused.update({
+            "attestation_id": "attestation-0002", "sequence": 2,
+            "snapshot_sha256": hashlib.sha256(canonical_snapshot_bytes(second)).hexdigest(),
+            "issued_at_utc": now.isoformat(),
+            "expires_at_utc": (now + timedelta(seconds=60)).isoformat(),
+        })
+        reused["mac"] = compute_attestation_mac(key, reused)
+        result = self._ingest_attested(second, reused, key)
+        self.assertEqual((result.rows_accepted, result.rows_rejected), (0, 1))
+        self.assertIn("idempotency key was already used", result.rejection_reasons[0])
+        self.assertEqual(self.journal.count, 2)
+
+    def test_attestation_missing_or_incomplete_configuration_fails_closed(self):
+        item = snapshot()
+        self.write([item])
+        with self.assertRaisesRegex(ValueError, "attestation_configuration_incomplete"):
+            ingest_mt5_account_snapshots(
+                self.path, self.journal, core_instance_id="mgx-core-12345678",
+                attestations_by_snapshot_id={},
+            )
+        att, _ = self._attestation(item)
+        result = ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678",
+            attestations_by_snapshot_id={item["snapshot_id"]: att},
+            attestation_key_resolver=lambda *args: None,
+            expected_device_id="device-local-0001",
+            expected_identity_epoch="identity-epoch-01",
+        )
+        self.assertEqual(result.rows_rejected, 1)
+        self.assertIn("attestation_trust_key_unavailable", result.rejection_reasons[0])
 
     def test_replay_is_idempotent(self):
         self.write([snapshot()])
