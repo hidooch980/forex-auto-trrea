@@ -13,7 +13,8 @@ import math
 from mgx.breakout_pullback import detect_breakouts, detect_pullbacks, detect_ranges
 from mgx.market_structure import Candle, confirmed_pivots, detect_order_blocks, detect_trendlines
 from mgx.orchestrator import ResearchRequest
-from mgx.capability_adapters import _context\nfrom mgx.market_data_quality.quality import validate_bars
+from mgx.capability_adapters import _context
+from mgx.market_data_quality.quality import validate_bars
 from mgx.visual_contracts import (
     ChartOverlay, ChartViewSpec, EvidenceLink, VisualContractError,
 )
