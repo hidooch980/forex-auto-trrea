@@ -93,6 +93,19 @@ def test_daily_lock_resets_on_next_utc_day_but_drawdown_lock_does_not(tmp_path):
     assert next_day.daily_loss_pct == 0
 
 
+def test_risk_lock_override_cannot_predate_lock_activation(tmp_path):
+    ledger = PersistentRiskLedger(
+        tmp_path / "risk.db",
+        RiskLimits(max_total_risk_pct=.1, max_engine_risk_pct=.05,
+                   max_daily_loss_pct=1, max_peak_drawdown_pct=20),
+    )
+    ledger.record_equity(1000, now=1000)
+    assert ledger.record_equity(985, now=1060).daily_lock
+    with pytest.raises(RiskStateError, match="risk_lock_timestamp_regression"):
+        ledger.unlock("daily", "reviewed", now=1059)
+    assert ledger.snapshot(now=1061).daily_lock
+
+
 def test_boolean_values_are_rejected_for_risk_limits_reservations_and_equity(tmp_path):
     with pytest.raises(ValueError, match="max_total_risk_pct"):
         PersistentRiskLedger(
