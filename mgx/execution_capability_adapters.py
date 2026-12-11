@@ -6,9 +6,10 @@ scenario-based commission/swap estimate. No broker connection or orders.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
+import json
 import math
 
 from mgx.execution_lab import ExecutionDataError, compare_brokers, parse_csv
@@ -139,15 +140,27 @@ def _run_execution_research(request: ResearchRequest) -> EvidencePacket:
             "fee_evidence_id": schedule.evidence_id,
             "fee_source_id": schedule.source_id,
         })
-    digest_input = {
+    report_payload = {
+        "schema_version": "1.0",
+        "instrument_id": request.instrument_id,
         "dataset_id": context.dataset_id,
         "source_id": context.source_id,
-        "comparison": repr(comparison),
-        "fee_schedules": repr(context.fee_schedules),
-        "lot_size": context.lot_size,
-        "holding_days": context.holding_days,
+        "minimum_samples_per_broker": context.minimum_samples_per_broker,
+        "comparisons": [
+            {
+                "stratum": item["stratum"],
+                "sample_counts": item["sample_counts"],
+                "comparable": item["comparable"],
+                "ranking_permitted": item["ranking_permitted"],
+                "metrics": [asdict(metric) for metric in item["metrics"]],
+            }
+            for item in comparison["comparisons"]
+        ],
+        "fee_scenarios": broker_summaries,
+        "warnings": comparison["warnings"],
     }
-    digest = hashlib.sha256(repr(sorted(digest_input.items())).encode()).hexdigest()
+    report_json = json.dumps(report_payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    digest = hashlib.sha256(report_json.encode()).hexdigest()
     evidence_ids = {
         "execution-csv:" + digest,
         *("fee-schedule:" + item.evidence_id for item in context.fee_schedules),
@@ -161,6 +174,7 @@ def _run_execution_research(request: ResearchRequest) -> EvidencePacket:
         "no_composite_broker_ranking_or_endorsement",
         "human_review_required",
         "execution_authority_not_granted",
+        "execution_report_json:" + report_json,
     )
     return EvidencePacket(
         packet_id=f"{request.request_id}:execution-costs",
