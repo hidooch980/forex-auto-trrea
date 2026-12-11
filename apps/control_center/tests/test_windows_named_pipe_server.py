@@ -254,8 +254,8 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
         from ctypes import wintypes
         from apps.control_center.desktop.windows_peer_identity import inspect_windows_process
 
-                import time
-identity = inspect_windows_process(os.getpid())
+        import time
+        identity = inspect_windows_process(os.getpid())
 
         def connect_client(pipe_name, send_partial):
             k32 = ctypes.WinDLL("kernel32", use_last_error=True)
