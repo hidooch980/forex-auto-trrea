@@ -16,6 +16,14 @@ from typing import Any
 MAX_RESPONSE_BYTES = 2_000_000
 TIMEOUT_SECONDS = 15
 USER_AGENT = "MGX-Research-SourceProbe/1.0 (+read-only; contact: repository-maintainer)"
+# VPN-neutral: rely on ordinary OS routing/proxy configuration. Never inspect
+# public IP geolocation or use VPN/country detection as an application gate.
+NETWORK_ACCESS_POLICY = {
+    "vpn_detection_enabled": False,
+    "ip_geolocation_enabled": False,
+    "country_based_access_blocking_enabled": False,
+    "uses_system_network_routing": True,
+}
 
 
 class SourceProbeError(RuntimeError):
