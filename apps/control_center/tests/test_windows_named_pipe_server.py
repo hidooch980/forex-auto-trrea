@@ -29,6 +29,8 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
             pid=9876,
             owner_sid="S-1-5-21-1-2-3-1001",
             image_path=r"C:\MGX\Meta_MGX_5.exe",
+            process_creation_time=133700000,
+            image_sha256="a" * 64,
         )
 
         @contextmanager
@@ -71,7 +73,7 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
 
         self.assertEqual(result["execution_allowed"], False)
         self.assertEqual(store.kwargs["owner_sid"], peer.owner_sid)
-        self.assertEqual(store.kwargs["process_image_identity"], peer.image_path)
+        self.assertEqual(store.kwargs["process_image_identity"], "sha256:" + peer.image_sha256)
         self.assertNotEqual(store.kwargs["owner_sid"], frame["owner_sid"])
         self.assertNotEqual(
             store.kwargs["process_image_identity"], frame["process_image_identity"]
