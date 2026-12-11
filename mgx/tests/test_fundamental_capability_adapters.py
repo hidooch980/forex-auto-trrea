@@ -21,7 +21,7 @@ def calendar_context():
     return EconomicCalendarResearchContext(
         calendar=calendar,
         approved_sources={"TEST_SOURCE": ("example.org",)},
-        currencies=("USD",),
+        currencies=("EUR", "USD"),
     )
 
 
@@ -152,7 +152,7 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
         req = request(context(), EconomicCalendarResearchContext(
             calendar=calendar_context().calendar,
             approved_sources={"TEST_SOURCE": ("unapproved.example",)},
-            currencies=("USD",),
+            currencies=("EUR", "USD"),
         ))
         result = MGXCore(build_fundamental_capabilities()).run_research(req)
         self.assertEqual(result.failed_capabilities, ("macro_fundamental_context",))
@@ -236,13 +236,13 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
         self.assertFalse(result.execution_allowed)
 
-    def test_currency_filter_excludes_unrelated_calendar_event(self):
+    def test_calendar_currency_scope_covers_both_pair_currencies(self):
         req = request(context(), self._calendar_variant(currencies=("EUR",)))
         packet = build_fundamental_capabilities()[0].run(req)
-        self.assertEqual(packet.quality_status, "PASS")
-        self.assertTrue(any("NO_ACTIVE_EVENT_WINDOW" in item for item in packet.limitations))
+        self.assertEqual(packet.quality_status, "FAIL")
+        self.assertIn("economic_calendar_currency_scope_must_cover_instrument", packet.limitations[0])
         result = MGXCore(build_fundamental_capabilities()).run_research(req)
-        self.assertEqual(result.canonical_state, CanonicalState.WAIT_HUMAN_REVIEW)
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertFalse(result.execution_allowed)
 
     def test_no_active_event_window_keeps_d05_quality_pass(self):
