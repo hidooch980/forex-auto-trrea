@@ -5,6 +5,12 @@ from mgx import public_source_probe as probe
 
 
 class PublicSourceProbeTests(unittest.TestCase):
+    def test_network_policy_is_vpn_neutral_and_never_ip_geolocates(self):
+        self.assertFalse(probe.NETWORK_ACCESS_POLICY["vpn_detection_enabled"])
+        self.assertFalse(probe.NETWORK_ACCESS_POLICY["ip_geolocation_enabled"])
+        self.assertFalse(probe.NETWORK_ACCESS_POLICY["country_based_access_blocking_enabled"])
+        self.assertTrue(probe.NETWORK_ACCESS_POLICY["uses_system_network_routing"])
+
     @patch("mgx.public_source_probe._get_json")
     def test_world_bank_normalizes_single_observation(self, get_json):
         get_json.return_value = [{}, [{
