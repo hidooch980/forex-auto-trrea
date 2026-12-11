@@ -155,10 +155,29 @@ def _macro_fundamental_context(request: ResearchRequest) -> EvidencePacket:
         accepted_sources = validate_calendar_source_registry(
             calendar_context.calendar, calendar_context.approved_sources,
         )
+        # The caller may not silently omit one side of the instrument's
+        # economic exposure. Scope the calendar to every supported fiat
+        # currency in the requested pair; XAU/crypto assets do not have
+        # central-bank release calendars of their own.
+        instrument = request.instrument_id.strip().upper()
+        if len(instrument) < 6 or not instrument[:6].isalnum():
+            raise ValueError("economic_calendar_instrument_identity_invalid")
+        supported_fiat = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"}
+        required_currencies = {instrument[:3], instrument[3:6]} & supported_fiat
+        supplied_currencies = calendar_context.currencies
+        if (not isinstance(supplied_currencies, tuple)
+                or any(not isinstance(item, str) or not item.strip()
+                       for item in supplied_currencies)):
+            raise ValueError("economic_calendar_currency_scope_invalid")
+        normalized_currencies = tuple(sorted({item.strip().upper() for item in supplied_currencies}))
+        if (not required_currencies
+                or set(normalized_currencies) != required_currencies
+                or len(normalized_currencies) != len(supplied_currencies)):
+            raise ValueError("economic_calendar_currency_scope_must_cover_instrument")
         report = evaluate_event_risk(
             calendar_context.calendar,
             as_of_utc=request.as_of_utc,
-            currencies=calendar_context.currencies,
+            currencies=normalized_currencies,
             max_calendar_age_hours=calendar_context.max_calendar_age_hours,
             max_event_age_hours=calendar_context.max_event_age_hours,
         )
