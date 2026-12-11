@@ -140,6 +140,26 @@ class MGXCoreTests(unittest.TestCase):
         self.assertEqual(result.dossier.status, DossierStatus.CONFLICTED_NO_TRADE)
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
 
+    def test_core_rejects_packet_that_violates_department_evidence_contract(self):
+        core = MGXCore((
+            CapabilityBinding("data", "D03", lambda req: packet("p1", "D03", source_ids=())),
+        ))
+        result = core.run_research(request(
+            required_departments=("D03",), minimum_evidence_packets=1,
+        ))
+        self.assertEqual(result.failed_capabilities, ("data",))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_core_rejects_non_pass_packet_quality_before_dossier_acceptance(self):
+        core = MGXCore((
+            CapabilityBinding("data", "D03", lambda req: packet("p1", "D03", quality_status="STALE")),
+        ))
+        result = core.run_research(request(
+            required_departments=("D03",), minimum_evidence_packets=1,
+        ))
+        self.assertEqual(result.failed_capabilities, ("data",))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
     def test_wrong_department_output_is_rejected(self):
         core = MGXCore((
             CapabilityBinding("a", "D01", lambda req: packet("p1", "D99")),
