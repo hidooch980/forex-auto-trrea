@@ -128,6 +128,15 @@ def _api():
         ctypes.POINTER(wintypes.HANDLE),
     ]
     adv.OpenThreadToken.restype = wintypes.BOOL
+    adv.GetTokenInformation.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+    ]
+    adv.GetTokenInformation.restype = wintypes.BOOL
+    adv.ConvertSidToStringSidW.argtypes = [
+        wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR),
+    ]
+    adv.ConvertSidToStringSidW.restype = wintypes.BOOL
     return k32, adv
 
 
@@ -399,6 +408,7 @@ class WindowsNamedPipeServer:
     def consume_authenticated_challenge(
         self, store, frame: dict, *, expected_owner_sid: str,
         allowed_image_paths: tuple[str, ...], key_resolver,
+        allowed_image_sha256: tuple[str, ...] = (),
     ) -> dict[str, object]:
         """Consume a challenge using OS-authenticated peer identity, not frame claims."""
         if not isinstance(frame, dict):
