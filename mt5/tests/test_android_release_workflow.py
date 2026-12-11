@@ -314,6 +314,8 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("if (!installPending.compareAndSet(false, true))", updater)
         self.assertIn("installPending.set(false)", updater)
         self.assertIn("UpdateManager.onInstallFinished()", updater)
+        self.assertIn("if (confirmation != null)", updater)
+        self.assertIn("else {\n                UpdateManager.onInstallFinished()\n            }", updater)
         self.assertIn("var sessionId: Int? = null", updater)
         self.assertIn("sessionId?.let { id -> runCatching { installer?.abandonSession(id) } }", updater)
         self.assertIn("sessionId = null", updater)
