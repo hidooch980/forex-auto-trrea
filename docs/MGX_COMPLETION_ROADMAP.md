@@ -177,3 +177,9 @@ Added [MGX Dependency and Ownership Map](MGX_DEPENDENCY_OWNERSHIP_MAP_2026-12-11
 
 The source audit found a circular D04 Liquidity / D09 Broker Due Diligence dependency. D09 now depends on D12's independent governance boundary for the initial identity/regulatory gate; D04 depends on D09. D09 may consume D04's execution-cost evidence as downstream corroboration, but the initial D04 gate no longer waits for a final D09 review. The department registry validator now rejects dependency cycles, with regression tests for a deliberately cyclic graph and the corrected acyclic relationship. CI on the latest source commit is pending.
 
+
+
+## Department I/O contract catalogue (2026-12-11)
+
+Added `mgx/department_io_contracts.py` with versioned 1.0.0 contracts for all 12 departments and `mgx/tests/test_department_io_contracts.py` regression tests. Contracts specify declared input/output field names and outer types, common evidence envelope, fail-closed dispositions and authority boundaries. A consistency validator detects coverage gaps, duplicate/unknown fields, unsupported types and drift from the department registry. This is a specification/consistency layer, not a claim that all 12 departments are running or wired to MGXCore; the current executable core remains seven capability bindings.
+
