@@ -6,6 +6,7 @@ from mgx.cftc_positioning import (
     CFTCPositioningRecord,
     POSITION_FIELDS,
 )
+from mgx.gfimac import DataStatus, FreshnessPolicy, assess_record
 
 
 def valid_row():
@@ -36,6 +37,29 @@ class CFTCPositioningTests(unittest.TestCase):
         self.assertEqual(evidence["processed_at_utc"], "2026-12-04T15:31:01Z")
         self.assertFalse(evidence["is_live_otc_fx"])
         self.assertFalse(evidence["is_complete_market_report"])
+
+    def test_gfimac_adapter_is_explicitly_unverified_and_does_not_map_symbol(self):
+        record = valid_record()
+        gf_record = record.to_gfimac_data_record()
+        self.assertEqual(gf_record.symbol, record.market_name)
+        self.assertEqual(gf_record.asset_class, "FUTURES")
+        self.assertEqual(gf_record.market_scope, "CME_LISTED_FUTURES_ONLY")
+        self.assertEqual(gf_record.quality_status, DataStatus.UNVERIFIED)
+        self.assertEqual(gf_record.rights_basis, "UNVERIFIED")
+        self.assertFalse(gf_record.confidence_metadata["symbol_mapping_applied"])
+        status = assess_record(
+            gf_record,
+            policy=FreshnessPolicy("derivatives_positioning", 365 * 24 * 60 * 60),
+            as_of_utc="2026-12-05T00:00:00Z",
+        )
+        self.assertEqual(status, DataStatus.UNVERIFIED)
+
+    def test_gfimac_adapter_has_stable_identity(self):
+        record = valid_record()
+        self.assertEqual(
+            record.to_gfimac_data_record().record_id,
+            record.to_gfimac_data_record().record_id,
+        )
 
     def test_rejects_missing_position_field(self):
         row = valid_row()
