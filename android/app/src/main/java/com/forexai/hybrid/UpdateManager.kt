@@ -215,9 +215,10 @@ internal object UpdateManager {
             onStatus("درخواست نصب قبلی هنوز تعیین تکلیف نشده است.")
             return
         }
-        val installer = context.packageManager.packageInstaller
+        var installer: PackageInstaller? = null
         var sessionId: Int? = null
         try {
+            installer = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             val createdSessionId = installer.createSession(params)
             sessionId = createdSessionId
@@ -239,7 +240,7 @@ internal object UpdateManager {
             }
             onStatus("درخواست نصب به Android ارسال شد؛ تأیید نهایی نصب با کاربر است.")
         } catch (error: Exception) {
-            sessionId?.let { runCatching { installer.abandonSession(it) } }
+            sessionId?.let { id -> runCatching { installer?.abandonSession(id) } }
             installPending.set(false)
             throw error
         }
