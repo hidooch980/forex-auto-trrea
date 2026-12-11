@@ -201,3 +201,11 @@ The single `MGXCore` now validates every capability's `EvidencePacket` against i
 
 The existing offline walk-forward/frozen-holdout validator is now exposed as a D11 capability on the single MGXCore. Its adapter accepts only operator-supplied historical trade outcomes, verifies the report hash, requires a frozen holdout and PASS_FOR_HUMAN_REVIEW disposition, and preserves dataset/source/evidence/report lineage in the D11 packet. Non-pass, leakage, insufficient data and invalid reports fail closed. No price retrieval, fill simulation, strategy tuning, multiple-testing correction or execution is implied. Canonical registry: eight bindings across seven departments; D02/D04/D08/D09 remain unwired.
 
+
+
+## D09 broker due-diligence integration (2026-12-11)
+
+The existing provider-neutral broker evidence assessor is now registered as D09 on the canonical MGXCore. Its adapter accepts only operator-supplied broker dossiers, enforces exact assessment/request as-of alignment, invokes the weighted evidence rubric, verifies source/evidence lineage and emits a research-only packet only for RESEARCH_ONLY_CANDIDATE. Hard stops, stale or insufficient evidence, malformed dossiers and every other status fail closed. No live regulator lookup, broker endorsement, account connection or order authority is introduced.
+
+Canonical registry: nine capability bindings across eight departments (D01, D03, D05, D06, D07, D09, D10, D11). D02, D04 and D08 remain unwired; D12 remains independent. CI pending until the current-head workflow completes.
+
