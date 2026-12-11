@@ -422,3 +422,13 @@ dependencies = ["Python standard library"]
 tests = ["mgx/tests/test_visual_contracts.py"]
 gate = "SOURCE_IMPLEMENTED; current-head Python CI pending; no chart renderer or dashboard UI"
 execution_path_enabled = false
+
+[[component]]
+name = "mgx-chart-geometry-projection"
+path = "mgx/visual_projection.py"
+language = "Python"
+role = "Projects validated MGX closed-bar pivots, trendlines, order blocks, breakout states, retests and ranges into evidence-bound chart overlays"
+dependencies = ["mgx/market_structure.py", "mgx/breakout_pullback.py", "mgx/visual_contracts.py", "mgx/market_data_quality/quality.py"]
+tests = ["mgx/tests/test_visual_projection.py"]
+gate = "SOURCE_IMPLEMENTED; CI pending; renderer and dashboard integration not implemented"
+execution_path_enabled = false
