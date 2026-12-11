@@ -46,7 +46,6 @@ BROKERS: tuple[dict[str, Any], ...] = (
     {"name": "ThinkMarkets", "aliases": []},
     {"name": "Swissquote", "aliases": []},
     {"name": "Dukascopy", "aliases": []},
-    {"name": "LiteFinance", "aliases": ["LiteForex"]},
     {"name": "JustMarkets", "aliases": ["JustForex"]},
     {"name": "Deriv", "aliases": []},
     {
