@@ -194,6 +194,7 @@ class Mt5DealEvidenceIngestTests(unittest.TestCase):
                     expected_account_login="123456", expected_magic_number=63012026,
                 )
             self.assertEqual(journal.count, 2)
+            self.assertTrue(all(event.event_type == "research_artifact" for event in journal.list_events()))
             self.assertTrue(journal.verify())
 
     def test_invalid_file_is_rejected_before_phase3_append(self):
