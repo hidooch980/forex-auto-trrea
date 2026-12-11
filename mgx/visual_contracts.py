@@ -111,7 +111,7 @@ class ChartViewSpec:
             if not set(overlay.evidence_ids).issubset(known): raise VisualContractError("overlay_references_unknown_evidence")
         for item in self.evidence:
             if item.dataset_hash!=self.dataset_hash: raise VisualContractError("evidence_dataset_hash_mismatch")
-            if _utc(item.as_of_utc)>_utc(self.as_of_utc): raise VisualContractError("future_evidence_after_chart_cutoff")
+            if datetime.fromisoformat(_utc(item.as_of_utc).replace("Z","+00:00")) > datetime.fromisoformat(_utc(self.as_of_utc).replace("Z","+00:00")): raise VisualContractError("future_evidence_after_chart_cutoff")
 
 @dataclass(frozen=True)
 class FlowNode:
