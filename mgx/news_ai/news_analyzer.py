@@ -102,7 +102,7 @@ def analyze_news(articles, now=None, max_age_hours=24):
         }
         fingerprint = hashlib.sha256(json.dumps(
             fingerprint_payload, sort_keys=True, ensure_ascii=False,
-            separators=(",", ":"), default=str
+            separators=(",", ":"), default=str, allow_nan=False
         ).encode("utf-8")).hexdigest()
         group = identity_groups.get(identity)
         if group is None:
