@@ -65,6 +65,14 @@ A renderer-neutral proposal for advanced chart overlays, synchronized multi-time
 - PR #245 remains open, Draft, and unmerged. No live broker connection, live market feed, MT5 terminal/device test, signed production APK/EXE, or production deployment is claimed.
 
 
+## Android stable-release hardening (2026-12-11)
+
+- The Android Gradle configuration now validates `minimumVersionCode` at configuration time: it must be a positive integer and cannot exceed the current `versionCode`. This prevents a malformed rollback floor from reaching a signed release build.
+- The current-head Android workflow completed its PR debug build successfully, but the signed-release job was skipped by design because this is not an approved stable tag reachable from `main`. This is not a Stable APK.
+- The signed release pipeline remains configured to require the protected `mgx-production-release` environment, owner-managed Android keystore credentials, the expected signer certificate fingerprint, and a matching RSA update-signing key pair. A release artifact is not verified until the tag-gated job runs and all APK/manifest signature checks pass.
+- Do not create a release tag, publish, merge PR #245, or mark Android production-ready without explicit owner approval. Actual Android-device installation/update/rollback validation is still required.
+
+
 ## Status vocabulary
 
 Use only these labels in reports:
