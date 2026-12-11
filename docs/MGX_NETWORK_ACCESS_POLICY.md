@@ -37,3 +37,18 @@ Network reachability never grants trading permissions. All execution locks,
 risk vetoes, human-approval requirements, and `execution_allowed=false`
 defaults remain unchanged. Public-source probes are read-only and do not promote
 a provider to `CONNECTED` or `TESTED` merely because an HTTP request succeeds.
+
+## Connectivity probe scope
+
+A successful public-source probe proves only that the probe process could reach
+that endpoint from the network where the probe ran at that time. In particular,
+a probe executed by GitHub Actions measures GitHub-hosted runner egress—not the
+user's Android device, ISP, VPN, DNS resolver, or network in Iran.
+
+- Reports must label this as endpoint reachability from the probe environment.
+- A probe result must not set a source to `CONNECTED`, `LIVE`, or `TESTED`
+  for a user's device or promote data into a trading/research pipeline.
+- Device-level reachability requires a separate, explicitly run device test;
+  no such test is implied by CI success.
+- A reachable endpoint is not proof of data freshness, correctness, licensing,
+  complete coverage, broker eligibility, or permission to trade.
