@@ -67,3 +67,7 @@ The Phase 3 journal append API now supports a scoped monotonic guard for account
 
 ### Deal-evidence ANSI decoding boundary
 The MQL5 deal-evidence file is written with `FILE_ANSI`, while the EA's record hash is computed over UTF-8 bytes. The importer now defaults to ASCII so ordinary ASCII records are safe across Windows ANSI code pages. If `deal_comment` contains non-ASCII characters, the operator must explicitly select the terminal's actual ANSI code page (for example `cp1252` only when that is genuinely the terminal code page). The importer then decodes using that selected code page and re-encodes canonical hash material as UTF-8. No code page is guessed.
+
+
+### Account Snapshot producer gap (source-tree audit)
+The repository contains `mgx/contracts/mt5_account_snapshot_v1.schema.json`, the offline JSONL validator/importer, and the optional HMAC verifier. A scan of the current `mt5/` MQL5 `.mq5`/`.mqh` sources found no writer for the `MT5_ACCOUNT_SNAPSHOT` JSONL contract or its attestation envelope. The Risk Manager has internal account/position snapshot logic for its own RiskState and audit events, but that is not the same wire contract and does not produce the JSONL file consumed by `ingest_mt5_account_snapshots`. Therefore an authenticated terminal-to-MGX snapshot export path remains NOT IMPLEMENTED; current imports require a separately supplied file and provisioned key resolver. No EA source was changed in this audit.
