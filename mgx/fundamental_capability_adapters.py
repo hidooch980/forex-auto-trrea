@@ -110,6 +110,8 @@ def _fundamental_context(request: ResearchRequest) -> FundamentalResearchContext
                 values[field] = None
         if all(value is None for value in values.values()):
             raise ValueError(f"fundamental_observation_{index}_has_no_reported_values")
+        if values["actual"] is not None and event_time > as_of:
+            raise ValueError(f"fundamental_observation_{index}_actual_before_event_time")
         if currency.upper() not in relevant_currencies:
             continue
         normalized.append({
