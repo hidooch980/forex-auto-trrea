@@ -29,3 +29,5 @@ jobs:
           python-version: "3.12"
       - name: Run broker due-diligence tests
         run: python -m unittest discover -s mgx/tests -v
+      - name: Run broker directory entity and eligibility tests
+        run: python -m pytest -q mgx/broker_directory/tests
