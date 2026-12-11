@@ -127,7 +127,14 @@ def validate_evidence_packet_envelope(packet, *, expected_department_id: str) ->
         errors.append("evidence_packet_limitations_invalid")
     if type(packet.hard_risk_flag) is not bool or type(packet.independent_veto) is not bool:
         errors.append("evidence_packet_governance_flags_invalid")
-    if packet.quality_status != "PASS":
+    # A failed quality check may itself be the risk-control result. Preserve an
+    # explicit D10/D12 veto packet so synthesis can block the dossier; never
+    # treat it as ordinary valid evidence or allow a non-veto failure through.
+    veto_failure = (
+        packet.quality_status == "FAIL"
+        and (packet.independent_veto is True or packet.hard_risk_flag is True)
+    )
+    if packet.quality_status != "PASS" and not veto_failure:
         errors.append("evidence_packet_quality_not_pass")
     try:
         from datetime import datetime
