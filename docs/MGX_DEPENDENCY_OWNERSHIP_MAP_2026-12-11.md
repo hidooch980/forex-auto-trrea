@@ -66,20 +66,21 @@ Edges below mean declared input/dependency relationships, not active network lin
 
 ```text
 D03 Data Quality -----> D01 Market Structure -----> D06 Technical Pattern
-      |   |   |                 |                         |
-      |   |   +---------------> D05 Macro <--- D07 News --+
-      |   |                             |
-      |   +---------------------------> D02 Quant
-      |                                 |
-      +----> D09 Broker ------> D04 Liquidity
-                   |                |
-                   +-------> D10 Portfolio Risk <----- D02
-                                   |
-                                   v
-                            D11 Strategy Validation
+  |       |                      ^                         ^
+  |       +--------------------> D02 Quant                 |
+  |       +--------------------> D05 Macro <----- D07 News |
+  |       +--------------------> D08 Crypto <--------------+
+  |                              ^      ^
+  v                              |      |
+D09 Broker --------------------> D04    D12
+  |                              |
+  +------------------------------+-----> D10 Portfolio Risk <----- D02
+                                             |
+                                             v
+                                      D11 Strategy Validation
 
 D12 Independent Security / Governance / Audit
-  - declared as an independent control dependency by D02, D08, D09
+  - prerequisite/control dependency for D02, D08 and D09
   - no department may clear or impersonate its veto
 ```
 
