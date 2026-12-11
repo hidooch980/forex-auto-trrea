@@ -37,7 +37,7 @@ The seven-capability integration and independent veto path are exercised by `mgx
 ## Linked persistence and council paths
 
 - Control Center creates one `MGX_CORE` at process startup and exposes its capability registry through `GET /api/mgx/core/status`.
-- Authenticated `GET /api/mgx/sources/status` exposes nine candidate data sources with `NOT_CONFIGURED` status; the endpoint performs no network requests and reports collection disabled. Control Center tests cover authentication and fail-closed source status.
+- Authenticated `GET /api/mgx/sources/status` exposes 25 candidate data sources with `NOT_CONFIGURED` status; the endpoint performs no network requests and reports collection disabled. Control Center tests cover authentication and fail-closed source status.
 - `mgx/source_adapters.py` supplies a provider-neutral typed observation validation contract (source/category binding, reviewed/verified source evidence, canonical payload digest, UTC and freshness checks). It is not a network adapter and is not yet wired to live collection.
 - `POST /api/mgx/research/run` validates supplied MT5 closed-bar/news snapshots, sends them to that same core, and now appends both the input snapshot (`research_artifact`) and canonical result (`analysis_run`) to the same Phase 3 journal.
 - `POST /api/mgx/agents/council/assess` routes the five specialist outputs through `MGX_CORE.assess_specialist_council` and appends the assessment as `decision_review`. A request digest binds the request ID to its exact inputs; identical retries reuse the first event and changed inputs conflict.
