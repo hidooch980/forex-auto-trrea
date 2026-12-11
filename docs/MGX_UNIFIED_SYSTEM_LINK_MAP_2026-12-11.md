@@ -77,3 +77,8 @@ The current-head Python workflow includes the complete `mgx/tests` suite, the co
 - The chart geometry research module now includes confirmed-pivot Fibonacci retracement/extension overlays and exposes them through `build_geometry_report` when an eligible alternating swing pair exists.
 - Breakout lifecycle states now distinguish pending retest, confirmed retest, expired retest window and failed breakout using closed bars only.
 - These additions are local deterministic research primitives; they do not imply chart UI rendering, live feed connectivity, a validated trade signal or execution authority.
+
+
+### Chart geometry → canonical technical evidence
+
+The single MGX technical capability adapter consumes the same validated operator-supplied closed-bar snapshot used by the market-structure and indicator engines. When `MarketResearchContext.timeframe` is explicitly supplied, it binds `build_geometry_report` to `ResearchRequest.instrument_id` and that exact timeframe, then includes the geometry report in the structure evidence digest. It does not infer a timeframe. Missing timeframe is recorded as unavailable, not fabricated; geometry remains descriptive-only and cannot authorize execution.
