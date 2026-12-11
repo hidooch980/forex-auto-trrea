@@ -92,3 +92,13 @@ The following source modules were added on the working branch. Their status is s
 - `mgx/breakout_pullback.py`: research-only breakout, fake-breakout, retest/pullback and compact-range candidates; wired into the technical evidence digest. Follow-up classification requires later closed bars and remains descriptive.
 
 Tests added: `mgx/tests/test_monte_carlo_lab.py`, `mgx/tests/test_market_regime.py`, `mgx/tests/test_independent_risk_gate.py`, and `mgx/tests/test_breakout_pullback.py`. Do not mark these CI-tested until all required checks complete on the current head.
+
+
+## Visual intelligence implementation (2026-12-11)
+
+- Added `mgx/visual_contracts.py`: renderer-neutral `EvidenceLink`, `ChartOverlay`, `ChartViewSpec`, `FlowNode`, `FlowEdge`, and `FlowGraphSpec` contracts.
+- Enforces SHA-256 dataset identity, UTC as-of cutoffs, overlay allowlists, bounded JSON-only geometry, evidence-to-overlay references, same-dataset evidence, and no evidence later than the chart cutoff.
+- Flow graphs reject self-edges, dangling node/evidence references, duplicate node IDs and cycles. Unknown node state remains explicit; the contract does not convert it to PASS.
+- Adds stable chart manifest hashing and tests in `mgx/tests/test_visual_contracts.py`.
+- Status: `SOURCE_IMPLEMENTED`; CI result is pending for the current branch head. This is a data-contract foundation only: no renderer, frontend chart, interactive flowchart, live feed or broker connection is implemented by this change.
+- Safety: presentation contracts have no execution authority and do not alter the canonical MGX decision or EA command boundary.
