@@ -164,7 +164,7 @@ def probe_cftc_tff() -> dict[str, Any]:
     raw_date = row.get("report_date_as_yyyy_mm_dd")
     if not isinstance(market, str) or not market.strip():
         raise SourceProbeError("CFTC TFF market name is missing")
-    if not isinstance(raw_date, str) or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}(?:T.*)?", raw_date):
+    if not isinstance(raw_date, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T.*)?", raw_date):
         raise SourceProbeError("CFTC TFF report date is invalid")
     try:
         report_date = datetime.fromisoformat(raw_date.replace("Z", "+00:00")).date().isoformat()
