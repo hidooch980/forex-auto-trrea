@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+import re
 from typing import Any, Mapping
 
 
@@ -50,11 +51,13 @@ def _count(row: Mapping[str, Any], field: str) -> int:
     value = row.get(field)
     if isinstance(value, bool):
         raise CFTCPositioningError(field + "_must_be_nonnegative_integer")
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError) as exc:
-        raise CFTCPositioningError(field + "_must_be_nonnegative_integer") from exc
-    if parsed < 0 or str(value).strip() not in {str(parsed), f"{parsed}.0"}:
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, str) and re.fullmatch(r"\d+", value.strip()):
+        parsed = int(value.strip())
+    else:
+        raise CFTCPositioningError(field + "_must_be_nonnegative_integer")
+    if parsed < 0:
         raise CFTCPositioningError(field + "_must_be_nonnegative_integer")
     return parsed
 
@@ -93,6 +96,11 @@ class CFTCPositioningRecord:
         raw_period = row.get("report_date_as_yyyy_mm_dd")
         if not isinstance(raw_period, str) or not raw_period.strip():
             raise CFTCPositioningError("report_period_date_required")
+        if not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?",
+            raw_period,
+        ):
+            raise CFTCPositioningError("report_period_date_invalid")
         try:
             period = date.fromisoformat(raw_period[:10]).isoformat()
         except ValueError as exc:
