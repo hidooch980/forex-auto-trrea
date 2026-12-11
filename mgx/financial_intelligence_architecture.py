@@ -91,7 +91,7 @@ ENGINE_CONTRACTS = (
         ("declared_return_model", "cost_assumptions", "correlation_model", "random_seed"),
         ("scenario_distribution", "tail_metrics", "assumption_register"),
         ("invalid_distribution", "missing_costs", "unseeded_nonreproducible_run"),
-        "Existing deterministic scenario engine stays; Monte Carlo sampler is a distinct missing capability."),
+        "Seeded single-series and synchronized multi-asset bootstrap scenarios now exist with explicit costs, empirical cross-asset correlation, VaR/CVaR and drawdown metrics. Serial dependence, regime-conditioned sampling, stress calibration and independent validation remain incomplete."),
     EngineContract("BROKER", "Broker Intelligence Engine", "BROKER_INTELLIGENCE",
         ImplementationState.PARTIAL, ("mgx/brokers.py", "mgx/execution_lab.py", "modules/broker_directory"),
         ("legal_entity", "jurisdiction", "regulator_evidence", "execution_evidence"),
