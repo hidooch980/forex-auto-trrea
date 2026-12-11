@@ -80,7 +80,12 @@ class OrderLifecycleLockContractTests(unittest.TestCase):
         self.assertIn('Transition(intentId,"CANCELLED_PARTIAL"', EA)
         self.assertIn("FindByOrderTicket", JOURNAL)
         self.assertIn("RequestedVolume", JOURNAL)
-        self.assertIn("if(!runtimeEnabled", EA)
+        cancel_start = EA.index("void RequestPartialFillResidualCancel(")
+        cancel_end = EA.index("void ProcessResidualOrderDelete(", cancel_start)
+        cancel = EA[cancel_start:cancel_end]
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED || !runtimeEnabled)", cancel)
+        self.assertLess(cancel.index("if(!MGX_EXECUTION_BUILD_ENABLED || !runtimeEnabled)"),
+                        cancel.index("trade.OrderDelete("))
 
     def test_manual_close_can_only_map_through_unique_validated_position_id(self):
         self.assertIn("string FindIntentByPositionIdentifier(", EA)
