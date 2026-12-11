@@ -244,5 +244,62 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
         server.create()
         server.close()
 
+
+    @unittest.skipUnless(__import__("os").name == "nt", "requires Windows kernel Named Pipe APIs")
+    def test_real_windows_read_timeout_and_abrupt_disconnect(self):
+        import os
+        import threading
+        import ctypes
+        from ctypes import wintypes
+        from apps.control_center.desktop.windows_peer_identity import inspect_windows_process
+
+        identity = inspect_windows_process(os.getpid())
+
+        def connect_client(pipe_name, send_partial):
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+            k32.CreateFileW.restype = wintypes.HANDLE
+            k32.WriteFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+            k32.WriteFile.restype = wintypes.BOOL
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            handle = k32.CreateFileW(pipe_name, 0xC0000000, 0, None, 3, 0, None)
+            if handle == wintypes.HANDLE(-1).value:
+                return
+            try:
+                if send_partial:
+                    payload = ctypes.create_string_buffer(b"\x00\x00")
+                    written = wintypes.DWORD()
+                    k32.WriteFile(handle, payload, 2, ctypes.byref(written), None)
+            finally:
+                k32.CloseHandle(handle)
+
+        # A connected but silent client must hit the independent read deadline.
+        name = rf"\\.\pipe\MGX-read-timeout-{os.getpid()}"
+        server = WindowsNamedPipeServer(name, identity.user_sid)
+        server.create()
+        thread = threading.Thread(target=connect_client, args=(name, False), daemon=True)
+        try:
+            thread.start()
+            self.assertTrue(server.connect(5000))
+            with self.assertRaisesRegex(NamedPipeServerError, "pipe_read_timeout"):
+                server.read_frame(timeout_ms=50, max_frame_bytes=1024)
+            thread.join(5)
+        finally:
+            server.close()
+
+        # A client that closes halfway through the 4-byte header is rejected.
+        name = rf"\\.\pipe\MGX-partial-{os.getpid()}"
+        server = WindowsNamedPipeServer(name, identity.user_sid)
+        server.create()
+        thread = threading.Thread(target=connect_client, args=(name, True), daemon=True)
+        try:
+            thread.start()
+            self.assertTrue(server.connect(5000))
+            with self.assertRaises(NamedPipeServerError):
+                server.read_frame(timeout_ms=1000, max_frame_bytes=1024)
+            thread.join(5)
+        finally:
+            server.close()
+
 if __name__ == "__main__":
     unittest.main()
