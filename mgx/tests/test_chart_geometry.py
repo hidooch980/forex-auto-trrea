@@ -3,6 +3,7 @@ from mgx.chart_geometry import (
     GeometryCandle, GeometryError, ScoreEvidence, LineSource, GeometryLine,
     LineStatus, BreakoutState, confirmed_pivots, build_trendline_candidates,
     detect_horizontal_zones, score_geometry_line, classify_line_break,
+    classify_breakout_lifecycle,
     merge_auto_lines, build_geometry_report, STRATEGY_GEOMETRY_PROFILES,
     PivotPoint, fibonacci_levels,
 )
@@ -152,6 +153,61 @@ class ChartGeometryTests(unittest.TestCase):
             fibonacci_levels(low, high, extension_ratios=(1.0,))
         with self.assertRaisesRegex(GeometryError, "fibonacci_ratios_must_be_unique"):
             fibonacci_levels(low, high, retracement_ratios=(0.5, 0.5))
+
+    def test_breakout_lifecycle_confirms_retest_after_close_break(self):
+        rows = (
+            GeometryCandle("2026-01-01T00:00:00Z", 11.0, 11.5, 10.5, 11.0),
+            GeometryCandle("2026-01-01T01:00:00Z", 11.0, 11.4, 10.6, 11.0),
+            GeometryCandle("2026-01-01T02:00:00Z", 9.0, 9.5, 8.8, 9.0),
+            GeometryCandle("2026-01-01T03:00:00Z", 9.2, 10.05, 9.1, 9.5),
+            GeometryCandle("2026-01-01T04:00:00Z", 9.3, 9.7, 9.0, 9.2),
+        )
+        line = GeometryLine("res", "TRENDLINE_RESISTANCE", "EURUSD", "H1",
+            rows[0].timestamp_utc, None, ((0, 10.0), (1, 10.0)), 0.0, 10.0,
+            rows[0].timestamp_utc, rows[0].timestamp_utc)
+        state, notes = classify_breakout_lifecycle(line, rows, as_of_index=4)
+        self.assertEqual(state, BreakoutState.RETEST_CONFIRMED)
+        self.assertIn("break_index:2", notes)
+
+    def test_breakout_lifecycle_fails_when_close_reclaims_line(self):
+        rows = (
+            GeometryCandle("2026-01-01T00:00:00Z", 11.0, 11.5, 10.5, 11.0),
+            GeometryCandle("2026-01-01T01:00:00Z", 11.0, 11.4, 10.6, 11.0),
+            GeometryCandle("2026-01-01T02:00:00Z", 9.0, 9.5, 8.8, 9.0),
+            GeometryCandle("2026-01-01T03:00:00Z", 10.1, 10.3, 9.8, 10.2),
+            GeometryCandle("2026-01-01T04:00:00Z", 10.2, 10.4, 10.0, 10.3),
+        )
+        line = GeometryLine("res", "TRENDLINE_RESISTANCE", "EURUSD", "H1",
+            rows[0].timestamp_utc, None, ((0, 10.0), (1, 10.0)), 0.0, 10.0,
+            rows[0].timestamp_utc, rows[0].timestamp_utc)
+        state, _ = classify_breakout_lifecycle(line, rows, as_of_index=4)
+        self.assertEqual(state, BreakoutState.FAILED_BREAKOUT)
+
+    def test_breakout_lifecycle_pending_expiry_and_point_in_time_cutoff(self):
+        rows = (
+            GeometryCandle("2026-01-01T00:00:00Z", 11.0, 11.5, 10.5, 11.0),
+            GeometryCandle("2026-01-01T01:00:00Z", 11.0, 11.4, 10.6, 11.0),
+            GeometryCandle("2026-01-01T02:00:00Z", 9.0, 9.5, 8.8, 9.0),
+            GeometryCandle("2026-01-01T03:00:00Z", 9.2, 9.7, 9.1, 9.5),
+            GeometryCandle("2026-01-01T04:00:00Z", 9.3, 9.8, 9.0, 9.2),
+        )
+        line = GeometryLine("res", "TRENDLINE_RESISTANCE", "EURUSD", "H1",
+            rows[0].timestamp_utc, None, ((0, 10.0), (1, 10.0)), 0.0, 10.0,
+            rows[0].timestamp_utc, rows[0].timestamp_utc)
+        pending, _ = classify_breakout_lifecycle(line, rows, as_of_index=2)
+        expired, _ = classify_breakout_lifecycle(line, rows, as_of_index=4, max_retest_bars=2)
+        self.assertEqual(pending, BreakoutState.RETEST_PENDING)
+        self.assertEqual(expired, BreakoutState.RETEST_EXPIRED)
+
+    def test_breakout_lifecycle_rejects_invalid_policy(self):
+        rows = candles()
+        line = GeometryLine("x", "TRENDLINE_RESISTANCE", "EURUSD", "H1",
+            rows[0].timestamp_utc, None, ((0, 1.0), (1, 1.0)), 0.0, 1.0,
+            rows[0].timestamp_utc, rows[0].timestamp_utc)
+        with self.assertRaisesRegex(GeometryError, "invalid_retest_tolerance_fraction"):
+            classify_breakout_lifecycle(line, rows, retest_tolerance_fraction=float("nan"))
+        with self.assertRaisesRegex(GeometryError, "max_retest_bars_must_be_positive_integer"):
+            classify_breakout_lifecycle(line, rows, max_retest_bars=True)
 
     def test_report_and_strategy_profiles(self):
         report=build_geometry_report(candles(),symbol="EURUSD",timeframe="H1",as_of_index=20)
