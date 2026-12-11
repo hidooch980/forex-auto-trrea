@@ -17,6 +17,7 @@ from mgx.gfimac import FusionResult
 from mgx.mieds import Evidence, Opportunity, OpportunityScanReport, scan_opportunities
 
 from mgx.governance_control_plane import WorkflowAssessment, WorkflowStatus, assess_workflow
+from mgx.department_io_contracts import validate_evidence_packet_envelope
 from mgx.think_tank import (
     CentralDossier,
     EvidencePacket,
@@ -381,8 +382,11 @@ class MGXCore:
                 packet = binding.run(request)
                 if not isinstance(packet, EvidencePacket):
                     raise TypeError("capability_output_type_invalid")
-                if packet.department_id != binding.department_id:
-                    raise ValueError("capability_department_mismatch")
+                envelope_errors = validate_evidence_packet_envelope(
+                    packet, expected_department_id=binding.department_id,
+                )
+                if envelope_errors:
+                    raise ValueError("evidence_packet_contract:" + ",".join(envelope_errors))
                 if not packet.packet_id or packet.packet_id in seen_packet_ids:
                     raise ValueError("packet_identity_missing_or_duplicate")
                 if packet.as_of_utc != request.as_of_utc:
