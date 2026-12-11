@@ -30,6 +30,7 @@ class CouncilAssessment:
     unresolved_flags: tuple[str, ...]
     execution_allowed: bool = False
     command: None = None
+    provenance_status: str = "UNVERIFIED_CALLER_SUPPLIED"
 
 
 def assess_specialist_council(
@@ -102,4 +103,5 @@ def assess_specialist_council(
         unresolved_flags=tuple(sorted(set(flags))),
         execution_allowed=False,
         command=None,
+        provenance_status="UNVERIFIED_CALLER_SUPPLIED",
     )
