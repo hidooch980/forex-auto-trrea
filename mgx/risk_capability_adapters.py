@@ -114,7 +114,8 @@ def _validate_context(request: ResearchRequest) -> RiskResearchContext:
     if context.trade_proposal.market_data_valid != context.trade_intent.market_data_valid:
         raise ValueError("risk_guards_market_data_state_mismatch")
     age_limit = context.max_snapshot_age_seconds
-    if not isinstance(age_limit, (int, float)) or not isfinite(float(age_limit)) or age_limit <= 0:
+    if (isinstance(age_limit, bool) or not isinstance(age_limit, (int, float))
+            or not isfinite(float(age_limit)) or age_limit <= 0):
         raise ValueError("max_snapshot_age_seconds_invalid")
     asof = _parse_utc(request.as_of_utc, "request_asof")
     for field in ("account_as_of_utc", "portfolio_as_of_utc", "behavior_as_of_utc"):
