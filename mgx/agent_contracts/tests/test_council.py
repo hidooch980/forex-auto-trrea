@@ -81,3 +81,19 @@ def test_scope_mismatch_fails_closed():
     result = assess_specialist_council(rows, expected_scope=SCOPE, as_of=NOW, now=NOW)
     assert result.status == "NO_TRADE"
     assert any(flag.startswith("scope_mismatch:") for flag in result.unresolved_flags)
+
+
+def test_red_team_fabricated_specialist_reports_remain_explicitly_unverified():
+    # The API accepts caller-supplied specialist payloads. Schema validity and
+    # five distinct agent_id strings do not authenticate the agent processes.
+    fabricated = [
+        specialist(agent_id, source_ids=[f"fabricated:{agent_id}"])
+        for agent_id in sorted(REQUIRED_SPECIALISTS)
+    ]
+    result = assess_specialist_council(
+        fabricated, expected_scope=SCOPE, as_of=NOW, now=NOW
+    )
+    assert result.status == "WAIT_HUMAN_REVIEW"
+    assert result.provenance_status == "UNVERIFIED_CALLER_SUPPLIED"
+    assert result.execution_allowed is False
+    assert result.command is None
