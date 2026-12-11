@@ -279,6 +279,85 @@ def detect_horizontal_zones(pivots: Iterable[PivotPoint], *, symbol: str,
     return tuple(zones)
 
 
+DEFAULT_FIBONACCI_RETRACEMENT_RATIOS = (0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0)
+DEFAULT_FIBONACCI_EXTENSION_RATIOS = (1.272, 1.618, 2.0, 2.618)
+
+
+def fibonacci_levels(start: PivotPoint, end: PivotPoint, *,
+                     as_of_index: int | None = None,
+                     retracement_ratios: Sequence[float] = DEFAULT_FIBONACCI_RETRACEMENT_RATIOS,
+                     extension_ratios: Sequence[float] = DEFAULT_FIBONACCI_EXTENSION_RATIOS) -> tuple[dict, ...]:
+    """Return point-in-time Fibonacci retracement/extension research levels.
+
+    Anchors must be an earlier confirmed swing pivot followed by an opposite
+    confirmed pivot. The caller's as-of bar cannot precede confirmation of the
+    second pivot. Levels are descriptive only and never trade signals.
+    """
+    if not isinstance(start, PivotPoint) or not isinstance(end, PivotPoint):
+        raise GeometryError("fibonacci_anchors_must_be_pivot_points")
+    for name, point in (("start", start), ("end", end)):
+        if point.kind not in {"HIGH", "LOW"}:
+            raise GeometryError(f"fibonacci_{name}_pivot_kind_invalid")
+        if (isinstance(point.index, bool) or not isinstance(point.index, int)
+                or point.index < 0 or isinstance(point.confirmed_index, bool)
+                or not isinstance(point.confirmed_index, int)
+                or point.confirmed_index < point.index):
+            raise GeometryError(f"fibonacci_{name}_pivot_indices_invalid")
+        if (isinstance(point.price, bool) or not isinstance(point.price, (int, float))
+                or not math.isfinite(point.price) or point.price <= 0):
+            raise GeometryError(f"fibonacci_{name}_pivot_price_invalid")
+        _utc(point.timestamp_utc)
+    if start.kind == end.kind:
+        raise GeometryError("fibonacci_anchors_must_be_opposite_pivot_kinds")
+    if (end.index <= start.index or end.confirmed_index < start.confirmed_index
+            or _utc(end.timestamp_utc) <= _utc(start.timestamp_utc)):
+        raise GeometryError("fibonacci_anchors_must_be_chronological")
+    cutoff = end.confirmed_index if as_of_index is None else as_of_index
+    if isinstance(cutoff, bool) or not isinstance(cutoff, int) or cutoff < end.confirmed_index:
+        raise GeometryError("fibonacci_as_of_precedes_anchor_confirmation")
+
+    def checked_ratios(values: Sequence[float], *, extension: bool) -> tuple[float, ...]:
+        if isinstance(values, (str, bytes)):
+            raise GeometryError("fibonacci_ratios_must_be_numeric_sequence")
+        try:
+            ratios = tuple(values)
+        except TypeError as exc:
+            raise GeometryError("fibonacci_ratios_must_be_numeric_sequence") from exc
+        if not ratios:
+            return ()
+        if any(isinstance(r, bool) or not isinstance(r, (int, float))
+               or not math.isfinite(r)
+               or (r <= 1 if extension else (r < 0 or r > 1))
+               for r in ratios):
+            raise GeometryError("fibonacci_ratio_out_of_range")
+        if len(set(ratios)) != len(ratios):
+            raise GeometryError("fibonacci_ratios_must_be_unique")
+        return tuple(float(r) for r in ratios)
+
+    retracements = checked_ratios(retracement_ratios, extension=False)
+    extensions = checked_ratios(extension_ratios, extension=True)
+    swing = end.price - start.price
+    direction = "UP" if swing > 0 else "DOWN"
+    output = []
+    for family, ratios in (("RETRACEMENT", retracements), ("EXTENSION", extensions)):
+        for ratio in ratios:
+            price = (end.price - swing * ratio if family == "RETRACEMENT"
+                     else end.price + swing * (ratio - 1.0))
+            if not math.isfinite(price) or price <= 0:
+                raise GeometryError("fibonacci_level_price_must_be_positive_finite")
+            output.append({
+                "family": family, "ratio": ratio, "price": price,
+                "direction": direction,
+                "start_pivot_index": start.index,
+                "start_confirmed_index": start.confirmed_index,
+                "end_pivot_index": end.index,
+                "end_confirmed_index": end.confirmed_index,
+                "as_of_index": cutoff,
+                "is_trade_signal": False,
+            })
+    return tuple(output)
+
+
 def score_geometry_line(evidence: ScoreEvidence) -> tuple[float | None, str, tuple[str, ...]]:
     """Weighted 100-point score; malformed inputs fail closed and missing dimensions stay explicit."""
     if not isinstance(evidence, ScoreEvidence):
