@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import ctypes
 import os
+import re
 import time
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -206,9 +207,9 @@ class WindowsNamedPipeServer:
     def __init__(self, pipe_name: str, owner_sid: str, *, buffer_bytes: int = 64 * 1024):
         if os.name != "nt":
             raise NamedPipeServerError("mgx_named_pipe_requires_windows")
-        if not isinstance(pipe_name, str) or not pipe_name.startswith(r"\\.\pipe\MGX-"):
+        if not isinstance(pipe_name, str) or not re.fullmatch(r"\\\\\.\\pipe\\MGX-[A-Za-z0-9._-]{1,80}", pipe_name):
             raise NamedPipeServerError("pipe_name_not_in_mgx_local_namespace")
-        if not isinstance(owner_sid, str) or not owner_sid.startswith("S-1-"):
+        if not isinstance(owner_sid, str) or not re.fullmatch(r"S-1-(?:[0-9]+-){1,14}[0-9]+", owner_sid, re.IGNORECASE):
             raise NamedPipeServerError("owner_sid_invalid")
         if isinstance(buffer_bytes, bool) or not isinstance(buffer_bytes, int) or not 1024 <= buffer_bytes <= MAX_PIPE_BUFFER:
             raise NamedPipeServerError("pipe_buffer_size_invalid")
