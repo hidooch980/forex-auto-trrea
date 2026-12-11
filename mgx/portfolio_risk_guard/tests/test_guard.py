@@ -85,6 +85,19 @@ def test_non_boolean_safety_flags_and_invalid_limits_rejected():
                            replace_limits(PortfolioLimits(), max_total_open_risk_pct=True))
 
 
+def test_trade_safety_flags_must_be_boolean():
+    with pytest.raises(ValueError, match="stop_loss_present must be boolean"):
+        evaluate_portfolio(
+            PortfolioSnapshot(10000, ()),
+            intent(stop_loss_present=1),
+        )
+    with pytest.raises(ValueError, match="market_data_valid must be boolean"):
+        evaluate_portfolio(
+            PortfolioSnapshot(10000, (), market_data_valid=1),
+            intent(),
+        )
+
+
 def replace_limits(limits, **changes):
     from dataclasses import replace
     return replace(limits, **changes)
