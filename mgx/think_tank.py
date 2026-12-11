@@ -94,7 +94,7 @@ class CentralDossier:
     evidence_ids: tuple[str, ...]
     source_ids: tuple[str, ...]
     dataset_ids: tuple[str, ...]
-    unresolved_limitations: tuple[str, ...>
+    unresolved_limitations: tuple[str, ...]
     governance_flags: tuple[str, ...]
 
 
