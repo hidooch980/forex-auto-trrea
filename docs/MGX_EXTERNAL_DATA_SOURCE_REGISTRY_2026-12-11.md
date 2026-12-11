@@ -18,7 +18,7 @@ Every entry below is a recommendation only. All begin as `NOT_CONFIGURED`; none 
 | `reuters_markets` | Reuters Markets | Financial news, macro context | Manual; redistribution rights review | NOT_CONFIGURED |
 | `federal_reserve` | Federal Reserve | US rates and monetary policy | Manual primary-source review | NOT_CONFIGURED |
 | `ecb` | European Central Bank | Euro-area monetary policy | Manual primary-source review; API host `data-api.ecb.europa.eu` | NOT_CONFIGURED |
-| `cftc` | CFTC | Derivatives positioning/regulatory data | Manual; publication cadence review | NOT_CONFIGURED |
+| `cftc` | CFTC | Derivatives positioning/regulatory data | Public Reporting API candidate; weekly report cadence and terms review | NOT_CONFIGURED |
 | `fred` | FRED | US macroeconomic time series | API candidate; key/attribution/limits review | NOT_CONFIGURED |
 | `imf_data` | IMF Data | International macroeconomic datasets | Manual candidate; dataset terms/cadence review | NOT_CONFIGURED |
 | `world_bank` | World Bank Data | Global development and macro indicators | API host `api.worldbank.org`; terms/attribution/cadence review | NOT_CONFIGURED |
@@ -52,13 +52,13 @@ A source may not move to CONNECTED/TESTED/STALE without both terms review and ex
 - `mgx/tests/test_source_registry.py` checks default-off status, evidence gates, HTTPS-only URLs, duplicate identities and invalid metadata.
 - Authenticated read-only `GET /api/mgx/sources/status` exposes the catalogue and status counts to Control Center roles; it explicitly reports collection and network requests as disabled.
 - All 25 catalogue entries remain NOT_CONFIGURED; a connectivity probe does not promote registry status or make data eligible for MGX research.
-- `mgx/public_source_probe.py` adds bounded, read-only connectivity probes for three public endpoints: World Bank V2 (one US GDP observation), GDELT DOC 2.0 (up to 10 recent central-bank news metadata records), and ECB SDMX (one EUR/USD reference-rate observation). Requests use a 15-second timeout and 2 MB response cap; each source fails independently.
-- `mgx/tests/test_public_source_probe.py` covers response normalization, isolated failures, report invariants and response-size limits.
+- `mgx/public_source_probe.py` adds bounded, read-only connectivity probes for four public endpoints: World Bank V2 (one US GDP observation), GDELT DOC 2.0 (up to 10 recent central-bank news metadata records), ECB SDMX (one EUR/USD reference-rate observation), and CFTC Public Reporting TFF Futures-Only (one latest row with all positioning columns schema-checked). Requests use a 15-second timeout and 2 MB response cap; each source fails independently.
+- `mgx/tests/test_public_source_probe.py` covers response normalization, CFTC field/date/numeric validation, isolated failures, report invariants and response-size limits.
 - `.github/workflows/mgx-public-source-probes.yml` provides manual dispatch and a six-hour schedule. Scheduled runs execute only after this workflow is present on the repository default branch; the current Draft PR branch is not a continuously running service. A manual run can be dispatched against the feature branch from GitHub Actions.
-- The workflow uploads a 14-day JSON report artifact. Probe results are connectivity samples only: they are not yet ingested into GFIMAC/MGXCore, do not establish full source coverage, and do not change source registry statuses. No credentials or paid APIs are used by these three probes.
+- The workflow uploads a 14-day JSON report artifact. Probe results are connectivity samples only: they are not yet ingested into GFIMAC/MGXCore, do not establish full source coverage, and do not change source registry statuses. The CFTC row is a weekly futures-only aggregate, not a live OTC FX position feed or a full report import. No credentials or paid APIs are used by these four probes.
 - `mgx/source_adapters.py` defines a provider-neutral typed observation contract with canonical payload hashing, source/category binding, verification evidence and UTC/freshness checks. It is validation-only; no HTTP client, provider-specific adapter, polling, scraping, credentials or live status probes are implemented.
 - `mgx/tests/test_source_adapters.py` covers source identity/category, review gates, payload integrity, stale/future timestamps and malformed payloads.
-- No provider is selected or legally cleared by this registry. Terms of service, data licensing/redistribution, jurisdiction, rate limits, API quotas, historical depth, symbol coverage and outage behavior must be reviewed source by source.
+- No provider is selected or legally cleared by this registry. CFTC connectivity does not constitute a terms/licensing review or verify publication provenance. Terms of service, data licensing/redistribution, jurisdiction, rate limits, API quotas, historical depth, symbol coverage and outage behavior must be reviewed source by source.
 
 ## Next controlled integration sequence
 
