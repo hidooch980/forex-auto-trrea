@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 import re
 from typing import Iterable
 
-from mgx.independent_risk_gate import IndependentGateReport
+from mgx.independent_risk_gate import IndependentReviewRequest, SignatureVerifier, assess_independent_gate
 
 
 class ImplementationState(str, Enum):
@@ -166,7 +166,7 @@ class ResearchPacket:
     critical_audit_flags: tuple[str, ...] = ()
     strategy_validation_hash: str | None = None
     pre_trade_council_hash: str | None = None
-    independent_review_report: IndependentGateReport | None = None
+    independent_review_request: IndependentReviewRequest | None = None
 
 
 @dataclass(frozen=True)
@@ -201,8 +201,10 @@ def _valid_utc_timestamp(value: str) -> bool:
     return parsed.tzinfo is not None and parsed.utcoffset() == timezone.utc.utcoffset(parsed)
 
 
-def evaluate_research_gate(packet: ResearchPacket) -> ResearchGateResult:
-    """Return research disposition only. This function can never authorize orders."""
+def evaluate_research_gate(
+    packet: ResearchPacket, *, signature_verifier: SignatureVerifier | None = None,
+) -> ResearchGateResult:
+    """Return research disposition only; verify independent attestation in the gate."""
     reasons: list[str] = []
     if not all(isinstance(x, str) and x.strip() for x in (
         packet.packet_id, packet.instrument_id, packet.timeframe, packet.as_of_utc,
@@ -234,10 +236,13 @@ def evaluate_research_gate(packet: ResearchPacket) -> ResearchGateResult:
                                   tuple(sorted(set(reasons + ["independent_risk_reviewer_missing_or_conflicted"]))))
     if reasons:
         return ResearchGateResult(ResearchDisposition.INSUFFICIENT_DATA, tuple(sorted(set(reasons))))
-    independent = packet.independent_review_report
-    if not isinstance(independent, IndependentGateReport):
+    independent_request = packet.independent_review_request
+    if not isinstance(independent_request, IndependentReviewRequest):
         return ResearchGateResult(ResearchDisposition.BLOCKED_BY_RISK,
                                   ("independent_signature_verified_review_missing",))
+    independent = assess_independent_gate(
+        independent_request, signature_verifier=signature_verifier,
+    )
     if (independent.status != "READY_FOR_HUMAN_REVIEW"
             or independent.approval_granted is not False
             or independent.execution_allowed is not False
