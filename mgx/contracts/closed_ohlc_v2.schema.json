@@ -50,8 +50,9 @@
     },
     "offset_evidence_ref": {
       "type": "string",
-      "pattern": ".+",
-      "description": "Operator-supplied offset evidence reference"
+      "maxLength": 512,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,511}$",
+      "description": "ASCII-safe operator-supplied offset evidence token; must match the MQL5 exporter and Python importer"
     },
     "offset_verified_at_utc": {
       "type": "string",
