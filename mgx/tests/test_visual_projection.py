@@ -18,7 +18,7 @@ class ProjectionTests(unittest.TestCase):
         context=MarketResearchContext(
             market_source_id="source-1",market_dataset_id="dataset-1",
             closed_bars=tuple(bars),news_dataset_id="news-dataset-1",
-            news_articles=tuple(),
+            news_articles=tuple(), market_data_max_age_seconds=200000,\n            expected_interval_seconds=3600,
         )
         return ResearchRequest(
             request_id="req-1",instrument_id="EURUSD",hall_id="FX",
