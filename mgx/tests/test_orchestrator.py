@@ -212,6 +212,29 @@ class MGXCoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "technical_market_data_quality_failed"):
             build_technical_capabilities()[0].run(request_value)
 
+
+    def test_technical_adapter_rejects_boolean_volume(self):
+        context = MarketResearchContext(
+            market_source_id="operator-import:mt5-closed-bars",
+            market_dataset_id="invalid-volume",
+            closed_bars=({
+                "time": datetime.fromisoformat("2026-12-10T11:59:00+00:00").timestamp(),
+                "open": 1.10, "high": 1.12, "low": 1.09, "close": 1.115,
+                "volume": True,
+            },),
+            news_dataset_id="unused-news",
+            news_articles=(),
+            market_data_max_age_seconds=180,
+            expected_interval_seconds=60,
+        )
+        from mgx.technical_capability_adapters import build_technical_capabilities
+        request_value = request(
+            required_departments=("D01",), minimum_evidence_packets=1,
+            market_context=context,
+        )
+        with self.assertRaisesRegex(ValueError, "technical_bar_0_volume_invalid"):
+            build_technical_capabilities()[0].run(request_value)
+
     def test_market_capability_bindings_fail_closed_without_operator_context(self):
         result = MGXCore(build_market_capabilities()).run_research(
             request(required_departments=("D03", "D07"), minimum_evidence_packets=2)
