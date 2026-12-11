@@ -184,6 +184,56 @@ def audit_mt5_risk_state_csv(
     )
 
 
+
+@dataclass(frozen=True)
+class RiskStateBackupAuditResult:
+    backup_filename: str
+    backup_timestamp_local_epoch: int
+    snapshot: RiskStateImportResult
+    status: str = "VALID_PRE_RESET_BACKUP_TIMESTAMP_UNVERIFIED"
+    execution_allowed: bool = False
+
+
+def audit_mt5_risk_state_backup(
+    path: str | Path,
+    *,
+    expected_account_login: str,
+    expected_magic_number: int,
+    expected_scope_hash: str,
+) -> RiskStateBackupAuditResult:
+    """Validate one reset-script backup; never restores, repairs, or changes it.
+
+    The numeric suffix is the EA's TimeLocal() filename token. It is only a
+    local-clock label: it is not UTC, not an authenticated timestamp, and
+    cannot establish snapshot capture time or freshness.
+    """
+    backup_path = Path(path)
+    base_name = (
+        f"MGX_RiskState_{expected_account_login}_{expected_magic_number}_"
+        f"{expected_scope_hash}.csv.bak."
+    )
+    if not backup_path.name.startswith(base_name):
+        raise ValueError("risk_state_backup_filename_scope_mismatch")
+    timestamp_text = backup_path.name[len(base_name):]
+    if not re.fullmatch(r"[1-9][0-9]{0,11}", timestamp_text):
+        raise ValueError("risk_state_backup_local_timestamp_invalid")
+    snapshot = audit_mt5_risk_state_csv(
+        backup_path,
+        expected_account_login=expected_account_login,
+        expected_magic_number=expected_magic_number,
+        expected_scope_hash=expected_scope_hash,
+    )
+    if snapshot.version not in {"MGX_RISK_STATE_V2", "MGX_RISK_STATE_V3"}:
+        raise ValueError("risk_state_backup_version_not_supported_for_reset")
+    if not snapshot.drawdown_lock:
+        raise ValueError("risk_state_backup_missing_pre_reset_drawdown_lock")
+    return RiskStateBackupAuditResult(
+        backup_filename=backup_path.name,
+        backup_timestamp_local_epoch=int(timestamp_text),
+        snapshot=snapshot,
+    )
+
+
 def record_mt5_risk_state_csv(
     journal: "Phase3Journal",
     path: str | Path,
