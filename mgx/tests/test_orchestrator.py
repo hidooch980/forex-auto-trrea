@@ -57,6 +57,7 @@ class MGXCoreTests(unittest.TestCase):
                 "strategy_walk_forward_validation",
                 "broker_due_diligence",
                 "broker_execution_cost_research",
+                "quantitative_statistical_research",
             },
         )
         self.assertEqual(len(bindings), len(by_id))
@@ -79,6 +80,11 @@ class MGXCoreTests(unittest.TestCase):
             {binding.capability_id for binding in bindings
              if binding.department_id == "D04"},
             {"broker_execution_cost_research"},
+        )
+        self.assertEqual(
+            {binding.capability_id for binding in bindings
+             if binding.department_id == "D02"},
+            {"quantitative_statistical_research"},
         )
         self.assertTrue(all(callable(binding.run) for binding in bindings))
         core = create_mgx_core()
