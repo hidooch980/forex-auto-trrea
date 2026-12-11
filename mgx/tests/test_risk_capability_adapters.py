@@ -92,6 +92,15 @@ def request(context=None):
     )
 
 class RiskCapabilityAdapterTests(unittest.TestCase):
+
+    def test_boolean_snapshot_age_limit_is_rejected(self):
+        context = risk_context()
+        invalid = RiskResearchContext(
+            **{**context.__dict__, "max_snapshot_age_seconds": True}
+        )
+        with self.assertRaisesRegex(ValueError, "max_snapshot_age_seconds_invalid"):
+            build_risk_capabilities()[0].run(request(invalid))
+
     def test_both_risk_guards_are_wired_to_one_core(self):
         result = MGXCore(build_risk_capabilities()).run_research(request(risk_context()))
         self.assertEqual(result.failed_capabilities, ())
