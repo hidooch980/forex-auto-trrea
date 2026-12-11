@@ -103,6 +103,10 @@ class ExecutionCapabilityAdapterTests(unittest.TestCase):
         )
         self.assertIn("no_composite_broker_ranking_or_endorsement", packet.limitations)
         self.assertIn("execution_authority_not_granted", packet.limitations)
+        report = next(item for item in packet.limitations
+                      if item.startswith("execution_report_json:"))
+        self.assertIn('"scenario_total_long":1.0', report)
+        self.assertIn('"spread_median_points":1.0', report)
 
 if __name__ == "__main__":
     unittest.main()
