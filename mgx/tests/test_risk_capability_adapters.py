@@ -76,7 +76,7 @@ def fundamental_context():
             "currency": "EUR",
             "importance": "medium",
             "published_at_utc": "2026-12-10T11:55:00Z",
-            "event_time_utc": "2026-12-10T12:30:00Z",
+            "event_time_utc": "2026-12-10T11:50:00Z",
             "actual": 2.5,
             "forecast": 2.4,
             "previous": 2.3,
