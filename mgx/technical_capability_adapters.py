@@ -11,6 +11,7 @@ import json
 import math
 
 from mgx.breakout_pullback import detect_breakouts, detect_pullbacks, detect_ranges
+from mgx.market_regime import classify_market_regime
 from mgx.market_structure import (
     Candle, confirmed_pivots, detect_order_blocks, detect_trendlines,
 )
@@ -54,10 +55,15 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
     breakouts = detect_breakouts(candles, as_of_index=len(candles) - 1)
     pullbacks = detect_pullbacks(candles, as_of_index=len(candles) - 1)
     ranges = detect_ranges(candles, as_of_index=len(candles) - 1)
+    regime = classify_market_regime(candles) if len(candles) >= 30 else None
     if any(item.get("is_trade_signal") is not False for item in order_blocks):
         raise ValueError("market_structure_output_must_remain_descriptive")
     if any(item.get("is_trade_signal") is not False for item in trendlines):
         raise ValueError("trendline_output_must_remain_descriptive")
+    if any(item.get("is_trade_signal") is not False for item in breakouts + pullbacks + ranges):
+        raise ValueError("market_structure_output_must_remain_descriptive")
+    if regime is not None and (regime.is_trade_signal or regime.execution_allowed):
+        raise ValueError("market_regime_output_must_remain_descriptive")
     candle_digest = _digest({
         "dataset_id": context.market_dataset_id,
         "bars": context.closed_bars,
@@ -70,6 +76,7 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
         "breakouts_fakeouts": breakouts,
         "pullbacks_retests": pullbacks,
         "ranges": ranges,
+        "market_regime": regime if regime is not None else "INSUFFICIENT_HISTORY",
     })
     technical_digest = _digest({
         "candle_digest": candle_digest,
@@ -89,6 +96,7 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
         dataset_id=context.market_dataset_id,
         limitations=("order_blocks_trendlines_breakouts_fakeouts_pullbacks_and_ranges_are_research_only",
                      "breakout_fakeout_and_retest_classification_requires_followup_closed_bars",
+                     "market_regime_is_heuristic_and_requires_30_closed_bars",
                      "pivots_are_confirmed_only_after_right_window"),
         **common,
     )
