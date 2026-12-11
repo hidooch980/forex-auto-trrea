@@ -197,7 +197,14 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
             risk_context=risk,
             fundamental_context=FundamentalResearchContext(**fundamental_context()),
         )
-        core = MGXCore(build_mgx_capabilities())
+        core = MGXCore(tuple(
+            binding for binding in build_mgx_capabilities()
+            if binding.capability_id in {
+                "behavior_risk_veto", "macro_fundamental_context", "market_data_quality",
+                "market_structure_research", "news_context", "portfolio_risk_veto",
+                "technical_indicator_research",
+            }
+        ))
         self.assertEqual(
             core.capability_ids,
             ("behavior_risk_veto", "macro_fundamental_context", "market_data_quality",
@@ -222,7 +229,14 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
             risk_context=risk_context(veto=True),
             fundamental_context=__import__("mgx.fundamental_capability_adapters", fromlist=["FundamentalResearchContext"]).FundamentalResearchContext(**fundamental_context()),
         )
-        result = MGXCore(build_mgx_capabilities()).run_research(req)
+        result = MGXCore(tuple(
+            binding for binding in build_mgx_capabilities()
+            if binding.capability_id in {
+                "behavior_risk_veto", "macro_fundamental_context", "market_data_quality",
+                "market_structure_research", "news_context", "portfolio_risk_veto",
+                "technical_indicator_research",
+            }
+        )).run_research(req)
         self.assertEqual(result.failed_capabilities, ())
         self.assertEqual(result.dossier.status, DossierStatus.BLOCKED_BY_RISK_OR_AUDIT)
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
@@ -239,17 +253,23 @@ class RiskCapabilityAdapterTests(unittest.TestCase):
         core = MGXCore(build_mgx_capabilities())
         self.assertEqual(
             core.capability_ids,
-            ("behavior_risk_veto", "macro_fundamental_context", "market_data_quality",
-             "market_structure_research", "news_context",
-             "portfolio_risk_veto", "technical_indicator_research"),
+            ("behavior_risk_veto", "broker_due_diligence",
+             "broker_execution_cost_research", "crypto_asset_identity_and_protocol_research",
+             "macro_fundamental_context", "market_data_quality",
+             "market_structure_research", "news_context", "portfolio_risk_veto",
+             "quantitative_statistical_research", "strategy_walk_forward_validation",
+             "technical_indicator_research"),
         )
         result = core.run_research(request())
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertEqual(
             result.failed_capabilities,
-            ("behavior_risk_veto", "macro_fundamental_context", "market_data_quality",
-             "market_structure_research", "news_context",
-             "portfolio_risk_veto", "technical_indicator_research"),
+            ("behavior_risk_veto", "broker_due_diligence",
+             "broker_execution_cost_research", "crypto_asset_identity_and_protocol_research",
+             "macro_fundamental_context", "market_data_quality",
+             "market_structure_research", "news_context", "portfolio_risk_veto",
+             "quantitative_statistical_research", "strategy_walk_forward_validation",
+             "technical_indicator_research"),
         )
 
 
