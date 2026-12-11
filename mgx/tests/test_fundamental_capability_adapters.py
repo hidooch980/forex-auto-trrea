@@ -56,6 +56,13 @@ def request(fundamental=None, calendar=None):
 
 
 class FundamentalCapabilityAdapterTests(unittest.TestCase):
+    def test_evidence_digest_rejects_non_finite_values(self):
+        from mgx.fundamental_capability_adapters import _digest
+        with self.assertRaises(ValueError):
+            _digest({"calendar_metric": float("nan")})
+        with self.assertRaises(ValueError):
+            _digest({"calendar_metric": float("inf")})
+
     def test_valid_snapshot_enters_one_core_as_context_only(self):
         result = MGXCore(build_fundamental_capabilities()).run_research(
             request(context())
