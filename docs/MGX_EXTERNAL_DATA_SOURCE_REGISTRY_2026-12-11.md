@@ -36,14 +36,15 @@ A source may not move to CONNECTED/TESTED/STALE without both terms review and ex
 - `mgx/tests/test_source_registry.py` checks default-off status, evidence gates, HTTPS-only URLs, duplicate identities and invalid metadata.
 - Authenticated read-only `GET /api/mgx/sources/status` exposes the catalogue and status counts to Control Center roles; it explicitly reports collection and network requests as disabled.
 - All nine candidate sources are currently NOT_CONFIGURED.
-- No credentials, secrets, paid plans, network requests, polling jobs, scraping, provider adapters or live status probes are implemented.
+- `mgx/source_adapters.py` defines a provider-neutral typed observation contract with canonical payload hashing, source/category binding, verification evidence and UTC/freshness checks. It is validation-only; no HTTP client, provider-specific adapter, polling, scraping, credentials or live status probes are implemented.
+- `mgx/tests/test_source_adapters.py` covers source identity/category, review gates, payload integrity, stale/future timestamps and malformed payloads.
 - No provider is selected or legally cleared by this registry. Terms of service, data licensing/redistribution, jurisdiction, rate limits, API quotas, historical depth, symbol coverage and outage behavior must be reviewed source by source.
 
 ## Next controlled integration sequence
 
 1. Select one source for one narrow data domain; keep all others disabled.
 2. Review official terms, API policy, redistribution rights, jurisdiction, costs and quotas.
-3. Define a typed adapter contract, source timestamp semantics, symbol mapping, rate limits and provenance fields.
+3. Use the typed observation contract as the validation boundary; define provider-specific normalization, source timestamp semantics, symbol mapping, rate limits and provenance fields.
 4. Store credentials only in an owner-controlled local secret store; never commit them.
 5. Add deterministic fixtures and tests for malformed payloads, stale data, duplicate/replayed records, outages and rate limiting.
 6. Verify real connectivity in an explicitly approved environment and attach evidence; only then update status.
