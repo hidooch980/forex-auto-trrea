@@ -217,6 +217,176 @@ BROKERS: tuple[dict[str, Any], ...] = (
     },
 )
 
+# Evidence-led jurisdiction assessment. A missing/ambiguous official statement is
+# deliberately represented as UNVERIFIED, never as permission to onboard.
+BROKER_RESEARCH: dict[str, dict[str, Any]] = {
+    "Exness": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_AND_EEA_RESIDENTS",
+        "iran_evidence_urls": ["https://www.exness.com/regulation/", "https://get.exness.help/hc/en-us/articles/5714316735378-Can-I-verify-an-Exness-account-from-a-foreign-country"],
+        "iran_evidence_note": "Official regulation disclosure excludes residents of Iran and Europe/EEA/UK from the relevant Exness entities. Exness says nationals of restricted countries may be considered only when permanently and legally resident in a supported country with valid POI/POA; eligibility is residence- and entity-specific. Do not infer approval from a foreign IP or temporary stay.",
+    },
+    "IC Markets": {
+        "iran_market_status": "RESTRICTED_ACCOUNT_ORIGIN_IRAN",
+        "iran_evidence_urls": ["https://www.icmarkets-global.com/en/company/aml-policy"],
+        "iran_evidence_note": "The official AML policy says IC Markets cannot open accounts originating from Iran. This is a direct account-origin restriction; exact treatment of an Iranian national legally resident elsewhere must be confirmed with the contracting entity.",
+    },
+    "Pepperstone": {
+        "iran_market_status": "IRAN_RESIDENCY_LEGACY_FORM_REQUIRES_CURRENT_CONFIRMATION",
+        "iran_evidence_urls": ["https://files.pepperstone.com/legal/GLOBAL/Pepperstone_Group_Limited_Non_Residency_Form_Original_May_2019.pdf"],
+        "iran_evidence_note": "An official Pepperstone non-residency declaration dated 2019 required the signer to declare they did not permanently reside in Iran and to provide recent proof of residence. This document is old and is not a current restricted-country schedule; classify as unresolved pending current entity-specific confirmation. Do not use the separate affiliate-country list as proof of retail-client restrictions.",
+    },
+    "FXTM": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_RESIDENTS",
+        "iran_evidence_urls": ["https://www.fxtm.com/about-us/fxtm-faq/", "https://www.fxtm.com/en/help/my-profile/registration-and-verification/documents-required-for-account-verification/"],
+        "iran_evidence_note": "FXTM's official FAQ and Exinity regional disclosure list the Islamic Republic of Iran among countries whose residents are not served. Multiple FXTM group entities exist; the actual contracting entity and residence must still be checked.",
+    },
+    "HFM": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_RESIDENTS",
+        "iran_evidence_urls": ["https://www.hfm.com/load_terms?file=HFSV%2F2026-02_HFSV_Account_Opening_Agreement_2026-02.pdf"],
+        "iran_evidence_note": "The current HFM account-opening agreement states HFM does not offer services to residents of jurisdictions including Iran. Entity-specific terms still govern the account.",
+    },
+    "Tickmill": {
+        "iran_market_status": "IRAN_SERVICES_NOT_DIRECTED_OR_AVAILABLE",
+        "iran_evidence_urls": ["https://www.tickmill.com/about/licences-and-regulation/"],
+        "iran_evidence_note": "Tickmill's official group licensing page says its services and information are not directed at or intended for access by persons in Iran or other jurisdictions where offering would be unlawful. Treat Iran as unavailable absent a written entity-specific exception.",
+    },
+    "FP Markets": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_RESIDENTS",
+        "iran_evidence_urls": ["https://www.fpmarkets.com/terms-conditions/"],
+        "iran_evidence_note": "FP Markets' official terms explicitly state services are not offered to residents of the Islamic Republic of Iran. The group has several legal entities; the same terms also list EEA residents among restricted jurisdictions.",
+    },
+    "Admirals": {
+        "iran_market_status": "NOT_VERIFIED_OFFICIAL_IRAN_POLICY",
+        "iran_evidence_urls": ["https://admiralmarkets.com/start-trading/documents"],
+        "iran_evidence_note": "No current official, accessible Iran-specific onboarding statement was verified in this review. This is not evidence of acceptance. Obtain written confirmation of residence, citizenship treatment, contracting entity, deposits and withdrawals before any application or funding.",
+    },
+    "AvaTrade": {
+        "iran_market_status": "RESTRICTED_IRAN_APPLICANTS",
+        "iran_evidence_urls": ["https://support.avatrade.com/hc/de/articles/360017588538-Akzeptiert-AvaTrade-weltweit-Kunden"],
+        "iran_evidence_note": "AvaTrade's official Help Centre says it currently does not accept clients from Iran. The published list is country/client based; confirm how it treats Iranian citizens who have established legal residence elsewhere.",
+    },
+    "FBS": {
+        "iran_market_status": "NOT_VERIFIED_OFFICIAL_IRAN_POLICY",
+        "iran_evidence_urls": ["https://fbs.com/legal"],
+        "iran_evidence_note": "No current official Iran-specific client eligibility statement was verified in this review. Do not treat website access or a country selector as approval; request written confirmation for the relevant entity, nationality, residence, KYC and withdrawal route.",
+    },
+    "Octa": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_RESIDENTS_AND_ACCESS",
+        "iran_evidence_urls": ["https://www.octabroker.com/company/legal-documents/"],
+        "iran_evidence_note": "The official legal page for Versustrategy Inc (Saint Lucia, registration 2025-00917) says the entity does not provide services to residents of Iran and also disclaims access from Iran. It additionally restricts EU residents/access; this is a material obstacle for EEA residents.",
+    },
+    "Vantage": {
+        "iran_market_status": "BROKER_ONBOARDING_UNVERIFIED_IB_ONLY_IRAN_RESTRICTION",
+        "iran_evidence_urls": ["https://global.vantagehelpcenter.com/hc/en-us/articles/11253467709839-Why-can-t-I-register-as-an-IB"],
+        "iran_evidence_note": "The official source found lists Iran as restricted for the Introducing Broker (IB) programme only. It does NOT establish the same restriction for retail brokerage accounts. Current broker onboarding for Iran must be confirmed directly; do not misapply the IB rule.",
+    },
+    "Fusion Markets": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_APPLICANTS",
+        "iran_evidence_urls": ["https://fusionmarkets.com/faq/account-opening"],
+        "iran_evidence_note": "Fusion Markets' official account-opening FAQ lists Iran among regions blocked from opening accounts. Confirm the applicable entity and treatment of nationals legally resident outside Iran.",
+    },
+    "Eightcap": {
+        "iran_market_status": "BROKER_UNVERIFIED_PROP_CHALLENGE_RESTRICTED",
+        "iran_evidence_urls": ["https://www.eightcap.com/en/legal-documents/", "https://challenges.eightcap.com/wp-content/uploads/2026/02/Eightcap-Challenges-Rules-and-Conditions.pdf"],
+        "iran_evidence_note": "The Eightcap retail brokerage legal page reviewed did not establish a current Iran-specific client ban or acceptance. Separately, Eightcap Challenges is a simulated prop programme and its February 2026 rules prohibit citizens OR residents of Iran, with discretionary exception for passport holders who demonstrate residence in a non-restricted country. Do not conflate the prop challenge with the broker account.",
+    },
+    "BlackBull Markets": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_AND_EEA_UK_RESIDENTS",
+        "iran_evidence_urls": ["https://blackbull.com/en/support/restricted-countries/"],
+        "iran_evidence_note": "BlackBull's official restricted-country page explicitly lists Iran as not onboarded and separately says its offer is not intended for residents of the European Union or United Kingdom. This is not a viable route for Iran residents or EEA residents under the reviewed policy.",
+    },
+    "Axi": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_RESIDENTS",
+        "iran_evidence_urls": ["https://dfsasupport.axi.com/en-US/axidfsa--axicorp-prod/article/y_HI6hwW-why-cant-i-see-my-country-on-the-list-to-open-an-account"],
+        "iran_evidence_note": "Axi's official support page lists Iran among countries unavailable for onboarding and warns applicants not to select a false residence; proof of residence may be required and incorrect details can lead to account closure.",
+    },
+    "FOREX.com": {
+        "iran_market_status": "NOT_VERIFIED_OFFICIAL_IRAN_POLICY",
+        "iran_evidence_urls": ["https://www.forex.com/en/about-us/regulation/"],
+        "iran_evidence_note": "The official regulation page identifies multiple group regulators/entities but the reviewed page does not provide an Iran-specific eligibility decision. The contracting entity, current residence eligibility and nationality handling remain unverified; no acceptance should be inferred.",
+    },
+    "OANDA": {
+        "iran_market_status": "IRAN_RESTRICTED_IN_AUSTRALIA_APPLICATION_FLOW_ENTITY_SCOPE",
+        "iran_evidence_urls": ["https://oanda.eappform.com/initiate.aspx"],
+        "iran_evidence_note": "The official OANDA Australia corporate application explicitly excludes applicants from Iran. This is evidence for the OANDA Australia Pty Ltd application flow, not a universal conclusion for every OANDA entity or every product; confirm exact contracting entity and residence.",
+    },
+    "FxPro": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_RESIDENTS_CFD",
+        "iran_evidence_urls": ["https://www.fxpro.com/about/licences", "https://www.fxpro.com/documents/legal-information"],
+        "iran_evidence_note": "FxPro's official licensing and legal pages state it does not offer CFDs to residents of Iran. Products and services depend on residence and contracting entity; do not treat this as a nationality-only rule.",
+    },
+    "Darwinex": {
+        "iran_market_status": "TERRITORY_ELIGIBILITY_UNVERIFIED",
+        "iran_evidence_urls": ["https://help.darwinex.com/apply-for-a-darwinex-account"],
+        "iran_evidence_note": "Darwinex requires identity and proof of current residence and says services may be unavailable in certain territories, but the reviewed official application guidance does not enumerate Iran. Iran acceptance is therefore unverified, not approved.",
+    },
+    "ThinkMarkets": {
+        "iran_market_status": "COUNTRY_SELECTOR_AND_ENTITY_CHECK_REQUIRED",
+        "iran_evidence_urls": ["https://www.thinkmarkets.com/en/help-centre/manage-my-account/"],
+        "iran_evidence_note": "ThinkMarkets says eligibility depends on whether the applicant's country of residence appears in its live application country selector. The reviewed public help page does not name Iran; selector presence alone would still not guarantee KYC approval. Written confirmation and exact entity required.",
+    },
+    "Swissquote": {
+        "iran_market_status": "IRAN_RESIDENCY_AND_BANKING_ROUTE_UNVERIFIED",
+        "iran_evidence_urls": ["https://www.swissquote.com/en-ch/become-client/open-account"],
+        "iran_evidence_note": "Swissquote's public opening page describes identity checks and initial deposits from a bank account in the customer's own name and lists countries eligible for digital onboarding/initial-deposit processing. Iran is not in that digital list, but the page says other countries may use video identification; this does not prove a blanket Iran ban or acceptance. Obtain direct confirmation of residence, account type and bank funding route.",
+    },
+    "Dukascopy": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_RESIDENTS",
+        "iran_evidence_urls": ["https://www.dukascopy.com/swiss/english/about/faq/?mob=0", "https://www.dukascopy.bank/faq/?getloc=faq03c09"],
+        "iran_evidence_note": "Dukascopy Bank's official FAQ says it does not open accounts for residents of Iran. Its multi-currency account FAQ also lists Iran among excluded resident countries. This is a residence restriction, not a blanket nationality conclusion.",
+    },
+    "JustMarkets": {
+        "iran_market_status": "SANCTIONS_CLAUSE_ONLY_IRAN_ONBOARDING_UNVERIFIED",
+        "iran_evidence_urls": ["https://justmarkets.com/legal-documents"],
+        "iran_evidence_note": "JustMarkets' current legal page excludes residents and citizens of named jurisdictions and countries subject to international sanctions, but the reviewed list does not explicitly name Iran. The catch-all sanctions wording means silence is not acceptance; verify the exact entity, residence, nationality, KYC and payment rails in writing.",
+    },
+    "Deriv": {
+        "iran_market_status": "COUNTRY_AND_PRODUCT_ELIGIBILITY_UNVERIFIED",
+        "iran_evidence_urls": ["https://deriv.com/terms-and-conditions/general-terms-of-use"],
+        "iran_evidence_note": "Deriv's general terms say services are provided only to residents of certain countries, that country availability can change, and the account entity depends on residence and product. The reviewed terms do not enumerate Iran; obtain the current product- and entity-specific country list and written confirmation.",
+    },
+    "PU Prime": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_RESIDENTS_AND_IRAN_DOCUMENTS",
+        "iran_evidence_urls": ["https://helpcenter.puprime.com/hc/en-001/articles/13314292883599-Does-PU-Prime-accept-clients-from-all-countries", "https://pl.puprime.com/forex-trading-account/"],
+        "iran_evidence_note": "PU Prime's official Help Centre says residents of Iran are not eligible to register and also says it does not accept POI/POA documents issued by Iran, even if the applicant resides elsewhere. Registration remains subject to entity and compliance review.",
+    },
+    "Moneta Markets": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_CLIENTS",
+        "iran_evidence_urls": ["https://help.monetamarkets.com/hc/en-us/articles/55899994899993-Does-Moneta-Markets-accept-clients-from-all-countries"],
+        "iran_evidence_note": "Moneta Markets' official Help Centre lists Iran among countries from which it cannot onboard clients and directs applicants to obtain country-specific confirmation. The page also applies FATF and sanctions restrictions.",
+    },
+    "Blueberry Markets": {
+        "iran_market_status": "RESTRICTED_FOR_IRAN_APPLICANTS",
+        "iran_evidence_urls": ["https://blueberrymarkets.com/de/trading/trading-conditions/", "https://help.blueberryfutures.com/en/articles/11196038-do-you-restrict-any-countries-from-taking-part-in-blueberry-futures"],
+        "iran_evidence_note": "Blueberry Markets' trading-conditions page says it does not accept applications from Iran. Separately, Blueberry Futures' July 2026 rules prohibit Iran residents from signing up, purchasing evaluations or accessing funded accounts. Distinguish the broker and futures/prop products.",
+    },
+    "Capital.com": {
+        "iran_market_status": "NOT_AVAILABLE_FOR_IRAN_RESIDENTS_NATIONALITY_CASE_BY_CASE",
+        "iran_evidence_urls": ["https://help.capital.com/hc/en-us/articles/27040372144274-Is-Capital-com-available-in-my-country"],
+        "iran_evidence_note": "Capital.com's Help Centre, updated 1 December 2026, lists Iran among unavailable countries. It explicitly says citizens of listed countries who reside elsewhere may contact support for an individual check; this is not automatic approval.",
+    },
+    "CMC Markets": {
+        "iran_market_status": "NOT_VERIFIED_OFFICIAL_IRAN_POLICY",
+        "iran_evidence_urls": ["https://www.cmcmarkets.com/en/legal"],
+        "iran_evidence_note": "No current official Iran-specific eligibility statement was verified in this review. CMC operates through jurisdiction-specific entities; written confirmation of residence, nationality treatment, entity, KYC and payment routes is required. No acceptance inferred.",
+    },
+    "IG": {
+        "iran_market_status": "NOT_VERIFIED_OFFICIAL_IRAN_POLICY",
+        "iran_evidence_urls": ["https://www.ig.com/en/legal"],
+        "iran_evidence_note": "The reviewed official identity-verification material did not establish Iran-specific acceptance or refusal. IG's contracting entity and available products vary by jurisdiction; request written country-specific confirmation. No acceptance inferred.",
+    },
+    "Saxo": {
+        "iran_market_status": "NOT_VERIFIED_OFFICIAL_IRAN_POLICY",
+        "iran_evidence_urls": ["https://www.home.saxo/legal"],
+        "iran_evidence_note": "No current official Iran-specific account eligibility statement was verified in this review. Country of residence, entity, sanctions screening and funding-bank rules must be confirmed directly; no acceptance inferred.",
+    },
+    "Interactive Brokers": {
+        "iran_market_status": "SANCTIONS_AND_COUNTRY_REVIEW_REQUIRED_NO_IRAN_DECISION",
+        "iran_evidence_urls": ["https://www.interactivebrokers.com/support/faq/content/accept-applicants-country-28216848"],
+        "iran_evidence_note": "IBKR accepts applications from most countries but excludes citizens or residents of OFAC-sanctioned or otherwise high-risk countries/regions. The reviewed FAQ does not name Iran, so this is not a definitive Iran decision; current available-country list and compliance approval are required.",
+    },
+}
+ 
 def _connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB_PATH)
@@ -254,6 +424,7 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
                 "iran_market_status": broker.get("iran_market_status", "NOT_ASSESSED"),
                 "iran_evidence_urls": list(broker.get("iran_evidence_urls", ())),
                 "iran_evidence_note": broker.get("iran_evidence_note", ""),
+                **BROKER_RESEARCH.get(broker["name"], {}),
             }
     with _connect() as con:
         rows = con.execute(
