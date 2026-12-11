@@ -157,6 +157,8 @@ def ingest_mt5_account_snapshots(
                 or not isinstance(expected_device_id, str) or not _ID.fullmatch(expected_device_id)
                 or not isinstance(expected_identity_epoch, str) or not _ID.fullmatch(expected_identity_epoch)):
             raise ValueError("attestation_configuration_incomplete")
+    if not journal.verify():
+        raise ValueError("phase3_journal_chain_invalid")
     path = Path(jsonl_path)
     if path.stat().st_size > 64 * 1024 * 1024:
         raise ValueError("snapshot_file_exceeds_64_mib_limit")
