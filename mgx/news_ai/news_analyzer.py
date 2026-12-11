@@ -117,7 +117,11 @@ def analyze_news(articles, now=None, max_age_hours=24):
             else:
                 group["conflicted"] = True
 
-    prepared_articles = [(item, None) for item in unkeyed_articles]
+    # Articles without a stable source-scoped identity cannot be safely
+    # deduplicated or audited. Exclude them rather than allowing repeated
+    # unkeyed rows to influence sentiment.
+    invalid += len(unkeyed_articles)
+    prepared_articles = []
     for identity, group in identity_groups.items():
         if group["conflicted"]:
             identity_conflicts += 1
