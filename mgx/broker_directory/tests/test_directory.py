@@ -87,7 +87,7 @@ def test_investizo_is_high_risk_unlicensed_and_iran_acceptance_unconfirmed():
     note = item["iran_evidence_note"]
     regulatory_note = item["regulatory_review_note"]
     assert "written confirmation" in note
-    assert "corporate registration is not a verified forex licence" in note
+    assert "corporate registration, not a verified forex licence" in note
     assert "does NOT issue forex/broker licences" in regulatory_note
     assert "not a court judgment" in regulatory_note
     assert "must not recommend funding" in regulatory_note
@@ -187,6 +187,6 @@ def test_litefinance_regulatory_entities_are_not_collapsed_into_one_license():
     assert "CySEC" in note and "093/08" in note
     assert "GB20025921" in note
     assert "not independently confirmed" in note
-    assert "company registration is not a forex licence" in note
+    assert "company registration is not a forex broker licence" in note
     assert item["iran_market_status"] == "IRAN_SWAP_FREE_ELIGIBILITY_ONLY_ONBOARDING_UNCONFIRMED"
     assert "NOT proof" in item["iran_evidence_note"]
