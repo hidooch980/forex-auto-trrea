@@ -594,4 +594,10 @@ The target architecture is considered structurally accepted when:
 - Legacy components are mapped to REUSE / REFACTOR / QUARANTINE / RETIRE with tested migration.
 - Live execution remains disabled until a separate, explicit, reviewed release program authorizes a tightly bounded pilot.
 
+## 25. Implementation reconciliation record (2026-12-11)
+
+The implementation boundary audit and unresolved department identity conflict are recorded in [MGX Architecture Decision Record — Canonical Boundaries and Reconciliation](MGX_ARCHITECTURE_DECISION_RECORD_2026-12-11.md).
+
+Important: the D01–D12 naming and ownership discrepancy between this target document and the current executable registry is a migration blocker. Do not silently reinterpret packet department IDs, change routing ownership, or create aliases until the Owner approves a canonical mapping. The decision record is authoritative for the conflict status and current fail-closed handling; it does not supersede this target architecture.
+
 **Final architectural rule:** MGX is the system. TITAN is its architecture. OMNIBRAIN is its central intelligence. D12 is independent oversight. The Owner retains final human authority. Evidence, safety and reproducibility outrank speed, complexity and agent count.
