@@ -7,6 +7,7 @@ the OS named-pipe client API, never from an untrusted frame.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from contextlib import contextmanager
 import ctypes
 import os
 from pathlib import Path
@@ -68,6 +69,8 @@ def _windows_apis():
         ctypes.POINTER(wintypes.DWORD),
     ]
     kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME)]
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
 
     advapi32.GetTokenInformation.argtypes = [
         wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
@@ -115,8 +118,9 @@ def _image_path(process, kernel32) -> str:
     return buffer.value
 
 
-def inspect_windows_process(pid: int) -> WindowsProcessIdentity:
-    """Return PID, primary token SID, and OS-reported executable image path."""
+@contextmanager
+def open_windows_process_identity(pid: int):
+    """Hold a process HANDLE while reading token, image path and creation time."""
     if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0 or pid > 0xFFFFFFFF:
         raise WindowsPeerIdentityError("windows_peer_pid_invalid")
     kernel32, advapi32 = _windows_apis()
@@ -132,10 +136,25 @@ def inspect_windows_process(pid: int) -> WindowsProcessIdentity:
         finally:
             kernel32.CloseHandle(token)
         image = _image_path(process, kernel32)
+        creation = wintypes.FILETIME()
+        exit_time = wintypes.FILETIME()
+        kernel_time = wintypes.FILETIME()
+        user_time = wintypes.FILETIME()
+        if not kernel32.GetProcessTimes(
+            process, ctypes.byref(creation), ctypes.byref(exit_time),
+            ctypes.byref(kernel_time), ctypes.byref(user_time)
+        ):
+            raise OSError(ctypes.get_last_error(), "windows_peer_creation_time_unavailable")
+        creation_ticks = (creation.dwHighDateTime << 32) | creation.dwLowDateTime
+        yield WindowsProcessIdentity(pid=pid, user_sid=sid, image_path=image), int(creation_ticks)
     finally:
         kernel32.CloseHandle(process)
-    return WindowsProcessIdentity(pid=pid, user_sid=sid, image_path=image)
 
+
+def inspect_windows_process(pid: int) -> WindowsProcessIdentity:
+    """Return a process identity snapshot; use open_windows_process_identity to pin lifetime."""
+    with open_windows_process_identity(pid) as (identity, _creation_time):
+        return identity
 
 
 def _query_named_pipe_client_pid(pipe_handle, kernel32) -> int:
