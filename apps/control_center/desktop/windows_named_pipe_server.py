@@ -1,0 +1,268 @@
+"""Windows-only local Named Pipe security boundary for MGX Gateway.
+
+This module owns pipe creation, remote-client rejection, bounded connection
+waits, and thread impersonation. Protocol framing is supplied by
+mgx.contracts.local_gateway_frame; this module never accepts identity claims
+from a client frame. It grants no trading authority.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+import ctypes
+import os
+from ctypes import wintypes
+from dataclasses import dataclass
+
+from .windows_peer_identity import (
+    WindowsPeerIdentityError,
+    _token_sid,
+    _windows_apis,
+    get_named_pipe_client_pid,
+    inspect_windows_process,
+)
+from mgx.contracts.gateway_challenge_store import GatewayChallengeError
+
+# Win32 constants
+PIPE_ACCESS_DUPLEX = 0x00000003
+FILE_FLAG_OVERLAPPED = 0x40000000
+PIPE_TYPE_BYTE = 0x00000000
+PIPE_READMODE_BYTE = 0x00000000
+PIPE_WAIT = 0x00000000
+PIPE_REJECT_REMOTE_CLIENTS = 0x00000008
+ERROR_IO_PENDING = 997
+ERROR_PIPE_CONNECTED = 535
+ERROR_OPERATION_ABORTED = 995
+WAIT_OBJECT_0 = 0
+WAIT_TIMEOUT = 258
+INFINITE = 0xFFFFFFFF
+TOKEN_QUERY = 0x0008
+SECURITY_DESCRIPTOR_REVISION = 1
+MAX_PIPE_BUFFER = 64 * 1024
+
+
+class NamedPipeServerError(RuntimeError):
+    """The local MGX pipe could not be created or safely used."""
+
+
+class _SecurityAttributes(ctypes.Structure):
+    _fields_ = [
+        ("nLength", wintypes.DWORD),
+        ("lpSecurityDescriptor", wintypes.LPVOID),
+        ("bInheritHandle", wintypes.BOOL),
+    ]
+
+
+class _Overlapped(ctypes.Structure):
+    _fields_ = [
+        ("Internal", ctypes.c_size_t),
+        ("InternalHigh", ctypes.c_size_t),
+        ("Offset", wintypes.DWORD),
+        ("OffsetHigh", wintypes.DWORD),
+        ("hEvent", wintypes.HANDLE),
+    ]
+
+
+@dataclass(frozen=True)
+class AuthenticatedPipePeer:
+    pid: int
+    owner_sid: str
+    image_path: str
+
+
+def _api():
+    if os.name != "nt":
+        raise OSError("mgx_named_pipe_requires_windows")
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    except (AttributeError, OSError) as exc:
+        raise NamedPipeServerError("windows_pipe_api_unavailable") from exc
+
+    k32.CreateNamedPipeW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+        wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(_SecurityAttributes),
+    ]
+    k32.CreateNamedPipeW.restype = wintypes.HANDLE
+    k32.CreateEventW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.CreateEventW.restype = wintypes.HANDLE
+    k32.ConnectNamedPipe.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Overlapped)]
+    k32.ConnectNamedPipe.restype = wintypes.BOOL
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
+    k32.GetOverlappedResult.argtypes = [
+        wintypes.HANDLE, ctypes.POINTER(_Overlapped),
+        ctypes.POINTER(wintypes.DWORD), wintypes.BOOL,
+    ]
+    k32.GetOverlappedResult.restype = wintypes.BOOL
+    k32.CancelIoEx.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Overlapped)]
+    k32.CancelIoEx.restype = wintypes.BOOL
+    k32.DisconnectNamedPipe.argtypes = [wintypes.HANDLE]
+    k32.DisconnectNamedPipe.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.LPVOID),
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+    adv.ImpersonateNamedPipeClient.argtypes = [wintypes.HANDLE]
+    adv.ImpersonateNamedPipeClient.restype = wintypes.BOOL
+    adv.RevertToSelf.argtypes = []
+    adv.RevertToSelf.restype = wintypes.BOOL
+    adv.OpenThreadToken.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    adv.OpenThreadToken.restype = wintypes.BOOL
+    return k32, adv
+
+
+class WindowsNamedPipeServer:
+    """Single-instance, owner-SID-only local pipe with bounded connect wait."""
+
+    def __init__(self, pipe_name: str, owner_sid: str, *, buffer_bytes: int = 64 * 1024):
+        if os.name != "nt":
+            raise NamedPipeServerError("mgx_named_pipe_requires_windows")
+        if not isinstance(pipe_name, str) or not pipe_name.startswith(r"\\.\pipe\MGX-"):
+            raise NamedPipeServerError("pipe_name_not_in_mgx_local_namespace")
+        if not isinstance(owner_sid, str) or not owner_sid.startswith("S-1-"):
+            raise NamedPipeServerError("owner_sid_invalid")
+        if isinstance(buffer_bytes, bool) or not isinstance(buffer_bytes, int) or not 1024 <= buffer_bytes <= MAX_PIPE_BUFFER:
+            raise NamedPipeServerError("pipe_buffer_size_invalid")
+        self.pipe_name = pipe_name
+        self.owner_sid = owner_sid
+        self.buffer_bytes = buffer_bytes
+        self._handle = None
+        self._security_descriptor = None
+        self._k32, self._adv = _api()
+
+    def create(self) -> None:
+        if self._handle:
+            raise NamedPipeServerError("pipe_already_created")
+        descriptor = wintypes.LPVOID()
+        size = wintypes.DWORD(0)
+        # Protected DACL: only the configured owner SID receives GENERIC_ALL.
+        sddl = f"D:P(A;;GA;;;{self.owner_sid})"
+        if not self._adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl, SECURITY_DESCRIPTOR_REVISION, ctypes.byref(descriptor), ctypes.byref(size)
+        ):
+            raise NamedPipeServerError("pipe_security_descriptor_creation_failed")
+        attrs = _SecurityAttributes(
+            ctypes.sizeof(_SecurityAttributes), descriptor, False
+        )
+        mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS
+        handle = self._k32.CreateNamedPipeW(
+            self.pipe_name, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, mode, 1,
+            self.buffer_bytes, self.buffer_bytes, 0, ctypes.byref(attrs),
+        )
+        if handle == wintypes.HANDLE(-1).value or not handle:
+            self._k32.LocalFree(descriptor)
+            raise NamedPipeServerError("pipe_creation_failed")
+        self._handle = handle
+        self._security_descriptor = descriptor
+
+    def connect(self, timeout_ms: int) -> bool:
+        if not self._handle:
+            raise NamedPipeServerError("pipe_not_created")
+        if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or not 1 <= timeout_ms <= 120_000:
+            raise NamedPipeServerError("pipe_connect_timeout_invalid")
+        event = self._k32.CreateEventW(None, True, False, None)
+        if not event:
+            raise NamedPipeServerError("pipe_connect_event_failed")
+        ov = _Overlapped()
+        ov.hEvent = event
+        try:
+            ok = self._k32.ConnectNamedPipe(self._handle, ctypes.byref(ov))
+            if ok:
+                return True
+            error = ctypes.get_last_error()
+            if error == ERROR_PIPE_CONNECTED:
+                return True
+            if error != ERROR_IO_PENDING:
+                raise NamedPipeServerError("pipe_connect_failed")
+            waited = self._k32.WaitForSingleObject(event, timeout_ms)
+            if waited == WAIT_TIMEOUT:
+                self._k32.CancelIoEx(self._handle, ctypes.byref(ov))
+                # Drain cancellation before the OVERLAPPED/event storage leaves scope.
+                transferred = wintypes.DWORD(0)
+                self._k32.GetOverlappedResult(self._handle, ctypes.byref(ov), ctypes.byref(transferred), True)
+                return False
+            if waited != WAIT_OBJECT_0:
+                self._k32.CancelIoEx(self._handle, ctypes.byref(ov))
+                raise NamedPipeServerError("pipe_connect_wait_failed")
+            transferred = wintypes.DWORD(0)
+            if not self._k32.GetOverlappedResult(
+                self._handle, ctypes.byref(ov), ctypes.byref(transferred), False
+            ):
+                error = ctypes.get_last_error()
+                if error == ERROR_OPERATION_ABORTED:
+                    return False
+                raise NamedPipeServerError("pipe_connect_completion_failed")
+            return True
+        finally:
+            self._k32.CloseHandle(event)
+
+    @contextmanager
+    def authenticated_peer(self, expected_owner_sid: str, allowed_image_paths: tuple[str, ...]):
+        """Impersonate the pipe client, inspect its thread token, always revert.
+
+        RevertToSelf is mandatory even if token inspection or process inspection
+        fails. If revert itself fails, the worker thread must be considered
+        poisoned and never returned to a thread pool.
+        """
+        if not self._handle:
+            raise NamedPipeServerError("pipe_not_created")
+        if not self._adv.ImpersonateNamedPipeClient(self._handle):
+            raise NamedPipeServerError("pipe_client_impersonation_failed")
+        token = wintypes.HANDLE()
+        peer = None
+        try:
+            thread = self._k32.GetCurrentThread()
+            if not self._adv.OpenThreadToken(thread, TOKEN_QUERY, True, ctypes.byref(token)):
+                raise NamedPipeServerError("pipe_client_thread_token_unavailable")
+            sid = _token_sid(token, self._k32, self._adv)
+            if sid.casefold() != expected_owner_sid.casefold():
+                raise NamedPipeServerError("pipe_client_owner_sid_mismatch")
+            pid = get_named_pipe_client_pid(self._handle)
+            process = inspect_windows_process(pid)
+            # The impersonated thread-token SID is authoritative; process token
+            # is retained only as a cross-check and must match the same owner.
+            if process.user_sid.casefold() != sid.casefold():
+                raise NamedPipeServerError("pipe_process_token_sid_mismatch")
+            if not isinstance(allowed_image_paths, tuple) or not allowed_image_paths:
+                raise NamedPipeServerError("pipe_image_allowlist_invalid")
+            from .windows_peer_identity import validate_windows_peer_process
+            validate_windows_peer_process(
+                pid, expected_owner_sid=sid, allowed_image_paths=allowed_image_paths
+            )
+            peer = AuthenticatedPipePeer(pid, sid, process.image_path)
+            yield peer
+        finally:
+            if token:
+                self._k32.CloseHandle(token)
+            if not self._adv.RevertToSelf():
+                # This is a fatal thread-integrity failure; caller must retire
+                # this worker thread instead of servicing another request.
+                raise NamedPipeServerError("pipe_revert_to_self_failed_thread_must_retire")
+
+    def disconnect(self) -> None:
+        if self._handle:
+            self._k32.DisconnectNamedPipe(self._handle)
+
+    def close(self) -> None:
+        if self._handle:
+            self.disconnect()
+            self._k32.CloseHandle(self._handle)
+            self._handle = None
+        if self._security_descriptor:
+            self._k32.LocalFree(self._security_descriptor)
+            self._security_descriptor = None
+
+    def __enter__(self):
+        self.create()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+        return False
