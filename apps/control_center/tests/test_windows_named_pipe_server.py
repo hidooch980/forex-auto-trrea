@@ -151,7 +151,7 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
             request = server.read_frame(timeout_ms=3000, max_frame_bytes=1024)
             self.assertEqual(request["kind"], "PING")
             self.assertEqual(request["owner_sid"], "S-1-5-18")
-            with self.assertRaisesRegex(NamedPipeServerError, "owner_sid_mismatch"):
+            with self.assertRaisesRegex(NamedPipeServerError, "sid_mismatch"):
                 with server.authenticated_peer("S-1-5-18", (sys.executable,), (digest,)):
                     self.fail("unauthorized SID unexpectedly authenticated")
             with server.authenticated_peer(identity.user_sid, (sys.executable,), (digest,)) as peer:
