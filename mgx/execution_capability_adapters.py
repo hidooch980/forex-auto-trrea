@@ -156,7 +156,7 @@ def _run_execution_research(request: ResearchRequest) -> EvidencePacket:
     return EvidencePacket(
         packet_id=f"{request.request_id}:execution-costs",
         department_id="D04",
-        specialist_role_id="T04",
+        specialist_role_id="T03",
         stance=Stance.NO_VIEW,
         evidence_ids=tuple(sorted(evidence_ids)),
         source_ids=tuple(sorted(source_ids)),
