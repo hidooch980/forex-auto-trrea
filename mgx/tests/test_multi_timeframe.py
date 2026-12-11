@@ -22,6 +22,22 @@ class MultiTimeframeTests(unittest.TestCase):
         with self.assertRaisesRegex(VisualContractError,"duplicate_timeframe"):
             build_multi_timeframe_report((view("H1",1.1),view("H1",1.1)),as_of_utc="2026-12-11T00:00:00Z")
 
+
+    def test_same_timeframe_cannot_overweight_a_confluence_cluster(self):
+        base=view("H1",1.1000)
+        second=ChartOverlay("pivot-H1-second","PIVOT","CONFIRMED","structure","1",
+                            ("ev-H1",),{"kind":"high","price":1.1001,"index":2},
+                            "2026-12-11T00:00:00Z")
+        h1=ChartViewSpec(base.symbol,base.timeframe,base.dataset_id,base.dataset_hash,
+                         base.as_of_utc,base.display_timezone,base.engine_versions,
+                         (base.overlays[0],second),base.evidence,base.renderer_version)
+        report=build_multi_timeframe_report((h1,view("H4",1.10005)),
+                                             as_of_utc="2026-12-11T00:00:00Z",
+                                             tolerance_fraction=.001)
+        self.assertEqual(len(report.clusters),1)
+        self.assertEqual(len(report.clusters[0].observations),2)
+        self.assertEqual(report.clusters[0].timeframes,("H1","H4"))
+
     def test_rejects_future_view(self):
         with self.assertRaisesRegex(VisualContractError,"after_cutoff"):
             build_multi_timeframe_report((view("H1",1.1,"2026-12-12T00:00:00Z"),),as_of_utc="2026-12-11T00:00:00Z")
