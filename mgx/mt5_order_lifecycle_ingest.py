@@ -9,6 +9,7 @@ import csv
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 import hashlib
+import json
 import math
 from pathlib import Path
 import re
@@ -247,3 +248,130 @@ def audit_mt5_order_lifecycle_csv(
         head_hash=previous_hash,
         status="VALID_READ_ONLY_AUDIT",
     )
+
+
+
+def record_mt5_order_lifecycle_csv(
+    journal: "Phase3Journal",
+    path: str | Path,
+    *,
+    actor_ref: str,
+    imported_at_utc: str,
+    expected_account_login: str | None = None,
+    expected_server: str | None = None,
+    expected_symbol: str | None = None,
+    expected_timeframe: str | None = None,
+    expected_magic_number: int | None = None,
+) -> tuple["StoredEvent", ...]:
+    """Validate the complete EA file, then append each row as audit-only evidence.
+
+    Event identity is scoped to account/server/symbol/timeframe/Magic + sequence.
+    Exact re-imports return the original event even when the import timestamp
+    differs. A changed row at an existing sequence raises IdempotencyConflict.
+    Server epoch values remain explicitly server-time; they are never relabeled UTC.
+    """
+    from mgx.phase3_runtime import (
+        IdempotencyConflict, Phase3Journal, StoredEvent,
+    )
+
+    if not isinstance(journal, Phase3Journal):
+        raise TypeError("journal_must_be_phase3_journal")
+    if not isinstance(actor_ref, str) or not actor_ref.strip() or len(actor_ref) > 200:
+        raise ValueError("actor_ref_must_be_nonempty_and_at_most_200_chars")
+    if not journal.verify():
+        raise ValueError("phase3_journal_chain_invalid")
+
+    audit = audit_mt5_order_lifecycle_csv(
+        path,
+        expected_account_login=expected_account_login,
+        expected_server=expected_server,
+        expected_symbol=expected_symbol,
+        expected_timeframe=expected_timeframe,
+        expected_magic_number=expected_magic_number,
+    )
+    identity_material = [
+        audit.account_login, audit.server, audit.symbol,
+        audit.timeframe, str(audit.magic_number),
+    ]
+    identity_digest = hashlib.sha256(json.dumps(
+        identity_material, separators=(",", ":"), ensure_ascii=True,
+    ).encode("ascii")).hexdigest()
+    subject_id = "mt5-order-lifecycle-" + identity_digest
+    stored: list[StoredEvent] = []
+
+    with Path(path).open("r", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream, fieldnames=EXPECTED_FIELDS, strict=True)
+        for row in reader:
+            sequence = int(row["sequence"])
+            event_id = f"{subject_id}-{sequence}"
+            idempotency_key = f"mt5-order-lifecycle:{identity_digest}:{sequence}"
+            payload = {
+                "schema_version": "1",
+                "artifact_type": "mt5_order_lifecycle_csv_row",
+                "disposition": "AUDIT_EVIDENCE_ONLY",
+                "evidence_status": "UNVERIFIED_LOCAL_EXPORT",
+                "source": "MT5_LOCAL_ORDER_LIFECYCLE_CSV",
+                "identity": {
+                    "account_login": audit.account_login,
+                    "server": audit.server,
+                    "symbol": audit.symbol,
+                    "timeframe": audit.timeframe,
+                    "magic_number": audit.magic_number,
+                },
+                "sequence": sequence,
+                "event": row["event"],
+                "time_server_epoch": row["time_server_epoch"],
+                "time_basis": "BROKER_SERVER_EPOCH_SECONDS",
+                "previous_hash": row["previous_hash"],
+                "record_hash_sha256": row["record_hash"],
+                "raw_fields": {field: row[field] for field in EXPECTED_FIELDS},
+                "gfimac_ingestion": False,
+                "mieds_eligible": False,
+                "trade_signal": "NO_TRADE",
+                "execution_allowed": False,
+                "limitations": [
+                    "Local CSV identity labels are not cryptographic terminal attestation.",
+                    "Broker-side order/deal reconciliation is not performed by this importer.",
+                    "Broker-server epoch is not converted to UTC without verified offset evidence.",
+                    "Source rights and retention policy have not been independently reviewed.",
+                    "This artifact cannot authorize, submit, modify, or close an order.",
+                ],
+            }
+            existing = journal.get_event(event_id)
+            if existing is not None:
+                if (
+                    existing.event_type == "research_artifact"
+                    and existing.subject_id == subject_id
+                    and existing.actor_ref == actor_ref.strip()
+                    and existing.payload == payload
+                ):
+                    stored.append(existing)
+                    continue
+                raise IdempotencyConflict(
+                    "MT5 lifecycle sequence already exists with different evidence or attribution"
+                )
+            try:
+                event = journal.append(
+                    event_id=event_id,
+                    event_type="research_artifact",
+                    subject_id=subject_id,
+                    actor_ref=actor_ref.strip(),
+                    recorded_at_utc=imported_at_utc,
+                    idempotency_key=idempotency_key,
+                    payload=payload,
+                )
+            except IdempotencyConflict:
+                raced = journal.get_event(event_id)
+                if (
+                    raced is not None
+                    and raced.event_type == "research_artifact"
+                    and raced.subject_id == subject_id
+                    and raced.actor_ref == actor_ref.strip()
+                    and raced.payload == payload
+                ):
+                    event = raced
+                else:
+                    raise
+            stored.append(event)
+
+    return tuple(stored)
