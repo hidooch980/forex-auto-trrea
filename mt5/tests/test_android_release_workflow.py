@@ -291,5 +291,15 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertEqual(WORKFLOW.count("Install checksum-verified Gradle 8.9"), 2)
 
 
+    def test_package_installer_receiver_is_declared_and_implemented(self):
+        manifest = ANDROID_MANIFEST.read_text(encoding="utf-8")
+        updater = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "UpdateManager.kt").read_text(encoding="utf-8")
+        self.assertIn('android:name=".UpdateInstallReceiver"', manifest)
+        self.assertIn("class UpdateInstallReceiver : android.content.BroadcastReceiver()", updater)
+        self.assertIn("PackageInstaller.EXTRA_STATUS", updater)
+        self.assertIn("PackageInstaller.STATUS_PENDING_USER_ACTION", updater)
+        self.assertIn("Intent.EXTRA_INTENT", updater)
+
+
 if __name__ == "__main__":
     unittest.main()
