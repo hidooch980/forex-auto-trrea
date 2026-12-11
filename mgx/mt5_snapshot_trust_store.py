@@ -22,6 +22,15 @@ _KEY_FIELDS = {"key_id", "device_id", "identity_epoch", "key_hex"}
 _MAX_KEYRING_BYTES = 64 * 1024
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("trust_keyring_duplicate_json_key")
+        result[key] = value
+    return result
+
+
 def load_mt5_snapshot_trust_keyring(
     path: str | Path,
 ) -> tuple[Callable[[str, str, str], bytes | None], int]:
@@ -48,8 +57,8 @@ def load_mt5_snapshot_trust_keyring(
 
     try:
         raw = keyring_path.read_bytes()
-        document: Any = json.loads(raw.decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        document: Any = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise ValueError("trust_keyring_json_invalid") from exc
     if not isinstance(document, dict) or set(document) != _TOP_LEVEL:
         raise ValueError("trust_keyring_fields_invalid")
