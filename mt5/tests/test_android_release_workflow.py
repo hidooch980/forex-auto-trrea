@@ -120,6 +120,13 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("name: mgx-production-release", WORKFLOW)
         self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", WORKFLOW)
 
+    def test_pull_request_checks_compile_release_variant_without_signing_or_publishing(self):
+        self.assertIn(":app:compileReleaseKotlin :app:testReleaseUnitTest", WORKFLOW)
+        self.assertIn("Build debug APK and verify release variant compilation", WORKFLOW)
+        debug_job = WORKFLOW.split("  signed-release:", 1)[0]
+        self.assertNotIn(":app:assembleRelease", debug_job)
+        self.assertIn("signed-release:", WORKFLOW)
+
     def test_release_requires_annotated_semver_tag_reachable_from_main(self):
         self.assertIn("v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", WORKFLOW)
         self.assertNotIn("([.-][0-9A-Za-z.-]+)?", WORKFLOW)
