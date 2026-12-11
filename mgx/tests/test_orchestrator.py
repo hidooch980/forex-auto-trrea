@@ -189,6 +189,28 @@ class MGXCoreTests(unittest.TestCase):
         self.assertFalse(result.execution_allowed)
         self.assertIsNone(result.command)
 
+
+    def test_technical_adapter_revalidates_ohlc_before_running_structure_engines(self):
+        context = MarketResearchContext(
+            market_source_id="operator-import:mt5-closed-bars",
+            market_dataset_id="invalid-bars",
+            closed_bars=({
+                "time": datetime.fromisoformat("2026-12-10T11:59:00+00:00").timestamp(),
+                "open": 1.10, "high": 1.09, "low": 1.08, "close": 1.095,
+            },),
+            news_dataset_id="unused-news",
+            news_articles=(),
+            market_data_max_age_seconds=180,
+            expected_interval_seconds=60,
+        )
+        from mgx.technical_capability_adapters import build_technical_capabilities
+        request_value = request(
+            required_departments=("D01",), minimum_evidence_packets=1,
+            market_context=context,
+        )
+        with self.assertRaisesRegex(ValueError, "technical_market_data_quality_failed"):
+            build_technical_capabilities()[0].run(request_value)
+
     def test_market_capability_bindings_fail_closed_without_operator_context(self):
         result = MGXCore(build_market_capabilities()).run_research(
             request(required_departments=("D03", "D07"), minimum_evidence_packets=2)
