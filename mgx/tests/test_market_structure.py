@@ -1,5 +1,5 @@
 import unittest
-from mgx.market_structure import Candle, MarketStructureError, confirmed_pivots, detect_order_blocks, detect_trendlines, detect_structure_breaks, validate_candles
+from mgx.market_structure import Candle, MarketStructureError, confirmed_pivots, detect_order_blocks, detect_trendlines, detect_structure_breaks, detect_fair_value_gaps, validate_candles
 
 def make_rows(highs, lows, opens=None, closes=None):
     opens = opens or [(h+l)/2 for h,l in zip(highs,lows)]
