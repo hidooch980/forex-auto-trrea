@@ -95,3 +95,12 @@ This strengthens the existing research primitive only. It does not implement a c
 - If timeframe is absent, geometry is explicitly marked unavailable in the evidence digest and the adapter records `chart_geometry_unavailable:explicit_timeframe_required`; the rest of the validated technical research may continue.
 - Geometry output is checked for descriptive-only semantics and valid data quality. It cannot authorize trades or create a trade signal.
 - Adapter tests cover absent, blank and explicit timeframe behavior, including symbol/timeframe binding.
+
+
+### Confirmed BOS / CHoCH events
+
+- The market-structure engine now emits close-confirmed BOS/CHoCH research events from previously confirmed swing pivots.
+- The first directional break bootstraps the observed structure direction as BOS; a subsequent break against that direction is CHoCH; a same-direction break remains BOS.
+- Each event records its pivot confirmation index, break index, broken level and point-in-time cutoff. Only bars through the inclusive cutoff are considered.
+- An ambiguous candle crossing both the latest confirmed high and low levels is ignored rather than guessed. Outputs are explicitly non-trade-signals.
+- MSS is not aliased to CHoCH: it remains a separately specified/unsupported family until its displacement and confirmation semantics are independently defined and tested.
