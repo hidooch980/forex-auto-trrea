@@ -114,6 +114,8 @@ class ClosedOhlcIngestTests(unittest.TestCase):
             ({"offset_evidence_ref": "broker docs"}, "offset_evidence_ref_invalid"),
             ({"offset_evidence_ref": "مستند-ساعت"}, "offset_evidence_ref_invalid"),
             ({"offset_evidence_ref": "broker/docs"}, "offset_evidence_ref_invalid"),
+            ({"offset_evidence_ref": "A" * 513}, "offset_evidence_ref_invalid"),
+            ({"offset_evidence_ref": "-starts-with-punctuation"}, "offset_evidence_ref_invalid"),
         ]:
             with self.subTest(code=code):
                 with self.assertRaisesRegex(ValueError, code):
