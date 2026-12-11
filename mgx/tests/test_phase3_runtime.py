@@ -169,7 +169,8 @@ class Phase3JournalTests(unittest.TestCase):
                 event_id=f"snapshot-{sequence}", event_type="account_twin_snapshot",
                 subject_id=scope, actor_ref="test", recorded_at_utc="2026-12-11T12:00:00Z",
                 idempotency_key=f"snapshot-sequence-{sequence}",
-                payload={"sequence": str(sequence)},
+                payload={"sequence": str(sequence), "account_fingerprint": "account-fingerprint",
+                         "terminal_instance_id": "terminal-instance"},
                 monotonic_scope=scope, monotonic_sequence=sequence,
             )
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -217,7 +218,9 @@ class Phase3JournalTests(unittest.TestCase):
         args = dict(
             event_id="snapshot-1", event_type="account_twin_snapshot",
             subject_id=scope, actor_ref="test", recorded_at_utc="2026-12-11T12:00:00Z",
-            idempotency_key="snapshot-sequence-1", payload={"sequence": "1"},
+            idempotency_key="snapshot-sequence-1",
+            payload={"sequence": "1", "account_fingerprint": "account-fingerprint",
+                     "terminal_instance_id": "terminal-instance"},
             monotonic_scope=scope, monotonic_sequence=1,
         )
         first = journal.append(**args)
