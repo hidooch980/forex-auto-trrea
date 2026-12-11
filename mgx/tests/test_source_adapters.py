@@ -59,7 +59,7 @@ class ProviderRecordContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ProviderRecordError, "stale"):
             self.validate(record=stale)
         future = replace(self.record, observed_at_utc="2026-12-11T10:05:00Z")
-        with self.assertRaisesRegex(ProviderRecordError, "future"):
+        with self.assertRaisesRegex(ProviderRecordError, "after receipt time"):
             self.validate(record=future)
 
     def test_non_utc_timestamps_are_rejected(self):
