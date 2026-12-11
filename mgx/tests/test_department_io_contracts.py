@@ -7,7 +7,9 @@ from mgx.department_io_contracts import (
     DepartmentIOContract,
     get_department_io_contract,
     validate_department_io_contracts,
+    validate_evidence_packet_envelope,
 )
+from mgx.think_tank import EvidencePacket, Stance
 from mgx.departments import DEPARTMENTS
 
 
@@ -43,6 +45,45 @@ class DepartmentIOContractTests(unittest.TestCase):
     def test_evidence_envelope_required_for_every_department(self):
         invalid = replace(CONTRACTS[0], evidence_envelope=("source_id",))
         self.assertIn("D01:incomplete_evidence_envelope", validate_department_io_contracts((invalid,) + CONTRACTS[1:]))
+
+    def test_valid_packet_satisfies_common_envelope(self):
+        packet = EvidencePacket(
+            packet_id="p1", department_id="D03", specialist_role_id="T13",
+            stance=Stance.NO_VIEW, evidence_ids=("e1",), source_ids=("s1",),
+            dataset_id="ds1", as_of_utc="2026-12-11T12:00:00Z",
+            quality_status="PASS",
+        )
+        self.assertEqual(validate_evidence_packet_envelope(packet, expected_department_id="D03"), ())
+
+    def test_packet_missing_source_is_rejected_before_core_acceptance(self):
+        packet = EvidencePacket(
+            packet_id="p1", department_id="D03", specialist_role_id="T13",
+            stance=Stance.NO_VIEW, evidence_ids=("e1",), source_ids=(),
+            dataset_id="ds1", as_of_utc="2026-12-11T12:00:00Z",
+            quality_status="PASS",
+        )
+        self.assertIn("evidence_packet_source_ids_invalid",
+                      validate_evidence_packet_envelope(packet, expected_department_id="D03"))
+
+    def test_packet_wrong_department_is_rejected(self):
+        packet = EvidencePacket(
+            packet_id="p1", department_id="D07", specialist_role_id="T07",
+            stance=Stance.NO_VIEW, evidence_ids=("e1",), source_ids=("s1",),
+            dataset_id="ds1", as_of_utc="2026-12-11T12:00:00Z",
+            quality_status="PASS",
+        )
+        self.assertIn("evidence_packet_department_mismatch",
+                      validate_evidence_packet_envelope(packet, expected_department_id="D03"))
+
+    def test_packet_quality_failure_is_not_accepted_as_valid_envelope(self):
+        packet = EvidencePacket(
+            packet_id="p1", department_id="D03", specialist_role_id="T13",
+            stance=Stance.NO_VIEW, evidence_ids=("e1",), source_ids=("s1",),
+            dataset_id="ds1", as_of_utc="2026-12-11T12:00:00Z",
+            quality_status="STALE",
+        )
+        self.assertIn("evidence_packet_quality_not_pass",
+                      validate_evidence_packet_envelope(packet, expected_department_id="D03"))
 
     def test_d12_remains_independent_and_non_executing(self):
         contract = get_department_io_contract("D12")
