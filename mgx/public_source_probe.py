@@ -123,7 +123,7 @@ def probe_ecb() -> dict[str, Any]:
         raise SourceProbeError("ECB returned an empty EUR/USD observation")
     return {
         "source_id": "ecb",
-        "category": "market_prices",
+        "category": "macro",
         "record_id": f"EXR.D.USD.EUR.SP00.A.{period}",
         "observed_period": period,
         "series": "EXR.D.USD.EUR.SP00.A",
