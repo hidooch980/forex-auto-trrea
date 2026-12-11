@@ -50,6 +50,16 @@ class SnapshotIngestResult:
     rejection_reasons: tuple[str, ...]
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous JSON objects instead of silently accepting the last key."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("json_duplicate_object_key")
+        result[key] = value
+    return result
+
+
 def _utc(value: Any) -> str:
     if not isinstance(value, str) or not re.fullmatch(
         r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", value
@@ -173,8 +183,8 @@ def ingest_mt5_account_snapshots(
         batch_snapshot_ids = set()
         for raw_line in nonempty_lines:
             try:
-                candidate = json.loads(raw_line)
-            except json.JSONDecodeError:
+                candidate = json.loads(raw_line, object_pairs_hook=_reject_duplicate_json_keys)
+            except (json.JSONDecodeError, ValueError):
                 continue
             if isinstance(candidate, dict) and isinstance(candidate.get("snapshot_id"), str):
                 batch_snapshot_ids.add(candidate["snapshot_id"])
@@ -226,7 +236,7 @@ def ingest_mt5_account_snapshots(
             continue
         line_hash = hashlib.sha256(raw_line).hexdigest()
         try:
-            data = validate_snapshot(json.loads(raw_line))
+            data = validate_snapshot(json.loads(raw_line, object_pairs_hook=_reject_duplicate_json_keys))
             observed = _utc(data["observed_at_utc"])
             sequence = int(data["sequence"])
             identity = hashlib.sha256(
@@ -335,11 +345,11 @@ def ingest_mt5_account_snapshots(
     source_snapshot_id = str(uuid5(NAMESPACE_URL, f"mgx-mt5-source-batch:{source_hash}"))
     if rows_seen == 1:
         try:
-            only = json.loads(next(line for line in raw.splitlines() if line.strip()))
+            only = json.loads(next(line for line in raw.splitlines() if line.strip()), object_pairs_hook=_reject_duplicate_json_keys)
             candidate = only.get("snapshot_id") if isinstance(only, dict) else None
             if isinstance(candidate, str) and _UUID.fullmatch(candidate):
                 source_snapshot_id = candidate
-        except (StopIteration, json.JSONDecodeError):
+        except (StopIteration, json.JSONDecodeError, ValueError):
             pass
     if len(seen_keys) > 1:
         checkpoint = "0"  # A single scalar checkpoint cannot represent multiple account streams.
