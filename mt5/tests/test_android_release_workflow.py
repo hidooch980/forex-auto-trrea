@@ -63,6 +63,8 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertGreater(int(version["versionCode"]), 0)
         self.assertIn("versionCode = mobileVersionCode", gradle)
         self.assertIn("versionName = mobileVersionName", gradle)
+        self.assertIn("val minimumVersionCode = mobileVersion.getProperty(\"minimumVersionCode\")?.toIntOrNull()", gradle)
+        self.assertIn("minimumVersionCode > 0 && minimumVersionCode <= mobileVersionCode", gradle)
         registry = json.loads(CONTRACT_REGISTRY.read_text(encoding="utf-8"))
         self.assertEqual(registry["contract_version"], "1.0")
         self.assertIn('rootProject.file("../mgx/contracts/registry.json")', gradle)
