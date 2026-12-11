@@ -76,12 +76,31 @@ def _number(name: str, value: float, *, positive: bool = False) -> None:
         raise ValueError(f"{name} is outside the allowed range")
 
 
+def _validate_limits(limits: PortfolioLimits) -> None:
+    if not isinstance(limits, PortfolioLimits):
+        raise ValueError("limits must be PortfolioLimits")
+    for name in (
+        "max_total_open_risk_pct", "max_market_open_risk_pct",
+        "max_gross_leverage", "max_margin_usage_pct",
+        "max_instrument_concentration_pct",
+        "max_order_liquidity_participation_pct", "max_spread_bps",
+    ):
+        _number(f"limits.{name}", getattr(limits, name))
+
+
 def evaluate_portfolio(
     snapshot: PortfolioSnapshot,
     trade: TradeIntent,
     limits: PortfolioLimits = PortfolioLimits(),
 ) -> PortfolioDecision:
     """Evaluate a proposed order against the whole cross-market book."""
+    _validate_limits(limits)
+    if type(snapshot.emergency_stop) is not bool:
+        raise ValueError("emergency_stop must be boolean")
+    if type(snapshot.market_data_valid) is not bool:
+        raise ValueError("market_data_valid must be boolean")
+    if type(trade.stop_loss_present) is not bool:
+        raise ValueError("stop_loss_present must be boolean")
     _number("equity_usd", snapshot.equity_usd, positive=True)
     reasons: list[str] = []
     if snapshot.emergency_stop:
