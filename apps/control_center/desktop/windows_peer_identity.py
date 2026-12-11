@@ -59,6 +59,10 @@ def _windows_apis():
     kernel32.CloseHandle.restype = wintypes.BOOL
     kernel32.LocalFree.argtypes = [wintypes.HLOCAL]
     kernel32.LocalFree.restype = wintypes.HLOCAL
+    kernel32.GetNamedPipeClientProcessId.argtypes = [
+        wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG)
+    ]
+    kernel32.GetNamedPipeClientProcessId.restype = wintypes.BOOL
     kernel32.QueryFullProcessImageNameW.argtypes = [
         wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
         ctypes.POINTER(wintypes.DWORD),
@@ -131,6 +135,59 @@ def inspect_windows_process(pid: int) -> WindowsProcessIdentity:
     finally:
         kernel32.CloseHandle(process)
     return WindowsProcessIdentity(pid=pid, user_sid=sid, image_path=image)
+
+
+
+def _query_named_pipe_client_pid(pipe_handle, kernel32) -> int:
+    """Read the connected client PID from a Windows pipe handle, never a frame."""
+    if isinstance(pipe_handle, bool):
+        raise WindowsPeerIdentityError("windows_named_pipe_handle_invalid")
+    if isinstance(pipe_handle, int):
+        handle_value = pipe_handle
+    else:
+        handle_value = getattr(pipe_handle, "value", None)
+    if not isinstance(handle_value, int) or handle_value <= 0:
+        raise WindowsPeerIdentityError("windows_named_pipe_handle_invalid")
+    client_pid = wintypes.ULONG(0)
+    ctypes.set_last_error(0)
+    if not kernel32.GetNamedPipeClientProcessId(
+        wintypes.HANDLE(handle_value), ctypes.byref(client_pid)
+    ):
+        raise OSError(
+            ctypes.get_last_error(), "windows_named_pipe_client_pid_query_failed"
+        )
+    if client_pid.value <= 0:
+        raise WindowsPeerIdentityError("windows_named_pipe_client_pid_invalid")
+    return int(client_pid.value)
+
+
+def get_named_pipe_client_pid(pipe_handle) -> int:
+    """Return the OS-reported client PID for an already-connected pipe handle.
+
+    The caller must pass the server-side handle returned by CreateNamedPipeW
+    after a successful ConnectNamedPipe. A PID in a protocol frame is never
+    an acceptable substitute.
+    """
+    kernel32, _ = _windows_apis()
+    return _query_named_pipe_client_pid(pipe_handle, kernel32)
+
+
+def validate_windows_named_pipe_peer(
+    pipe_handle, *, expected_owner_sid: str, allowed_image_paths: tuple[str, ...]
+) -> WindowsProcessIdentity:
+    """Bind process validation to the PID reported by the connected pipe handle.
+
+    This closes the caller-supplied-PID gap at the API boundary. It does not by
+    itself implement a pipe server/ACL, client-token impersonation, signer
+    verification, or eliminate the PID-exit/reuse race; those remain explicit
+    integration gates for the host.
+    """
+    client_pid = get_named_pipe_client_pid(pipe_handle)
+    return validate_windows_peer_process(
+        client_pid,
+        expected_owner_sid=expected_owner_sid,
+        allowed_image_paths=allowed_image_paths,
+    )
 
 
 def _canonical_local_image(path: str) -> str:
