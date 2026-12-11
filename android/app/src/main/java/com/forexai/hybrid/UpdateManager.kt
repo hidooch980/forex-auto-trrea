@@ -62,7 +62,10 @@ internal object UpdateManager {
     }
 
     private fun fetchUpdate(context: Context): MobileUpdate? {
-        // Gradle BuildConfig string literals may carry escaped newline sequences.\n        // Normalize them before parsing the pinned PEM public key.\n        val pem = BuildConfig.MGX_UPDATE_PUBLIC_KEY_PEM.replace("\\\\n", "\\n").trim()\n        require(pem.isNotBlank()) { "کلید عمومی به‌روزرسانی هنوز در Build تنظیم نشده است." }
+        // Gradle BuildConfig string literals may carry escaped newline sequences.
+        // Normalize them before parsing the pinned PEM public key.
+        val pem = BuildConfig.MGX_UPDATE_PUBLIC_KEY_PEM.replace("\\n", "\n").trim()
+        require(pem.isNotBlank()) { "کلید عمومی به‌روزرسانی هنوز در Build تنظیم نشده است." }
         val connection = openHttps(MANIFEST_URL, MANIFEST_HOSTS)
         try {
             require(connection.responseCode == 200) { "دریافت فهرست نسخه‌ها ناموفق بود." }
