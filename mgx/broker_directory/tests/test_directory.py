@@ -190,6 +190,6 @@ def test_litefinance_regulatory_entities_are_not_collapsed_into_one_license():
     assert "CySEC" in note and "093/08" in note
     assert "GB20025921" in note
     assert "not independently confirmed" in note
-    assert "company registration is not a forex broker licence" in note
+    assert "company registration is not a forex licence" in note
     assert item["iran_market_status"] == "IRAN_SWAP_FREE_ELIGIBILITY_ONLY_ONBOARDING_UNCONFIRMED"
     assert "NOT proof" in item["iran_evidence_note"]
