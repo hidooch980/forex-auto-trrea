@@ -12,6 +12,7 @@ import json
 import math
 from pathlib import Path
 import re
+import stat
 from typing import Any, Callable, Mapping
 from uuid import NAMESPACE_URL, uuid5
 
@@ -170,7 +171,15 @@ def ingest_mt5_account_snapshots(
     if not journal.verify():
         raise ValueError("phase3_journal_chain_invalid")
     path = Path(jsonl_path)
-    if path.stat().st_size > 64 * 1024 * 1024:
+    try:
+        file_info = path.lstat()
+    except OSError as exc:
+        raise ValueError("snapshot_file_unavailable") from exc
+    if stat.S_ISLNK(file_info.st_mode):
+        raise ValueError("snapshot_file_symlink_not_allowed")
+    if not stat.S_ISREG(file_info.st_mode):
+        raise ValueError("snapshot_file_must_be_regular")
+    if file_info.st_size > 64 * 1024 * 1024:
         raise ValueError("snapshot_file_exceeds_64_mib_limit")
     raw = path.read_bytes()
     source_hash = hashlib.sha256(raw).hexdigest()
