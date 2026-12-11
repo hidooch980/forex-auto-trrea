@@ -13,6 +13,15 @@ from mgx.mt5_snapshot_trust_store import load_mt5_snapshot_trust_keyring
 from mgx.phase3_runtime import Phase3Journal
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("attestation_file_duplicate_json_key")
+        result[key] = value
+    return result
+
+
 def _load_attestations(path_text: str) -> dict[str, dict[str, Any]]:
     path = Path(path_text).expanduser()
     if path.is_symlink():
@@ -24,8 +33,8 @@ def _load_attestations(path_text: str) -> dict[str, dict[str, Any]]:
     if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > 16 * 1024 * 1024:
         raise ValueError("attestation_file_size_or_type_invalid")
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_json_object)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise ValueError("attestation_file_json_invalid") from exc
     if not isinstance(value, dict) or not value:
         raise ValueError("attestation_file_must_be_nonempty_snapshot_id_map")
