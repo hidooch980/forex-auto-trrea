@@ -283,9 +283,7 @@ def record_mt5_risk_state_backup(
     scope = hashlib.sha256(json.dumps(
         scope_identity, separators=(",", ":"), ensure_ascii=True,
     ).encode("ascii")).hexdigest()
-    backup_identity = [
-        scope, str(backup.backup_timestamp_local_epoch), snapshot.raw_sha256,
-    ]
+    backup_identity = [scope, str(backup.backup_timestamp_local_epoch)]
     backup_hash = hashlib.sha256(json.dumps(
         backup_identity, separators=(",", ":"), ensure_ascii=True,
     ).encode("ascii")).hexdigest()
