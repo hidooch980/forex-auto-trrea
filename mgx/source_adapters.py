@@ -7,7 +7,7 @@ before it can be handed to the existing research/provenance pipeline.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from typing import Any, Mapping
@@ -76,7 +76,7 @@ def validate_provider_record(
     if (not source.terms_reviewed or not source.connectivity_verified
             or not source.verification_evidence_id or not source.last_verified_at_utc):
         raise ProviderRecordError("source review and verification evidence are required")
-    if not record.record_id.strip() or not record.evidence_ref.strip():
+    if (not isinstance(record.record_id, str) or not record.record_id.strip()\n            or not isinstance(record.evidence_ref, str) or not record.evidence_ref.strip()):
         raise ProviderRecordError("record_id and evidence_ref are required")
     if max_age_seconds <= 0 or future_tolerance_seconds < 0:
         raise ProviderRecordError("time-window configuration is invalid")
@@ -86,7 +86,7 @@ def validate_provider_record(
     received = _parse_utc(record.received_at_utc, "received_at_utc")
     if record.published_at_utc is not None:
         _parse_utc(record.published_at_utc, "published_at_utc")
-    if received > now + __import__("datetime").timedelta(seconds=future_tolerance_seconds):
+    if received > now + timedelta(seconds=future_tolerance_seconds):
         raise ProviderRecordError("received_at_utc is in the future")
     if observed > received + __import__("datetime").timedelta(seconds=future_tolerance_seconds):
         raise ProviderRecordError("observed_at_utc is after receipt time")
