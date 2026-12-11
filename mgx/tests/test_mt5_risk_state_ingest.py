@@ -5,6 +5,7 @@ from pathlib import Path
 
 from mgx.mt5_risk_state_ingest import (
     audit_mt5_risk_state_csv,
+    audit_mt5_risk_state_backup,
     record_mt5_risk_state_csv,
 )
 from mgx.phase3_runtime import IdempotencyConflict, Phase3Journal
@@ -52,6 +53,62 @@ class Mt5RiskStateIngestTests(unittest.TestCase):
         self.assertFalse(result.daily_lock)
         self.assertFalse(result.execution_allowed)
         self.assertEqual(result.trade_signal, "NO_TRADE")
+
+    def test_valid_pre_reset_backup_is_audited_without_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / (
+                "MGX_RiskState_123456_63012026_123_456.csv.bak.1797000000"
+            )
+            path.write_text(make_record(drawdown="1"), encoding="ascii")
+            result = audit_mt5_risk_state_backup(
+                path,
+                expected_account_login="123456",
+                expected_magic_number=63012026,
+                expected_scope_hash="123_456",
+            )
+            self.assertEqual(result.status, "VALID_PRE_RESET_BACKUP_TIMESTAMP_UNVERIFIED")
+            self.assertEqual(result.backup_timestamp_local_epoch, 1797000000)
+            self.assertTrue(result.snapshot.drawdown_lock)
+            self.assertFalse(result.execution_allowed)
+
+    def test_backup_filename_must_match_expected_scope_and_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            wrong_scope = Path(directory) / (
+                "MGX_RiskState_999999_63012026_123_456.csv.bak.1797000000"
+            )
+            wrong_scope.write_text(make_record(), encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "filename_scope_mismatch"):
+                audit_mt5_risk_state_backup(
+                    wrong_scope, expected_account_login="123456",
+                    expected_magic_number=63012026, expected_scope_hash="123_456",
+                )
+            malformed_time = Path(directory) / (
+                "MGX_RiskState_123456_63012026_123_456.csv.bak.not-a-time"
+            )
+            malformed_time.write_text(make_record(), encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "local_timestamp_invalid"):
+                audit_mt5_risk_state_backup(
+                    malformed_time, expected_account_login="123456",
+                    expected_magic_number=63012026, expected_scope_hash="123_456",
+                )
+
+    def test_backup_must_be_valid_v2_or_v3_with_drawdown_lock_set(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = "MGX_RiskState_123456_63012026_123_456.csv.bak."
+            unlocked = Path(directory) / (base + "1797000000")
+            unlocked.write_text(make_record(drawdown="0"), encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "missing_pre_reset_drawdown_lock"):
+                audit_mt5_risk_state_backup(
+                    unlocked, expected_account_login="123456",
+                    expected_magic_number=63012026, expected_scope_hash="123_456",
+                )
+            legacy = Path(directory) / (base + "1797000001")
+            legacy.write_text(make_record("MGX_RISK_STATE_V1", daily="1"), encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "version_not_supported_for_reset"):
+                audit_mt5_risk_state_backup(
+                    legacy, expected_account_login="123456",
+                    expected_magic_number=63012026, expected_scope_hash="123_456",
+                )
 
     def test_v1_legacy_lock_migrates_conservatively(self):
         path = self.write(make_record("MGX_RISK_STATE_V1", daily="1"))
