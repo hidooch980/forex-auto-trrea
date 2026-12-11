@@ -437,7 +437,6 @@ BROKER_RESEARCH: dict[str, dict[str, Any]] = {
         "iran_evidence_urls": ["https://www.interactivebrokers.com/support/faq/content/accept-applicants-country-28216848"],
         "iran_evidence_note": "IBKR accepts applications from most countries but excludes citizens or residents of OFAC-sanctioned or otherwise high-risk countries/regions. The reviewed FAQ does not name Iran, so this is not a definitive Iran decision; current available-country list and compliance approval are required.",
     },
-,
     "RoboForex": {
         "small_account_offerings": [{
             "account_name": "ProCent",
