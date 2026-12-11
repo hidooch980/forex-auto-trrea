@@ -250,6 +250,9 @@ internal object UpdateManager {
         validateHttps(url, allowedHosts)
         var current = URL(url)
         repeat(4) { attempt ->
+            // Use Android's default URLConnection/ProxySelector so system VPN,
+            // private DNS and proxy routing remain user-controlled. Never inspect
+            // public IP geolocation or add VPN/country-based access checks here.
             val connection = (current.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 15000
