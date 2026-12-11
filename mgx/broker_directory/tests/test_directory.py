@@ -85,11 +85,13 @@ def test_investizo_is_high_risk_unlicensed_and_iran_acceptance_unconfirmed():
     )
     assert len(item["iran_evidence_urls"]) >= 6
     note = item["iran_evidence_note"]
-    assert "corporate registration, not a verified" in note
-    assert "does NOT issue forex/broker licences" in note
-    assert "some other countries" in note
-    assert "not a court finding" in note
-    assert "must not recommend funding" in note
+    regulatory_note = item["regulatory_review_note"]
+    assert "written confirmation" in note
+    assert "corporate registration is not a verified forex licence" in note
+    assert "does NOT issue forex/broker licences" in regulatory_note
+    assert "not a court judgment" in regulatory_note
+    assert "must not recommend funding" in regulatory_note
+    assert "HIGH_OFFSHORE_REGULATORY_RISK" == item["risk_class"]
 
 
 
@@ -165,3 +167,26 @@ def test_every_catalog_provider_has_explicit_iran_review_status():
     assert search_brokers(101, "Pepperstone")[0]["iran_market_status"] == "IRAN_RESIDENCY_LEGACY_FORM_REQUIRES_CURRENT_CONFIRMATION"
     assert search_brokers(101, "PU Prime")[0]["iran_market_status"] == "RESTRICTED_FOR_IRAN_RESIDENTS_AND_IRAN_DOCUMENTS"
     assert search_brokers(101, "Interactive Brokers")[0]["iran_market_status"] == "SANCTIONS_AND_COUNTRY_REVIEW_REQUIRED_NO_IRAN_DECISION"
+
+
+def test_regulatory_review_distinguishes_pepperstone_entities_and_iran_unknown():
+    item = search_brokers(101, "Pepperstone")[0]
+    assert item["regulatory_status"] == "MULTI_ENTITY_REGULATED_GROUP_ENTITY_MATCH_REQUIRED"
+    assert item["iran_market_status"] == "IRAN_RESIDENCY_LEGACY_FORM_REQUIRES_CURRENT_CONFIRMATION"
+    note = item["regulatory_review_note"]
+    assert "ASIC" in note and "FCA" in note and "CySEC" in note
+    assert "not proof that every client contracts with every entity" in note
+    assert "current country-acceptance schedule" in note
+    assert "https://pepperstonegroup.com/en/regulated-offices" in item["regulatory_review_urls"]
+
+
+def test_litefinance_regulatory_entities_are_not_collapsed_into_one_license():
+    item = search_brokers(101, "LiteFinance")[0]
+    assert item["regulatory_status"] == "MULTI_ENTITY_CYSEC_AND_MAURITIUS_DISCLOSED_SVG_GLOBAL_LLC_NOT_A_FOREX_LICENCE"
+    note = item["regulatory_review_note"]
+    assert "CySEC" in note and "093/08" in note
+    assert "GB20025921" in note
+    assert "not independently confirmed" in note
+    assert "company registration is not a forex licence" in note
+    assert item["iran_market_status"] == "IRAN_SWAP_FREE_ELIGIBILITY_ONLY_ONBOARDING_UNCONFIRMED"
+    assert "NOT proof" in item["iran_evidence_note"]
