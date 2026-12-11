@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 
+from mgx.market_data_quality.quality import validate_bars
 from mgx.breakout_pullback import detect_breakouts, detect_pullbacks, detect_ranges
 from mgx.market_regime import classify_market_regime
 from mgx.market_structure import (
@@ -45,6 +46,20 @@ def _digest(value: object) -> str:
 
 def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, EvidencePacket]:
     context = _context(request)
+    try:
+        as_of = datetime.fromisoformat(request.as_of_utc.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise ValueError("technical_request_asof_invalid") from exc
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise ValueError("technical_request_asof_must_be_timezone_aware")
+    quality = validate_bars(
+        context.closed_bars,
+        as_of=as_of.astimezone(timezone.utc),
+        max_age_seconds=context.market_data_max_age_seconds,
+        expected_interval_seconds=context.expected_interval_seconds,
+    )
+    if not quality.valid:
+        raise ValueError("technical_market_data_quality_failed:" + ",".join(quality.errors))
     candles = _candles(request)
     pivots = confirmed_pivots(candles)
     indicators = calculate_technical_indicators(candles, pivots)
