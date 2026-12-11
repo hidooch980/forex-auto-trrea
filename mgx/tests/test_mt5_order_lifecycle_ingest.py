@@ -66,6 +66,14 @@ class Mt5OrderLifecycleIngestTests(unittest.TestCase):
         self.assertFalse(result.execution_allowed)
         self.assertEqual(result.trade_signal, "NO_TRADE")
 
+    def test_zero_order_and_deal_tickets_are_valid_empty_ticket_values(self):
+        rows = [self.rows[0]]
+        terminal, _ = make_row(2, "REJECTED_FINAL", previous_hash=self.rows[0][-1])
+        path = write_journal(rows + [terminal])
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        result = audit_mt5_order_lifecycle_csv(path)
+        self.assertEqual(result.final_states["intent-001"], "REJECTED_FINAL")
+
     def test_hash_tampering_is_rejected(self):
         rows = [list(row) for row in self.rows]
         rows[1][10] = "0.05"
