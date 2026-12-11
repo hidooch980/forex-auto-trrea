@@ -28,11 +28,11 @@ def request(**changes):
 
 def verifier(role, identity, payload, signature):
     expected = {
-        "reviewer": "reviewer-signed",
-        "risk": "risk-signed",
-        "auditor": "auditor-signed",
+        ("reviewer", "reviewer"): "reviewer-signed",
+        ("risk_officer", "risk"): "risk-signed",
+        ("auditor", "auditor"): "auditor-signed",
     }
-    return expected.get(identity) == signature and '"decision_id":"decision-1"' in payload
+    return expected.get((role, identity)) == signature and '"decision_id":"decision-1"' in payload
 
 
 class IndependentRiskGateTests(unittest.TestCase):
@@ -88,13 +88,13 @@ class IndependentRiskGateTests(unittest.TestCase):
         original = request()
         expected_payload = _canonical_payload(original)
 
-        def strict_verifier(identity, payload, signature):
+        def strict_verifier(role, identity, payload, signature):
             expected = {
-                "reviewer": "reviewer-signed",
-                "risk": "risk-signed",
-                "auditor": "auditor-signed",
+                ("reviewer", "reviewer"): "reviewer-signed",
+                ("risk_officer", "risk"): "risk-signed",
+                ("auditor", "auditor"): "auditor-signed",
             }
-            return payload == expected_payload and expected.get(identity) == signature
+            return payload == expected_payload and expected.get((role, identity)) == signature
 
         accepted = assess_independent_gate(original, signature_verifier=strict_verifier)
         self.assertEqual(accepted.status, "READY_FOR_HUMAN_REVIEW")
@@ -110,7 +110,7 @@ class IndependentRiskGateTests(unittest.TestCase):
 
     def test_truthy_non_boolean_signature_verifier_result_is_rejected(self):
         report = assess_independent_gate(
-            request(), signature_verifier=lambda identity, payload, signature: 1,
+            request(), signature_verifier=lambda role, identity, payload, signature: 1,
         )
         self.assertEqual(report.status, "BLOCKED")
         self.assertIn("_signature_not_verified", report.reason)
