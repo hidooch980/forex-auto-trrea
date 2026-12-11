@@ -2665,7 +2665,11 @@ void RequestPartialFillResidualCancel(const string intentId,
                                       const ulong orderTicket,
                                       const ulong lastDealTicket)
   {
-   if(!runtimeEnabled || intentId=="" || orderTicket==0 ||
+   // Defense in depth: no broker cancellation path is callable in Stage A,
+   // even if a future caller or state mutation bypasses the normal event-loop lock.
+   if(!MGX_EXECUTION_BUILD_ENABLED || !runtimeEnabled)
+      return;
+   if(intentId=="" || orderTicket==0 ||
       mgxOrderLifecycle.FindByOrderTicket(orderTicket)!=intentId)
       return;
    if(!OrderSelect(orderTicket))
