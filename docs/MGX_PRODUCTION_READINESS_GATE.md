@@ -260,3 +260,18 @@ Disposition: implementation and Windows test coverage have advanced, but Gateway
 
 
 Follow-up correction: executable SHA-256 is now computed through a held restrictive Windows file handle (commit 3e79ff40daab700762271a33fcc8ba501f0718e5). The remaining caveat is identity between that opened file object and the already-mapped process image, not mutation during the hash read. Windows integration CI on commit 3e79ff40 passed the real pipe connect/frame/impersonation/hash/challenge/replay test, but its read-timeout test failed because the test client exited early (missing time import). The test harness was corrected in commit 2973c2d03886f7e6498f50bfb209a07eabbd3c64; rerun is pending.
+
+
+## Red Team correction — impersonation scope and poisoned worker retirement
+
+On source review of the Named Pipe server, a high-severity privilege-boundary issue was identified: the initial context-manager implementation yielded the authenticated peer while the worker thread was still impersonating the client. That meant Challenge Store access and the injected key resolver could execute under the client thread token rather than the host service identity.
+
+Corrected on this branch:
+- Commit 089ab6377000f8450deae688f15883b5735b5d45 moves the authenticated operation outside the impersonation interval. The client thread token is now used only to extract and compare the OS-authenticated SID; RevertToSelf occurs before host-side Challenge Store or key-resolver work.
+- The process HANDLE remains held around the host-side operation, preserving process-object lifetime.
+- Commit ff3b76f412d3af62ea4deece13689ce118f23d0b marks the server instance poisoned and closes its pipe if RevertToSelf fails; it will not recreate or accept another connection from that poisoned state.
+- Commit cd2380f7be40b2446d89a07edaad93742f5b8159 adds a Windows integration assertion that OpenThreadToken reports ERROR_NO_TOKEN inside the host-side operation.
+
+Verification state at documentation time: CI for the correction commits is pending/in progress. These are source changes, not yet verified by a completed latest-head Windows run.
+
+Red Team note: the process PID acquisition still has a small query-to-OpenProcess window because the Windows named-pipe API reports a PID rather than a process HANDLE. The process handle pins identity after acquisition and the pipe PID is rechecked, but this is not a mathematical elimination of the initial race. The file hash handle protects the file during hashing, but does not independently prove the hashed file object was the exact image section originally mapped into the running process.
