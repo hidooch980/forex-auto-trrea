@@ -822,6 +822,15 @@ def test_specialist_council_api_complete_council_waits_for_human_review_only():
     assert stored.payload["status"] == "WAIT_HUMAN_REVIEW"
     replay = app_module.mgx_assess_specialist_council(payload, request)
     assert replay["event_sequence"] == result["event_sequence"]
+    changed = payload.model_dump()
+    changed["expected_scope"] = "GBPUSD:H1"
+    try:
+        app_module.mgx_assess_specialist_council(
+            app_module.MGXSpecialistCouncilPayload(**changed), request,
+        )
+        assert False, "reusing a council request id with different inputs must conflict"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 409
     assert result["execution_allowed"] is False
     assert result["command"] is None
 
