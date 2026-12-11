@@ -16,10 +16,15 @@ val mobileVersionName = mobileVersion.getProperty("versionName")
     ?: error("android/version.properties must define versionName")
 val mobileVersionCode = mobileVersion.getProperty("versionCode")?.toIntOrNull()
     ?: error("android/version.properties must define integer versionCode")
+val minimumVersionCode = mobileVersion.getProperty("minimumVersionCode")?.toIntOrNull()
+    ?: error("android/version.properties must define integer minimumVersionCode")
 require(Regex("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$").matches(mobileVersionName)) {
     "MGX Mobile versionName must use MAJOR.MINOR.PATCH"
 }
 require(mobileVersionCode > 0) { "MGX Mobile versionCode must be positive" }
+require(minimumVersionCode > 0 && minimumVersionCode <= mobileVersionCode) {
+    "MGX Mobile minimumVersionCode must be positive and cannot exceed versionCode"
+}
 
 val releaseStorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull.orEmpty()
 val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull.orEmpty()
