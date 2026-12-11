@@ -239,6 +239,21 @@ class Mt5SnapshotIngestTests(unittest.TestCase):
         )
 
 
+
+    def test_snapshot_symlink_is_rejected_before_read(self):
+        target = Path(self.temp.name) / "actual.jsonl"
+        target.write_text(json.dumps(snapshot()) + "\\n", encoding="utf-8")
+        link = Path(self.temp.name) / "linked.jsonl"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks are unavailable on this runner")
+        with self.assertRaisesRegex(ValueError, "snapshot_file_symlink_not_allowed"):
+            ingest_mt5_account_snapshots(
+                link, self.journal, core_instance_id="mgx-core-12345678"
+            )
+        self.assertEqual(self.journal.count, 0)
+
     def test_duplicate_json_keys_are_rejected_including_nested_objects(self):
         item = snapshot()
         encoded = json.dumps(item)
