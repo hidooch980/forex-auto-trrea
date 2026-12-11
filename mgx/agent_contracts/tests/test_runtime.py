@@ -230,3 +230,32 @@ def test_provider_timestamp_mismatch_reaches_council_and_fails_closed():
     assert "asof_mismatch:news_intelligence" in result.council.unresolved_flags
     assert result.execution_allowed is False
     assert result.command is None
+
+def test_context_rejects_non_finite_evidence_numbers():
+    invalid = ResearchContext(
+        scope="EURUSD:M15", as_of=NOW, source_ids=(SOURCE,),
+        evidence=({"source_id": SOURCE, "value": float("nan")},),
+    )
+    with pytest.raises(AgentRuntimeError, match="numbers_must_be_finite"):
+        SpecialistRuntime().run(invalid, now=NOW)
+
+
+def test_context_rejects_custom_mutable_evidence_objects():
+    class MutablePayload:
+        pass
+
+    invalid = ResearchContext(
+        scope="EURUSD:M15", as_of=NOW, source_ids=(SOURCE,),
+        evidence=({"source_id": SOURCE, "payload": MutablePayload()},),
+    )
+    with pytest.raises(AgentRuntimeError, match="json_compatible"):
+        SpecialistRuntime().run(invalid, now=NOW)
+
+
+def test_context_rejects_non_text_evidence_mapping_keys():
+    invalid = ResearchContext(
+        scope="EURUSD:M15", as_of=NOW, source_ids=(SOURCE,),
+        evidence=({"source_id": SOURCE, 7: "unexpected"},),
+    )
+    with pytest.raises(AgentRuntimeError, match="keys_must_be_text"):
+        SpecialistRuntime().run(invalid, now=NOW)
