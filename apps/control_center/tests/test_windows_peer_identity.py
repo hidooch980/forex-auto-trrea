@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import ctypes
 import os
 import unittest
+from ctypes import wintypes
 
 from apps.control_center.desktop.windows_peer_identity import (
     WindowsPeerIdentityError,
+    _query_named_pipe_client_pid,
     inspect_windows_process,
     validate_windows_peer_process,
 )
@@ -55,6 +58,34 @@ class WindowsPeerIdentityTests(unittest.TestCase):
                         1, expected_owner_sid="S-1-5-21-1-2-3-1001",
                         allowed_image_paths=allowlist if isinstance(allowlist, tuple) else allowlist,
                     )
+
+
+class NamedPipeClientPidBindingTests(unittest.TestCase):
+    def test_reads_pid_from_pipe_handle_output_parameter(self):
+        class FakeKernel32:
+            def __init__(self):
+                self.seen_handle = None
+
+            def GetNamedPipeClientProcessId(self, handle, output_pid):
+                self.seen_handle = handle.value
+                ctypes.cast(
+                    output_pid, ctypes.POINTER(wintypes.ULONG)
+                ).contents.value = 4242
+                return 1
+
+        kernel32 = FakeKernel32()
+        self.assertEqual(_query_named_pipe_client_pid(77, kernel32), 4242)
+        self.assertEqual(kernel32.seen_handle, 77)
+
+    def test_rejects_null_or_invalid_pipe_handles_before_api_call(self):
+        class MustNotBeCalled:
+            def GetNamedPipeClientProcessId(self, handle, output_pid):
+                raise AssertionError("Windows API must not be called")
+
+        for handle in (None, 0, -1, True, "77"):
+            with self.subTest(handle=handle):
+                with self.assertRaises(WindowsPeerIdentityError):
+                    _query_named_pipe_client_pid(handle, MustNotBeCalled())
 
 
 if __name__ == "__main__":
