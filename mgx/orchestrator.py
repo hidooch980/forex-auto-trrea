@@ -70,6 +70,8 @@ class ResearchRequest:
     calendar_context: object | None = None
     # Typed by mgx.validation_capability_adapters.StrategyValidationResearchContext.
     strategy_validation_context: object | None = None
+    # Typed by mgx.broker_capability_adapters.BrokerResearchContext.
+    broker_context: object | None = None
     # MIEDS is an optional post-evidence stage; when required, absence fails closed.
     mieds_context: MiedsResearchContext | None = None
     require_mieds_context: bool = False
