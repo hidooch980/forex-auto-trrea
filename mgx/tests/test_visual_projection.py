@@ -44,6 +44,39 @@ class ProjectionTests(unittest.TestCase):
         with self.assertRaisesRegex(VisualContractError,"after_as_of"):
             build_chart_view_from_request(request,symbol="EURUSD",timeframe="H1")
 
+
+    def test_projection_rejects_invalid_ohlc(self):
+        request=self.make_request()
+        bars=list(request.market_context.closed_bars)
+        bars[8]=dict(bars[8],high=bars[8]["low"]-1)
+        context=MarketResearchContext(
+            market_source_id=request.market_context.market_source_id,
+            market_dataset_id=request.market_context.market_dataset_id,
+            closed_bars=tuple(bars),news_dataset_id=request.market_context.news_dataset_id,
+            news_articles=tuple(),market_data_max_age_seconds=200000,
+            expected_interval_seconds=3600,
+        )
+        invalid=ResearchRequest(request.request_id,request.instrument_id,request.hall_id,
+                                request.as_of_utc,market_context=context)
+        with self.assertRaisesRegex(VisualContractError,"market_data_quality_rejected"):
+            build_chart_view_from_request(invalid,symbol="EURUSD",timeframe="H1")
+
+    def test_projection_rejects_out_of_order_bars(self):
+        request=self.make_request()
+        bars=list(request.market_context.closed_bars)
+        bars[8],bars[9]=bars[9],bars[8]
+        context=MarketResearchContext(
+            market_source_id=request.market_context.market_source_id,
+            market_dataset_id=request.market_context.market_dataset_id,
+            closed_bars=tuple(bars),news_dataset_id=request.market_context.news_dataset_id,
+            news_articles=tuple(),market_data_max_age_seconds=200000,
+            expected_interval_seconds=3600,
+        )
+        invalid=ResearchRequest(request.request_id,request.instrument_id,request.hall_id,
+                                request.as_of_utc,market_context=context)
+        with self.assertRaisesRegex(VisualContractError,"market_data_quality_rejected"):
+            build_chart_view_from_request(invalid,symbol="EURUSD",timeframe="H1")
+
     def test_projection_rejects_invalid_timeframe(self):
         with self.assertRaisesRegex(VisualContractError,"timeframe_invalid"):
             build_chart_view_from_request(self.make_request(),symbol="EURUSD",timeframe="H2")
