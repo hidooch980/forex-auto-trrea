@@ -14,7 +14,7 @@ from mgx.phase3_runtime import Phase3Journal, StoredEvent
 
 
 def _identity(record: CFTCPositioningRecord) -> str:
-    material = "\\x1f".join((
+    material = "\x1f".join((
         record.source_id,
         record.dataset_id,
         record.dataset_variant,
