@@ -112,7 +112,7 @@ def test_control_center_uses_one_canonical_mgx_core_without_execution():
     request, _ = make_user("viewer")
     result = app_module.mgx_core_status(request)
     assert result["core_loaded"] is True
-    assert result["capability_count"] == 7
+    assert result["capability_count"] == 12
     assert result["capability_ids"] == list(app_module.MGX_CORE.capability_ids)
     assert result["research_inputs_required"] is True
     assert result["execution_allowed"] is False
@@ -131,7 +131,7 @@ def test_control_center_research_run_fails_closed_without_operator_snapshots():
     )
     result = app_module.mgx_research_run(payload, request)
     assert result["canonical_state"] == "NO_TRADE"
-    assert len(result["failed_capabilities"]) == 7
+    assert len(result["failed_capabilities"]) == 12
     assert result["result_event_sequence"] is not None
     stored = app_module.MGX_STORE.phase3.get_event("mgx-research-result:empty-snapshot-test")
     assert stored is not None
