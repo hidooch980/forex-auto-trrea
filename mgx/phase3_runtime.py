@@ -236,6 +236,11 @@ class Phase3Journal:
                 raise Phase3StoreError("monotonic_sequence_must_be_positive_integer")
             if event_type != "account_twin_snapshot" or subject_id != monotonic_scope:
                 raise Phase3StoreError("monotonic_guard_only_supports_account_twin_snapshot_scope")
+            if payload.get("sequence") != str(monotonic_sequence):
+                raise Phase3StoreError("monotonic_sequence_payload_mismatch")
+            expected_scope = f'{payload.get("account_fingerprint")}:{payload.get("terminal_instance_id")}'
+            if expected_scope != monotonic_scope:
+                raise Phase3StoreError("monotonic_scope_payload_mismatch")
         timestamp = _utc(recorded_at_utc)
         payload_json = _canonical(payload).decode("utf-8")
         normalized_payload = json.loads(payload_json)
