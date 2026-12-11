@@ -149,7 +149,9 @@ def _query_named_pipe_client_pid(pipe_handle, kernel32) -> int:
     if not isinstance(handle_value, int) or handle_value <= 0:
         raise WindowsPeerIdentityError("windows_named_pipe_handle_invalid")
     client_pid = wintypes.ULONG(0)
-    ctypes.set_last_error(0)
+    clear_last_error = getattr(ctypes, "set_last_error", None)
+    if clear_last_error is not None:
+        clear_last_error(0)
     if not kernel32.GetNamedPipeClientProcessId(
         wintypes.HANDLE(handle_value), ctypes.byref(client_pid)
     ):
