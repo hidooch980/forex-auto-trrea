@@ -51,6 +51,16 @@ class DrawdownLockResetScriptTests(unittest.TestCase):
         self.assertIn("FileFlush(out)", SCRIPT)
         self.assertIn("FileMove(tempName,FILE_COMMON,stateName,FILE_COMMON|FILE_REWRITE)", SCRIPT)
 
+    def test_pre_reset_backup_must_be_byte_identical_before_replacement(self):
+        self.assertIn("bool FilesAreByteIdentical(", SCRIPT)
+        self.assertIn("FileReadArray(first,firstBytes,0,(uint)firstSize)", SCRIPT)
+        self.assertIn("FileReadArray(second,secondBytes,0,(uint)secondSize)", SCRIPT)
+        self.assertIn("firstBytes[i]!=secondBytes[i]", SCRIPT)
+        self.assertIn("!FilesAreByteIdentical(stateName,backupName)", SCRIPT)
+        self.assertLess(SCRIPT.index("!FilesAreByteIdentical(stateName,backupName)"),
+                        SCRIPT.index("FileMove(tempName,FILE_COMMON,stateName,FILE_COMMON|FILE_REWRITE)"))
+        self.assertIn("Pre-reset backup is missing, truncated or differs", SCRIPT)
+
     def test_reset_script_uses_same_scope_and_checksum_as_ea(self):
         for signature in ("string RiskScopeHash()", "string RiskStateChecksum(const string payload)"):
             self.assertEqual(function_block(EA, signature), function_block(SCRIPT, signature))
