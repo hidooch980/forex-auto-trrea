@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 import re
 from typing import Iterable
 
+from mgx.independent_risk_gate import IndependentGateReport
+
 
 class ImplementationState(str, Enum):
     IMPLEMENTED = "IMPLEMENTED"
@@ -164,6 +166,7 @@ class ResearchPacket:
     critical_audit_flags: tuple[str, ...] = ()
     strategy_validation_hash: str | None = None
     pre_trade_council_hash: str | None = None
+    independent_review_report: IndependentGateReport | None = None
 
 
 @dataclass(frozen=True)
@@ -229,6 +232,18 @@ def evaluate_research_gate(packet: ResearchPacket) -> ResearchGateResult:
     if not packet.independent_risk_reviewer_id or packet.independent_risk_reviewer_id == packet.proposer_identity_id:
         return ResearchGateResult(ResearchDisposition.BLOCKED_BY_RISK,
                                   tuple(sorted(set(reasons + ["independent_risk_reviewer_missing_or_conflicted"]))))
+    independent = packet.independent_review_report
+    if not isinstance(independent, IndependentGateReport):
+        return ResearchGateResult(ResearchDisposition.BLOCKED_BY_RISK,
+                                  ("independent_signature_verified_review_missing",))
+    if (independent.status != "READY_FOR_HUMAN_REVIEW"
+            or independent.approval_granted is not False
+            or independent.execution_allowed is not False
+            or independent.decision_id != packet.packet_id
+            or independent.evidence_hash != packet.dataset_hash
+            or independent.risk_officer_identity_id != packet.independent_risk_reviewer_id):
+        return ResearchGateResult(ResearchDisposition.BLOCKED_BY_RISK,
+                                  ("independent_review_binding_or_status_invalid",))
     if reasons:
         return ResearchGateResult(ResearchDisposition.INSUFFICIENT_DATA, tuple(sorted(set(reasons))))
     if packet.strategy_validation != "PASS":
