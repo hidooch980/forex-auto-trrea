@@ -54,6 +54,19 @@ class Mt5DealEvidenceIngestTests(unittest.TestCase):
         self.assertFalse(result.execution_allowed)
         self.assertEqual(result.trade_signal, "NO_TRADE")
 
+    def test_generated_lifecycle_intent_id_with_underscored_symbol_is_accepted(self):
+        row, _ = make_row(
+            1, previous_hash="GENESIS", symbol="EUR_USD",
+            intent="123456-63012026-EUR_USD-5-1797000000-123456",
+        )
+        path = write_ledger([row])
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        result = audit_mt5_deal_evidence_csv(
+            path, expected_account_login="123456",
+            expected_magic_number=63012026, expected_symbol="EUR_USD",
+        )
+        self.assertEqual(result.rows_seen, 1)
+
     def test_broker_server_epoch_not_claimed_as_utc(self):
         result = audit_mt5_deal_evidence_csv(
             self.path, expected_account_login="123456",
