@@ -207,6 +207,26 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
     missing = sorted(set(required_departments) - set(covered))
     if missing:
         flags.extend(f"required_department_missing:{d}" for d in missing)
+    # An evidence ID may legitimately be reused by multiple departments only
+    # when it resolves to the same dataset and the same source lineage.
+    # Otherwise global set-deduplication would conceal a provenance collision.
+    evidence_lineage = {}
+    for packet in rows:
+        if (not isinstance(packet.evidence_ids, tuple)
+                or not isinstance(packet.source_ids, tuple)
+                or not isinstance(packet.dataset_id, str)
+                or any(not isinstance(item, str) or not item.strip()
+                       for item in packet.evidence_ids)
+                or any(not isinstance(item, str) or not item.strip()
+                       for item in packet.source_ids)):
+            continue
+        lineage = (packet.dataset_id, tuple(sorted(packet.source_ids)))
+        for evidence_id in packet.evidence_ids:
+            previous_lineage = evidence_lineage.get(evidence_id)
+            if previous_lineage is not None and previous_lineage != lineage:
+                flags.append(f"evidence_identity_collision:{evidence_id}")
+            else:
+                evidence_lineage[evidence_id] = lineage
     evidence = tuple(sorted({e for p in rows if isinstance(p.evidence_ids, tuple) for e in p.evidence_ids if isinstance(e, str)}))
     sources = tuple(sorted({s for p in rows if isinstance(p.source_ids, tuple) for s in p.source_ids if isinstance(s, str)}))
     datasets = tuple(sorted({p.dataset_id for p in rows if isinstance(p.dataset_id, str) and p.dataset_id.strip()}))
