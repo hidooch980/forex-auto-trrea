@@ -209,3 +209,9 @@ The existing provider-neutral broker evidence assessor is now registered as D09 
 
 Canonical registry: nine capability bindings across eight departments (D01, D03, D05, D06, D07, D09, D10, D11). D02, D04 and D08 remain unwired; D12 remains independent. CI pending until the current-head workflow completes.
 
+
+
+## D04 execution-cost integration (2026-12-11)
+
+The existing offline execution lab is now registered as D04 on the canonical MGXCore. The adapter accepts operator-supplied execution CSV plus dated fee schedules, validates dataset/instrument identity and freshness, requires fee coverage for every observed broker, and preserves source/evidence lineage. It surfaces spread, adverse slippage, fill/reject/requote rates and latency by identical strata. Commission and swap are scenario estimates based on declared lot size and holding duration, not verified account charges. It does not connect to brokers, convert currencies, rank/endorse brokers or authorize orders. Registry now has ten bindings across nine departments; D02 and D08 remain unwired.
+
