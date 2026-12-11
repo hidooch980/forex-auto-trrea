@@ -190,3 +190,20 @@ The current Windows runner validates the existing process-identity helper and st
 **Required next gate:** implement and review a Windows-only local named-pipe host with restrictive local-only DACLs, OS-derived peer PID, same-process token/image checks, trusted signer or pinned-image policy, bounded framing, deadlines, and adversarial Windows integration tests for spoofing, SID mismatch, replay, replacement/race, remote access, and disconnect. Until those tests run against the actual host, keep Gateway unauthorized and read-only.
 
 **Execution posture:** unchanged — `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`; no trade permission or live order action.
+
+## Gateway implementation increment — OS PID binding primitive
+
+**Code commits:** `fc2e161c30ae65f7d73215433caee43af2be2dd6` and `0e862479d26dbc0a67e297c240f372e2762d0942`, followed by test hardening in `e4477c0affc0e80c8dfaa727786d1ba4f9cc9cd0`.
+
+- Added the Windows API declaration for `GetNamedPipeClientProcessId` and a bounded helper that reads the client PID from an already-connected server-side pipe handle.
+- Added `validate_windows_named_pipe_peer`, which obtains the PID from that pipe-handle helper and passes the OS-returned PID to the existing SID/image allowlist validator. It does not accept a PID parameter from the protocol frame.
+- Added platform-independent unit tests with a fake Win32 API output parameter, invalid-handle rejection, and an assertion that the peer validator receives the pipe-derived PID rather than a caller-supplied PID.
+- **Verification at documentation time:** the new Python and Windows Engineering CI runs were still in progress. Do not mark these new tests passed until those exact-head runs complete.
+
+### Deliberate remaining limits
+
+This is an OS-PID binding primitive, **not a named-pipe server**. It assumes the caller supplies the server-side handle after a successful connection. No code yet creates the pipe, applies a restrictive DACL, enforces local-only/session policy, handles overlapped I/O deadlines, or wires this helper into a live Gateway handshake.
+
+The existing SID/image validator still opens a process by PID and reads its primary token. The PID can theoretically exit and be reused between pipe PID retrieval and process inspection; a complete host must close this race using a defensible process/connection binding strategy and must validate the client security context from the pipe itself (for example, controlled impersonation with guaranteed revert), not merely rely on a separately supplied expected SID. Exact executable path remains weaker than signer/hash verification.
+
+**Disposition:** the caller-provided-PID gap has a new source-level mitigation helper and regression tests, but Gateway remains `NOT_AUTHORIZED`, read-only, and production-blocked pending actual server/ACL/token/signature integration and Windows adversarial end-to-end tests.
