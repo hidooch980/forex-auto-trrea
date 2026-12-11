@@ -77,6 +77,19 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(result.failed_capabilities, ("macro_fundamental_context",))
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
 
+    def test_duplicate_macro_event_identity_fails_closed(self):
+        duplicate = context().observations[0]
+        duplicated_context = FundamentalResearchContext(
+            source_id="operator-import:test-source",
+            dataset_id="macro-test-fixture-duplicate",
+            observations=(duplicate, dict(duplicate)),
+        )
+        result = MGXCore(build_fundamental_capabilities()).run_research(
+            request(duplicated_context)
+        )
+        self.assertEqual(result.failed_capabilities, ("macro_fundamental_context",))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
     def test_stale_release_fails_closed(self):
         result = MGXCore(build_fundamental_capabilities()).run_research(
             request(context(published_at_utc="2026-12-08T11:00:00Z"))
