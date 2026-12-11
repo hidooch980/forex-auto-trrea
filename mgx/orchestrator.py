@@ -76,6 +76,8 @@ class ResearchRequest:
     execution_context: object | None = None
     # Typed by mgx.statistical_capability_adapters.StatisticalResearchContext.
     statistical_context: object | None = None
+    # Typed by mgx.crypto_asset_capability_adapters.CryptoAssetResearchContext.
+    crypto_asset_context: object | None = None
     # MIEDS is an optional post-evidence stage; when required, absence fails closed.
     mieds_context: MiedsResearchContext | None = None
     require_mieds_context: bool = False
