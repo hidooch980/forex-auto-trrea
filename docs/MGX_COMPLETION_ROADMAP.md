@@ -7,6 +7,10 @@ Pull request: #245 (must remain open and Draft until the owner explicitly approv
 
 This is the execution control document for completing MGX. A stage is not complete because code exists; it is complete only when its exit gates are evidenced by tests, reviewed artifacts, and the required environment/device validation.
 
+## Visual intelligence proposal
+
+A renderer-neutral proposal for advanced chart overlays, synchronized multi-timeframe views, decision-flow diagrams, engine dependency graphs, contradiction heatmaps, evidence lineage, replay and risk waterfalls is documented in `docs/MGX_VISUAL_INTELLIGENCE_ORCHESTRATION.md`. This is a design document only; it does not mean a renderer, dashboard UI, or new chart capability has been implemented.
+
 ## Non-negotiable operating constraints
 
 - One canonical MGX Core. No parallel decision core, second EA, or broker-side decision authority.
