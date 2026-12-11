@@ -3,11 +3,13 @@ from __future__ import annotations
 import ctypes
 import os
 import unittest
+from unittest.mock import patch
 from ctypes import wintypes
 
 from apps.control_center.desktop.windows_peer_identity import (
     WindowsPeerIdentityError,
     _query_named_pipe_client_pid,
+    validate_windows_named_pipe_peer,
     inspect_windows_process,
     validate_windows_peer_process,
 )
@@ -76,6 +78,27 @@ class NamedPipeClientPidBindingTests(unittest.TestCase):
         kernel32 = FakeKernel32()
         self.assertEqual(_query_named_pipe_client_pid(77, kernel32), 4242)
         self.assertEqual(kernel32.seen_handle, 77)
+
+    def test_named_pipe_validator_uses_os_pid_not_caller_pid(self):
+        identity = object()
+        with patch(
+            "apps.control_center.desktop.windows_peer_identity.get_named_pipe_client_pid",
+            return_value=4242,
+        ) as pid_source, patch(
+            "apps.control_center.desktop.windows_peer_identity.validate_windows_peer_process",
+            return_value=identity,
+        ) as validator:
+            result = validate_windows_named_pipe_peer(
+                77, expected_owner_sid="S-1-5-21-1-2-3-1001",
+                allowed_image_paths=("C:\\\\MGX\\\\Meta_MGX_5.exe",),
+            )
+        self.assertIs(result, identity)
+        pid_source.assert_called_once_with(77)
+        validator.assert_called_once_with(
+            4242,
+            expected_owner_sid="S-1-5-21-1-2-3-1001",
+            allowed_image_paths=("C:\\\\MGX\\\\Meta_MGX_5.exe",),
+        )
 
     def test_rejects_null_or_invalid_pipe_handles_before_api_call(self):
         class MustNotBeCalled:
