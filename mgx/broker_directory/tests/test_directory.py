@@ -56,12 +56,21 @@ def test_iran_facing_broker_candidates_are_evidence_labelled_not_approved():
     assert "confirmed" in ifc["iran_evidence_note"].lower() or "confirm" in ifc["iran_evidence_note"].lower()
 
 
-def test_litefinance_iran_candidate_discloses_entity_residency_check():
+def test_litefinance_iran_swap_free_is_not_misrepresented_as_onboarding_approval():
     results = {item["name"]: item for item in search_brokers(101, "LiteFinance")}
     lite = results["LiteFinance"]
-    assert lite["iran_market_status"] == "IRAN_TARGETED_OFFICIAL_PROMOTION_ENTITY_CHECK"
-    assert "EEA" in lite["iran_evidence_note"]
-    assert len(lite["iran_evidence_urls"]) >= 2
+    assert lite["entity_type"] == "broker"
+    assert lite["service_model"] == "CFD_BROKERAGE_ECN_STP_AS_DESCRIBED_BY_PROVIDER"
+    assert lite["iran_market_status"] == "IRAN_SWAP_FREE_ELIGIBILITY_ONLY_ONBOARDING_UNCONFIRMED"
+    assert len(lite["iran_evidence_urls"]) >= 5
+    note = lite["iran_evidence_note"]
+    assert "NOT proof" in note
+    assert "CySEC" in note
+    assert "Mauritius" in note
+    assert "no compensation scheme" in note
+    assert "EEA residents" in note
+    assert "same payment system" in note
+    assert "NOT VERIFIED" in note
 
 
 def test_investizo_is_historical_unverified_not_approved():
