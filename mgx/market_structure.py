@@ -229,3 +229,62 @@ def detect_trendlines(candles: Iterable[Candle], *, left: int = 2, right: int = 
             "tolerance_fraction": tolerance_fraction, "is_trade_signal": False,
         })
     return tuple(output)
+
+
+def detect_fair_value_gaps(candles: Iterable[Candle], *,
+                           min_gap_fraction: float = 0.0,
+                           as_of_index: int | None = None) -> tuple[dict, ...]:
+    """Detect three-candle FVGs and their post-formation lifecycle.
+
+    Bullish: candle[3].low > candle[1].high. Bearish:
+    candle[3].high < candle[1].low. The middle candle is retained as
+    displacement context, not used as a trade trigger. Lifecycle uses only
+    candles after formation through the inclusive as_of_index cutoff.
+    """
+    all_rows = validate_candles(candles)
+    if (isinstance(as_of_index, bool) or
+            (as_of_index is not None and not isinstance(as_of_index, int))):
+        raise MarketStructureError("as_of_index must be an integer candle index")
+    cutoff = len(all_rows) - 1 if as_of_index is None else as_of_index
+    if cutoff < 4 or cutoff >= len(all_rows):
+        raise MarketStructureError("as_of_index must select at least five available candles")
+    if (isinstance(min_gap_fraction, bool)
+            or not isinstance(min_gap_fraction, (int, float))
+            or not float("-inf") < min_gap_fraction < float("inf")
+            or not 0 <= min_gap_fraction <= 0.05):
+        raise MarketStructureError("min_gap_fraction must be finite and between 0 and 0.05")
+    rows = all_rows[:cutoff + 1]
+    output = []
+    for index in range(2, len(rows)):
+        first, middle, third = rows[index - 2], rows[index - 1], rows[index]
+        if third.low > first.high:
+            kind, lower, upper = "bullish", first.high, third.low
+        elif third.high < first.low:
+            kind, lower, upper = "bearish", third.high, first.low
+        else:
+            continue
+        gap_fraction = (upper - lower) / max((upper + lower) / 2.0, 1e-12)
+        if gap_fraction < min_gap_fraction:
+            continue
+        later = rows[index + 1:]
+        if kind == "bullish":
+            invalidated = any(bar.close <= lower for bar in later)
+        else:
+            invalidated = any(bar.close >= upper for bar in later)
+        mitigated = any(bar.low <= upper and bar.high >= lower for bar in later)
+        output.append({
+            "kind": kind,
+            "formation_index": index,
+            "formation_timestamp_utc": third.timestamp_utc,
+            "first_candle_index": index - 2,
+            "middle_candle_index": index - 1,
+            "gap_low": lower,
+            "gap_high": upper,
+            "gap_fraction": gap_fraction,
+            "middle_body_fraction": abs(middle.close - middle.open) / max(middle.high - middle.low, 1e-12),
+            "as_of_index": cutoff,
+            "as_of_timestamp_utc": rows[-1].timestamp_utc,
+            "status": "invalidated" if invalidated else ("mitigated" if mitigated else "unmitigated"),
+            "is_trade_signal": False,
+        })
+    return tuple(output)
