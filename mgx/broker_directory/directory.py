@@ -437,6 +437,11 @@ BROKER_RESEARCH: dict[str, dict[str, Any]] = {
         "iran_evidence_urls": ["https://www.interactivebrokers.com/support/faq/content/accept-applicants-country-28216848"],
         "iran_evidence_note": "IBKR accepts applications from most countries but excludes citizens or residents of OFAC-sanctioned or otherwise high-risk countries/regions. The reviewed FAQ does not name Iran, so this is not a definitive Iran decision; current available-country list and compliance approval are required.",
     },
+}
+
+# Product specifications are kept separate from jurisdiction research so that
+# duplicate broker names cannot overwrite country-eligibility evidence.
+BROKER_SMALL_ACCOUNT_RESEARCH: dict[str, dict[str, Any]] = {
     "RoboForex": {
         "small_account_offerings": [{
             "account_name": "ProCent",
@@ -551,6 +556,7 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
                 "iran_evidence_urls": list(broker.get("iran_evidence_urls", ())),
                 "iran_evidence_note": broker.get("iran_evidence_note", ""),
                 **BROKER_RESEARCH.get(broker["name"], {}),
+                **BROKER_SMALL_ACCOUNT_RESEARCH.get(broker["name"], {}),
             }
             found[broker["name"].casefold()] = _ensure_iran_review(item)
     with _connect() as con:
