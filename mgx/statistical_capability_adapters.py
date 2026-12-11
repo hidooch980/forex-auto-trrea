@@ -73,12 +73,15 @@ def _sign_test_two_sided(positive: int, negative: int) -> float:
     if n == 0:
         return 1.0
     tail = min(positive, negative)
-    # Recurrence avoids large factorials and keeps the lower-tail sum stable.
-    probability = math.exp(-n * math.log(2.0))
-    total = probability
-    for k in range(1, tail + 1):
-        probability *= (n - k + 1) / k
-        total += probability
+    # Log-binomial terms avoid underflow at the first tail term for large n.
+    log_two = math.log(2.0)
+    total = math.fsum(
+        math.exp(
+            math.lgamma(n + 1) - math.lgamma(k + 1)
+            - math.lgamma(n - k + 1) - n * log_two
+        )
+        for k in range(tail + 1)
+    )
     return min(1.0, 2.0 * total)
 
 
