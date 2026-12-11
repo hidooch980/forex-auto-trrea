@@ -111,3 +111,12 @@ Tests added: `mgx/tests/test_monte_carlo_lab.py`, `mgx/tests/test_market_regime.
 - Confidence remains `UNSCORED`; annotations are descriptive only and have no trade or execution authority.
 - Tests use the actual canonical request/context contracts and cover evidence binding, cutoff rejection and timeframe validation.
 - Status: `SOURCE_IMPLEMENTED`; current-head CI pending. No frontend renderer, chart controls, or live market feed is claimed.
+
+
+## Canonical engine flow projection (2026-12-11)
+
+- Added `mgx/flow_projection.py` to derive a deterministic dependency DAG from exact matches between declared engine outputs and required inputs in `ENGINE_CONTRACTS`.
+- Nodes preserve canonical engine IDs, declared inputs/outputs and explicit UNKNOWN runtime status. The static architecture registry is not misrepresented as live telemetry.
+- Edges are emitted only for exact declared contract-name matches; no inferred runtime health, timing, provider evidence or execution state is fabricated.
+- Tests verify complete engine coverage, exact dependency provenance and deterministic output.
+- Status: `SOURCE_IMPLEMENTED`; current-head CI pending. No runtime graph feed or rendered flowchart UI is claimed.
