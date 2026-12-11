@@ -76,3 +76,28 @@ Before any gate can be considered externally satisfied, an independent reviewer 
 ## Current known posture
 
 This repository's CI can test source contracts but cannot establish a continuously running service. No live market provider, broker account connection, external backup service, trusted identity provider, MT5 terminal, or production scheduler is implied by a passing CI run. Live order execution remains disabled.
+
+
+## Ten-step Red Team and CI checkpoint — 2026-12-11
+
+**Reviewed branch head:** `d8c1209f6fccba1593af247c9ccbd18a83c21bb3`  
+**PR:** #245 — open, Draft, unmerged.  
+**Scope:** repository/code review and hosted CI evidence only; not a live penetration test or production certification.
+
+1. **Main Python CI — PASS.** Run `48868043332` completed successfully on the reviewed head. Its job completed Python compilation and the listed MGX research, risk, broker, journal, control-center and integration test steps. The newly added verifier-outage test is included in this run.
+2. **MT5 EA source validation — PASS.** Run `48868043089` validated source safety contracts and packaged reviewed source. The artifact is not a compiled `.ex5`; MetaEditor compilation and terminal execution were not performed.
+3. **Windows engineering build — PASS.** Run `48868037703` completed launcher, update-manifest, account-identity HMAC, DPAPI, Windows Gateway peer-process identity and storage ACL tests, and built the desktop engineering executable. This does not establish a deployed or signed production installer, nor a live named-pipe handshake.
+4. **Registry CI — PASS.** Run `48868018800` completed deterministic registry tests.
+5. **Android CI — DEBUG BUILD PASS / SIGNED RELEASE SKIPPED.** Run `48868018677` built the debug APK and verified release-variant compilation; the signed-release job was skipped. No signed production APK or device test is established.
+6. **Independent risk verifier outage — TESTED IN CI.** The new test injects an exception separately for reviewer, risk officer and auditor; the Python CI run passed. Each failure must remain BLOCKED with no approval and no execution authority. The verifier itself remains an injected host dependency, not a connected production identity provider.
+7. **Risk veto and data-integrity routing — SOURCE/TEST REVIEWED.** Existing tests cover independent veto, conflicting research, stale/invalid evidence and fail-closed capability errors. The central orchestrator keeps `independent_review_complete=False`; its result always has `execution_allowed=False` and `command=None`.
+8. **Gateway identity boundary — BLOCKED FOR PRODUCTION.** Windows process-identity helper and its Windows CI tests exist. The challenge store still accepts caller-supplied SID and process-image identity values; a live local named-pipe server obtaining the client PID from the pipe handle and binding OS-validated identity into challenge issuance/consumption is not demonstrated. Do not treat protocol-level binding as OS authentication.
+9. **Journal and recovery — PARTIAL.** Durable journal, hash-chain and backup/restore test steps passed in Python CI. A privileged actor able to replace the local database file can still defeat a purely local trust anchor. Independently protected external checkpoints and a separate-target restore drill remain outstanding.
+10. **Broker workflow anomaly and production dependencies — OPEN.** The separate Broker Intelligence workflow produced two failed push runs (`48868035267`, `48868007608`) with zero jobs returned by the Jobs API. This is recorded as an unresolved workflow/check-suite anomaly; it is not evidence that broker tests failed, because broker governance and directory test steps passed inside the main Python CI run. No root cause is asserted.
+
+### Gate summary at this checkpoint
+
+- **Verified in hosted CI:** Python test workflow, Windows engineering workflow, MT5 source validation, registry tests, Android debug build/release-variant compilation.
+- **Not verified:** signed Android release, physical Android installation, MetaEditor compile, MT5 terminal operation, production named-pipe authentication, production identity provider, live market/news data, broker account reconciliation, persistent deployed scheduler, external backup anchor, live order route.
+- **Execution posture:** remain disabled. No live broker order path, account authorization, or production readiness is established by these CI results.
+- **Next engineering priorities:** (a) resolve the zero-job Broker Intelligence workflow from workflow/run metadata without speculative edits; (b) implement and adversarially test OS-bound named-pipe peer authentication; (c) integrate a trusted identity/role verifier without making the research gate an execution permit; (d) add independently protected journal checkpoints and restore evidence; (e) add tests that assert no source route can produce an executable order command.
