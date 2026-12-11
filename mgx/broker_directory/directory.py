@@ -246,6 +246,8 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
                 "name": broker["name"], "source": "catalog",
                 "entity_type": broker.get("entity_type", "broker"),
                 "service_model": broker.get("service_model", "BROKERAGE_OR_UNASSESSED"),
+                "regulatory_status": broker.get("regulatory_status", "NOT_ASSESSED"),
+                "risk_class": broker.get("risk_class", "NOT_ASSESSED"),
                 "real_market_execution": broker.get("real_market_execution"),
                 "client_funds_custody": broker.get("client_funds_custody"),
                 "integration_eligibility": broker.get("integration_eligibility", "ASSESSMENT_REQUIRED"),
