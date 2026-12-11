@@ -1,6 +1,7 @@
 import os
 import json
 import sys
+import hashlib
 from datetime import datetime, timezone
 from math import isfinite
 from dataclasses import asdict
@@ -446,18 +447,18 @@ def mgx_live_report(request: Request, max_age_seconds: int = 30):
 
 
 def _append_mgx_event_once(*, event_id: str, event_type: str, subject_id: str,
-                          actor_ref: str, payload: dict[str, Any]):
-    """Append one immutable result event; identical retries return the first event."""
+                          actor_ref: str, payload: dict[str, Any],
+                          request_digest: str | None = None):
+    """Append one immutable result event; identical request retries reuse its first result."""
     journal = MGX_STORE.phase3
 
     def matching(existing):
-        return (
-            existing is not None
-            and existing.event_type == event_type
-            and existing.subject_id == subject_id
-            and existing.actor_ref == actor_ref
-            and existing.payload == payload
-        )
+        if (existing is None or existing.event_type != event_type
+                or existing.subject_id != subject_id or existing.actor_ref != actor_ref):
+            return False
+        if request_digest is not None:
+            return existing.payload.get("request_digest") == request_digest
+        return existing.payload == payload
 
     existing = journal.get_event(event_id)
     if existing is not None:
@@ -736,8 +737,20 @@ def mgx_assess_specialist_council(payload: MGXSpecialistCouncilPayload, request:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    council_request_identity = {
+        "request_id": payload.request_id,
+        "expected_scope": payload.expected_scope,
+        "as_of_utc": as_of.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "max_age_seconds": payload.max_age_seconds,
+        "outputs": [output.model_dump() for output in payload.outputs],
+    }
+    council_request_digest = hashlib.sha256(json.dumps(
+        council_request_identity, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, default=str,
+    ).encode("utf-8")).hexdigest()
     council_event_payload = {
         "artifact_kind": "mgx_specialist_council_assessment_v1",
+        "request_digest": council_request_digest,
         "expected_scope": payload.expected_scope,
         "as_of_utc": as_of.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
         "status": assessment.status,
@@ -756,6 +769,7 @@ def mgx_assess_specialist_council(payload: MGXSpecialistCouncilPayload, request:
             subject_id=payload.expected_scope,
             actor_ref=f"local-user:{actor['id']}",
             payload=council_event_payload,
+            request_digest=council_request_digest,
         )
     except IdempotencyConflict as exc:
         raise HTTPException(status_code=409, detail="mgx_council_request_id_reused_with_different_result") from exc
