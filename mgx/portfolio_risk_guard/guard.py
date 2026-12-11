@@ -70,7 +70,7 @@ class PortfolioDecision:
 
 
 def _number(name: str, value: float, *, positive: bool = False) -> None:
-    if not isinstance(value, (int, float)) or not isfinite(float(value)):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)):
         raise ValueError(f"{name} must be finite numeric")
     if value < 0 or (positive and value <= 0):
         raise ValueError(f"{name} is outside the allowed range")
@@ -92,6 +92,9 @@ def evaluate_portfolio(
         reasons.append("stop_loss_required")
 
     def validate_position(p: Position | TradeIntent, label: str) -> None:
+        valid_flag = p.data_valid if isinstance(p, Position) else p.market_data_valid
+        if type(valid_flag) is not bool:
+            raise ValueError(f"{label} data-valid flag must be boolean")
         if not p.market or not p.instrument:
             raise ValueError(f"{label} market and instrument are required")
         if p.side not in {"long", "short"}:
