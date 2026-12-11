@@ -149,17 +149,35 @@ BROKERS: tuple[dict[str, Any], ...] = (
     },
     {
         "name": "LiteFinance", "aliases": ["LiteForex"],
-        "iran_market_status": "IRAN_TARGETED_OFFICIAL_PROMOTION_ENTITY_CHECK",
+        "entity_type": "broker",
+        "service_model": "CFD_BROKERAGE_ECN_STP_AS_DESCRIBED_BY_PROVIDER",
+        "iran_market_status": "IRAN_SWAP_FREE_ELIGIBILITY_ONLY_ONBOARDING_UNCONFIRMED",
         "iran_evidence_urls": [
             "https://www.litefinance.org/trading/account-types/islamic-no-swap/",
             "https://www.litefinance.org/company/documents/",
             "https://www.litefinance.org/company/registered-offices/",
+            "https://www.litefinance.org/amlpolicy/",
+            "https://www.litefinance.org/support/faq/",
+            "https://www.litefinance.org/trading/payment-method/",
         ],
         "iran_evidence_note": (
-            "Official pages include Iran among swap-free eligible countries and "
-            "Iran-specific promotions; this is not universal onboarding approval. "
-            "The Global LLC states it does not serve EEA residents; confirm the "
-            "contracting entity and residence eligibility before account opening."
+            "The provider's Swap-Free page explicitly lists Iran among countries whose "
+            "residents receive automatic Swap-Free account status. This is an account "
+            "pricing feature, NOT proof that an Iranian resident is accepted for onboarding. "
+            "The legal documents identify three materially different entities: Liteforex "
+            "(Europe) Ltd, a CySEC-regulated Cyprus investment firm (HE230122, licence "
+            "093/08); LiteFinance Investment Limited, a Mauritius FSC-licensed investment "
+            "dealer (GB20025921); and LiteFinance Global LLC, St Vincent & the Grenadines "
+            "(931 LLC 2021), for which the provider states there is no regulator, no "
+            "complaints authority and no compensation scheme. The provider explicitly says "
+            "Global LLC does not serve EEA residents; do not assume which entity will "
+            "contract with a customer based only on website access. Obtain the exact entity "
+            "and written residence acceptance before registration. AML policy requires "
+            "identity and recent proof of address, rejects third-party payments, and generally "
+            "requires withdrawals to return through the same payment system/account and "
+            "currency used for deposit. Iran-specific deposit/withdrawal rails and successful "
+            "withdrawal availability are NOT VERIFIED. No funding recommendation until "
+            "the legal entity, KYC acceptance and a lawful withdrawal route are confirmed."
         ),
     },
     {
