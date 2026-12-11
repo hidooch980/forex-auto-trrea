@@ -71,3 +71,19 @@ This is a static source review plus a new regression test. It is not a penetrati
 ## Release gate
 
 Do not merge or enable trading until RT-01 and RT-02 are closed with trusted identity/evidence integration and independent tests. RT-03 must be closed before relying on the journal for execution-grade audit evidence. Keep all execution locks disabled.
+
+## CI findings discovered during the audit
+
+### RT-05 — Broker test workflow omitted its pinned pytest dependency
+
+**Severity:** MEDIUM (CI reliability)
+**Evidence:** The broker workflow's unittest step completed with 1,564 tests passing, but its next step failed with `No module named pytest`. The repository already has a hash-locked `requirements-ci.txt` for CPython 3.11, but the workflow used Python 3.12 and did not install it.
+
+**Mitigation committed:** The workflow now uses Python 3.11 and installs `requirements-ci.txt` with `pip --require-hashes --only-binary=:all:` before running tests. The corrected workflow has not yet completed on the new commit; do not mark it fixed until CI passes.
+
+### RT-06 — Existing risk capability adapter tests are failing
+
+**Severity:** MEDIUM (test/behavioral verification blocker)
+**Evidence:** A Python CI run reported five failures in `mgx/tests/test_risk_capability_adapters.py`: capability-set expectations differ from the actual canonical registry, and three risk-veto assertions receive `INSUFFICIENT_EVIDENCE` because the test request does not satisfy the full current capability/evidence contract. The failure is not caused by the new council provenance field.
+
+**Disposition:** OPEN. Reconcile test fixtures and expected registry composition against the current canonical 12-capability set. Preserve the invariant that any explicit risk veto produces `NO_TRADE`, even when other required evidence is missing. Do not weaken the production gate merely to make tests pass. Rerun the complete suite after correcting the fixtures or underlying precedence defect.
