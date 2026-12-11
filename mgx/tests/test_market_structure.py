@@ -1,5 +1,5 @@
 import unittest
-from mgx.market_structure import Candle, MarketStructureError, confirmed_pivots, detect_order_blocks, detect_trendlines, validate_candles
+from mgx.market_structure import Candle, MarketStructureError, confirmed_pivots, detect_order_blocks, detect_trendlines, detect_structure_breaks, validate_candles
 
 def make_rows(highs, lows, opens=None, closes=None):
     opens = opens or [(h+l)/2 for h,l in zip(highs,lows)]
@@ -33,6 +33,28 @@ class MarketStructureTests(unittest.TestCase):
         rows = make_rows([10,11,12,13,14],[8,9,10,11,12])
         rows[0] = Candle("2026-01-01T00:00:00",9,10,8,9,1)
         with self.assertRaises(MarketStructureError): validate_candles(rows)
+
+    def test_bos_uses_only_previously_confirmed_pivot_and_is_research_only(self):
+        rows = make_rows(
+            [10, 12, 15, 13, 16, 14, 12, 11],
+            [8, 9, 10, 9, 12, 10, 8, 7],
+            [9, 11, 12, 12, 14, 13, 11, 9],
+            [9.5, 11.5, 14, 12, 15.5, 13, 9, 8],
+        )
+        events = detect_structure_breaks(rows, left=1, right=1, as_of_index=4)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["event_type"], "BOS")
+        self.assertEqual(events[0]["direction"], "BULLISH")
+        self.assertEqual(events[0]["pivot_index"], 2)
+        self.assertEqual(events[0]["pivot_confirmed_index"], 3)
+        self.assertEqual(events[0]["as_of_index"], 4)
+        self.assertFalse(events[0]["is_trade_signal"])
+
+    def test_structure_breaks_reject_future_or_invalid_cutoff(self):
+        rows = make_rows([10, 12, 15, 13, 16], [8, 9, 10, 9, 12])
+        with self.assertRaisesRegex(MarketStructureError, "as_of_index"):
+            detect_structure_breaks(rows, left=1, right=1, as_of_index=5)
+
 
     def test_order_block_output_is_research_only(self):
         rows = make_rows([10,11,15,12,11,10,16,15,14],[8,9,10,9,8,7,11,10,9],
