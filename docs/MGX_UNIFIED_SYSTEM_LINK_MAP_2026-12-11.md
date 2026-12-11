@@ -82,3 +82,8 @@ The current-head Python workflow includes the complete `mgx/tests` suite, the co
 ### Chart geometry → canonical technical evidence
 
 The single MGX technical capability adapter consumes the same validated operator-supplied closed-bar snapshot used by the market-structure and indicator engines. When `MarketResearchContext.timeframe` is explicitly supplied, it binds `build_geometry_report` to `ResearchRequest.instrument_id` and that exact timeframe, then includes the geometry report in the structure evidence digest. It does not infer a timeframe. Missing timeframe is recorded as unavailable, not fabricated; geometry remains descriptive-only and cannot authorize execution.
+
+
+### BOS / CHoCH wiring
+
+The technical capability adapter includes confirmed structure-break events in the D01 market-structure evidence digest. The detector requires a close-crossing of a previously confirmed pivot, records its as-of cutoff and never returns trade authorization. MSS remains explicitly separate and unsupported rather than being silently equated with CHoCH.
