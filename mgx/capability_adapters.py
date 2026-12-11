@@ -146,6 +146,7 @@ def build_mgx_capabilities() -> tuple[CapabilityBinding, ...]:
     from mgx.risk_capability_adapters import build_risk_capabilities
     from mgx.technical_capability_adapters import build_technical_capabilities
     from mgx.validation_capability_adapters import build_validation_capabilities
+    from mgx.broker_capability_adapters import build_broker_capabilities
 
     return (
         *build_market_capabilities(),
@@ -153,6 +154,7 @@ def build_mgx_capabilities() -> tuple[CapabilityBinding, ...]:
         *build_fundamental_capabilities(),
         *build_risk_capabilities(),
         *build_validation_capabilities(),
+        *build_broker_capabilities(),
     )
 
 
