@@ -50,9 +50,9 @@ jobs:
           test -x "$GRADLE_HOME/bin/gradle"
           printf 'MGX_GRADLE_BIN=%s\n' "$GRADLE_HOME/bin/gradle" >> "$GITHUB_ENV"
           "$GRADLE_HOME/bin/gradle" --version
-      - name: Build debug APK
+      - name: Build debug APK and verify release variant compilation
         run: |
-          "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleDebug :app:testDebugUnitTest
+          "$MGX_GRADLE_BIN" --no-daemon -p android :app:assembleDebug :app:testDebugUnitTest :app:compileReleaseKotlin :app:testReleaseUnitTest
       - name: Generate candidate Gradle dependency verification metadata
         run: |
           set -euo pipefail
