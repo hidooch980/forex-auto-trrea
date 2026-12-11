@@ -183,3 +183,9 @@ The source audit found a circular D04 Liquidity / D09 Broker Due Diligence depen
 
 Added `mgx/department_io_contracts.py` with versioned 1.0.0 contracts for all 12 departments and `mgx/tests/test_department_io_contracts.py` regression tests. Contracts specify declared input/output field names and outer types, common evidence envelope, fail-closed dispositions and authority boundaries. A consistency validator detects coverage gaps, duplicate/unknown fields, unsupported types and drift from the department registry. This is a specification/consistency layer, not a claim that all 12 departments are running or wired to MGXCore; the current executable core remains seven capability bindings.
 
+
+
+## Market-hall routing contract hardening (2026-12-11)
+
+`mgx/market_halls.py` now requires an explicit supplied-data-fields manifest and checks it against each hall's required field set before accepting a research route. It rejects non-UTC/invalid as-of timestamps, malformed or duplicate field/dept manifests, and boolean/negative active-load values. Regression tests cover missing hall fields, non-UTC timestamps and bool active-load. This helper still does not authenticate canonical instrument identity or start workers; those remain separate gates.
+
