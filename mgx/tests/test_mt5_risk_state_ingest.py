@@ -98,18 +98,24 @@ class Mt5RiskStateIngestTests(unittest.TestCase):
             journal = Phase3Journal.create_new(Path(directory) / "phase3.sqlite3")
             first_path = self.write(make_record())
             first = record_mt5_risk_state_csv(
-                journal, first_path, actor_ref="operator:test",
+                journal, first_path, actor_ref="operator:test", source_instance_ref="terminal-a",
+                expected_account_login="123456", expected_magic_number=63012026,
+                expected_scope_hash="123_456",
                 imported_at_utc="2026-12-11T12:00:00Z",
             )
             retry = record_mt5_risk_state_csv(
-                journal, first_path, actor_ref="operator:test",
+                journal, first_path, actor_ref="operator:test", source_instance_ref="terminal-a",
+                expected_account_login="123456", expected_magic_number=63012026,
+                expected_scope_hash="123_456",
                 imported_at_utc="2026-12-11T12:05:00Z",
             )
             self.assertEqual(first.event_hash, retry.event_hash)
             self.assertEqual(journal.count, 1)
             second_path = self.write(make_record(peak="12500.00000000"))
             second = record_mt5_risk_state_csv(
-                journal, second_path, actor_ref="operator:test",
+                journal, second_path, actor_ref="operator:test", source_instance_ref="terminal-a",
+                expected_account_login="123456", expected_magic_number=63012026,
+                expected_scope_hash="123_456",
                 imported_at_utc="2026-12-11T12:06:00Z",
             )
             self.assertNotEqual(first.event_id, second.event_id)
