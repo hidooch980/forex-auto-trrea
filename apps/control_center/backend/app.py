@@ -706,7 +706,7 @@ def mgx_research_run(payload: MGXResearchRunPayload, request: Request):
 @app.post("/api/mgx/agents/council/assess")
 def mgx_assess_specialist_council(payload: MGXSpecialistCouncilPayload, request: Request):
     """Validate five specialist reports via the canonical MGX Core; research only."""
-    require_role(request, "admin", "trader", "analyst")
+    actor = require_role(request, "admin", "trader", "analyst")
     try:
         as_of = datetime.fromisoformat(payload.as_of_utc.replace("Z", "+00:00"))
     except ValueError as exc:
