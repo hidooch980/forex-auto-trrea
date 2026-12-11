@@ -130,7 +130,9 @@ class Mt5RiskStateIngestTests(unittest.TestCase):
             path = self.write(make_record().replace("10000.00000000", "9000.00000000"))
             with self.assertRaisesRegex(ValueError, "checksum_mismatch"):
                 record_mt5_risk_state_csv(
-                    journal, path, actor_ref="operator:test",
+                    journal, path, actor_ref="operator:test", source_instance_ref="terminal-a",
+                    expected_account_login="123456", expected_magic_number=63012026,
+                    expected_scope_hash="123_456",
                     imported_at_utc="2026-12-11T12:00:00Z",
                 )
             self.assertEqual(journal.count, 0)
