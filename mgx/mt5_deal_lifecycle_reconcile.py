@@ -212,8 +212,6 @@ def record_mt5_deal_lifecycle_reconciliation(
         "ambiguous_inout_deals": list(report.ambiguous_inout_deals),
         "lifecycle_head_hash": report.lifecycle_head_hash,
         "deal_head_hash": report.deal_head_hash,
-        "lifecycle_head_hash": report.lifecycle_head_hash,
-        "deal_head_hash": report.deal_head_hash,
         "gfimac_ingestion": False,
         "mieds_eligible": False,
         "trade_signal": "NO_TRADE",
