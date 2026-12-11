@@ -140,7 +140,7 @@ def audit_mt5_order_lifecycle_csv(
                 raise ValueError(f"line_{line}_correlation_invalid")
             if not row["account_login"].isascii() or not re.fullmatch(r"[0-9]{1,20}", row["account_login"]):
                 raise ValueError(f"line_{line}_account_login_invalid")
-            if not row["server"].isascii() or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", row["server"]):
+            if not row["server"].isascii() or not re.fullmatch(r"[A-Za-z0-9][ -~]{0,127}", row["server"]) or "|" in row["server"]:
                 raise ValueError(f"line_{line}_server_invalid")
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", row["symbol"]):
                 raise ValueError(f"line_{line}_symbol_invalid")
