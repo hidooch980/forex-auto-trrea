@@ -146,7 +146,7 @@ def audit_mt5_order_lifecycle_csv(
             _uint(row["retcode"], "retcode", line)
             for field in ("order_ticket", "deal_ticket"):
                 if row[field] != "":
-                    _uint(row[field], field, line, positive=True)
+                    _uint(row[field], field, line)
             requested = _positive_decimal(row["requested_volume"], "requested_volume", line)
             filled = _positive_decimal(row["filled_volume"], "filled_volume", line, allow_zero=True)
             _positive_decimal(row["stop_loss"], "stop_loss", line)
