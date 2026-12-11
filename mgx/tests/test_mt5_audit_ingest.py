@@ -70,6 +70,17 @@ class Mt5AuditIngestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "symbol_does_not_match"):
             audit_mt5_audit_csv(self.path, expected_symbol="GBPUSD")
 
+    def test_ansi_non_ascii_requires_explicit_codepage(self):
+        path = write_audit(
+            [["2026.12.11 10:30:01", "EURUSD", "1", "EVENT", "café"]],
+            encoding="cp1252",
+        )
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        with self.assertRaisesRegex(ValueError, "encoding_invalid"):
+            audit_mt5_audit_csv(path)
+        decoded = audit_mt5_audit_csv(path, encoding="cp1252")
+        self.assertEqual(decoded.raw_rows[0]["details"], "café")
+
     def test_encoding_mismatch_fails_closed(self):
         path = write_audit(
             [["2026.12.11 10:30:01", "EURUSD", "1", "EVENT", "café"]],
