@@ -124,7 +124,10 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
         if not q or any(q in name.casefold() for name in names):
             found[broker["name"].casefold()] = {
                 "name": broker["name"], "source": "catalog",
-                "entity_type": broker.get("entity_type", "broker"),\n                "iran_market_status": broker.get("iran_market_status", "NOT_ASSESSED"),\n                "iran_evidence_urls": list(broker.get("iran_evidence_urls", ())),\n                "iran_evidence_note": broker.get("iran_evidence_note", ""),
+                "entity_type": broker.get("entity_type", "broker"),
+                "iran_market_status": broker.get("iran_market_status", "NOT_ASSESSED"),
+                "iran_evidence_urls": list(broker.get("iran_evidence_urls", ())),
+                "iran_evidence_note": broker.get("iran_evidence_note", ""),
             }
     with _connect() as con:
         rows = con.execute(
