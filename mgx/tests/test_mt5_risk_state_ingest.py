@@ -6,6 +6,7 @@ from pathlib import Path
 from mgx.mt5_risk_state_ingest import (
     audit_mt5_risk_state_csv,
     audit_mt5_risk_state_backup,
+    record_mt5_risk_state_backup,
     record_mt5_risk_state_csv,
 )
 from mgx.phase3_runtime import IdempotencyConflict, Phase3Journal
@@ -109,6 +110,56 @@ class Mt5RiskStateIngestTests(unittest.TestCase):
                     legacy, expected_account_login="123456",
                     expected_magic_number=63012026, expected_scope_hash="123_456",
                 )
+
+    def test_backup_is_journaled_as_separate_audit_only_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Phase3Journal.create_new(Path(directory) / "phase3.sqlite3")
+            path = Path(directory) / (
+                "MGX_RiskState_123456_63012026_123_456.csv.bak.1797000000"
+            )
+            path.write_text(make_record(drawdown="1"), encoding="ascii")
+            kwargs = dict(
+                actor_ref="operator:test",
+                source_instance_ref="terminal-a",
+                imported_at_utc="2026-12-11T12:00:00Z",
+                expected_account_login="123456",
+                expected_magic_number=63012026,
+                expected_scope_hash="123_456",
+            )
+            first = record_mt5_risk_state_backup(journal, path, **kwargs)
+            retry = record_mt5_risk_state_backup(
+                journal, path, **{**kwargs, "imported_at_utc": "2026-12-11T12:05:00Z"}
+            )
+            self.assertEqual(first.event_id, retry.event_id)
+            self.assertEqual(journal.count, 1)
+            self.assertEqual(first.payload["artifact_type"], "mt5_risk_state_pre_reset_backup")
+            self.assertEqual(first.payload["backup"]["filename_time_local_epoch_unverified"], 1797000000)
+            self.assertFalse(first.payload["execution_allowed"])
+            self.assertFalse(first.payload["gfimac_ingestion"])
+            self.assertFalse(first.payload["mieds_eligible"])
+            self.assertEqual(first.payload["trade_signal"], "NO_TRADE")
+            self.assertTrue(journal.verify())
+
+    def test_backup_journal_rejects_changed_content_at_same_filename_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Phase3Journal.create_new(Path(directory) / "phase3.sqlite3")
+            path = Path(directory) / (
+                "MGX_RiskState_123456_63012026_123_456.csv.bak.1797000000"
+            )
+            path.write_text(make_record(drawdown="1"), encoding="ascii")
+            kwargs = dict(
+                actor_ref="operator:test", source_instance_ref="terminal-a",
+                imported_at_utc="2026-12-11T12:00:00Z",
+                expected_account_login="123456", expected_magic_number=63012026,
+                expected_scope_hash="123_456",
+            )
+            record_mt5_risk_state_backup(journal, path, **kwargs)
+            path.write_text(make_record(drawdown="0"), encoding="ascii")
+            with self.assertRaises(IdempotencyConflict):
+                record_mt5_risk_state_backup(
+                    journal, path, **{**kwargs, "imported_at_utc": "2026-12-11T12:01:00Z"}
+                )
+            self.assertEqual(journal.count, 1)
 
     def test_v1_legacy_lock_migrates_conservatively(self):
         path = self.write(make_record("MGX_RISK_STATE_V1", daily="1"))
