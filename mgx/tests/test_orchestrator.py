@@ -232,7 +232,7 @@ class MGXCoreTests(unittest.TestCase):
             required_departments=("D01",), minimum_evidence_packets=1,
             market_context=context,
         )
-        with self.assertRaisesRegex(ValueError, "technical_bar_0_volume_invalid"):
+        with self.assertRaisesRegex(ValueError, "technical_market_data_quality_failed:negative_or_invalid_tick_volume"):
             build_technical_capabilities()[0].run(request_value)
 
     def test_market_capability_bindings_fail_closed_without_operator_context(self):
