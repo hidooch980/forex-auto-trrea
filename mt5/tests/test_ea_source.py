@@ -591,6 +591,7 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertEqual(EA.count("trade.Buy("), 1)
         self.assertEqual(EA.count("trade.Sell("), 1)
         self.assertEqual(EA.count("trade.PositionModify("), 1)
+        self.assertEqual(EA.count("trade.OrderDelete("), 1)
         self.assertEqual(EA.count("trade.PositionClose("), 0)
 
         entry_start = EA.index("bool PlaceEntryUnderLock(")
@@ -605,6 +606,13 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         manage = EA[manage_start:manage_end]
         self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", manage)
         self.assertLess(manage.index("if(!MGX_EXECUTION_BUILD_ENABLED)"), manage.index("trade.PositionModify("))
+
+        cancel_start = EA.index("void RequestPartialFillResidualCancel(")
+        cancel_end = EA.index("void ProcessResidualOrderDelete(", cancel_start)
+        cancel = EA[cancel_start:cancel_end]
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED || !runtimeEnabled)", cancel)
+        self.assertLess(cancel.index("if(!MGX_EXECUTION_BUILD_ENABLED || !runtimeEnabled)"),
+                        cancel.index("trade.OrderDelete("))
 
         tick_start = EA.index("void OnTick()")
         tick_end = EA.index("//| Persist idempotent raw deal evidence before risk-state handling.", tick_start)
