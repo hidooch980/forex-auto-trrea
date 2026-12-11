@@ -442,3 +442,13 @@ dependencies = ["mgx/financial_intelligence_architecture.py", "mgx/visual_contra
 tests = ["mgx/tests/test_flow_projection.py"]
 gate = "SOURCE_IMPLEMENTED; CI pending; static registry only; runtime status deliberately UNKNOWN"
 execution_path_enabled = false
+
+[[component]]
+name = "mgx-multi-timeframe-confluence"
+path = "mgx/multi_timeframe.py"
+language = "Python"
+role = "Groups evidence-bound structural price levels across distinct timeframes without calibrated probability or trade authority"
+dependencies = ["mgx/visual_contracts.py", "mgx/visual_projection.py"]
+tests = ["mgx/tests/test_multi_timeframe.py"]
+gate = "SOURCE_IMPLEMENTED; CI pending; no chart renderer or calibrated confluence model"
+execution_path_enabled = false
