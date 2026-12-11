@@ -189,3 +189,44 @@ def test_runtime_rejects_invalid_freshness_policy_before_calling_providers():
         runtime.run(context(), now=datetime(2026, 12, 10, 20, 0))
 
     assert calls == []
+
+
+def test_provider_scope_mismatch_reaches_council_and_fails_closed():
+    runtime = SpecialistRuntime()
+    for specialist_id in REQUIRED_SPECIALISTS:
+        runtime.register(
+            specialist_id,
+            lambda ctx, agent_id=specialist_id: dict(
+                output(agent_id),
+                scope="GBPUSD:M15" if agent_id == "technical_structure" else ctx.scope,
+            ),
+        )
+
+    result = runtime.run(context(), now=NOW)
+
+    assert result.council.status == "NO_TRADE"
+    assert "scope_mismatch:technical_structure" in result.council.unresolved_flags
+    assert result.execution_allowed is False
+    assert result.command is None
+
+
+def test_provider_timestamp_mismatch_reaches_council_and_fails_closed():
+    from datetime import timedelta
+
+    runtime = SpecialistRuntime()
+    for specialist_id in REQUIRED_SPECIALISTS:
+        runtime.register(
+            specialist_id,
+            lambda ctx, agent_id=specialist_id: dict(
+                output(agent_id),
+                as_of=(NOW - timedelta(seconds=1)).isoformat()
+                if agent_id == "news_intelligence" else ctx.as_of.isoformat(),
+            ),
+        )
+
+    result = runtime.run(context(), now=NOW)
+
+    assert result.council.status == "NO_TRADE"
+    assert "asof_mismatch:news_intelligence" in result.council.unresolved_flags
+    assert result.execution_allowed is False
+    assert result.command is None
