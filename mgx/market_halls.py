@@ -2,6 +2,7 @@
 Architecture only: no message broker, worker fleet, market feed or live venue is connected.
 """
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 
 class WorkStatus(str, Enum):
@@ -32,6 +33,7 @@ class ResearchJob:
     quality_status: str
     requested_departments: tuple[str, ...]
     priority: int = 50
+    provided_data_fields: tuple[str, ...] = ()
 
 HALLS = (
     MarketHall("H01","Forex Hall","forex",("provider_verified_fx_pairs",),("D01","D02","D03","D04","D05","D06","D07","D09","D10","D11","D12"),100,("bid","ask","timestamp_utc","venue","contract_spec")),
@@ -56,14 +58,33 @@ def route_research_job(job, *, active_load, available_departments):
     """Deterministic fail-closed routing decision; does not enqueue or execute work."""
     hall=next((h for h in HALLS if h.hall_id==job.hall_id),None)
     if hall is None: return WorkStatus.REJECTED, ("unknown_hall",)
-    if not all((job.job_id,job.instrument_id,job.timeframe,job.as_of_utc,job.dataset_id,job.source_id)):
+    identity = (job.job_id, job.instrument_id, job.timeframe, job.as_of_utc, job.dataset_id, job.source_id)
+    if any(not isinstance(value, str) or not value.strip() for value in identity):
         return WorkStatus.REJECTED, ("missing_job_provenance",)
+    try:
+        as_of = datetime.fromisoformat(job.as_of_utc.replace("Z", "+00:00"))
+    except ValueError:
+        return WorkStatus.REJECTED, ("invalid_asof_timestamp",)
+    if as_of.tzinfo is None or as_of.utcoffset() is None or as_of.utcoffset().total_seconds() != 0:
+        return WorkStatus.REJECTED, ("asof_timestamp_must_be_utc",)
     if job.quality_status != "PASS": return WorkStatus.BLOCKED, ("data_quality_not_passed",)
-    if not job.requested_departments or not set(job.requested_departments).issubset(set(hall.departments)):
+    if (not isinstance(job.provided_data_fields, tuple)
+            or any(not isinstance(field, str) or not field.strip() for field in job.provided_data_fields)
+            or len(job.provided_data_fields) != len(set(job.provided_data_fields))):
+        return WorkStatus.REJECTED, ("provided_data_fields_invalid",)
+    if not set(hall.required_data_fields).issubset(set(job.provided_data_fields)):
+        return WorkStatus.BLOCKED, ("required_hall_data_fields_missing",)
+    if (not isinstance(job.requested_departments, tuple)
+            or not job.requested_departments
+            or any(not isinstance(department, str) or not department.strip() for department in job.requested_departments)
+            or len(job.requested_departments) != len(set(job.requested_departments))):
+        return WorkStatus.REJECTED, ("requested_departments_invalid",)
+    if not set(job.requested_departments).issubset(set(hall.departments)):
         return WorkStatus.REJECTED, ("department_not_authorized_for_hall",)
     if not set(job.requested_departments).issubset(set(available_departments)):
         return WorkStatus.BLOCKED, ("required_department_unavailable",)
-    if active_load < 0: return WorkStatus.REJECTED, ("invalid_active_load",)
+    if not isinstance(active_load, int) or isinstance(active_load, bool) or active_load < 0:
+        return WorkStatus.REJECTED, ("invalid_active_load",)
     if active_load >= hall.max_concurrent_research_jobs: return WorkStatus.QUEUED, ("hall_capacity_reached",)
     return WorkStatus.ACCEPTED, ("research_only_route",)
 
