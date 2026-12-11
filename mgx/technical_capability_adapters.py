@@ -30,10 +30,14 @@ def _candles(request: ResearchRequest) -> tuple[Candle, ...]:
         if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)) or not math.isfinite(float(timestamp)):
             raise ValueError(f"technical_bar_{index}_timestamp_invalid")
         dt = datetime.fromtimestamp(float(timestamp), tz=timezone.utc)
+        volume = raw.get("volume", raw.get("tick_volume", 0.0))
+        if (isinstance(volume, bool) or not isinstance(volume, (int, float))
+                or not math.isfinite(float(volume)) or volume < 0):
+            raise ValueError(f"technical_bar_{index}_volume_invalid")
         rows.append(Candle(
             timestamp_utc=dt.isoformat().replace("+00:00", "Z"),
             open=raw["open"], high=raw["high"], low=raw["low"],
-            close=raw["close"], volume=raw.get("volume", 0.0),
+            close=raw["close"], volume=float(volume),
         ))
     return tuple(rows)
 
@@ -112,7 +116,10 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
         limitations=("order_blocks_trendlines_breakouts_fakeouts_pullbacks_and_ranges_are_research_only",
                      "breakout_fakeout_and_retest_classification_requires_followup_closed_bars",
                      "market_regime_is_heuristic_and_requires_30_closed_bars",
-                     "pivots_are_confirmed_only_after_right_window"),
+                     "pivots_are_confirmed_only_after_right_window",
+                     f"validated_closed_bars:{quality.rows}",
+                     f"market_data_age_seconds:{quality.age_seconds}",
+                     f"market_data_gap_count:{quality.gap_count}"),
         **common,
     )
     technical = EvidencePacket(
