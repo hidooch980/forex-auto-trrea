@@ -101,6 +101,10 @@ def _api():
     k32.DisconnectNamedPipe.restype = wintypes.BOOL
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
     k32.CloseHandle.restype = wintypes.BOOL
+    k32.GetCurrentThread.argtypes = []
+    k32.GetCurrentThread.restype = wintypes.HANDLE
+    k32.LocalFree.argtypes = [wintypes.HLOCAL]
+    k32.LocalFree.restype = wintypes.HLOCAL
     adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
         wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.LPVOID),
         ctypes.POINTER(wintypes.DWORD),
@@ -245,6 +249,42 @@ class WindowsNamedPipeServer:
                 # This is a fatal thread-integrity failure; caller must retire
                 # this worker thread instead of servicing another request.
                 raise NamedPipeServerError("pipe_revert_to_self_failed_thread_must_retire")
+
+    def consume_authenticated_challenge(
+        self, store, frame: dict, *, expected_owner_sid: str,
+        allowed_image_paths: tuple[str, ...], key_resolver,
+    ) -> dict[str, object]:
+        """Consume a challenge using OS-authenticated peer identity, not frame claims."""
+        if not isinstance(frame, dict):
+            raise NamedPipeServerError("gateway_handshake_frame_invalid")
+        required = (
+            "challenge_id", "server_nonce", "client_nonce", "proof",
+            "session_id", "device_id", "key_id", "identity_epoch",
+            "terminal_instance_id",
+        )
+        if any(not isinstance(frame.get(key), str) or not frame[key] for key in required):
+            raise NamedPipeServerError("gateway_handshake_fields_invalid")
+        with self.authenticated_peer(expected_owner_sid, allowed_image_paths) as peer:
+            try:
+                return store.consume_challenge(
+                    challenge_id=frame["challenge_id"],
+                    server_nonce=frame["server_nonce"],
+                    client_nonce=frame["client_nonce"],
+                    proof=frame["proof"],
+                    session_id=frame["session_id"],
+                    device_id=frame["device_id"],
+                    key_id=frame["key_id"],
+                    identity_epoch=frame["identity_epoch"],
+                    terminal_instance_id=frame["terminal_instance_id"],
+                    # These values are deliberately overwritten from OS state.
+                    owner_sid=peer.owner_sid,
+                    process_image_identity=peer.image_path,
+                    key_resolver=key_resolver,
+                )
+            except GatewayChallengeError:
+                raise
+            except Exception as exc:
+                raise NamedPipeServerError("gateway_challenge_store_failed_closed") from exc
 
     def disconnect(self) -> None:
         if self._handle:
