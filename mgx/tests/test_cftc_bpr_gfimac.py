@@ -42,7 +42,7 @@ class CFTCBPRGfimacAdapterTests(unittest.TestCase):
         self.assertFalse(record.confidence_metadata["symbol_mapping_applied"])
 
     def test_import_time_is_not_substituted_for_publication_time(self):
-        with self.assertRaisesRegex(ValueError, "publication_time_utc_required"):
+        with self.assertRaisesRegex(TypeError, "publication_time_utc"):
             to_gfimac_data_records(
                 sample_report(), retrieved_at_utc="2026-12-04T15:01:00Z",
                 processed_at_utc="2026-12-04T15:02:00Z",
