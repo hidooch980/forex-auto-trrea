@@ -56,7 +56,11 @@ Source-grounded facts:
 | technical_indicator_research | D06 | `mgx/technical_capability_adapters.py` | Technical indicator and chart research |
 | macro_fundamental_context | D05 | `mgx/fundamental_capability_adapters.py` | Macro/fundamental context |
 | portfolio_risk_veto | D10 | `mgx/risk_capability_adapters.py` | Portfolio risk veto |
-| behavior_risk_veto | D10 | `mgx/risk_capability_adapters.py` | Behavioral risk veto |\n| strategy_walk_forward_validation | D11 | `mgx/validation_capability_adapters.py` | Operator-supplied walk-forward and frozen-holdout validation |\n| broker_due_diligence | D09 | `mgx/broker_capability_adapters.py` | Offline legal-entity/regulatory evidence assessment |\n| broker_execution_cost_research | D04 | `mgx/execution_capability_adapters.py` | Offline spread/slippage/fill/latency and fee-scenario research |\n| quantitative_statistical_research | D02 | `mgx/statistical_capability_adapters.py` | Frozen OOS statistics, bootstrap, multiple-testing correction and Monte Carlo scenarios |
+| behavior_risk_veto | D10 | `mgx/risk_capability_adapters.py` | Behavioral risk veto |
+| strategy_walk_forward_validation | D11 | `mgx/validation_capability_adapters.py` | Operator-supplied walk-forward and frozen-holdout validation |
+| broker_due_diligence | D09 | `mgx/broker_capability_adapters.py` | Offline legal-entity/regulatory evidence assessment |
+| broker_execution_cost_research | D04 | `mgx/execution_capability_adapters.py` | Offline spread/slippage/fill/latency and fee-scenario research |
+| quantitative_statistical_research | D02 | `mgx/statistical_capability_adapters.py` | Frozen OOS statistics, bootstrap, multiple-testing correction and Monte Carlo scenarios |
 
 **Current count:** eleven registered capability bindings, owned by ten distinct department IDs. This is the verified adapter registry, not the full intended motor catalogue. The count was seven at the time of the initial audit and has since been extended by D11, D09 and D04.
 
