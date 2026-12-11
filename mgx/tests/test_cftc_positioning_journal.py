@@ -69,7 +69,17 @@ class CFTCPositioningJournalTests(unittest.TestCase):
 
     def test_different_report_periods_are_distinct_events(self):
         first = sample_record()
-        later = replace(first, report_period_date="2026-12-08")
+        row = {
+            "market_and_exchange_names": first.market_name,
+            "report_date_as_yyyy_mm_dd": "2026-12-02T00:00:00.000",
+        }
+        row.update(first.positions)
+        later = CFTCPositioningRecord.from_tff_row(
+            row,
+            publication_time_utc="2026-12-04T15:30:00Z",
+            retrieved_at_utc="2026-12-04T15:31:00Z",
+            processed_at_utc="2026-12-04T15:31:01Z",
+        )
         a = record_cftc_positioning_evidence(
             self.journal, record=first, actor_ref="operator:test"
         )
