@@ -10,9 +10,11 @@ def test_article_sentiment_direction():
 def test_currency_and_pair_sentiment():
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     result = analyze_news([
-        {"title": "Strong growth beats forecast", "currencies": ["USD"],
+        {"id": "sentiment-usd-1", "source": "TEST_SOURCE",
+         "title": "Strong growth beats forecast", "currencies": ["USD"],
          "published_at": now, "impact": "high"},
-        {"title": "Weak decline", "currencies": ["EUR"],
+        {"id": "sentiment-eur-1", "source": "TEST_SOURCE",
+         "title": "Weak decline", "currencies": ["EUR"],
          "published_at": now, "impact": "medium"},
     ], now=now)
     assert result["available"]
@@ -22,9 +24,11 @@ def test_currency_and_pair_sentiment():
 def test_stale_and_undated_articles_are_excluded():
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     result = analyze_news([
-        {"title": "Strong growth", "currencies": ["USD"],
+        {"id": "stale-1", "source": "TEST_SOURCE",
+         "title": "Strong growth", "currencies": ["USD"],
          "published_at": now - timedelta(days=3)},
-        {"title": "Strong growth", "currencies": ["USD"]},
+        {"id": "undated-1", "source": "TEST_SOURCE",
+         "title": "Strong growth", "currencies": ["USD"]},
     ], now=now)
     assert not result["available"]
     assert result["articles_stale_or_undated"] == 2
@@ -33,13 +37,17 @@ def test_stale_and_undated_articles_are_excluded():
 def test_future_naive_and_invalid_impact_articles_are_excluded():
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     result = analyze_news([
-        {"title": "Strong growth", "currencies": ["USD"],
+        {"id": "future-1", "source": "TEST_SOURCE",
+         "title": "Strong growth", "currencies": ["USD"],
          "published_at": now + timedelta(minutes=1), "impact": "high"},
-        {"title": "Strong growth", "currencies": ["USD"],
+        {"id": "naive-1", "source": "TEST_SOURCE",
+         "title": "Strong growth", "currencies": ["USD"],
          "published_at": datetime(2026, 1, 1), "impact": "high"},
-        {"title": "Strong growth", "currencies": ["USD"],
+        {"id": "impact-1", "source": "TEST_SOURCE",
+         "title": "Strong growth", "currencies": ["USD"],
          "published_at": now, "impact": "unknown"},
-        {"title": "Strong growth", "currencies": "USD",
+        {"id": "currency-1", "source": "TEST_SOURCE",
+         "title": "Strong growth", "currencies": "USD",
          "published_at": now, "impact": "high"},
     ], now=now)
     assert not result["available"]
