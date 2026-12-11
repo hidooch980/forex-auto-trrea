@@ -6,7 +6,7 @@ The registry is a governance catalogue for possible external sources. It records
 
 ## Candidate sources
 
-Every entry below is a recommendation only. All begin as `NOT_CONFIGURED`; none is an active feed.
+Every entry below is a recommendation only. All begin as `NOT_CONFIGURED`; none is an active feed. Exchange-specific crypto prices are not a substitute for consolidated market data, and secondary historical price sources must not be treated as broker-executable quotes.
 
 | Source ID | Candidate | Intended coverage | Intended access | Initial status |
 |---|---|---|---|---|
@@ -19,6 +19,23 @@ Every entry below is a recommendation only. All begin as `NOT_CONFIGURED`; none 
 | `federal_reserve` | Federal Reserve | US rates and monetary policy | Manual primary-source review | NOT_CONFIGURED |
 | `ecb` | European Central Bank | Euro-area monetary policy | Manual primary-source review | NOT_CONFIGURED |
 | `cftc` | CFTC | Derivatives positioning/regulatory data | Manual; publication cadence review | NOT_CONFIGURED |
+
+| `fred` | FRED | US macroeconomic time series | API candidate; key/attribution/limits review | NOT_CONFIGURED |
+| `imf_data` | IMF Data | International macroeconomic datasets | Manual candidate; dataset terms/cadence review | NOT_CONFIGURED |
+| `world_bank` | World Bank Data | Global development and macro indicators | API candidate; terms/attribution/cadence review | NOT_CONFIGURED |
+| `bis` | Bank for International Settlements | FX, central-bank and derivatives statistics | Manual candidate; publication/reuse review | NOT_CONFIGURED |
+| `bank_of_england` | Bank of England | GBP monetary policy and statistics | Manual primary-source review | NOT_CONFIGURED |
+| `bank_of_japan` | Bank of Japan | JPY monetary policy and statistics | Manual primary-source review | NOT_CONFIGURED |
+| `snb` | Swiss National Bank | CHF monetary policy and statistics | Manual primary-source review | NOT_CONFIGURED |
+| `rba` | Reserve Bank of Australia | AUD monetary policy and statistics | Manual primary-source review | NOT_CONFIGURED |
+| `gdelt` | GDELT Project | Global event/news metadata | API candidate; coverage/attribution/limits review | NOT_CONFIGURED |
+| `binance` | Binance Market Data | Exchange-specific crypto prices/order books | API candidate; regional/API terms review | NOT_CONFIGURED |
+| `kraken` | Kraken Markets | Exchange-specific crypto market data | API candidate; regional/API terms review | NOT_CONFIGURED |
+| `coinbase_exchange` | Coinbase Exchange | Exchange-specific crypto market data | API candidate; product/API terms review | NOT_CONFIGURED |
+| `dukascopy` | Dukascopy Historical Data | Historical FX/CFD prices | Manual candidate; coverage/timezone/redistribution review | NOT_CONFIGURED |
+| `cme_group` | CME Group | Listed futures and FX derivatives | Manual candidate; entitlements/licensing review | NOT_CONFIGURED |
+| `nasdaq_data_link` | Nasdaq Data Link | Licensed financial and macro datasets | API candidate; per-dataset price/license/limits review | NOT_CONFIGURED |
+| `stooq` | Stooq | Secondary historical market prices | Manual candidate; coverage/delay/reuse review | NOT_CONFIGURED |
 
 ## Status semantics
 
@@ -35,7 +52,7 @@ A source may not move to CONNECTED/TESTED/STALE without both terms review and ex
 - `mgx/source_registry.py` defines immutable source records, candidate catalogue, URL/category/method validation and status summary.
 - `mgx/tests/test_source_registry.py` checks default-off status, evidence gates, HTTPS-only URLs, duplicate identities and invalid metadata.
 - Authenticated read-only `GET /api/mgx/sources/status` exposes the catalogue and status counts to Control Center roles; it explicitly reports collection and network requests as disabled.
-- All nine candidate sources are currently NOT_CONFIGURED.
+- All 25 candidate sources are currently NOT_CONFIGURED. No source has been enabled or verified as a live feed.
 - `mgx/source_adapters.py` defines a provider-neutral typed observation contract with canonical payload hashing, source/category binding, verification evidence and UTC/freshness checks. It is validation-only; no HTTP client, provider-specific adapter, polling, scraping, credentials or live status probes are implemented.
 - `mgx/tests/test_source_adapters.py` covers source identity/category, review gates, payload integrity, stale/future timestamps and malformed payloads.
 - No provider is selected or legally cleared by this registry. Terms of service, data licensing/redistribution, jurisdiction, rate limits, API quotas, historical depth, symbol coverage and outage behavior must be reviewed source by source.
