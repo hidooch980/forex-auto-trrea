@@ -119,16 +119,32 @@ BROKERS: tuple[dict[str, Any], ...] = (
     },
     {
         "name": "IFC Markets", "aliases": ["IFCM"],
-        "iran_market_status": "IRAN_FACING_OFFICIAL_PRESENCE",
+        "entity_type": "broker",
+        "service_model": "STP_AS_DESCRIBED_BY_PROVIDER",
+        "iran_market_status": "IRAN_FACING_PRESENCE_ACCEPTANCE_REQUIRES_WRITTEN_CONFIRMATION",
         "iran_evidence_urls": [
             "https://www.ifcmarkets.com/fa/farsi-landing",
             "https://www.ifcmarkets.com/en/ifc-markets",
             "https://www.ifcmarkets.com/en/global-broker.html",
+            "https://www.ifcmarkets.com/en/registration-private-area",
+            "https://www.ifcmarkets.com/en/faqs",
+            "https://www.ifcmarkets.com/pdf_files/Customer_Agreement.pdf",
         ],
         "iran_evidence_note": (
-            "Official Persian/Iran-facing pages and Iran regional contact are published; "
-            "current acceptance must still be confirmed in writing for the applicant's "
-            "citizenship, residence and contracting entity."
+            "The provider operates an official Persian/Iran-facing site and registration "
+            "flow. Its legal page identifies IFCMARKETS. CORP., incorporated in the British "
+            "Virgin Islands, registration 669838, and declares BVI FSC certificate "
+            "SIBA/L/14/1073; this is the provider's disclosure and must be independently "
+            "checked against the regulator register. The public restricted-resident list "
+            "on the reviewed Iran-facing legal page names the US, BVI and Russia but does "
+            "not name Iran. This is not a guarantee of acceptance: the Customer Agreement "
+            "requires application approval and reserves broad refusal/termination rights. "
+            "The provider describes its model as STP. Its FAQ says withdrawals generally "
+            "must use the same payment system used for deposit and third-party payments are "
+            "not accepted. For Iran residents, obtain written confirmation of the exact "
+            "contracting entity, KYC acceptance, available deposit route and a tested "
+            "withdrawal route before funding. Do not treat Persian pages or a selectable "
+            "country field as approval."
         ),
     },
     {
