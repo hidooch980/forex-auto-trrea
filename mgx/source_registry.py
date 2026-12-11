@@ -76,7 +76,7 @@ CANDIDATE_SOURCES = (
     SourceDefinition("imf_data", "IMF Data", "https://www.imf.org/en/Data",
                      ("macro",), "MANUAL",
                      notes="Candidate international macroeconomic datasets; dataset-specific licensing and update cadence require review."),
-    SourceDefinition("world_bank", "World Bank Data", "https://data.worldbank.org/",
+    SourceDefinition("world_bank", "World Bank Data", "https://api.worldbank.org/",
                      ("macro",), "API",
                      notes="Candidate development and macro indicators; API terms, attribution and series cadence require review."),
     SourceDefinition("bis", "Bank for International Settlements", "https://www.bis.org/",
