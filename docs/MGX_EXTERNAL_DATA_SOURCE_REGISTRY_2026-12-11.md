@@ -19,7 +19,6 @@ Every entry below is a recommendation only. All begin as `NOT_CONFIGURED`; none 
 | `federal_reserve` | Federal Reserve | US rates and monetary policy | Manual primary-source review | NOT_CONFIGURED |
 | `ecb` | European Central Bank | Euro-area monetary policy | Manual primary-source review | NOT_CONFIGURED |
 | `cftc` | CFTC | Derivatives positioning/regulatory data | Manual; publication cadence review | NOT_CONFIGURED |
-
 | `fred` | FRED | US macroeconomic time series | API candidate; key/attribution/limits review | NOT_CONFIGURED |
 | `imf_data` | IMF Data | International macroeconomic datasets | Manual candidate; dataset terms/cadence review | NOT_CONFIGURED |
 | `world_bank` | World Bank Data | Global development and macro indicators | API candidate; terms/attribution/cadence review | NOT_CONFIGURED |
