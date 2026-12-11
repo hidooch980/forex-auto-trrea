@@ -81,3 +81,8 @@ This strengthens the existing research primitive only. It does not implement a c
 - Added point-in-time close-break lifecycle classification with explicit `RETEST_PENDING`, `RETEST_CONFIRMED`, `RETEST_EXPIRED` and `FAILED_BREAKOUT` outcomes.
 - The classifier only evaluates candles through the requested closed-bar cutoff, requires a close back across the line to mark failure, and requires a later wick touch with a close retained on the breakout side to confirm a retest.
 - This is descriptive research evidence only. It does not create an entry, stop, target, probability or execution permission.
+
+
+### Geometry report integration
+
+- `build_geometry_report` now selects the latest confirmed alternating pivot pair available at the requested as-of cutoff and includes its Fibonacci retracement/extension overlays in the report. If no valid pair exists, the report returns no Fibonacci levels rather than synthesizing anchors.
