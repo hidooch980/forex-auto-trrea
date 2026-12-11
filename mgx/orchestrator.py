@@ -104,6 +104,7 @@ class MGXCoreResult:
     canonical_state: CanonicalState
     failed_capabilities: tuple[str, ...]
     mieds_result: MiedsResearchResult | None = None
+    capability_failure_codes: tuple[tuple[str, str], ...] = ()
     execution_allowed: bool = False
     command: None = None
 
@@ -372,6 +373,7 @@ class MGXCore:
 
         packets: list[EvidencePacket] = []
         failures: list[str] = []
+        failure_codes: list[tuple[str, str]] = []
         seen_packet_ids: set[str] = set()
         for capability_id in sorted(self._capabilities):
             binding = self._capabilities[capability_id]
@@ -387,9 +389,10 @@ class MGXCore:
                     raise ValueError("packet_asof_mismatch")
                 seen_packet_ids.add(packet.packet_id)
                 packets.append(packet)
-            except Exception:
-                # Do not let a failed capability silently disappear from the dossier.
+            except Exception as exc:
+                # Preserve a safe diagnostic class without exposing exception text or input data.
                 failures.append(capability_id)
+                failure_codes.append((capability_id, type(exc).__name__))
 
         dossier = synthesize_dossier(
             dossier_id=request.request_id,
@@ -428,8 +431,10 @@ class MGXCore:
         mieds_result = self._run_mieds_stage(request)
         if request.require_mieds_context and mieds_result is None:
             failures.append("mieds_post_evidence")
+            failure_codes.append(("mieds_post_evidence", "RequiredContextMissing"))
         if mieds_result is not None and mieds_result.status == "NO_TRADE":
             failures.append("mieds_post_evidence")
+            failure_codes.append(("mieds_post_evidence", mieds_result.reason))
 
         if (risk_veto or unresolved_conflict or failures
                 or dossier.status != DossierStatus.READY_FOR_HUMAN_REVIEW
@@ -449,6 +454,7 @@ class MGXCore:
             canonical_state=state,
             failed_capabilities=tuple(sorted(set(failures))),
             mieds_result=mieds_result,
+            capability_failure_codes=tuple(sorted(set(failure_codes))),
             execution_allowed=False,
             command=None,
         )
