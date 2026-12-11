@@ -28,7 +28,7 @@ No GFIMAC result grants execution permission. Any account/risk/prop veto remains
 | BROKER | Broker Intelligence | Broker Intelligence | Partial; evidence rubric, no live broker measurement |
 | VOLATILITY | Volatility | Analysis Units | Partial |
 | CORRELATION | Correlation & Exposure | Portfolio Risk | Partial; account exposure buckets are not rolling correlation |
-| POSITIONING | Positioning/COT | GFIMAC | Contract only |
+| POSITIONING | Positioning/COT | GFIMAC | Typed CFTC TFF Futures-Only row contract added; ingestion and source promotion remain disabled |
 | OPTIONS | Options & Derivatives | GFIMAC | Contract only |
 | GEOPOLITICAL | Geopolitical | GFIMAC | Contract only |
 | SENTIMENT | Market Sentiment | GFIMAC | Contract only |
@@ -297,3 +297,12 @@ The same module adds deterministic point-in-time replay. A record is eligible on
 CI adds a dedicated suite for registry uniqueness, mapping resolution, contract validation, stable snapshots, late-arrival/future exclusion and deterministic replay. These tests use synthetic fixtures only; they do not prove historical market-data coverage or a profitable strategy.
 
 **Boundary:** this increment is source implementation pending exact-head CI. It is not a connected instrument master, official broker specification catalogue, historical database, scheduled pipeline, live data adapter or production replay service. Provider rights and actual contract specifications must be reviewed before a real instrument/source is registered.
+
+
+### CFTC TFF Futures-Only typed evidence boundary
+
+- `mgx/cftc_positioning.py` defines a typed, fail-closed record for one CFTC TFF Futures-Only market row.
+- The report-period date, separately evidenced publication timestamp, retrieval timestamp and processing timestamp are distinct required fields; the normalizer never infers publication time from the Tuesday report-period date.
+- Positioning counts are required, non-negative integers with a fixed schema. Missing, fractional, negative or boolean values are rejected.
+- The record is explicitly scoped to listed futures. It cannot claim live OTC spot FX coverage or complete market-report coverage, and it performs no symbol mapping.
+- This is a normalization/validation contract only. It does not fetch data, verify publication evidence, mark CFTC CONNECTED/TESTED, persist to GFIMAC, feed MIEDS, or generate a trade signal. Terms review, publication evidence, market mapping, complete report retrieval and a governed ingestion adapter remain outstanding.
