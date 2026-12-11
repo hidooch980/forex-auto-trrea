@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 
+from mgx.breakout_pullback import detect_breakouts, detect_pullbacks, detect_ranges
 from mgx.market_structure import (
     Candle, confirmed_pivots, detect_order_blocks, detect_trendlines,
 )
@@ -50,6 +51,9 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
         raise ValueError("technical_indicator_history_insufficient")
     trendlines = detect_trendlines(candles)
     order_blocks = detect_order_blocks(candles, as_of_index=len(candles) - 1)
+    breakouts = detect_breakouts(candles, as_of_index=len(candles) - 1)
+    pullbacks = detect_pullbacks(candles, as_of_index=len(candles) - 1)
+    ranges = detect_ranges(candles, as_of_index=len(candles) - 1)
     if any(item.get("is_trade_signal") is not False for item in order_blocks):
         raise ValueError("market_structure_output_must_remain_descriptive")
     if any(item.get("is_trade_signal") is not False for item in trendlines):
@@ -63,6 +67,9 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
         "pivots": pivots,
         "trendlines": trendlines,
         "order_blocks": order_blocks,
+        "breakouts_fakeouts": breakouts,
+        "pullbacks_retests": pullbacks,
+        "ranges": ranges,
     })
     technical_digest = _digest({
         "candle_digest": candle_digest,
@@ -80,7 +87,8 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
         specialist_role_id="T04",
         evidence_ids=(structure_digest,),
         dataset_id=context.market_dataset_id,
-        limitations=("order_blocks_and_trendlines_are_candidates_not_trade_signals",
+        limitations=("order_blocks_trendlines_breakouts_fakeouts_pullbacks_and_ranges_are_research_only",
+                     "breakout_fakeout_and_retest_classification_requires_followup_closed_bars",
                      "pivots_are_confirmed_only_after_right_window"),
         **common,
     )
