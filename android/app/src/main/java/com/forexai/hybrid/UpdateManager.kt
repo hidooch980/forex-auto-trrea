@@ -215,11 +215,13 @@ internal object UpdateManager {
             onStatus("درخواست نصب قبلی هنوز تعیین تکلیف نشده است.")
             return
         }
+        val installer = context.packageManager.packageInstaller
+        var sessionId: Int? = null
         try {
-            val installer = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            val sessionId = installer.createSession(params)
-            installer.openSession(sessionId).use { session ->
+            val createdSessionId = installer.createSession(params)
+            sessionId = createdSessionId
+            installer.openSession(createdSessionId).use { session ->
                 apk.inputStream().use { input ->
                     session.openWrite("mgx-mobile.apk", 0, apk.length()).use { output ->
                         input.copyTo(output)
@@ -228,14 +230,16 @@ internal object UpdateManager {
                 }
                 val callback = Intent(context, UpdateInstallReceiver::class.java)
                 val pending = android.app.PendingIntent.getBroadcast(
-                    context, sessionId, callback,
+                    context, createdSessionId, callback,
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT or
                         (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
                 )
                 session.commit(pending.intentSender)
+                sessionId = null
             }
             onStatus("درخواست نصب به Android ارسال شد؛ تأیید نهایی نصب با کاربر است.")
         } catch (error: Exception) {
+            sessionId?.let { runCatching { installer.abandonSession(it) } }
             installPending.set(false)
             throw error
         }
