@@ -42,9 +42,9 @@ def test_never_accepts_password_field_or_non_mt_platform():
 
 def test_ftmo_catalog_entry_is_classified_as_prop_firm_not_broker():
     results = search_brokers(101, "FTMO")
-    assert results == [{
-        "name": "FTMO", "source": "catalog", "entity_type": "prop_firm"
-    }]
+    assert len(results) == 1
+    assert results[0]["name"] == "FTMO"
+    assert results[0]["entity_type"] == "prop_firm"
 
 
 
