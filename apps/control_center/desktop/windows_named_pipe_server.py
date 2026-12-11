@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import ctypes
 import os
+import time
 from ctypes import wintypes
 from dataclasses import dataclass
 import hashlib
@@ -265,9 +266,9 @@ class WindowsNamedPipeServer:
                     image_hash = digest.hexdigest()
                 except OSError as exc:
                     raise NamedPipeServerError("pipe_peer_image_hash_unavailable") from exc
-                normalized_hashes = {item.casefold() for item in allowed_image_sha256}
-                if any(not isinstance(item, str) or len(item) != 64 for item in allowed_image_sha256):
+                if any(not isinstance(item, str) or len(item) != 64 or any(ch not in "0123456789abcdefABCDEF" for ch in item) for item in allowed_image_sha256):
                     raise NamedPipeServerError("pipe_image_sha256_allowlist_invalid")
+                normalized_hashes = {item.casefold() for item in allowed_image_sha256}
                 if image_hash.casefold() not in normalized_hashes:
                     raise NamedPipeServerError("pipe_peer_image_hash_mismatch")
                 peer = AuthenticatedPipePeer(
@@ -293,6 +294,7 @@ class WindowsNamedPipeServer:
             raise NamedPipeServerError("pipe_io_length_invalid")
         output = bytearray() if not write else None
         offset = 0
+        deadline = time.monotonic() + (timeout_ms / 1000.0)
         while offset < total:
             event = self._k32.CreateEventW(None, True, False, None)
             if not event:
@@ -311,7 +313,13 @@ class WindowsNamedPipeServer:
                     error = ctypes.get_last_error()
                     if error != ERROR_IO_PENDING:
                         raise NamedPipeServerError("pipe_write_failed" if write else "pipe_read_failed")
-                    waited = self._k32.WaitForSingleObject(event, timeout_ms)
+                    remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+                    if time.monotonic() >= deadline:
+                        self._k32.CancelIoEx(self._handle, ctypes.byref(ov))
+                        transferred = wintypes.DWORD(0)
+                        self._k32.GetOverlappedResult(self._handle, ctypes.byref(ov), ctypes.byref(transferred), True)
+                        raise NamedPipeServerError("pipe_write_timeout" if write else "pipe_read_timeout")
+                    waited = self._k32.WaitForSingleObject(event, remaining_ms)
                     if waited == WAIT_TIMEOUT:
                         self._k32.CancelIoEx(self._handle, ctypes.byref(ov))
                         transferred = wintypes.DWORD(0)
@@ -373,6 +381,7 @@ class WindowsNamedPipeServer:
         allowed_image_sha256: tuple[str, ...] = (),
         read_timeout_ms: int = 5000, write_timeout_ms: int = 5000,
         max_frame_bytes: int = 64 * 1024,
+        allowed_image_sha256: tuple[str, ...] = (),
     ) -> dict:
         """One request/response cycle. Any framing/auth failure closes the connection."""
         try:
@@ -380,6 +389,7 @@ class WindowsNamedPipeServer:
             result = self.consume_authenticated_challenge(
                 store, frame, expected_owner_sid=expected_owner_sid,
                 allowed_image_paths=allowed_image_paths, key_resolver=key_resolver,
+                allowed_image_sha256=allowed_image_sha256,
             )
             self.write_frame(result, timeout_ms=write_timeout_ms, max_frame_bytes=max_frame_bytes)
             return result
