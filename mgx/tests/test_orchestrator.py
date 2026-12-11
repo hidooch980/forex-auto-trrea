@@ -109,6 +109,16 @@ class MGXCoreTests(unittest.TestCase):
         self.assertEqual(result.dossier.dataset_ids, ("dataset-a", "dataset-z"))
         self.assertEqual(result.dossier.packet_count, 3)
 
+    def test_dossier_retains_packet_to_source_and_evidence_lineage(self):
+        core = self.core()
+        result = core.run_research(request())
+        lineage = result.dossier.packet_lineage
+        self.assertEqual(tuple(item.packet_id for item in lineage), ("p1", "p2", "p3"))
+        self.assertEqual(lineage[0].source_ids, ("s-p1",))
+        self.assertEqual(lineage[0].evidence_ids, ("e-p1",))
+        self.assertEqual(lineage[0].dataset_id, "dataset-1")
+        self.assertEqual(lineage[0].quality_status, "PASS")
+
     def test_veto_has_priority_and_no_trade(self):
         core = MGXCore((
             CapabilityBinding("a", "D01", lambda req: packet("p1", "D01", independent_veto=True)),
