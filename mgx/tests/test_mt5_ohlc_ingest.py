@@ -17,7 +17,7 @@ def row(**overrides):
         "symbol": "EURUSD", "timeframe": "H1",
         "bar_open_utc": "2026-01-01T00:00:00Z",
         "server_utc_offset_seconds": "0",
-        "offset_evidence_ref": "broker-docs/server-time-policy-v3",
+        "offset_evidence_ref": "broker-docs-server-time-policy-v3",
         "offset_verified_at_utc": "2025-12-31T12:00:00Z",
         "offset_valid_from_utc": "2025-01-01T00:00:00Z",
         "offset_valid_until_utc": "2027-01-01T00:00:00Z",
@@ -110,7 +110,10 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         for overrides, code in [
             ({"broker_server_id": ""}, "broker_server_id_invalid"),
             ({"terminal_instance_id": ""}, "terminal_instance_id_invalid"),
-            ({"offset_evidence_ref": ""}, "offset_evidence_ref_required"),
+            ({"offset_evidence_ref": ""}, "offset_evidence_ref_invalid"),
+            ({"offset_evidence_ref": "broker docs"}, "offset_evidence_ref_invalid"),
+            ({"offset_evidence_ref": "مستند-ساعت"}, "offset_evidence_ref_invalid"),
+            ({"offset_evidence_ref": "broker/docs"}, "offset_evidence_ref_invalid"),
         ]:
             with self.subTest(code=code):
                 with self.assertRaisesRegex(ValueError, code):
@@ -270,7 +273,7 @@ class ClosedOhlcIngestTests(unittest.TestCase):
             bar_open_utc="2026-01-01T02:00:00Z",
             captured_at_utc="2026-01-01T03:00:00Z",
             server_utc_offset_seconds="3600",
-            offset_evidence_ref="broker-docs/dst-transition-v4",
+            offset_evidence_ref="broker-docs-dst-transition-v4",
             offset_valid_from_utc="2026-01-01T01:00:00Z",
             offset_valid_until_utc="2026-01-03T00:00:00Z",
         )
@@ -286,7 +289,7 @@ class ClosedOhlcIngestTests(unittest.TestCase):
             bar_open_utc="2026-01-01T02:00:00Z",
             captured_at_utc="2026-01-01T03:00:00Z",
             server_utc_offset_seconds="3600",
-            offset_evidence_ref="broker-docs/dst-transition-v4",
+            offset_evidence_ref="broker-docs-dst-transition-v4",
             offset_valid_from_utc="2026-01-01T01:00:00Z",
             offset_valid_until_utc="2026-01-03T00:00:00Z",
         )
@@ -308,7 +311,7 @@ class ClosedOhlcIngestTests(unittest.TestCase):
             bar_open_utc="2026-01-01T01:00:00Z",
             captured_at_utc="2026-01-01T02:00:00Z",
             server_utc_offset_seconds="3600",
-            offset_evidence_ref="broker-docs/dst-transition-v4",
+            offset_evidence_ref="broker-docs-dst-transition-v4",
             offset_valid_from_utc="2026-01-01T01:00:00Z",
             offset_valid_until_utc="2026-01-03T00:00:00Z",
         )
@@ -320,7 +323,7 @@ class ClosedOhlcIngestTests(unittest.TestCase):
         second = row(
             symbol="GBPUSD",
             server_utc_offset_seconds="3600",
-            offset_evidence_ref="broker-docs/contradictory-offset-v2",
+            offset_evidence_ref="broker-docs-contradictory-offset-v2",
         )
         with self.assertRaisesRegex(ValueError, "offset_validity_overlap_conflict"):
             load_closed_ohlc_csv(self.write([first, second]))
