@@ -228,6 +228,7 @@ class Mt5RiskStateIngestTests(unittest.TestCase):
             )
             self.assertNotEqual(first.event_id, second.event_id)
             self.assertEqual(journal.count, 2)
+            self.assertTrue(all(event.event_type == "research_artifact" for event in journal.list_events()))
             self.assertFalse(second.payload["execution_allowed"])
             self.assertFalse(second.payload["gfimac_ingestion"])
             self.assertTrue(journal.verify())
