@@ -81,6 +81,19 @@ class EvidencePacket:
 
 
 @dataclass(frozen=True)
+class EvidenceLineage:
+    """Immutable packet-to-source lineage retained in the central dossier."""
+    packet_id: str
+    department_id: str
+    specialist_role_id: str
+    dataset_id: str
+    source_ids: tuple[str, ...]
+    evidence_ids: tuple[str, ...]
+    quality_status: str
+    as_of_utc: str
+
+
+@dataclass(frozen=True)
 class CentralDossier:
     dossier_id: str
     instrument_id: str
@@ -94,6 +107,7 @@ class CentralDossier:
     evidence_ids: tuple[str, ...]
     source_ids: tuple[str, ...]
     dataset_ids: tuple[str, ...]
+    packet_lineage: tuple[EvidenceLineage, ...]
     unresolved_limitations: tuple[str, ...]
     governance_flags: tuple[str, ...]
 
@@ -230,6 +244,23 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
     evidence = tuple(sorted({e for p in rows if isinstance(p.evidence_ids, tuple) for e in p.evidence_ids if isinstance(e, str)}))
     sources = tuple(sorted({s for p in rows if isinstance(p.source_ids, tuple) for s in p.source_ids if isinstance(s, str)}))
     datasets = tuple(sorted({p.dataset_id for p in rows if isinstance(p.dataset_id, str) and p.dataset_id.strip()}))
+    lineage = tuple(sorted((
+        EvidenceLineage(
+            packet_id=p.packet_id, department_id=p.department_id,
+            specialist_role_id=p.specialist_role_id, dataset_id=p.dataset_id,
+            source_ids=p.source_ids, evidence_ids=p.evidence_ids,
+            quality_status=p.quality_status, as_of_utc=p.as_of_utc,
+        )
+        for p in rows
+        if all(isinstance(value, str) and value.strip() for value in (
+            p.packet_id, p.department_id, p.specialist_role_id,
+            p.dataset_id, p.quality_status, p.as_of_utc,
+        ))
+        and isinstance(p.source_ids, tuple)
+        and all(isinstance(value, str) and value.strip() for value in p.source_ids)
+        and isinstance(p.evidence_ids, tuple)
+        and all(isinstance(value, str) and value.strip() for value in p.evidence_ids)
+    ), key=lambda item: item.packet_id))
     limitations = tuple(sorted({x for p in rows if isinstance(p.limitations, tuple) for x in p.limitations if isinstance(x, str)}))
     stances = tuple(sorted({p.stance.value for p in rows if isinstance(p.stance, Stance) and p.stance != Stance.NO_VIEW}))
     if ("independent_veto" in flags or "hard_risk_flag" in flags
@@ -246,5 +277,5 @@ def synthesize_dossier(*, dossier_id: str, instrument_id: str, hall_id: str,
         as_of_utc=as_of_utc, status=status, disposition=disposition,
         packet_count=len(rows), departments_covered=covered, stances=stances,
         evidence_ids=evidence, source_ids=sources, dataset_ids=datasets,
-        unresolved_limitations=limitations, governance_flags=tuple(sorted(set(flags))),
+        packet_lineage=lineage, unresolved_limitations=limitations, governance_flags=tuple(sorted(set(flags))),
     )
