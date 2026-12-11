@@ -91,6 +91,7 @@ class Mt5OrderLifecycleIngestTests(unittest.TestCase):
             self.assertEqual(len(first), 4)
             self.assertEqual(len(second), 4)
             self.assertEqual(journal.count, count)
+            self.assertTrue(all(event.event_type == "research_artifact" for event in journal.list_events()))
             self.assertEqual(first[0].event_hash, second[0].event_hash)
             self.assertTrue(all(e.payload["execution_allowed"] is False for e in first))
             self.assertTrue(all(e.payload["gfimac_ingestion"] is False for e in first))
