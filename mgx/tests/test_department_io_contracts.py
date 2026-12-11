@@ -75,6 +75,25 @@ class DepartmentIOContractTests(unittest.TestCase):
         self.assertIn("evidence_packet_department_mismatch",
                       validate_evidence_packet_envelope(packet, expected_department_id="D03"))
 
+    def test_explicit_independent_veto_survives_failed_quality_envelope(self):
+        packet = EvidencePacket(
+            packet_id="risk-veto", department_id="D10", specialist_role_id="T15",
+            stance=Stance.NO_VIEW, evidence_ids=("e-risk",), source_ids=("s-risk",),
+            dataset_id="risk-ds", as_of_utc="2026-12-11T12:00:00Z",
+            quality_status="FAIL", independent_veto=True,
+        )
+        self.assertEqual(validate_evidence_packet_envelope(packet, expected_department_id="D10"), ())
+
+    def test_failed_quality_without_veto_remains_rejected(self):
+        packet = EvidencePacket(
+            packet_id="risk-fail", department_id="D10", specialist_role_id="T15",
+            stance=Stance.NO_VIEW, evidence_ids=("e-risk",), source_ids=("s-risk",),
+            dataset_id="risk-ds", as_of_utc="2026-12-11T12:00:00Z",
+            quality_status="FAIL",
+        )
+        self.assertIn("evidence_packet_quality_not_pass",
+                      validate_evidence_packet_envelope(packet, expected_department_id="D10"))
+
     def test_packet_quality_failure_is_not_accepted_as_valid_envelope(self):
         packet = EvidencePacket(
             packet_id="p1", department_id="D03", specialist_role_id="T13",
