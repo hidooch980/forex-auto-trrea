@@ -53,7 +53,7 @@ BROKERS: tuple[dict[str, Any], ...] = (
     {"name": "IG", "aliases": ["IG Markets"]},
     {"name": "Saxo", "aliases": ["Saxo Bank"]},
     {"name": "Interactive Brokers", "aliases": ["IBKR"]},
-    {"name": "FTMO", "aliases": []},
+    {"name": "FTMO", "aliases": [], "entity_type": "prop_firm"},
 )
 
 def _connect():
@@ -81,7 +81,7 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
     for broker in BROKERS:
         names = [broker["name"], *broker["aliases"]]
         if not q or any(q in name.casefold() for name in names):
-            found[broker["name"].casefold()] = {"name": broker["name"], "source": "catalog"}
+            found[broker["name"].casefold()] = {\n                "name": broker["name"], "source": "catalog",\n                "entity_type": broker.get("entity_type", "broker"),\n            }
     with _connect() as con:
         rows = con.execute(
             "SELECT DISTINCT broker_name FROM broker_servers WHERE user_id=? ORDER BY broker_name",
@@ -90,7 +90,7 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
     for row in rows:
         name = row["broker_name"]
         if not q or q in name.casefold():
-            found.setdefault(name.casefold(), {"name": name, "source": "saved"})
+            found.setdefault(name.casefold(), {"name": name, "source": "saved", "entity_type": "unknown"})
     return sorted(found.values(), key=lambda item: item["name"].casefold())[:max(1, min(int(limit), 50))]
 
 def list_servers(user_id: int, broker_name: str, platform: str = "mt5", environment: str | None = None) -> list[dict[str, Any]]:
