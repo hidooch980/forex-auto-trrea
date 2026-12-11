@@ -81,7 +81,10 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
     for broker in BROKERS:
         names = [broker["name"], *broker["aliases"]]
         if not q or any(q in name.casefold() for name in names):
-            found[broker["name"].casefold()] = {\n                "name": broker["name"], "source": "catalog",\n                "entity_type": broker.get("entity_type", "broker"),\n            }
+            found[broker["name"].casefold()] = {
+                "name": broker["name"], "source": "catalog",
+                "entity_type": broker.get("entity_type", "broker"),
+            }
     with _connect() as con:
         rows = con.execute(
             "SELECT DISTINCT broker_name FROM broker_servers WHERE user_id=? ORDER BY broker_name",
