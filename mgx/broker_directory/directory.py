@@ -65,23 +65,25 @@ BROKERS: tuple[dict[str, Any], ...] = (
     {"name": "Interactive Brokers", "aliases": ["IBKR"]},
     {
         "name": "FundedNext", "aliases": ["Funded Next"], "entity_type": "prop_firm",
-        "iran_market_status": "CFD_POLICY_CONFLICT_FUTURES_RESTRICTED",
+        "iran_market_status": "IRAN_RESIDENTS_RESTRICTED_GENERAL_TERMS_CFD_FAQ_OMITS_IRAN",
         "iran_evidence_urls": [
+            "https://fundednext.com/terms-of-service",
             "https://help.fundednext.com/en/articles/8020080-are-any-countries-restricted-on-fundednext-cfds",
-            "https://fundednext.com/api_docs/terms-of-service",
             "https://fundednext.com/cfd-challenge-terms",
-            "https://fundednext.com/api_docs/futures-challenge-terms",
+            "https://helpfutures.fundednext.com/en/articles/17228971-are-any-countries-restricted-on-fundednext-futures",
+            "https://fundednext.com/futures-challenge-terms",
         ],
         "iran_evidence_note": (
-            "FundedNext is a prop firm, not a retail broker. Official sources conflict for CFD: "
-            "the Aug 27 2026 FAQ and Terms clause 5.3 omit Iran from the enumerated CFD list, "
-            "while the CFD Challenge Terms explicitly list Iran as restricted. The Terms clause "
-            "5.4 explicitly restricts Iran for Futures. Treat Iranian eligibility as NOT VERIFIED; "
-            "do not onboard or pay until FundedNext confirms the exact product and applicant "
-            "residency/nationality in writing. Never bypass restrictions with VPN, proxy or false details."
-        ),
-    },
-    {
+            "FundedNext is a prop firm, not a retail broker. Its General Terms jurisdictional "
+            "restrictions state that FundedNext entities do not offer services to residents of Iran; "
+            "the Futures restricted-country list also names Iran. The CFD FAQ and CFD clause 5.3 "
+            "omit Iran from their enumerated lists, creating a product-document inconsistency, "
+            "but the General Terms include a broader Iran-resident restriction and state that the "
+            "Terms prevail in case of conflict. Treat residents of Iran as NOT ELIGIBLE unless "
+            "FundedNext confirms otherwise in writing. The reviewed text does not establish a "
+            "blanket nationality-only ban for Iranian nationals residing elsewhere. Never bypass "
+            "geographic or KYC restrictions with VPN, proxy or false details."
+        ),    {
         "name": "FTMO", "aliases": [], "entity_type": "prop_firm",
         "iran_market_status": "CONDITIONAL_EEA_NATIONALITY_EXCEPTION",
         "iran_evidence_urls": ["https://ftmo.com/en/faq/who-can-join-ftmo/"],
