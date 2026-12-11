@@ -86,6 +86,10 @@ def test_official_iran_restrictions_and_ftmo_conditional_exception_are_explicit(
 def test_fundednext_is_prop_firm_and_iran_eligibility_conflict_is_explicit():
     item = search_brokers(101, "FundedNext")[0]
     assert item["entity_type"] == "prop_firm"
+    assert item["service_model"] == "SIMULATED_EVALUATION_ONLY"
+    assert item["real_market_execution"] is False
+    assert item["client_funds_custody"] is False
+    assert item["integration_eligibility"] == "NO_BROKER_ORDER_ROUTE"
     assert item["iran_market_status"] == "IRAN_RESIDENTS_RESTRICTED_CFD_PAGE_AND_FUTURES_TERMS"
     assert len(item["iran_evidence_urls"]) == 4
     note = item["iran_evidence_note"]
