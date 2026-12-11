@@ -12,10 +12,11 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Callable, Mapping
 from uuid import NAMESPACE_URL, uuid5
 
 from mgx.phase3_runtime import Phase3Journal, IdempotencyConflict
+from mgx.contracts.mt5_snapshot_attestation import verify_mt5_snapshot_attestation
 
 
 TOP_KEYS = {
@@ -139,11 +140,23 @@ def ingest_mt5_account_snapshots(
     core_instance_id: str,
     actor_ref: str = "mt5-local-snapshot-importer",
     max_rows: int = 10000,
+    attestations_by_snapshot_id: Mapping[str, Mapping[str, Any]] | None = None,
+    attestation_key_resolver: Callable[[str, str, str], bytes | None] | None = None,
+    expected_device_id: str | None = None,
+    expected_identity_epoch: str | None = None,
 ) -> SnapshotIngestResult:
     if not isinstance(core_instance_id, str) or not _ID.fullmatch(core_instance_id):
         raise ValueError("core_instance_id_invalid")
     if isinstance(max_rows, bool) or not isinstance(max_rows, int) or not 1 <= max_rows <= 10000:
         raise ValueError("max_rows_must_be_between_1_and_10000")
+    attestation_options = (attestations_by_snapshot_id, attestation_key_resolver,
+                           expected_device_id, expected_identity_epoch)
+    if any(value is not None for value in attestation_options):
+        if (not isinstance(attestations_by_snapshot_id, Mapping)
+                or not callable(attestation_key_resolver)
+                or not isinstance(expected_device_id, str) or not _ID.fullmatch(expected_device_id)
+                or not isinstance(expected_identity_epoch, str) or not _ID.fullmatch(expected_identity_epoch)):
+            raise ValueError("attestation_configuration_incomplete")
     path = Path(jsonl_path)
     if path.stat().st_size > 64 * 1024 * 1024:
         raise ValueError("snapshot_file_exceeds_64_mib_limit")
@@ -211,6 +224,51 @@ def ingest_mt5_account_snapshots(
             if sequence < durable_head:
                 raise ValueError("sequence_older_than_persisted_journal_head")
             seen_keys[identity] = data["sequence"]
+            attestation_metadata = None
+            if attestations_by_snapshot_id is not None:
+                attestation = attestations_by_snapshot_id.get(data["snapshot_id"])
+                if attestation is None:
+                    raise ValueError("snapshot_attestation_missing")
+                verified = verify_mt5_snapshot_attestation(
+                    attestation, data, key_resolver=attestation_key_resolver,
+                    expected_device_id=expected_device_id,
+                    expected_identity_epoch=expected_identity_epoch,
+                    expected_terminal_instance_id=data["terminal_instance_id"],
+                    expected_account_fingerprint=data["account_fingerprint"],
+                )
+                nonce_hash = hashlib.sha256(attestation["nonce"].encode("ascii")).hexdigest()
+                nonce_key = (f'mt5-attestation-nonce:{attestation["device_id"]}:'
+                             f'{attestation["identity_epoch"]}:{nonce_hash}')
+                # Consume the nonce before accepting the snapshot. A crash here burns it safely.
+                journal.append(
+                    event_id=f'mt5-attestation-nonce-{nonce_hash}',
+                    event_type="security_event", subject_id=attestation["device_id"],
+                    actor_ref=actor_ref,
+                    recorded_at_utc=_utc(attestation["issued_at_utc"]),
+                    idempotency_key=nonce_key,
+                    payload={
+                        "event": "MT5_SNAPSHOT_ATTESTATION_NONCE_CONSUMED",
+                        "device_id": attestation["device_id"],
+                        "identity_epoch": attestation["identity_epoch"],
+                        "terminal_instance_id": attestation["terminal_instance_id"],
+                        "account_fingerprint": attestation["account_fingerprint"],
+                        "attestation_id": attestation["attestation_id"],
+                        "key_id": attestation["key_id"], "nonce_sha256": nonce_hash,
+                        "snapshot_sha256": verified["snapshot_sha256"],
+                        "sequence": str(verified["sequence"]),
+                        "verification_status": "MAC_VERIFIED",
+                        "authorization_status": "NOT_AUTHORIZED", "execution_allowed": False,
+                    },
+                )
+                attestation_metadata = {
+                    "verification_status": "MAC_VERIFIED",
+                    "authorization_status": "NOT_AUTHORIZED",
+                    "attestation_id": verified["attestation_id"],
+                    "device_id": verified["device_id"],
+                    "identity_epoch": verified["identity_epoch"], "key_id": verified["key_id"],
+                    "nonce_sha256": nonce_hash, "snapshot_sha256": verified["snapshot_sha256"],
+                    "execution_allowed": False,
+                }
             event_key = f'mt5-snapshot:{identity}:{data["sequence"]}'
             event_payload = {
                 "contract_version": "1.0",
@@ -233,6 +291,8 @@ def ingest_mt5_account_snapshots(
                 "effective_trust_status": "UNVERIFIED",
                 "execution_authority": "MGX_CORE_ONLY",
             }
+            if attestation_metadata is not None:
+                event_payload["attestation"] = attestation_metadata
             journal.append(
                 event_id=f'mt5-snapshot-{hashlib.sha256(event_key.encode()).hexdigest()[:32]}',
                 event_type="account_twin_snapshot",
