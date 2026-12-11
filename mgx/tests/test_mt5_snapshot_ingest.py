@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import sqlite3
 from uuid import uuid4
 from datetime import datetime, timezone, timedelta
 import hashlib
@@ -141,6 +142,28 @@ class Mt5SnapshotIngestTests(unittest.TestCase):
         )
         self.assertEqual(result.rows_rejected, 1)
         self.assertIn("attestation_trust_key_unavailable", result.rejection_reasons[0])
+
+
+    def test_tampered_phase3_journal_blocks_snapshot_ingestion(self):
+        first = snapshot(sequence="1")
+        self.write([first])
+        accepted = ingest_mt5_account_snapshots(
+            self.path, self.journal, core_instance_id="mgx-core-12345678"
+        )
+        self.assertEqual(accepted.rows_accepted, 1)
+        connection = sqlite3.connect(self.journal.path)
+        try:
+            connection.execute("DROP TRIGGER mgx_events_no_update")
+            connection.execute("UPDATE mgx_events SET payload_json='{}' WHERE sequence=1")
+            connection.commit()
+        finally:
+            connection.close()
+        self.write([snapshot(sequence="2")])
+        with self.assertRaisesRegex(ValueError, "phase3_journal_chain_invalid"):
+            ingest_mt5_account_snapshots(
+                self.path, self.journal, core_instance_id="mgx-core-12345678"
+            )
+        self.assertEqual(self.journal.count, 1)
 
     def test_replay_is_idempotent(self):
         self.write([snapshot()])
