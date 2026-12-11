@@ -215,3 +215,9 @@ Canonical registry: nine capability bindings across eight departments (D01, D03,
 
 The existing offline execution lab is now registered as D04 on the canonical MGXCore. The adapter accepts operator-supplied execution CSV plus dated fee schedules, validates dataset/instrument identity and freshness, requires fee coverage for every observed broker, and preserves source/evidence lineage. It surfaces spread, adverse slippage, fill/reject/requote rates and latency by identical strata. Commission and swap are scenario estimates based on declared lot size and holding duration, not verified account charges. It does not connect to brokers, convert currencies, rank/endorse brokers or authorize orders. Registry now has ten bindings across nine departments; D02 and D08 remain unwired.
 
+
+
+## D02 quantitative/statistical integration (2026-12-11)
+
+The frozen out-of-sample statistical adapter is now registered in the single MGXCore. It validates immutable dataset hashes, OOS-only observations across multiple folds, UTC timestamps and source/evidence lineage; produces deterministic bootstrap mean intervals, exact sign-test results with Bonferroni adjustment for the declared trial count, and Monte Carlo tail/drawdown scenarios; and preserves the full report/run hash in evidence. It does not claim calibrated probabilities, model serial dependence/regime shifts, select strategies, or authorize execution. Registry count: eleven bindings across ten departments; D08 remains without a dedicated binding.
+
