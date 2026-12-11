@@ -129,3 +129,11 @@ Tests added: `mgx/tests/test_monte_carlo_lab.py`, `mgx/tests/test_market_regime.
 - The report preserves overlay/evidence references, rejects mixed symbols, duplicate timeframes and views after the requested cutoff.
 - Cluster membership is a transparent relative-distance rule, not a probability, forecast, trade setup or execution instruction.
 - Status: `SOURCE_IMPLEMENTED`; current-head CI pending. No UI, replay engine or live feed is claimed.
+
+
+## No-lookahead chart replay and ERP dossier validation (2026-12-11)
+
+- Added `mgx/visual_replay.py`: each replay frame is rebuilt from a prefix ending at that frame's closed bar, with its own UTC as-of cutoff. The adapter verifies the evidence record manifest equals the exact prefix and reports zero future-bar access by construction.
+- Added deterministic replay tests for prefix-only evidence, repeatability and invalid ranges. This is bar-level structural replay, not tick-accurate broker simulation or a strategy backtest.
+- Corrected ERP brain-pipeline validation to pass only the strict agent-output schema into `validate_agent_output`; dossier provenance fields (department, dataset and evidence IDs) remain separately retained. Added explicit approved agent-to-specialist-role mappings and fail-closed rejection for unknown identities.
+- CI status for the fix and replay additions: pending on current head. Execution remains disabled.
