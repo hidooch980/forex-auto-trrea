@@ -75,6 +75,18 @@ class ExecutionCapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(result.failed_capabilities, ("broker_execution_cost_research",))
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
 
+    def test_insufficient_cross_broker_samples_fail_closed(self):
+        result = self.core().run_research(request(context(
+            csv_content=csv_rows(samples=2)
+        )))
+        self.assertEqual(result.failed_capabilities, ("broker_execution_cost_research",))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
+    def test_invalid_fee_scenario_fails_closed(self):
+        result = self.core().run_research(request(context(lot_size=float("nan"))))
+        self.assertEqual(result.failed_capabilities, ("broker_execution_cost_research",))
+        self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
+
     def test_instrument_mismatch_fails_closed(self):
         result = self.core().run_research(request(context(
             csv_content=csv_rows().replace("EURUSD", "GBPUSD")
