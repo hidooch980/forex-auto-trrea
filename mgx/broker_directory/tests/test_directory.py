@@ -45,3 +45,11 @@ def test_ftmo_catalog_entry_is_classified_as_prop_firm_not_broker():
     assert results == [{
         "name": "FTMO", "source": "catalog", "entity_type": "prop_firm"
     }]
+
+
+
+def test_ftmo_catalog_entry_is_classified_as_prop_firm_not_broker():
+    results = search_brokers(101, "FTMO")
+    assert results == [{
+        "name": "FTMO", "source": "catalog", "entity_type": "prop_firm"
+    }]
