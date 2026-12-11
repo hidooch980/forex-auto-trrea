@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from math import isfinite
 from types import MappingProxyType
 from typing import Any, Callable, Mapping, Sequence
 
@@ -102,7 +103,20 @@ class SpecialistRuntime:
         max_age_seconds: float = 900.0,
     ) -> RuntimeAssessment:
         context.validate()
-        outputs: list[Mapping[str, Any]] = []
+        if now is not None and (
+            not isinstance(now, datetime)
+            or now.tzinfo is None
+            or now.utcoffset() is None
+        ):
+            raise AgentRuntimeError("runtime_now_must_be_timezone_aware")
+        if (
+            isinstance(max_age_seconds, bool)
+            or not isinstance(max_age_seconds, (int, float))
+            or not isfinite(max_age_seconds)
+            or max_age_seconds <= 0
+        ):
+            raise AgentRuntimeError("runtime_max_age_seconds_must_be_positive_and_finite")
+        outputs: list[Mapping[str, Any]]
         statuses: list[tuple[str, str]] = []
         failures: list[str] = []
         immutable_context = replace(
