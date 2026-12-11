@@ -116,7 +116,7 @@ class SpecialistRuntime:
             or max_age_seconds <= 0
         ):
             raise AgentRuntimeError("runtime_max_age_seconds_must_be_positive_and_finite")
-        outputs: list[Mapping[str, Any]]
+        outputs: list[Mapping[str, Any]] = []
         statuses: list[tuple[str, str]] = []
         failures: list[str] = []
         immutable_context = replace(
