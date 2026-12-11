@@ -182,14 +182,37 @@ BROKERS: tuple[dict[str, Any], ...] = (
     },
     {
         "name": "Investizo", "aliases": [],
-        "iran_market_status": "IRAN_PROMOTION_EVIDENCE_STALE_REVERIFY",
+        "entity_type": "broker",
+        "service_model": "OFFSHORE_CFD_BROKERAGE",
+        "regulatory_status": "NO_VERIFIED_FOREX_BROKER_LICENSE",
+        "risk_class": "HIGH_OFFSHORE_REGULATORY_RISK",
+        "iran_market_status": "IRAN_NOT_NAMED_BUT_CATCH_ALL_RESTRICTIONS_WRITTEN_CONFIRMATION_REQUIRED",
         "iran_evidence_urls": [
-            "https://investizo.com/ar/docs/welcome-bonus?language_switch=true",
+            "https://investizo.com/fa/contacts?language_switch=true",
+            "https://investizo.com/registration",
+            "https://investizo.com/fa/docs/terms-of-use",
+            "https://investizo.com/faq",
+            "https://investizo.com/docs/deposit-withdrawal-policy.pdf",
+            "https://fsasvg.com/warning-notice-horizoncfds/",
+            "https://www.cbr.ru/eng/inside/warning-list/detail/?id=11444",
         ],
         "iran_evidence_note": (
-            "A dated 2023 welcome-bonus document names Iran; this is historical "
-            "promotion evidence only and does not establish current account acceptance "
-            "or a regulated forex-broker licence."
+            "Investizo LTD identifies itself as a St Vincent and the Grenadines business "
+            "company, number 25432 BC 2019; this is corporate registration, not a verified "
+            "forex/investment-dealer licence. SVG FSA states it does NOT issue forex/broker "
+            "licences and does not regulate BCs/LLCs conducting forex brokerage; those "
+            "firms must obtain authorisation where clients are located. The official "
+            "Investizo registration/contact pages exclude EEA residents and several other "
+            "jurisdictions, ending with 'some other countries'; Iran is not explicitly "
+            "named in the reviewed notice, but this catch-all prevents treating silence as "
+            "acceptance. Registration country selector and historical 2023 Iran promotion "
+            "do not prove onboarding eligibility. Obtain written confirmation for both "
+            "citizenship and residence before any account action. Official FAQ requires "
+            "KYC and proof of address. Withdrawal policy permits delays for AML checks and "
+            "does not verify a usable lawful Iran payment rail. Bank of Russia lists "
+            "Investizo/Investizo LTD for signs of illegal professional securities-market "
+            "participant activity (warning listing, not a court finding). Overall classify "
+            "as high offshore regulatory risk; MGX must not recommend funding or route orders."
         ),
     },
 )
