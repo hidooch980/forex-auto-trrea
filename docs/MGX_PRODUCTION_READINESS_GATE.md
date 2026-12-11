@@ -129,3 +129,17 @@ Do not infer a production broker feed or broker-order integration from the broke
 - Existing source-contract tests assert the disabled defaults, compile-time gate ordering, the entry guards and the absence of `PositionClose`. The current CI run's MT5 EA source validation passed; it is a static/source check, not a MetaEditor compile or a live terminal test.
 
 **Red-team boundary:** the source contains potentially executable trade functions behind a compile-time false switch. A future source edit that flips that switch or weakens its guards could change the safety posture. Keep the build switch false and require a separately reviewed, explicitly approved execution build before any future broker-facing activation. No such activation was performed in this audit.
+
+
+## Follow-up Red Team — residual-order cancellation lock
+
+**Reviewed head:** `edb6a13f1fb2ce02676534843eb1a20494167dc6`.
+
+- Full EA trade-mutation inventory found exactly one each of `trade.Buy`, `trade.Sell`, `trade.PositionModify`, and `trade.OrderDelete`; no `trade.PositionClose` call exists in the EA source.
+- Entry submission and position modification have direct compile-time Stage A guards. The residual partial-fill cancellation helper previously relied on `runtimeEnabled`, which is initialized from the compile-time switch and remains false in this build. The event handler can call the helper after a deal event, so the helper now has its own explicit `!MGX_EXECUTION_BUILD_ENABLED || !runtimeEnabled` early return before `trade.OrderDelete`.
+- `OnTradeTransaction`'s `TRADE_TRANSACTION_ORDER_DELETE` branch only reads broker history and records lifecycle confirmation; it does not submit another broker mutation.
+- Added regression assertions in `mt5/tests/test_ea_source.py` and updated the order-lifecycle contract test to require the direct compile-time cancellation lock.
+- The initial CI run exposed one stale source-contract assertion that expected the former runtime-only guard. That assertion was updated to require the stronger compile-time plus runtime guard. The subsequent MT5 EA source-validation job passed on the reviewed head; this is static source validation, not a MetaEditor compile or terminal test.
+- Execution remains disabled. No broker request, cancellation, terminal connection, or live trading was performed.
+
+**Remaining limitation:** the EA source still contains dormant broker-facing operations for a future separately reviewed build. Keep the compile-time switch false; do not treat source validation as production authorization.
