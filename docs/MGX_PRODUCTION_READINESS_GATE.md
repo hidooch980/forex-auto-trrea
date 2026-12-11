@@ -155,3 +155,17 @@ Do not infer a production broker feed or broker-order integration from the broke
 - The central result continues to set `execution_allowed=False` and `command=None`; independent review is hard-coded incomplete. The core has no EA transport or broker order interface.
 
 **Remaining limitation:** there is no runtime sandbox or operating-system capability isolation for arbitrary Python callbacks. Production isolation requires a separately designed and tested process boundary; it must not be inferred from type annotations or the research-only interface.
+
+
+## Follow-up Red Team — Gateway peer-identity boundary
+
+**Reviewed head:** `e6c7a0c6a88fbf101c97a51b120ce0da06ae2891`.
+
+- `windows_peer_identity.py` can query a supplied PID through Windows process/token APIs and compare the resulting SID and executable path against configured expectations. Its tests are Windows-only and were not executed on this Linux CI runner; the helper's existence is not evidence of a working named-pipe transport.
+- No named-pipe server/client implementation was found in the desktop launcher or Gateway contract modules. In particular, no code was found obtaining the connecting PID through `GetNamedPipeClientProcessId` and passing that OS-returned PID into `validate_windows_peer_process`.
+- `PersistentGatewayChallengeStore.issue_challenge` currently accepts `owner_sid` and `process_image_identity` as ordinary caller-provided strings. `consume_challenge` accepts those same values from its caller and compares them with the stored strings. The HMAC binds those values into the transcript, but does not establish that Windows supplied them. The current unit tests themselves supply synthetic SID and image values, which is appropriate for testing the storage primitive but not an OS identity proof.
+- The process helper checks exact canonical image path and rejects reparse-point paths, but does not verify Authenticode signer identity or a trusted executable hash. A path allowlist alone does not establish publisher integrity if an attacker can replace the file at that path.
+- Therefore the challenge store and frame codec remain protocol/persistence primitives only. They must not be exposed as an authenticated local Gateway until a real named-pipe host obtains the client PID from the OS, validates the process and owner, binds that result to the handshake without accepting peer-supplied identity strings, and passes adversarial Windows integration tests.
+- Fail-closed status remains: the primitives return `authorization_status=NOT_AUTHORIZED` and `execution_allowed=False`; no trade permission is issued.
+
+**Required next implementation gate:** build a Windows-only named-pipe server with restrictive pipe ACLs, OS-derived client PID acquisition, process-token SID validation, executable signer/hash policy, bounded framing, challenge/key binding, connection timeouts, and tests for PID spoofing, SID mismatch, image replacement, replay, race conditions, and disconnects. Until that exists, Gateway production readiness is **BLOCKED**.
