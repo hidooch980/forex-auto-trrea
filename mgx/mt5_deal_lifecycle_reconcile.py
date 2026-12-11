@@ -8,7 +8,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
-from pathlib import Path
 
 from mgx.mt5_deal_evidence_ingest import audit_mt5_deal_evidence_csv
 from mgx.mt5_order_lifecycle_ingest import audit_mt5_order_lifecycle_csv
@@ -32,8 +31,6 @@ class DealLifecycleReconciliation:
     ambiguous_inout_deals: tuple[str, ...]
     lifecycle_head_hash: str
     deal_head_hash: str
-    lifecycle_file_sha256: str
-    deal_file_sha256: str
     trade_signal: str = "NO_TRADE"
     execution_allowed: bool = False
 
@@ -129,8 +126,6 @@ def audit_mt5_deal_lifecycle_pair(
         ambiguous_inout_deals=tuple(sorted(set(ambiguous), key=int)),
         lifecycle_head_hash=lifecycle.head_hash,
         deal_head_hash=deals.head_hash,
-        lifecycle_file_sha256=hashlib.sha256(Path(lifecycle_path).read_bytes()).hexdigest(),
-        deal_file_sha256=deals.raw_sha256,
     )
 
 
@@ -184,8 +179,8 @@ def record_mt5_deal_lifecycle_reconciliation(
         identity, separators=(",", ":"), ensure_ascii=True,
     ).encode("ascii")).hexdigest()
     evidence_hash = hashlib.sha256(json.dumps({
-        "lifecycle_file_sha256": report.lifecycle_file_sha256,
-        "deal_file_sha256": report.deal_file_sha256,
+        "lifecycle_head_hash": report.lifecycle_head_hash,
+        "deal_head_hash": report.deal_head_hash,
     }, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
     subject_id = "mt5-deal-lifecycle-reconcile-" + scope
     event_id = subject_id + "-" + evidence_hash
@@ -216,8 +211,8 @@ def record_mt5_deal_lifecycle_reconciliation(
         "ambiguous_inout_deals": list(report.ambiguous_inout_deals),
         "lifecycle_head_hash": report.lifecycle_head_hash,
         "deal_head_hash": report.deal_head_hash,
-        "lifecycle_file_sha256": report.lifecycle_file_sha256,
-        "deal_file_sha256": report.deal_file_sha256,
+        "lifecycle_head_hash": report.lifecycle_head_hash,
+        "deal_head_hash": report.deal_head_hash,
         "gfimac_ingestion": False,
         "mieds_eligible": False,
         "trade_signal": "NO_TRADE",
