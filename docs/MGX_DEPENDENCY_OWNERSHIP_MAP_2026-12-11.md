@@ -64,25 +64,20 @@ Source-grounded facts:
 
 Edges below mean declared input/dependency relationships, not active network links.
 
-```text
-D03 Data Quality -----> D01 Market Structure -----> D06 Technical Pattern
-  |       |                      ^                         ^
-  |       +--------------------> D02 Quant                 |
-  |       +--------------------> D05 Macro <----- D07 News |
-  |       +--------------------> D08 Crypto <--------------+
-  |                              ^      ^
-  v                              |      |
-D09 Broker --------------------> D04    D12
-  |                              |
-  +------------------------------+-----> D10 Portfolio Risk <----- D02
-                                             |
-                                             v
-                                      D11 Strategy Validation
-
-D12 Independent Security / Governance / Audit
-  - prerequisite/control dependency for D02, D08 and D09
-  - no department may clear or impersonate its veto
-```
+| Department | Declared prerequisites |
+|---|---|
+| D01 Market Structure | D03, D04 |
+| D02 Quantitative Research | D03, D12 |
+| D03 Data Quality | None |
+| D04 Liquidity / Execution Research | D03, D09 |
+| D05 Macro / Fundamental | D03, D07 |
+| D06 Technical Pattern | D01, D03 |
+| D07 News / World Intelligence | D03 |
+| D08 Crypto / Digital Assets | D03, D07, D12 |
+| D09 Broker Due Diligence | D12 |
+| D10 Portfolio / Capital Risk | D02, D03, D04 |
+| D11 Strategy Validation | D02, D03, D04, D10 |
+| D12 Independent Security / Audit | None; independent control boundary |
 
 The exact declared dependencies remain authoritative in `mgx/departments.py`. The initial source audit found a D04↔D09 circular dependency. It was corrected: D09's prerequisite is now D12's independent governance boundary; D04 depends on D09's identity/regulatory gate. D09 can still consume D04 execution-cost evidence as an input to a later review, but D04 must not wait for that later review. The registry validator now rejects dependency cycles. D12's lack of ordinary upstream dependencies is intentional for independence; it does not mean D12 has no evidence requirements.
 
