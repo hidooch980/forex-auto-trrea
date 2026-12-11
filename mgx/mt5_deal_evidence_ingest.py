@@ -50,7 +50,7 @@ def audit_mt5_deal_evidence_csv(
     expected_account_login: str,
     expected_magic_number: int,
     expected_symbol: str | None = None,
-    encoding: str = "cp1252",
+    encoding: str = "ascii",
     max_rows: int = 100_000,
     max_bytes: int = 32 * 1024 * 1024,
 ) -> DealEvidenceImportResult:
@@ -169,7 +169,7 @@ def record_mt5_deal_evidence_csv(
     expected_account_login: str,
     expected_magic_number: int,
     expected_symbol: str | None = None,
-    encoding: str = "cp1252",
+    encoding: str = "ascii",
 ) -> tuple["StoredEvent", ...]:
     """Append validated rows as audit-only Phase 3 evidence; no trade authority."""
     from mgx.phase3_runtime import IdempotencyConflict, Phase3Journal, StoredEvent
