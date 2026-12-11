@@ -452,3 +452,13 @@ dependencies = ["mgx/visual_contracts.py", "mgx/visual_projection.py"]
 tests = ["mgx/tests/test_multi_timeframe.py"]
 gate = "SOURCE_IMPLEMENTED; CI pending; no chart renderer or calibrated confluence model"
 execution_path_enabled = false
+
+[[component]]
+name = "mgx-visual-replay"
+path = "mgx/visual_replay.py"
+language = "Python"
+role = "Replays chart structure over strictly increasing closed-bar prefixes with explicit per-frame as-of cutoffs"
+dependencies = ["mgx/visual_projection.py", "mgx/market_data_quality/quality.py"]
+tests = ["mgx/tests/test_visual_replay.py"]
+gate = "SOURCE_IMPLEMENTED; CI pending; historical replay only, no tick-level simulator or execution"
+execution_path_enabled = false
