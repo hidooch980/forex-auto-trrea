@@ -207,3 +207,30 @@ This is an OS-PID binding primitive, **not a named-pipe server**. It assumes the
 The existing SID/image validator still opens a process by PID and reads its primary token. The PID can theoretically exit and be reused between pipe PID retrieval and process inspection; a complete host must close this race using a defensible process/connection binding strategy and must validate the client security context from the pipe itself (for example, controlled impersonation with guaranteed revert), not merely rely on a separately supplied expected SID. Exact executable path remains weaker than signer/hash verification.
 
 **Disposition:** the caller-provided-PID gap has a new source-level mitigation helper and regression tests, but Gateway remains `NOT_AUTHORIZED`, read-only, and production-blocked pending actual server/ACL/token/signature integration and Windows adversarial end-to-end tests.
+
+
+## Gateway implementation increment — owner-only Named Pipe and impersonated identity
+
+Code commits: bfd89d495a753632058f7ebe027333520cea6578, 956079cf0af970f17aa4a8aca93a0fab0544c863, 2867e847ceb33d6c5605fbdc8211f9e948dcdfcc, 995211b62b86f9a0ba396e0b21a07a0e270d6bf4, and a3996251cef9feded34ae4b5604ce105fe28a407.
+
+- Added apps/control_center/desktop/windows_named_pipe_server.py with a Windows-only, single-instance Named Pipe creation primitive. The DACL is protected and grants generic access only to the configured owner SID. Pipe mode includes PIPE_REJECT_REMOTE_CLIENTS; the name is constrained to the local \\.\pipe\MGX- namespace.
+- The listener uses overlapped ConnectNamedPipe and a bounded connection wait (1–120,000 ms). It exposes explicit disconnect/close lifecycle methods.
+- Added client impersonation and thread-token SID extraction. The token handle is closed and RevertToSelf is attempted in finally; a revert failure is surfaced as a fatal worker-thread retirement condition.
+- The peer PID is obtained from the connected server-side pipe handle. Process SID and exact canonical image-path allowlist are cross-checked. This is not yet Authenticode signer or pinned-hash verification.
+- Added consume_authenticated_challenge: peer-supplied owner_sid and process_image_identity frame fields are ignored; Challenge Store receives values derived from the impersonated thread token and OS process inspection. The Challenge Store still verifies nonce/proof and consumes a challenge once.
+- Added contract tests for remote-rejection mode, non-Windows fail-closed behavior, frame-identity override, and missing handshake fields. Added the new test file to the Windows engineering workflow.
+- Fixed a portability defect exposed by Python CI: the named-pipe PID helper now calls ctypes.set_last_error only where that Windows-only API exists.
+
+### Verification status and limitations
+
+At this documentation checkpoint, the latest exact-head Python and Windows engineering workflows were still in progress. Earlier Python CI had exposed the ctypes.set_last_error portability failure; that correction is committed, but the latest run must complete before recording PASS. The separate Broker Intelligence workflow again failed with zero jobs; this is a workflow anomaly and not a test assertion result.
+
+This increment is not yet a complete production server:
+- Bounded connect wait is implemented; bounded read/write deadlines, complete framed read/write loop, cancellation-safe disconnect under every I/O race, and server accept/recreate loop remain to be implemented.
+- Replay behavior is currently provided by the existing one-time Challenge Store semantics; no new live Windows pipe replay test has run.
+- No end-to-end Windows integration tests yet prove remote-client rejection, unauthorized SID denial, impersonation/revert on every exception path, replay, PID reuse/race, disconnect during partial frame, or timeout cancellation.
+- PID retrieval followed by process inspection still has a process-exit/PID-reuse TOCTOU window. A process handle lifetime/creation-time binding strategy remains required.
+- Exact image path is weaker than signer/hash verification; file replacement and image identity race are not yet closed.
+- The new Windows workflow has a step for the new contract test, but its latest run is not yet complete.
+
+Disposition: useful source implementation increment only. Gateway remains NOT_AUTHORIZED, read-only, and production-blocked. execution_allowed remains false and no broker order path is enabled.
