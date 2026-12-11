@@ -101,6 +101,7 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
         import os
         import sys
         import threading
+        import time
         import ctypes
         from ctypes import wintypes
         from apps.control_center.desktop.windows_peer_identity import inspect_windows_process
@@ -270,6 +271,8 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
                     payload = ctypes.create_string_buffer(b"\x00\x00")
                     written = wintypes.DWORD()
                     k32.WriteFile(handle, payload, 2, ctypes.byref(written), None)
+                else:
+                    time.sleep(1.0)  # keep the client connected but silent past the read deadline
             finally:
                 k32.CloseHandle(handle)
 
