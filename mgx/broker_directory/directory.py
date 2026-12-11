@@ -525,7 +525,7 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
     for broker in BROKERS:
         names = [broker["name"], *broker["aliases"]]
         if not q or any(q in name.casefold() for name in names):
-            found[broker["name"].casefold()] = {
+            item = {
                 "name": broker["name"], "source": "catalog",
                 "entity_type": broker.get("entity_type", "broker"),
                 "service_model": broker.get("service_model", "BROKERAGE_OR_UNASSESSED"),
@@ -539,6 +539,16 @@ def search_brokers(user_id: int, query: str = "", limit: int = 30) -> list[dict[
                 "iran_evidence_note": broker.get("iran_evidence_note", ""),
                 **BROKER_RESEARCH.get(broker["name"], {}),
             }
+            # Missing jurisdiction research must be explicit and fail closed.
+            if item.get("iran_market_status") in {None, "", "NOT_ASSESSED"}:
+                item["iran_market_status"] = "NOT_VERIFIED_OFFICIAL_IRAN_POLICY"
+                item["iran_evidence_note"] = (
+                    "No current official Iran-specific eligibility evidence is recorded "
+                    "in this catalog. Do not infer acceptance or route onboarding; obtain "
+                    "written confirmation for the applicant's residence, nationality, "
+                    "contracting entity, KYC and funding/withdrawal route."
+                )
+            found[broker["name"].casefold()] = item
     with _connect() as con:
         rows = con.execute(
             "SELECT DISTINCT broker_name FROM broker_servers WHERE user_id=? ORDER BY broker_name",
