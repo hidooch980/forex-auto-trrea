@@ -140,6 +140,66 @@ def _api():
     return k32, adv
 
 
+class _ByHandleFileInformation(ctypes.Structure):
+    _fields_ = [
+        ("dwFileAttributes", wintypes.DWORD),
+        ("ftCreationTime", wintypes.FILETIME),
+        ("ftLastAccessTime", wintypes.FILETIME),
+        ("ftLastWriteTime", wintypes.FILETIME),
+        ("dwVolumeSerialNumber", wintypes.DWORD),
+        ("nFileSizeHigh", wintypes.DWORD),
+        ("nFileSizeLow", wintypes.DWORD),
+        ("nNumberOfLinks", wintypes.DWORD),
+        ("nFileIndexHigh", wintypes.DWORD),
+        ("nFileIndexLow", wintypes.DWORD),
+    ]
+
+
+def _hash_image_with_locked_handle(k32, image_path: str) -> str:
+    """Hash a local image through a held, non-write/non-delete-shared file handle."""
+    k32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.GetFileType.argtypes = [wintypes.HANDLE]
+    k32.GetFileType.restype = wintypes.DWORD
+    k32.GetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE, ctypes.POINTER(_ByHandleFileInformation),
+    ]
+    k32.GetFileInformationByHandle.restype = wintypes.BOOL
+    k32.ReadFile.argtypes = [
+        wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID,
+    ]
+    k32.ReadFile.restype = wintypes.BOOL
+    handle = k32.CreateFileW(
+        image_path, 0x80000000, 0x00000001, None, 3, 0x00200000 | 0x00000080, None
+    )
+    if handle == wintypes.HANDLE(-1).value or not handle:
+        raise NamedPipeServerError("pipe_peer_image_handle_open_failed")
+    try:
+        if k32.GetFileType(handle) != 1:
+            raise NamedPipeServerError("pipe_peer_image_not_disk_file")
+        info = _ByHandleFileInformation()
+        if not k32.GetFileInformationByHandle(handle, ctypes.byref(info)):
+            raise NamedPipeServerError("pipe_peer_image_file_identity_unavailable")
+        if info.dwFileAttributes & (0x00000400 | 0x00000010):
+            raise NamedPipeServerError("pipe_peer_image_reparse_or_directory_rejected")
+        digest = hashlib.sha256()
+        while True:
+            chunk = (ctypes.c_ubyte * (1024 * 1024))()
+            received = wintypes.DWORD(0)
+            if not k32.ReadFile(handle, chunk, len(chunk), ctypes.byref(received), None):
+                raise NamedPipeServerError("pipe_peer_image_hash_read_failed")
+            if received.value == 0:
+                break
+            digest.update(bytes(chunk[:received.value]))
+        return digest.hexdigest()
+    finally:
+        k32.CloseHandle(handle)
+
+
 class WindowsNamedPipeServer:
     """Single-instance, owner-SID-only local pipe with bounded connect wait."""
 
@@ -267,14 +327,7 @@ class WindowsNamedPipeServer:
                 )
                 if not isinstance(allowed_image_sha256, tuple) or not allowed_image_sha256:
                     raise NamedPipeServerError("pipe_image_sha256_allowlist_required")
-                try:
-                    digest = hashlib.sha256()
-                    with open(process.image_path, "rb") as image_file:
-                        for block in iter(lambda: image_file.read(1024 * 1024), b""):
-                            digest.update(block)
-                    image_hash = digest.hexdigest()
-                except OSError as exc:
-                    raise NamedPipeServerError("pipe_peer_image_hash_unavailable") from exc
+                image_hash = _hash_image_with_locked_handle(self._k32, process.image_path)
                 if any(not isinstance(item, str) or len(item) != 64 or any(ch not in "0123456789abcdefABCDEF" for ch in item) for item in allowed_image_sha256):
                     raise NamedPipeServerError("pipe_image_sha256_allowlist_invalid")
                 normalized_hashes = {item.casefold() for item in allowed_image_sha256}
