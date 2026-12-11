@@ -64,7 +64,7 @@ class GuardDecision:
 
 
 def _finite(name: str, value: float) -> None:
-    if not isinstance(value, (int, float)) or not isfinite(float(value)):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)):
         raise ValueError(f"{name} must be finite numeric")
 
 
@@ -75,6 +75,20 @@ def evaluate_trade(
     limits: RiskLimits = RiskLimits(),
 ) -> GuardDecision:
     """Return a deterministic verdict. Missing/invalid evidence rejects the trade."""
+    if type(account.emergency_stop) is not bool:
+        raise ValueError("emergency_stop must be boolean")
+    for name, value in (("has_stop_loss", proposal.has_stop_loss),
+                        ("market_data_valid", proposal.market_data_valid),
+                        ("calendar_clear", proposal.calendar_clear),
+                        ("spread_acceptable", proposal.spread_acceptable)):
+        if type(value) is not bool:
+            raise ValueError(name + " must be boolean")
+    for name, value in (("trades_today", account.trades_today),
+                        ("consecutive_losses", account.consecutive_losses),
+                        ("trades_last_hour", behavior.trades_last_hour)):
+        if type(value) is not int:
+            raise ValueError(name + " must be an integer")
+
     numeric = {
         "daily_loss_pct": account.daily_loss_pct,
         "weekly_loss_pct": account.weekly_loss_pct,
