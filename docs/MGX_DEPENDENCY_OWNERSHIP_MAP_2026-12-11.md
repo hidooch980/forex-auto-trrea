@@ -199,6 +199,14 @@ This is common-envelope enforcement only. It does not claim that every departmen
 
 The seven bindings cover six departments; D10 has two separate risk gates. D02, D04, D08, D09, D11 and D12 do not yet have dedicated capability bindings in the canonical registry. D12's independent governance boundary remains enforced through existing governance controls and is not to be converted into a self-approving research capability. Department contracts for unbound departments remain specifications, not running agents.
 
-## 12. Scope and limitations
+## 13. D11 strategy-validation capability now bound to MGXCore
+
+Added `mgx/validation_capability_adapters.py` with an operator-supplied `StrategyValidationResearchContext`. It invokes the existing offline validator for chronological walk-forward folds and one frozen holdout, verifies the deterministic report hash, and emits a D11 `EvidencePacket` only for `PASS_FOR_HUMAN_REVIEW`. The packet carries original source/evidence lineage plus report and dataset-manifest hashes. Missing context, unfrozen holdout, insufficient samples, leakage/chronology failures, negative or below-policy performance, and invalid report integrity fail closed.
+
+The adapter is registered in `build_mgx_capabilities()`, and `ResearchRequest` has an optional typed-by-contract D11 context. This is not a live backtest engine: no historical data download, fill simulation, parameter search, multiple-testing correction, or broker connection is performed. The strategy-validation engine explicitly does not claim multiple-testing correction; a policy with `trials_tested > 1` cannot pass. All results remain human-review-only and execution-disabled.
+
+The canonical registry now contains eight bindings across seven departments (D01, D03, D05, D06, D07, D10, D11). D02, D04, D08 and D09 remain without dedicated bindings; D12 remains the independent governance boundary.
+
+## 14. Scope and limitations
 
 This is a source-audited dependency map, not a runtime topology measurement. It does not assert that the 12 departments, 6 halls, 24 desks, agent blueprints, live providers, broker connections, Windows Gateway, Android release, or MT5 command channel are operational. No new external dependency or cost is introduced.
