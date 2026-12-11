@@ -1148,11 +1148,12 @@ def test_source_registry_status_is_read_only_and_all_candidates_are_unconfigured
     result = app_module.mgx_source_registry_status(request)
     assert result["collection_enabled"] is False
     assert result["network_requests_enabled"] is False
-    assert len(result["sources"]) == 9
+    assert len(result["sources"]) == 25
     assert all(source["status"] == "NOT_CONFIGURED" for source in result["sources"])
-    assert result["status_summary"]["NOT_CONFIGURED"] == 9
+    assert result["status_summary"]["NOT_CONFIGURED"] == 25
     assert result["status_summary"]["CONNECTED"] == 0
     assert all(source["connectivity_verified"] is False for source in result["sources"])
+
 
 
 def test_source_registry_status_requires_authenticated_role():
