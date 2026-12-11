@@ -429,6 +429,18 @@ class MGXCore:
         )
 
         mieds_result = self._run_mieds_stage(request)
+        # Keep the workflow assessment aligned with a post-evidence scanner
+        # rejection. Preserve the higher-priority independent risk veto and
+        # existing evidence/data-quality failures.
+        if (mieds_result is not None
+                and mieds_result.status == "NO_TRADE"
+                and not risk_veto
+                and not failures
+                and dossier.status == DossierStatus.READY_FOR_HUMAN_REVIEW):
+            workflow = WorkflowAssessment(
+                WorkflowStatus.BLOCKED,
+                "mieds_post_evidence_gate_no_trade",
+            )
         if request.require_mieds_context and mieds_result is None:
             failures.append("mieds_post_evidence")
             failure_codes.append(("mieds_post_evidence", "RequiredContextMissing"))
