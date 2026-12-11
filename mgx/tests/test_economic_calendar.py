@@ -125,6 +125,16 @@ class EconomicCalendarTests(unittest.TestCase):
         with self.assertRaisesRegex(EconomicCalendarError, "actual_value_requires_released_status"):
             import_economic_calendar_csv(bad, imported_at_utc=IMPORTED)
 
+    def test_released_event_cannot_be_observed_before_release_time(self):
+        bad = CSV.replace(
+            "SCHEDULED,2026-12-08T11:00:00Z,2026-12-08T09:55:00Z,2.7,2.8,,percent,",
+            "RELEASED,2026-12-08T11:00:00Z,2026-12-08T10:30:00Z,2.7,2.8,2.9,percent,",
+        )
+        with self.assertRaisesRegex(
+            EconomicCalendarError, "released_event_observed_before_release_time"
+        ):
+            import_economic_calendar_csv(bad, imported_at_utc=IMPORTED)
+
     def test_future_observation_and_reschedule_without_revision_rejected(self):
         bad = CSV.replace("2026-12-08T09:55:00Z,2.7", "2026-12-08T10:05:00Z,2.7", 1)
         with self.assertRaisesRegex(EconomicCalendarError, "observed_at_after_import_time"):
