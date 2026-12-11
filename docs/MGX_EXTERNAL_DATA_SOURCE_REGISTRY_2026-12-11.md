@@ -1,0 +1,51 @@
+# MGX External Data Source Registry — 2026-12-11
+
+## Purpose
+
+The registry is a governance catalogue for possible external sources. It records source identity, public base URL, data categories, intended access method, legal/terms review and verification evidence. It does not fetch, scrape, poll, subscribe to, or authenticate with any source.
+
+## Candidate sources
+
+Every entry below is a recommendation only. All begin as `NOT_CONFIGURED`; none is an active feed.
+
+| Source ID | Candidate | Intended coverage | Intended access | Initial status |
+|---|---|---|---|---|
+| `trading_economics` | Trading Economics | Macro data, economic calendar | Manual until API rights/quotas reviewed | NOT_CONFIGURED |
+| `forex_factory` | Forex Factory | FX calendar, news context | Manual; automated access requires review | NOT_CONFIGURED |
+| `investing_com` | Investing.com | Market news, calendar | Manual; licensing/access review required | NOT_CONFIGURED |
+| `coingecko` | CoinGecko | Crypto market data | API candidate; plan/limits/data rights review | NOT_CONFIGURED |
+| `coinmarketcap` | CoinMarketCap | Crypto market data | API candidate; plan/limits/data rights review | NOT_CONFIGURED |
+| `reuters_markets` | Reuters Markets | Financial news, macro context | Manual; redistribution rights review | NOT_CONFIGURED |
+| `federal_reserve` | Federal Reserve | US rates and monetary policy | Manual primary-source review | NOT_CONFIGURED |
+| `ecb` | European Central Bank | Euro-area monetary policy | Manual primary-source review | NOT_CONFIGURED |
+| `cftc` | CFTC | Derivatives positioning/regulatory data | Manual; publication cadence review | NOT_CONFIGURED |
+
+## Status semantics
+
+- `NOT_CONFIGURED`: candidate only; no connection or successful fetch is claimed.
+- `CONNECTED`: a provider adapter has been configured and connectivity evidence is recorded.
+- `TESTED`: connectivity and contract/freshness checks have been exercised with recorded evidence.
+- `STALE`: a previously verified source has exceeded its freshness policy.
+- `FAILED`: last verification failed or the source was disabled after a failure.
+
+A source may not move to CONNECTED/TESTED/STALE without both terms review and explicit verification evidence ID, timestamped in UTC. These fields are metadata assertions; a trusted operational workflow must authenticate and preserve the evidence before production use.
+
+## Implementation
+
+- `mgx/source_registry.py` defines immutable source records, candidate catalogue, URL/category/method validation and status summary.
+- `mgx/tests/test_source_registry.py` checks default-off status, evidence gates, HTTPS-only URLs, duplicate identities and invalid metadata.
+- All nine candidate sources are currently NOT_CONFIGURED.
+- No credentials, secrets, paid plans, network requests, polling jobs, scraping, provider adapters or live status probes are implemented.
+- No provider is selected or legally cleared by this registry. Terms of service, data licensing/redistribution, jurisdiction, rate limits, API quotas, historical depth, symbol coverage and outage behavior must be reviewed source by source.
+
+## Next controlled integration sequence
+
+1. Select one source for one narrow data domain; keep all others disabled.
+2. Review official terms, API policy, redistribution rights, jurisdiction, costs and quotas.
+3. Define a typed adapter contract, source timestamp semantics, symbol mapping, rate limits and provenance fields.
+4. Store credentials only in an owner-controlled local secret store; never commit them.
+5. Add deterministic fixtures and tests for malformed payloads, stale data, duplicate/replayed records, outages and rate limiting.
+6. Verify real connectivity in an explicitly approved environment and attach evidence; only then update status.
+7. Route source records through existing data-quality and provenance gates before MGXCore analysis.
+
+No source may bypass provenance, data-quality, risk veto or WAIT/NO_TRADE behavior. Provider connectivity never grants order authority.
