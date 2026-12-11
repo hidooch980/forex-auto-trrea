@@ -11,9 +11,9 @@ ASOF = "2026-12-11T12:00:00Z"
 def context(**changes):
     values = dict(
         registry_record_id="registry-row-17",
-        canonical_asset_id="asset:ethereum:0xabc12345",
+        canonical_asset_id="asset:ethereum:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         network_id="eip155:1",
-        contract_address="0xabc12345",
+        contract_address="0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         dataset_id="crypto-dataset-2026-12-11",
         source_ids=("source:registry",),
         evidence_ids=("evidence:asset-identity",),
@@ -63,6 +63,12 @@ class CryptoAssetCapabilityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "contract_address_invalid"):
             build_crypto_asset_capabilities()[0].run(
                 request(crypto_asset_context=context(contract_address=""))
+            )
+
+    def test_malformed_evm_contract_address_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "evm_network_or_contract_format_invalid"):
+            build_crypto_asset_capabilities()[0].run(
+                request(crypto_asset_context=context(contract_address="0xabc12345"))
             )
 
     def test_asof_mismatch_is_rejected(self):
