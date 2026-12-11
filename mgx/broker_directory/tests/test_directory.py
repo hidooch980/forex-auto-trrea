@@ -99,7 +99,10 @@ def test_official_iran_restrictions_and_ftmo_conditional_exception_are_explicit(
     xm = search_brokers(101, "XM")[0]
     assert xm["iran_market_status"] == "RESTRICTED_BY_OFFICIAL_POLICY"
     vt = search_brokers(101, "VT Markets")[0]
-    assert vt["iran_market_status"] == "RESTRICTED_BY_OFFICIAL_POLICY"
+    assert vt["iran_market_status"] == "RESTRICTED_FOR_IRAN_RESIDENTS_UNDER_FATF_CALL_FOR_ACTION_POLICY"
+    assert "FATF" in vt["iran_evidence_note"]
+    assert "30 October 2026" in vt["iran_evidence_note"]
+    assert "https://www.fatf-gafi.org/en/publications/High-risk-and-other-monitored-jurisdictions/call-for-action-october-2026.html" in vt["iran_evidence_urls"]
     ftmo = search_brokers(101, "FTMO")[0]
     assert ftmo["entity_type"] == "prop_firm"
     assert ftmo["iran_market_status"] == "CONDITIONAL_EEA_NATIONALITY_EXCEPTION"
