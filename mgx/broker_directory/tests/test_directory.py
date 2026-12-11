@@ -91,9 +91,8 @@ def test_fundednext_is_prop_firm_and_iran_eligibility_conflict_is_explicit():
     assert item["client_funds_custody"] is False
     assert item["integration_eligibility"] == "NO_BROKER_ORDER_ROUTE"
     assert item["iran_market_status"] == "IRAN_RESIDENTS_RESTRICTED_CFD_PAGE_AND_FUTURES_TERMS"
-    assert len(item["iran_evidence_urls"]) == 4
+    assert len(item["iran_evidence_urls"]) == 5
     note = item["iran_evidence_note"]
-    assert "NOT VERIFIED" in note
     assert "residents" in note
     assert "Iran" in note
     assert "CFD Challenge Terms page" in note
@@ -102,6 +101,17 @@ def test_fundednext_is_prop_firm_and_iran_eligibility_conflict_is_explicit():
     assert "Futures" in note
     assert "nationality-only ban" in note
     assert "VPN" in note
+
+
+def test_roboforex_is_restricted_for_iran_residents_and_not_order_routable():
+    item = search_brokers(101, "RoboForex")[0]
+    assert item["entity_type"] == "broker"
+    assert item["service_model"] == "CFD_BROKERAGE"
+    assert item["integration_eligibility"] == "NO_ORDER_ROUTE_FOR_IRAN_RESIDENTS"
+    assert item["iran_market_status"] == "RESTRICTED_BY_OFFICIAL_POLICY"
+    assert "Iran" in item["iran_evidence_note"]
+    assert "EU/EEA/UK" in item["iran_evidence_note"]
+    assert len(item["iran_evidence_urls"]) == 2
 
 
 def test_broker_catalog_names_are_unique_case_insensitively():
