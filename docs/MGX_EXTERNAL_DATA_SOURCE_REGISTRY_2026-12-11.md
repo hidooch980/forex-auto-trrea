@@ -34,6 +34,7 @@ A source may not move to CONNECTED/TESTED/STALE without both terms review and ex
 
 - `mgx/source_registry.py` defines immutable source records, candidate catalogue, URL/category/method validation and status summary.
 - `mgx/tests/test_source_registry.py` checks default-off status, evidence gates, HTTPS-only URLs, duplicate identities and invalid metadata.
+- Authenticated read-only `GET /api/mgx/sources/status` exposes the catalogue and status counts to Control Center roles; it explicitly reports collection and network requests as disabled.
 - All nine candidate sources are currently NOT_CONFIGURED.
 - No credentials, secrets, paid plans, network requests, polling jobs, scraping, provider adapters or live status probes are implemented.
 - No provider is selected or legally cleared by this registry. Terms of service, data licensing/redistribution, jurisdiction, rate limits, API quotas, historical depth, symbol coverage and outage behavior must be reviewed source by source.
