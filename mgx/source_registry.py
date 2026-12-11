@@ -67,7 +67,7 @@ CANDIDATE_SOURCES = (
     SourceDefinition("ecb", "European Central Bank", "https://www.ecb.europa.eu/",
                      ("monetary_policy", "macro"), "MANUAL",
                      notes="Candidate primary euro-area monetary-policy source."),
-    SourceDefinition("cftc", "CFTC", "https://www.cftc.gov/",
+    SourceDefinition("cftc", "CFTC Public Reporting", "https://publicreporting.cftc.gov/",
                      ("derivatives_positioning", "macro"), "MANUAL",
                      notes="Candidate US derivatives/regulatory source; COT publication cadence must be respected."),
     SourceDefinition("fred", "Federal Reserve Economic Data (FRED)", "https://fred.stlouisfed.org/",
