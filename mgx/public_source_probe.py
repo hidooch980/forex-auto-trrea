@@ -216,6 +216,9 @@ def run_public_source_probes() -> dict[str, Any]:
         "report_type": "connectivity_probe_not_market_signal",
         "execution_allowed": False,
         "network_access_policy": dict(NETWORK_ACCESS_POLICY),
+        "connectivity_scope": "probe_execution_environment_only",
+        "does_not_establish_user_device_reachability": True,
+        "does_not_promote_sources_or_ingest_market_data": True,
         "sources": {},
     }
     for source_id, probe in PROBES.items():
