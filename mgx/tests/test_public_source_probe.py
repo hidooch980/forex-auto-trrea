@@ -101,6 +101,7 @@ class PublicSourceProbeTests(unittest.TestCase):
         get_json.side_effect = probe.SourceProbeError("offline")
         report = probe.run_public_source_probes()
         self.assertFalse(report["execution_allowed"])
+        self.assertEqual(report["network_access_policy"], probe.NETWORK_ACCESS_POLICY)
         self.assertEqual(report["summary"]["success"], 0)
         self.assertEqual(report["summary"]["failed"], 4)
         self.assertFalse(report["summary"]["registry_promoted"])
