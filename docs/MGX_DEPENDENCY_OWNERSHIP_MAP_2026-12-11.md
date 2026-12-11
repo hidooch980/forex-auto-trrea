@@ -154,6 +154,29 @@ The route function is a deterministic decision helper; it does not enqueue jobs,
 - [ ] CI, local runtime, device test and production evidence remain separate status levels.
 - [ ] All order execution controls remain disabled.
 
-## 9. Scope and limitations
+## 10. Versioned department input/output contracts
+
+A machine-readable contract catalogue now exists at `mgx/department_io_contracts.py` (contract version `1.0.0`). It defines each department's declared input field names and outer shapes, output field names and outer shapes, common evidence envelope, fail-closed dispositions, and authority boundary. The catalogue validator checks exact input/output name parity against `mgx/departments.py`, complete 12-department coverage, unique fields, supported field types, evidence envelope completeness and explicit authority limits.
+
+The contract catalogue is a specification and consistency guard, not a payload transport or runtime schema enforcement for all departments. Only the currently registered seven MGXCore capability adapters are executable through the central research core. Other department contracts remain NOT_WIRED until an adapter, validation, provenance path and tests are implemented.
+
+| Department | Input contract fields | Output contract fields |
+|---|---|---|
+| D01 | point_in_time_ohlcv, instrument_metadata | structure_report, zone_candidates |
+| D02 | versioned_features, frozen_datasets | statistical_report, sensitivity_report |
+| D03 | provider_dataset, venue_calendar | validated_data_envelope, quality_quarantine |
+| D04 | timestamped_quotes_and_fills, fee_schedule | execution_cost_report, stratified_comparison |
+| D05 | dated_primary_sources, macro_series | macro_scenarios, event_risk_map |
+| D06 | validated_ohlcv, declared_parameters | pattern_candidates, indicator_report |
+| D07 | licensed_sources, official_calendars | verified_event_briefs, uncertainty_labels |
+| D08 | canonical_asset_registry, protocol_sources, venue_data | asset_dossier, protocol_risk_report |
+| D09 | legal_entity_identity, regulator_evidence, fee_and_execution_evidence | broker_dossier, hard_stop_findings |
+| D10 | hypothetical_exposures, validated_market_data | risk_report, stress_scenarios, no_trade_flags |
+| D11 | frozen_dataset, versioned_strategy, cost_model | validation_report, reproducibility_manifest |
+| D12 | action_manifest, approval_evidence, audit_events | governance_findings, veto_or_clearance_record |
+
+All departments require source_id, dataset_id, as_of_utc, quality_status and limitations in their evidence envelope. D12 remains independent and cannot authorize live orders. No runtime, feed, agent or execution path is activated by adding this catalogue.
+
+## 11. Scope and limitations
 
 This is a source-audited dependency map, not a runtime topology measurement. It does not assert that the 12 departments, 6 halls, 24 desks, agent blueprints, live providers, broker connections, Windows Gateway, Android release, or MT5 command channel are operational. No new external dependency or cost is introduced.
