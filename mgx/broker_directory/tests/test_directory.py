@@ -69,3 +69,15 @@ def test_investizo_is_historical_unverified_not_approved():
     item = results["Investizo"]
     assert item["iran_market_status"] == "IRAN_PROMOTION_EVIDENCE_STALE_REVERIFY"
     assert "historical" in item["iran_evidence_note"].lower()
+
+
+
+def test_official_iran_restrictions_and_ftmo_conditional_exception_are_explicit():
+    xm = search_brokers(101, "XM")[0]
+    assert xm["iran_market_status"] == "RESTRICTED_BY_OFFICIAL_POLICY"
+    vt = search_brokers(101, "VT Markets")[0]
+    assert vt["iran_market_status"] == "RESTRICTED_BY_OFFICIAL_POLICY"
+    ftmo = search_brokers(101, "FTMO")[0]
+    assert ftmo["entity_type"] == "prop_firm"
+    assert ftmo["iran_market_status"] == "CONDITIONAL_EEA_NATIONALITY_EXCEPTION"
+    assert "traditional bank account" in ftmo["iran_evidence_note"]
