@@ -12,7 +12,7 @@ from mgx.mt5_order_lifecycle_ingest import (
 
 
 def make_row(sequence, event, *, previous_hash, intent_id="intent-001",
-             filled="0", account="123456", server="Broker-Demo",
+             filled="0", account="123456", server="Broker Demo 01",
              symbol="EURUSD", timeframe="PERIOD_M15", magic="63012026",
              correlation="corr-001", order_ticket="", deal_ticket=""):
     values = {
@@ -57,7 +57,7 @@ class Mt5OrderLifecycleIngestTests(unittest.TestCase):
     def test_valid_hash_chain_and_incremental_partial_fills(self):
         result = audit_mt5_order_lifecycle_csv(
             self.path, expected_account_login="123456",
-            expected_server="Broker-Demo", expected_symbol="EURUSD",
+            expected_server="Broker Demo 01", expected_symbol="EURUSD",
             expected_timeframe="PERIOD_M15", expected_magic_number=63012026,
         )
         self.assertEqual(result.status, "VALID_READ_ONLY_AUDIT")
