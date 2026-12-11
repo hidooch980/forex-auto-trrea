@@ -215,6 +215,7 @@ def run_public_source_probes() -> dict[str, Any]:
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "report_type": "connectivity_probe_not_market_signal",
         "execution_allowed": False,
+        "network_access_policy": dict(NETWORK_ACCESS_POLICY),
         "sources": {},
     }
     for source_id, probe in PROBES.items():
