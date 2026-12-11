@@ -1,8 +1,9 @@
 """Independent research risk/compliance gate with injected identity verification.
 
-The verifier must be supplied by a trusted host adapter. This package contains
-no identity provider, signing key, or production verifier. Missing verification
-always blocks; even a clear result is only permission to request human review.
+All three independent reviewers must authenticate signatures over the same
+canonical decision payload. This package has no identity provider, signing
+keys, or production verifier. Missing verification blocks; success only
+permits a separate human review and never grants execution authority.
 """
 from __future__ import annotations
 
@@ -30,6 +31,8 @@ class IndependentReviewRequest:
     critical_risk_flags: tuple[str, ...]
     unresolved_conflicts: tuple[str, ...]
     reviewer_signature: str
+    risk_officer_signature: str = ""
+    auditor_signature: str = ""
 
 
 @dataclass(frozen=True)
@@ -77,10 +80,11 @@ def assess_independent_gate(
     *,
     signature_verifier: SignatureVerifier | None,
 ) -> IndependentGateReport:
-    """Verify separated reviewers and return veto/block/review-only disposition.
+    """Verify three distinct signers; success is review-only, never approval.
 
-    The verifier contract is (identity_id, canonical_payload, signature)->bool.
-    A boolean role claim or caller-provided verification flag is never accepted.
+    Verifier contract: (identity_id, canonical_payload, signature) -> bool.
+    The verifier must resolve identity-to-key binding in a trusted host.
+    Caller-supplied role labels or boolean verification claims are insufficient.
     """
     if not isinstance(request, IndependentReviewRequest):
         raise IndependentGateError("typed_independent_review_request_required")
@@ -122,25 +126,34 @@ def assess_independent_gate(
         return IndependentGateReport("BLOCKED", "unresolved_material_conflicts",
             request.decision_id, request.evidence_hash, identities["reviewer"],
             identities["risk_officer"], identities["auditor"], None)
-    if not isinstance(request.reviewer_signature, str) or not request.reviewer_signature.strip():
-        return IndependentGateReport("BLOCKED", "reviewer_signature_missing",
-            request.decision_id, request.evidence_hash, identities["reviewer"],
-            identities["risk_officer"], identities["auditor"], None)
+
+    signatures = {
+        "reviewer": request.reviewer_signature,
+        "risk_officer": request.risk_officer_signature,
+        "auditor": request.auditor_signature,
+    }
+    for role, signature in signatures.items():
+        if not isinstance(signature, str) or not signature.strip():
+            return IndependentGateReport("BLOCKED", role + "_signature_missing",
+                request.decision_id, request.evidence_hash, identities["reviewer"],
+                identities["risk_officer"], identities["auditor"], None)
     if signature_verifier is None or not callable(signature_verifier):
         return IndependentGateReport("BLOCKED", "trusted_signature_verifier_not_configured",
             request.decision_id, request.evidence_hash, identities["reviewer"],
             identities["risk_officer"], identities["auditor"], None)
+
     payload = _canonical_payload(request)
     payload_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    try:
-        verified = signature_verifier(identities["reviewer"], payload, request.reviewer_signature)
-    except Exception:
-        verified = False
-    if verified is not True:
-        return IndependentGateReport("BLOCKED", "reviewer_signature_not_verified",
-            request.decision_id, request.evidence_hash, identities["reviewer"],
-            identities["risk_officer"], identities["auditor"], payload_hash)
+    for role, signature in signatures.items():
+        try:
+            verified = signature_verifier(identities[role], payload, signature)
+        except Exception:
+            verified = False
+        if verified is not True:
+            return IndependentGateReport("BLOCKED", role + "_signature_not_verified",
+                request.decision_id, request.evidence_hash, identities["reviewer"],
+                identities["risk_officer"], identities["auditor"], payload_hash)
     return IndependentGateReport("READY_FOR_HUMAN_REVIEW",
-        "independent_review_verified_no_approval_or_execution",
+        "three_independent_signatures_verified_no_approval_or_execution",
         request.decision_id, request.evidence_hash, identities["reviewer"],
         identities["risk_officer"], identities["auditor"], payload_hash)
