@@ -44,7 +44,7 @@ def main() -> int:
     )
     if key_info.returncode != 0:
         raise SystemExit("manifest signing key must be a valid RSA private key")
-    key_size = re.search(r"Private-Key:\\s*\\((\\d+)\\s+bit", key_info.stdout)
+    key_size = re.search(r"Private-Key:\s*\((\d+)\s+bit", key_info.stdout)
     if key_size is None or int(key_size.group(1)) != 3072:
         raise SystemExit("manifest signing key must be RSA-3072")
 
