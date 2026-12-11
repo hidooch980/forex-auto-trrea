@@ -182,7 +182,7 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
             apk.write_bytes(b"MGX test APK bytes")
             subprocess.run(
                 ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
-                 "rsa_keygen_bits:2048", "-out", str(private_key)],
+                 "rsa_keygen_bits:3072", "-out", str(private_key)],
                 check=True, capture_output=True,
             )
             subprocess.run(
