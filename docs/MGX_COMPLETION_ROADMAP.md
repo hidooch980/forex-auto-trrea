@@ -145,3 +145,11 @@ Tests added: `mgx/tests/test_monte_carlo_lab.py`, `mgx/tests/test_market_regime.
 - Multi-timeframe confluence now admits at most one observation from each timeframe into a cluster, preventing multiple overlays from one timeframe from overweighting the cluster center. Added regression coverage.
 - Added projection regression tests for invalid OHLC and out-of-order bars.
 - These are source-level controls; CI on the latest head is pending. No rendering UI, live data feed, calibrated confluence probability or trading authority is implied.
+
+
+## Replay transition audit (2026-12-11)
+
+- Extended the closed-bar replay report with deterministic adjacent-frame overlay diffs: ADDED, REMOVED and MODIFIED.
+- Each change records the frame cutoff, stable overlay ID, prior/current status and canonical SHA-256 digests of the previous/current geometry. No future frame is consulted when calculating a transition.
+- Added regression coverage for deterministic diffs and newly confirmed chart geometry.
+- This remains a descriptive chart-history feature; it is not a strategy backtest, signal generator, renderer, or execution interface. Current-head CI must pass before marking it CI-tested.
