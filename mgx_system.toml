@@ -296,6 +296,47 @@ tests = []
 gate = "MANIFEST_NOT_FOUND; no dependency assumptions"
 execution_path_enabled = false
 
+
+[[component]]
+name = "monte-carlo-scenario-lab"
+path = "mgx/monte_carlo_lab.py"
+language = "Python"
+role = "Seeded single-instrument bootstrap scenario distribution with explicit costs and tail/drawdown metrics"
+dependencies = ["Python standard library"]
+tests = ["mgx/tests/test_monte_carlo_lab.py"]
+gate = "SOURCE_IMPLEMENTED; CI pending; no serial dependence, portfolio covariance or execution authority"
+execution_path_enabled = false
+
+[[component]]
+name = "market-regime-classifier"
+path = "mgx/market_regime.py"
+language = "Python"
+role = "Point-in-time closed-bar heuristic regime labels and stability"
+dependencies = ["mgx/market_structure.py"]
+tests = ["mgx/tests/test_market_regime.py"]
+gate = "SOURCE_IMPLEMENTED; wired into technical evidence digest; CI pending; no calibrated probabilities or cross-asset model"
+execution_path_enabled = false
+
+[[component]]
+name = "independent-risk-review-gate"
+path = "mgx/independent_risk_gate.py"
+language = "Python"
+role = "Fail-closed separation-of-duties, risk veto and injected signature-verification gate"
+dependencies = ["Python standard library", "trusted host signature verifier not yet integrated"]
+tests = ["mgx/tests/test_independent_risk_gate.py"]
+gate = "SOURCE_IMPLEMENTED; production identity/signature verifier missing; human review only"
+execution_path_enabled = false
+
+[[component]]
+name = "breakout-pullback-range-research"
+path = "mgx/breakout_pullback.py"
+language = "Python"
+role = "Research-only breakout, fake breakout, retest, pullback and range candidates"
+dependencies = ["mgx/market_structure.py"]
+tests = ["mgx/tests/test_breakout_pullback.py"]
+gate = "SOURCE_IMPLEMENTED; wired into technical evidence digest; CI pending; no trade signals"
+execution_path_enabled = false
+
 [mql5_dependencies]
 standard_library = ["Trade/Trade.mqh"]
 project_local_includes = ["mt5/Include/MGX_Order_Lifecycle.mqh"]
