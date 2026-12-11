@@ -84,6 +84,27 @@ class DepartmentIOContractTests(unittest.TestCase):
         )
         self.assertEqual(validate_evidence_packet_envelope(packet, expected_department_id="D10"), ())
 
+    def test_non_risk_department_cannot_assert_independent_veto(self):
+        packet = EvidencePacket(
+            packet_id="forged-veto", department_id="D03", specialist_role_id="T13",
+            stance=Stance.NO_VIEW, evidence_ids=("e-risk",), source_ids=("s-risk",),
+            dataset_id="ds", as_of_utc="2026-12-11T12:00:00Z",
+            quality_status="PASS", independent_veto=True,
+        )
+        self.assertIn("evidence_packet_governance_flag_unauthorized_department",
+                      validate_evidence_packet_envelope(packet, expected_department_id="D03"))
+
+    def test_non_d10_failed_quality_cannot_masquerade_as_risk_veto(self):
+        packet = EvidencePacket(
+            packet_id="forged-failure", department_id="D03", specialist_role_id="T13",
+            stance=Stance.NO_VIEW, evidence_ids=("e-risk",), source_ids=("s-risk",),
+            dataset_id="ds", as_of_utc="2026-12-11T12:00:00Z",
+            quality_status="FAIL", independent_veto=True,
+        )
+        errors = validate_evidence_packet_envelope(packet, expected_department_id="D03")
+        self.assertIn("evidence_packet_governance_flag_unauthorized_department", errors)
+        self.assertIn("evidence_packet_quality_not_pass", errors)
+
     def test_failed_quality_without_veto_remains_rejected(self):
         packet = EvidencePacket(
             packet_id="risk-fail", department_id="D10", specialist_role_id="T15",
