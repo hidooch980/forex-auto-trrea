@@ -432,3 +432,13 @@ dependencies = ["mgx/market_structure.py", "mgx/breakout_pullback.py", "mgx/visu
 tests = ["mgx/tests/test_visual_projection.py"]
 gate = "SOURCE_IMPLEMENTED; CI pending; renderer and dashboard integration not implemented"
 execution_path_enabled = false
+
+[[component]]
+name = "mgx-engine-flow-projection"
+path = "mgx/flow_projection.py"
+language = "Python"
+role = "Projects exact declared output-to-input dependencies from the canonical engine registry into a deterministic DAG"
+dependencies = ["mgx/financial_intelligence_architecture.py", "mgx/visual_contracts.py"]
+tests = ["mgx/tests/test_flow_projection.py"]
+gate = "SOURCE_IMPLEMENTED; CI pending; static registry only; runtime status deliberately UNKNOWN"
+execution_path_enabled = false
