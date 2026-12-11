@@ -44,6 +44,7 @@ agents:
     order_send: false
   - id: macro_calendar
     role: macro_analysis
+    fail_closed: true
     inputs: [timestamped_macro_releases, economic_calendar]
     outputs: [macro_view, event_risk]
     permissions: [read_external_evidence]
@@ -51,18 +52,21 @@ agents:
     order_send: false
   - id: regime_cross_asset
     role: market_regime
+    fail_closed: true
     inputs: [validated_market_snapshot, cross_asset_series]
     outputs: [regime_view]
     permissions: [read_validated_market_data]
     order_send: false
   - id: strategy_research
     role: research
+    fail_closed: true
     inputs: [point_in_time_dataset, strategy_spec]
     outputs: [research_report]
     permissions: [read_research_data, write_candidate_artifacts]
     order_send: false
   - id: execution_observer
     role: broker_observer
+    fail_closed: true
     inputs: [mt5_terminal_info, symbol_specs, bid_ask]
     outputs: [execution_constraints]
     permissions: [read_mt5]
@@ -83,6 +87,7 @@ agents:
     order_send: false
   - id: master_brain
     role: orchestration
+    fail_closed: true
     inputs: [fresh_specialist_outputs, risk_verdict]
     outputs: [auditable_decision]
     permissions: [fuse_research_outputs]
