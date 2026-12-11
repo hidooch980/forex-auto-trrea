@@ -2,6 +2,8 @@
 
 This package provides provider-neutral asset metadata validation, fail-closed research governance contracts, forecast scoring utilities, a crisis-scenario catalogue and an evidence-based broker due-diligence engine. Broker assessment consumes supplied evidence only; it is not a broker data feed, account connector or trading service.
 
+Current single-core integration and runtime boundary map: [`docs/MGX_UNIFIED_SYSTEM_LINK_MAP_2026-12-11.md`](../docs/MGX_UNIFIED_SYSTEM_LINK_MAP_2026-12-11.md). It distinguishes tested code links from unimplemented or unverified live runtime connections.
+
 ## Canonical MGX organization
 
 - `organization.py`: single organizational registry for four divisions, 12-department primary ownership, independent D12 oversight, 10 shared services, six market halls, seven asset-council functions and four debate seats. Structural contract only; no staff or autonomous agent fleet is implied.
