@@ -82,6 +82,41 @@ class IndependentRiskGateTests(unittest.TestCase):
         self.assertEqual(veto.status, "VETOED")
         self.assertFalse(veto.execution_allowed)
 
+    def test_signatures_bind_the_entire_canonical_payload(self):
+        from mgx.independent_risk_gate import _canonical_payload
+
+        original = request()
+        expected_payload = _canonical_payload(original)
+
+        def strict_verifier(identity, payload, signature):
+            expected = {
+                "reviewer": "reviewer-signed",
+                "risk": "risk-signed",
+                "auditor": "auditor-signed",
+            }
+            return payload == expected_payload and expected.get(identity) == signature
+
+        accepted = assess_independent_gate(original, signature_verifier=strict_verifier)
+        self.assertEqual(accepted.status, "READY_FOR_HUMAN_REVIEW")
+        self.assertFalse(accepted.approval_granted)
+        self.assertFalse(accepted.execution_allowed)
+
+        changed = request(evidence_hash=hashlib.sha256(b"tampered evidence").hexdigest())
+        rejected = assess_independent_gate(changed, signature_verifier=strict_verifier)
+        self.assertEqual(rejected.status, "BLOCKED")
+        self.assertIn("_signature_not_verified", rejected.reason)
+        self.assertFalse(rejected.approval_granted)
+        self.assertFalse(rejected.execution_allowed)
+
+    def test_truthy_non_boolean_signature_verifier_result_is_rejected(self):
+        report = assess_independent_gate(
+            request(), signature_verifier=lambda identity, payload, signature: 1,
+        )
+        self.assertEqual(report.status, "BLOCKED")
+        self.assertIn("_signature_not_verified", report.reason)
+        self.assertFalse(report.approval_granted)
+        self.assertFalse(report.execution_allowed)
+
     def test_quality_compliance_and_conflict_fail_closed(self):
         for changed in (
             {"data_quality_status": "REVIEW"},
