@@ -52,3 +52,6 @@ The JSON Schemas define the raw CSV representation: every CSV field is a string 
 - `mt5/Scripts/MGX_Initialize_Risk_State.mq5`, `mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5`: Common risk-state writes and reset backup.
 
 No MQL5 file was modified; no runtime behavior or CSV layout was changed by this contract documentation.
+
+
+Snapshot attestation verifier boundary: `verify_mt5_snapshot_attestation` validates HMAC, snapshot digest, device/epoch/account binding and time freshness, but it is a standalone verifier and is not yet wired into `ingest_mt5_account_snapshots`. Nonce uniqueness/replay consumption is not persisted in Phase3Journal. Therefore the offline snapshot importer remains explicitly UNVERIFIED and must not be described as authenticated or replay-protected by the attestation layer. The verifier rejects naive local verification clocks and invalid/non-finite freshness limits; successful MAC verification never grants authorization or execution.
