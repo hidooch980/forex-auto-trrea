@@ -135,17 +135,23 @@ def validate_bars(
         except (TypeError, ValueError, OverflowError):
             non_finite += 1
 
-        if "tick_volume" in row:
+        volume_fields = [name for name in ("tick_volume", "volume") if name in row]
+        if not volume_fields:
+            if require_volume:
+                errors.append(f"row_{index}_missing_volume")
+        else:
+            parsed_volumes = []
             try:
-                volume_value = row["tick_volume"]
-                if (isinstance(volume_value, bool)
-                        or not isfinite(float(volume_value))
-                        or float(volume_value) < 0):
-                    negative_volume += 1
-            except (TypeError, ValueError):
+                for name in volume_fields:
+                    value = row[name]
+                    if (isinstance(value, bool) or not isfinite(float(value))
+                            or float(value) < 0):
+                        raise ValueError
+                    parsed_volumes.append(float(value))
+                if len(parsed_volumes) == 2 and parsed_volumes[0] != parsed_volumes[1]:
+                    errors.append(f"row_{index}_volume_fields_conflict")
+            except (TypeError, ValueError, OverflowError):
                 negative_volume += 1
-        elif require_volume:
-            errors.append(f"row_{index}_missing_tick_volume")
 
         if "spread" in row:
             try:
