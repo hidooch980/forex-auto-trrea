@@ -147,7 +147,7 @@ def audit_mt5_order_lifecycle_csv(
             if not re.fullmatch(r"PERIOD_[A-Z0-9]+", row["timeframe"]):
                 raise ValueError(f"line_{line}_timeframe_invalid")
             signal_bar = _uint(row["signal_bar_server_epoch"], "signal_bar_server_epoch", line, positive=True)
-            magic = _uint(row["magic_number"], "magic_number", line, positive=True)
+            magic = _uint(row["magic_number"], "magic_number", line)
             _uint(row["time_server_epoch"], "time_server_epoch", line, positive=True)
             _uint(row["retcode"], "retcode", line)
             for field in ("order_ticket", "deal_ticket"):
@@ -191,6 +191,14 @@ def audit_mt5_order_lifecycle_csv(
             elif event in READ_ONLY_EVENTS:
                 if intent_id not in states:
                     raise ValueError(f"line_{line}_evidence_unknown_intent")
+                expected_immutable = immutable[intent_id]
+                actual_immutable = (
+                    row["correlation"], row["signal_bar_server_epoch"],
+                    row["requested_volume"], row["stop_loss"],
+                    row["take_profit"], row["symbol"], row["magic_number"],
+                )
+                if actual_immutable != expected_immutable:
+                    raise ValueError(f"line_{line}_intent_fields_changed")
                 if filled != last_filled[intent_id]:
                     raise ValueError(f"line_{line}_evidence_filled_volume_changed")
             else:
