@@ -1,6 +1,7 @@
 import unittest
 from dataclasses import replace
 
+from mgx.independent_risk_gate import IndependentReviewRequest, assess_independent_gate
 from mgx.financial_intelligence_architecture import (
     ENGINE_CONTRACTS, ImplementationState, ResearchDisposition, ResearchPacket,
     evaluate_research_gate, validate_engine_registry,
@@ -20,6 +21,20 @@ def packet(**changes):
         critical_audit_flags=(),
         strategy_validation_hash="b"*64,
         pre_trade_council_hash="c"*64,
+        independent_review_report=assess_independent_gate(
+            IndependentReviewRequest(
+                decision_id="R-001", proposer_identity_id="researcher",
+                reviewer_identity_id="independent-reviewer",
+                risk_officer_identity_id="risk-reviewer",
+                auditor_identity_id="auditor",
+                evidence_hash="a"*64, data_quality_status="PASS",
+                compliance_status="PASS", critical_risk_flags=(),
+                unresolved_conflicts=(), reviewer_signature="test-signature",
+            ),
+            signature_verifier=lambda identity, payload, signature: (
+                identity == "independent-reviewer" and signature == "test-signature"
+            ),
+        ),
     )
     values.update(changes)
     return ResearchPacket(**values)
@@ -92,6 +107,18 @@ class FinancialIntelligenceArchitectureTests(unittest.TestCase):
     def test_risk_reviewer_must_be_separate_from_proposer(self):
         result=evaluate_research_gate(packet(independent_risk_reviewer_id="researcher"))
         self.assertEqual(result.disposition,ResearchDisposition.BLOCKED_BY_RISK)
+
+    def test_missing_independent_signature_attestation_blocks(self):
+        result = evaluate_research_gate(packet(independent_review_report=None))
+        self.assertEqual(result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
+
+    def test_independent_attestation_must_bind_dataset_and_risk_officer(self):
+        report = packet().independent_review_report
+        from dataclasses import replace as dc_replace
+        result = evaluate_research_gate(packet(
+            independent_review_report=dc_replace(report, evidence_hash="d"*64)
+        ))
+        self.assertEqual(result.disposition, ResearchDisposition.BLOCKED_BY_RISK)
 
     def test_strategy_validation_required(self):
         result=evaluate_research_gate(packet(strategy_validation="SHADOW_ONLY"))
