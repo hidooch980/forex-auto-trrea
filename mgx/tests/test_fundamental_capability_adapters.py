@@ -160,7 +160,7 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
 
 
     def _calendar_variant(self, csv_text=CALENDAR_CSV, *, imported_at="2026-12-10T11:59:00Z",
-                          currencies=("USD",), max_calendar_age_hours=72,
+                          currencies=("EUR", "USD"), max_calendar_age_hours=72,
                           max_event_age_hours=72):
         calendar = import_economic_calendar_csv(
             csv_text, imported_at_utc=imported_at,
@@ -238,9 +238,8 @@ class FundamentalCapabilityAdapterTests(unittest.TestCase):
 
     def test_calendar_currency_scope_covers_both_pair_currencies(self):
         req = request(context(), self._calendar_variant(currencies=("EUR",)))
-        packet = build_fundamental_capabilities()[0].run(req)
-        self.assertEqual(packet.quality_status, "FAIL")
-        self.assertIn("economic_calendar_currency_scope_must_cover_instrument", packet.limitations[0])
+        with self.assertRaisesRegex(ValueError, "economic_calendar_currency_scope_must_cover_instrument"):
+            build_fundamental_capabilities()[0].run(req)
         result = MGXCore(build_fundamental_capabilities()).run_research(req)
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertFalse(result.execution_allowed)
