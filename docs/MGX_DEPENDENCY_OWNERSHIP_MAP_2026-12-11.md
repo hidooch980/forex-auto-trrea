@@ -160,7 +160,7 @@ Routing hardening added after the initial map: `ResearchJob` now carries an expl
 
 A machine-readable contract catalogue now exists at `mgx/department_io_contracts.py` (contract version `1.0.0`). It defines each department's declared input field names and outer shapes, output field names and outer shapes, common evidence envelope, fail-closed dispositions, and authority boundary. The catalogue validator checks exact input/output name parity against `mgx/departments.py`, complete 12-department coverage, unique fields, supported field types, evidence envelope completeness and explicit authority limits.
 
-The contract catalogue is a specification and consistency guard, not a payload transport or runtime schema enforcement for all departments. Only the currently registered seven MGXCore capability adapters are executable through the central research core. Other department contracts remain NOT_WIRED until an adapter, validation, provenance path and tests are implemented.
+The contract catalogue is a specification and consistency guard, not a payload transport or runtime schema enforcement for all departments. Only capabilities with registered adapters are executable through the central research core. Other department contracts remain NOT_WIRED until an adapter, validation, provenance path and tests are implemented.
 
 | Department | Input contract fields | Output contract fields |
 |---|---|---|
@@ -205,8 +205,16 @@ Added `mgx/validation_capability_adapters.py` with an operator-supplied `Strateg
 
 The adapter is registered in `build_mgx_capabilities()`, and `ResearchRequest` has an optional typed-by-contract D11 context. This is not a live backtest engine: no historical data download, fill simulation, parameter search, multiple-testing correction, or broker connection is performed. The strategy-validation engine explicitly does not claim multiple-testing correction; a policy with `trials_tested > 1` cannot pass. All results remain human-review-only and execution-disabled.
 
-The canonical registry now contains eight bindings across seven departments (D01, D03, D05, D06, D07, D10, D11). D02, D04, D08 and D09 remain without dedicated bindings; D12 remains the independent governance boundary.
+The canonical registry now contains nine bindings across eight departments (D01, D03, D05, D06, D07, D09, D10, D11). D02, D04 and D08 remain without dedicated bindings; D12 remains the independent governance boundary.
 
-## 14. Scope and limitations
+## 14. D09 broker due-diligence capability now bound to MGXCore
+
+Added `mgx/broker_capability_adapters.py` and an optional `BrokerResearchContext` on `ResearchRequest`. The adapter calls the existing provider-neutral `assess_broker` engine against operator-supplied dossiers and accepts only `RESEARCH_ONLY_CANDIDATE`. It preserves source URLs, evidence IDs, exact brand/legal-entity/client-jurisdiction/regulator/license identity, assessment findings and a deterministic dossier digest in the D09 evidence packet.
+
+Missing dossier, as-of mismatch, stale/insufficient evidence, regulatory identity hard stop, or any non-candidate status fails closed. The adapter does not fetch regulator registers or current broker terms, verify the truth of uploaded documents, recommend a broker, connect an account, or grant trading authority. All evidence must be supplied and reviewed by the operator; exact country/product/entity eligibility still requires current primary-source verification.
+
+The canonical registry now contains nine bindings across eight departments: D01, D03, D05, D06, D07, D09, D10 and D11. D02, D04 and D08 remain without dedicated bindings. D12 remains the independent governance boundary and is not delegated to this adapter.
+
+## 15. Scope and limitations
 
 This is a source-audited dependency map, not a runtime topology measurement. It does not assert that the 12 departments, 6 halls, 24 desks, agent blueprints, live providers, broker connections, Windows Gateway, Android release, or MT5 command channel are operational. No new external dependency or cost is introduced.
