@@ -1,6 +1,6 @@
 import unittest
 
-from mgx.monte_carlo_lab import MonteCarloError, run_monte_carlo
+from mgx.monte_carlo_lab import (MonteCarloError, run_monte_carlo, run_portfolio_monte_carlo)
 
 
 class MonteCarloLabTests(unittest.TestCase):
@@ -31,6 +31,27 @@ class MonteCarloLabTests(unittest.TestCase):
         self.assertLessEqual(report.probability_of_loss, 1)
         self.assertGreaterEqual(report.probability_of_drawdown_breach, 0)
         self.assertLessEqual(report.max_drawdown_p95, 1)
+
+    def test_synchronized_portfolio_bootstrap_preserves_correlation(self):
+        base = tuple((index - 20) / 1000 for index in range(60))
+        returns = {"EURUSD": base, "GBPUSD": tuple(value * 1.5 for value in base)}
+        report = run_portfolio_monte_carlo(
+            returns, weights={"EURUSD": 0.5, "GBPUSD": 0.5},
+            per_instrument_costs={"EURUSD": 0.0001, "GBPUSD": 0.0002},
+            seed=19, simulations=300, horizon_periods=10,
+        )
+        self.assertAlmostEqual(report.correlation_matrix[0][1], 1.0)
+        self.assertEqual(report.instruments, ("EURUSD", "GBPUSD"))
+        self.assertFalse(report.execution_allowed)
+        self.assertFalse(report.is_trade_signal)
+
+    def test_portfolio_manifest_must_be_complete(self):
+        with self.assertRaises(MonteCarloError):
+            run_portfolio_monte_carlo(
+                {"EURUSD": self.returns, "GBPUSD": self.returns},
+                weights={"EURUSD": 1.0}, per_instrument_costs={"EURUSD": 0.0, "GBPUSD": 0.0},
+                seed=1,
+            )
 
     def test_invalid_inputs_fail_closed(self):
         with self.assertRaises(MonteCarloError):
