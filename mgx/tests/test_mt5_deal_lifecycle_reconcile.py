@@ -8,19 +8,29 @@ from mgx.mt5_deal_lifecycle_reconcile import (
     audit_mt5_deal_lifecycle_pair,
     record_mt5_deal_lifecycle_reconciliation,
 )
-from mgx.mt5_deal_evidence_ingest import EXPECTED_FIELDS as DEAL_FIELDS
-from mgx.mt5_order_lifecycle_ingest import EXPECTED_FIELDS as LIFE_FIELDS
 from mgx.phase3_runtime import Phase3Journal
 
 
 def make_lifecycle_row(sequence, *, intent="123456-63012026-EURUSD-5-1797000000-1",
-                       event="PARTIALLY_FILLED", deal="9001", order="8001",
+                       event="INTENT_RECORDED", deal="0", order="0", filled="0.00000000",
                        previous_hash="GENESIS"):
     values = [
         str(sequence), intent, event, "123456", "Broker-Demo", "EURUSD",
         "PERIOD_M5", "1797000000", "63012026", "0.10000000",
         "0.10000000", "1.05000", "1.15000", order, deal, "0",
         "corr-001", "1797000001", previous_hash,
+    ]
+    digest = hashlib.sha256("|".join(values).encode("utf-8")).hexdigest().upper()
+    return values + [digest], digest
+
+
+def make_lifecycle_fill_row(sequence, previous_hash, *, deal="9001", order="8001",
+                            intent="123456-63012026-EURUSD-5-1797000000-1"):
+    values = [
+        str(sequence), intent, "PARTIALLY_FILLED", "123456", "Broker-Demo",
+        "EURUSD", "PERIOD_M5", "1797000000", "63012026", "0.10000000",
+        "0.10000000", "1.05000", "1.15000", order, deal, "0",
+        "corr-001", "1797000002", previous_hash,
     ]
     digest = hashlib.sha256("|".join(values).encode("utf-8")).hexdigest().upper()
     return values + [digest], digest
@@ -47,9 +57,11 @@ def write_rows(rows):
 
 class Mt5DealLifecycleReconcileTests(unittest.TestCase):
     def setUp(self):
-        life, _ = make_lifecycle_row(1)
+        intent, intent_hash = make_lifecycle_row(1)
+        fill, _ = make_lifecycle_fill_row(2, intent_hash)
+        life = [intent, fill]
         deal, _ = make_deal_row(1)
-        self.life = write_rows([life])
+        self.life = write_rows(life)
         self.deal = write_rows([deal])
         self.addCleanup(lambda: self.life.unlink(missing_ok=True))
         self.addCleanup(lambda: self.deal.unlink(missing_ok=True))
@@ -80,8 +92,9 @@ class Mt5DealLifecycleReconcileTests(unittest.TestCase):
         self.assertEqual(result.unmapped_deals, ("9001",))
 
     def test_missing_lifecycle_pair_requires_review(self):
-        row, _ = make_lifecycle_row(1, deal="9002")
-        path = write_rows([row])
+        intent, intent_hash = make_lifecycle_row(1)
+        fill, _ = make_lifecycle_fill_row(2, intent_hash, deal="9002")
+        path = write_rows([intent, fill])
         self.addCleanup(lambda: path.unlink(missing_ok=True))
         result = audit_mt5_deal_lifecycle_pair(
             path, self.deal,
