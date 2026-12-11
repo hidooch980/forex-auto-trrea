@@ -150,7 +150,9 @@ class MGXCoreTests(unittest.TestCase):
 
     def test_veto_has_priority_and_no_trade(self):
         core = MGXCore((
-            CapabilityBinding("a", "D01", lambda req: packet("p1", "D01", independent_veto=True)),
+            CapabilityBinding("risk", "D10", lambda req: packet(
+                "p-risk", "D10", specialist_role_id="T15", independent_veto=True,
+            )),
             CapabilityBinding("b", "D02", lambda req: packet("p2", "D02")),
             CapabilityBinding("c", "D03", lambda req: packet("p3", "D03")),
         ))
