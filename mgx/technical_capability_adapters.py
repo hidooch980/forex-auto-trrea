@@ -16,6 +16,7 @@ from mgx.breakout_pullback import detect_breakouts, detect_pullbacks, detect_ran
 from mgx.market_regime import classify_market_regime
 from mgx.market_structure import (
     Candle, confirmed_pivots, detect_order_blocks, detect_trendlines,
+    detect_structure_breaks,
 )
 from mgx.technical_indicators import calculate_technical_indicators
 from mgx.orchestrator import CapabilityBinding, ResearchRequest
@@ -98,12 +99,13 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
     breakouts = detect_breakouts(candles, as_of_index=len(candles) - 1)
     pullbacks = detect_pullbacks(candles, as_of_index=len(candles) - 1)
     ranges = detect_ranges(candles, as_of_index=len(candles) - 1)
+    structure_breaks = detect_structure_breaks(candles, as_of_index=len(candles) - 1)
     regime = classify_market_regime(candles) if len(candles) >= 30 else None
     if any(item.get("is_trade_signal") is not False for item in order_blocks):
         raise ValueError("market_structure_output_must_remain_descriptive")
     if any(item.get("is_trade_signal") is not False for item in trendlines):
         raise ValueError("trendline_output_must_remain_descriptive")
-    if any(item.get("is_trade_signal") is not False for item in breakouts + pullbacks + ranges):
+    if any(item.get("is_trade_signal") is not False for item in breakouts + pullbacks + ranges + structure_breaks):
         raise ValueError("market_structure_output_must_remain_descriptive")
     if regime is not None and (regime.is_trade_signal or regime.execution_allowed):
         raise ValueError("market_regime_output_must_remain_descriptive")
@@ -119,6 +121,7 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
         "breakouts_fakeouts": breakouts,
         "pullbacks_retests": pullbacks,
         "ranges": ranges,
+        "bos_choch_events": structure_breaks,
         "market_regime": regime if regime is not None else "INSUFFICIENT_HISTORY",
         "chart_geometry": geometry if geometry is not None else "UNAVAILABLE_TIMEFRAME_NOT_PROVIDED",
     })
@@ -140,6 +143,8 @@ def _technical_packets(request: ResearchRequest) -> tuple[EvidencePacket, Eviden
         dataset_id=context.market_dataset_id,
         limitations=("order_blocks_trendlines_breakouts_fakeouts_pullbacks_and_ranges_are_research_only",
                      "breakout_fakeout_and_retest_classification_requires_followup_closed_bars",
+                     f"confirmed_bos_choch_events:{len(structure_breaks)}",
+                     "first_directional_structure_break_bootstraps_as_bos;opposite_break_is_choch",
                      "market_regime_is_heuristic_and_requires_30_closed_bars",
                      "pivots_are_confirmed_only_after_right_window",
                      f"validated_closed_bars:{quality.rows}",
