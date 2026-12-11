@@ -158,6 +158,13 @@ class WindowsNamedPipeServerContractTests(unittest.TestCase):
                 self.assertEqual(peer.pid, os.getpid())
                 self.assertGreater(peer.process_creation_time, 0)
                 self.assertEqual(peer.image_sha256, digest)
+                # The host-side operation must not inherit the client's thread token.
+                thread_token = wintypes.HANDLE()
+                self.assertFalse(server._adv.OpenThreadToken(
+                    server._k32.GetCurrentThread(), 0x0008, True,
+                    ctypes.byref(thread_token),
+                ))
+                self.assertEqual(ctypes.get_last_error(), 1008)  # ERROR_NO_TOKEN
 
             import tempfile
             from pathlib import Path
