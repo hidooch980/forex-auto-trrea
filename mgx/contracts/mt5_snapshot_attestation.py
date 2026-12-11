@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
+import math
 import re
 from typing import Any, Callable, Mapping
 
@@ -131,6 +132,17 @@ def verify_mt5_snapshot_attestation(
     if not hmac.compare_digest(digest, attestation["snapshot_sha256"]):
         raise ValueError("snapshot_digest_mismatch")
 
+    for name, value, allow_zero in (
+        ("max_ttl_seconds", max_ttl_seconds, False),
+        ("max_age_seconds", max_age_seconds, False),
+        ("max_future_skew_seconds", max_future_skew_seconds, True),
+    ):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{name}_invalid")
+        if value < 0 or (not allow_zero and value == 0):
+            raise ValueError(f"{name}_invalid")
+    if now is not None and (not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None):
+        raise ValueError("now_must_be_timezone_aware")
     issued = _utc(attestation["issued_at_utc"], "issued_at_utc")
     expires = _utc(attestation["expires_at_utc"], "expires_at_utc")
     current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
