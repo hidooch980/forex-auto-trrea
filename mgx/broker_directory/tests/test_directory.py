@@ -193,3 +193,27 @@ def test_litefinance_regulatory_entities_are_not_collapsed_into_one_license():
     assert "company registration is not a forex licence" in note
     assert item["iran_market_status"] == "IRAN_SWAP_FREE_ELIGIBILITY_ONLY_ONBOARDING_UNCONFIRMED"
     assert "NOT proof" in item["iran_evidence_note"]
+
+
+def test_micro_and_cent_account_offerings_are_evidence_labelled_and_jurisdiction_aware():
+    results = {item["name"]: item for item in search_brokers(101, "", limit=50)}
+    expected = {
+        "RoboForex": ("ProCent", "CENT", "RESTRICTED_BY_OFFICIAL_POLICY"),
+        "XM": ("Micro (XMTrading product page)", "MICRO", "RESTRICTED_BY_OFFICIAL_POLICY"),
+        "Exness": ("Standard Cent", "CENT", "RESTRICTED_FOR_IRAN_RESIDENTS"),
+        "FBS": ("Cent", "CENT", "NOT_VERIFIED_OFFICIAL_POLICY_WRITTEN_CONFIRMATION_REQUIRED"),
+    }
+    for broker_name, (account_name, account_class, iran_status) in expected.items():
+        item = results[broker_name]
+        assert item["small_account_review_status"]
+        offering = item["small_account_offerings"][0]
+        assert offering["account_name"] == account_name
+        assert offering["account_class"] == account_class
+        assert offering["iran_eligibility"] == iran_status
+        assert offering["evidence_urls"]
+        assert offering["evidence_note"]
+        assert offering["platforms"] == ["MT4", "MT5"]
+    assert results["RoboForex"]["small_account_offerings"][0]["minimum_deposit"] == "10 USD / 10 EUR"
+    assert results["XM"]["small_account_offerings"][0]["contract_size"] == "1 Micro lot = 1,000 units of base currency"
+    assert "Partner referral link" in results["FBS"]["small_account_offerings"][0]["evidence_note"]
+    assert "varies by region" in results["Exness"]["small_account_offerings"][0]["minimum_deposit"]
