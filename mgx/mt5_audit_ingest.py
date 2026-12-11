@@ -39,7 +39,7 @@ def audit_mt5_audit_csv(
     *,
     expected_symbol: str | None = None,
     expected_magic: int | None = None,
-    encoding: str = "utf-8-sig",
+    encoding: str = "ascii",
     max_rows: int = 100_000,
     max_bytes: int = 32 * 1024 * 1024,
 ) -> AuditCsvResult:
