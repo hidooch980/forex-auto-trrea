@@ -285,3 +285,44 @@ Red Team note: the process PID acquisition still has a small query-to-OpenProces
 - Executable admission currently uses a trusted configured SHA-256 allowlist and hashes bytes through a restrictive held file handle. Authenticode/WinVerifyTrust publisher validation is NOT implemented and no publisher certificate allowlist is configured. Do not describe the current policy as Authenticode-verified. A future publisher policy must validate the full trust chain, code-signing EKU, timestamp/revocation policy, signer identity/publisher allowlist, and reject unsigned/invalid signatures; the hash pin remains the only implemented admission mechanism.
 - The hash handle prevents writes/deletes while hashing, but does not prove that the opened file object is exactly the image section mapped into the running peer. A protected install directory, trusted installer, image-section/file identity binding, and independent review remain required.
 - Current latest-head CI at the time of this note is running for 44ccc767136ea571209a478becd492897505dea7; no green Windows result is claimed until that exact head completes.
+
+
+## Final TruthMode / Red Team / ELI10 audit — Windows Gateway checkpoint
+
+**Audited branch head:** cb3f359c2ebdbd5e93196783e042c3f25b7df628  
+**PR:** #245 — open, Draft, unmerged.  
+**Audit type:** source review plus hosted CI status inspection; not a production penetration test.
+
+### Exact-head CI evidence
+
+- Python checks run 48879746407: **SUCCESS**. All listed MGX, broker governance, risk, journal, control-center, adapter, chart geometry, event intelligence, account-survival, and EA source-safety steps completed successfully.
+- MGX Registry run 48879746633: **SUCCESS**.
+- MT5 EA source validation run 48879746464: **SUCCESS**. The workflow parsed the local MetaEditor script and validated source safety; it explicitly packages reviewed source, not a compiled EX5. This is not a MetaEditor terminal compile or broker test.
+- Windows engineering run 48879746401: **IN PROGRESS** at the desktop executable build step when inspected. The preceding Windows steps for DPAPI, peer process identity, Named Pipe Gateway security boundary, and storage ACL all reported **SUCCESS**. Artifact checksum verification and upload had not yet run. This is not a green completed Windows workflow.
+- Android run 48879746451: debug APK build/ release-variant compilation was **IN PROGRESS** at inspection; signed-release job was **SKIPPED**. No signed APK or physical Android-device test is established.
+- The separate Broker Intelligence workflow's earlier zero-job failure is not an assertion failure in the Python checks; the exact-head Python workflow includes successful broker governance and broker directory tests.
+
+### Source-level security findings
+
+1. **Pipe identity path:** the server obtains the peer PID from the connected server-side pipe handle, opens and holds a process HANDLE, captures process creation time, re-queries the pipe PID, compares the process primary-token SID, and independently impersonates the pipe client to compare the thread-token SID. Host-side Challenge Store and key-resolver work occurs only after RevertToSelf.
+2. **Impersonation failure:** if RevertToSelf fails, the worker is poisoned, the pipe is closed, and that worker must not recreate or accept another connection.
+3. **Executable admission:** both an exact canonical path allowlist and a configured SHA-256 allowlist are required. The digest is computed through a held file handle that denies write/delete sharing and rejects reparse points/directories. Client frame identity fields are ignored.
+4. **Authenticode:** NOT IMPLEMENTED. No WinVerifyTrust publisher allowlist, code-signing EKU check, trust-chain policy, timestamp policy, or revocation policy exists. SHA-256 pinning is the only implemented admission mechanism.
+5. **Loaded-image binding:** NOT PROVEN. Hashing the path-opened file object does not establish that it is the exact file object backing the already-mapped process image. A trusted protected installation root and native image-section/file identity verification are still needed.
+6. **PID reuse:** residual TOCTOU remains between the first pipe PID query and OpenProcess. Holding the process HANDLE and re-querying the pipe PID narrows the risk but does not mathematically eliminate the initial window.
+7. **Challenge replay:** the SQLite consume transaction uses BEGIN IMMEDIATE and state-conditional consumption. The concurrent test requires exactly one accepted consumer, one rejected consumer, and final CONSUMED state. The latest exact-head Python workflow passed its test suite.
+8. **Storage ACL:** the helper applies and verifies a protected DACL for the current user and SYSTEM on an already-existing local file/directory, rejects reparse components, and reads back the DACL through the open handle. This is not proof of a deployed service-account ACL.
+9. **Service privilege and key separation:** not production-verified. DPAPI uses CurrentUser scope, and the repository does not establish a deployed non-interactive service identity, restricted service token, privilege-removal policy, or independently provisioned key boundary. The owner-only pipe ACL does not by itself prove the service process is least-privileged.
+10. **Remote-client rejection:** PIPE_REJECT_REMOTE_CLIENTS is configured, but a separate networked Windows-client rejection test has not been demonstrated.
+11. **Cancellation/recovery:** CancelIoEx is called before disconnect/close and a Windows pending-read close test exists. The exact-head Windows run has not yet completed, so the complete test set is not yet certified.
+12. **Authority:** Gateway remains NOT_AUTHORIZED and read-only. No challenge result grants trading permission. The orchestrator remains execution_allowed=false and command=None; EA execution build remains disabled.
+
+### ELI10 conclusion
+
+The Gateway now checks the identity card presented by Windows rather than trusting identity text supplied by the client. It also checks the executable hash and consumes each challenge only once. But it still cannot prove the signed publisher and the exact loaded program image, and its service-account privilege boundary has not been proven. Those are security gates, not paperwork; do not turn on the Gateway for trading until they are resolved.
+
+### Disposition
+
+**Status: IMPLEMENTATION ADVANCED / SECURITY REVIEW REQUIRED / NOT AUTHORIZED.**
+
+Do not merge PR #245, publish a release, deploy a service, enable EA execution, or connect a live broker on the strength of this checkpoint. The remaining items requiring trusted operator input or a separate Windows deployment/test environment are: approved publisher certificate identity, protected installation/service account design, loaded-image identity strategy, remote-client test environment, and final Windows CI completion.
