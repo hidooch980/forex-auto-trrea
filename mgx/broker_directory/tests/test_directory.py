@@ -78,7 +78,7 @@ def test_investizo_is_high_risk_unlicensed_and_iran_acceptance_unconfirmed():
     item = results["Investizo"]
     assert item["entity_type"] == "broker"
     assert item["service_model"] == "OFFSHORE_CFD_BROKERAGE"
-    assert item["regulatory_status"] == "NO_VERIFIED_FOREX_BROKER_LICENSE"
+    assert item["regulatory_status"] == "NO_VERIFIED_FOREX_BROKER_LICENSE_OFFSHORE_REGISTRATION_ONLY"
     assert item["risk_class"] == "HIGH_OFFSHORE_REGULATORY_RISK"
     assert item["iran_market_status"] == (
         "IRAN_NOT_NAMED_BUT_CATCH_ALL_RESTRICTIONS_WRITTEN_CONFIRMATION_REQUIRED"
@@ -99,10 +99,10 @@ def test_official_iran_restrictions_and_ftmo_conditional_exception_are_explicit(
     xm = search_brokers(101, "XM")[0]
     assert xm["iran_market_status"] == "RESTRICTED_BY_OFFICIAL_POLICY"
     vt = search_brokers(101, "VT Markets")[0]
-    assert vt["iran_market_status"] == "RESTRICTED_FOR_IRAN_RESIDENTS_UNDER_FATF_CALL_FOR_ACTION_POLICY"
-    assert "FATF" in vt["iran_evidence_note"]
-    assert "30 October 2026" in vt["iran_evidence_note"]
-    assert "https://www.fatf-gafi.org/en/publications/High-risk-and-other-monitored-jurisdictions/call-for-action-october-2026.html" in vt["iran_evidence_urls"]
+    assert vt["iran_market_status"] == "RESTRICTED_BY_OFFICIAL_POLICY"
+    assert "does not accept residents of Iran" in vt["iran_evidence_note"]
+    assert "POI/POA" in vt["iran_evidence_note"]
+    assert "https://get.vtmarkets.help/hc/en-us/articles/37317976020377-Which-countries-are-accepted-for-registration" in vt["iran_evidence_urls"]
     ftmo = search_brokers(101, "FTMO")[0]
     assert ftmo["entity_type"] == "prop_firm"
     assert ftmo["iran_market_status"] == "CONDITIONAL_EEA_NATIONALITY_EXCEPTION"
