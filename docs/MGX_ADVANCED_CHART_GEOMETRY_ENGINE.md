@@ -74,3 +74,10 @@ This v1 baseline implements validation, confirmed pivots, trendline candidates, 
 - Regression tests cover matching/missing/mismatched volume semantics and malformed line, baseline and pivot inputs.
 
 This strengthens the existing research primitive only. It does not implement a chart renderer, full Fibonacci/channel/order-block/volume-profile detector family, broker feed, or execution path. Missing tool families remain explicitly unavailable rather than being represented as completed detections.
+
+
+### Breakout lifecycle follow-up
+
+- Added point-in-time close-break lifecycle classification with explicit `RETEST_PENDING`, `RETEST_CONFIRMED`, `RETEST_EXPIRED` and `FAILED_BREAKOUT` outcomes.
+- The classifier only evaluates candles through the requested closed-bar cutoff, requires a close back across the line to mark failure, and requires a later wick touch with a close retained on the breakout side to confirm a retest.
+- This is descriptive research evidence only. It does not create an entry, stop, target, probability or execution permission.
