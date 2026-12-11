@@ -33,9 +33,10 @@ internal object UpdateManager {
     private const val MAX_MANIFEST_BYTES = 64 * 1024
     private const val MAX_APK_BYTES = 200L * 1024L * 1024L
     private val updateCheckRunning = AtomicBoolean(false)
+    private val installPending = AtomicBoolean(false)
 
     fun checkAndInstall(context: Context, onStatus: (String) -> Unit) {
-        if (!updateCheckRunning.compareAndSet(false, true)) return
+        if (installPending.get() || !updateCheckRunning.compareAndSet(false, true)) return
         Thread {
             try {
                 onStatus("در حال بررسی نسخه رسمی…")
@@ -54,6 +55,10 @@ internal object UpdateManager {
                 updateCheckRunning.set(false)
             }
         }.start()
+    }
+
+    internal fun onInstallFinished() {
+        installPending.set(false)
     }
 
     private fun fetchUpdate(context: Context): MobileUpdate? {
@@ -206,25 +211,34 @@ internal object UpdateManager {
             context.startActivity(settings)
             return
         }
-        val installer = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-        val sessionId = installer.createSession(params)
-        installer.openSession(sessionId).use { session ->
-            apk.inputStream().use { input ->
-                session.openWrite("mgx-mobile.apk", 0, apk.length()).use { output ->
-                    input.copyTo(output)
-                    session.fsync(output)
-                }
-            }
-            val callback = Intent(context, UpdateInstallReceiver::class.java)
-            val pending = android.app.PendingIntent.getBroadcast(
-                context, sessionId, callback,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or
-                    (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
-            )
-            session.commit(pending.intentSender)
+        if (!installPending.compareAndSet(false, true)) {
+            onStatus("درخواست نصب قبلی هنوز تعیین تکلیف نشده است.")
+            return
         }
-        onStatus("درخواست نصب به Android ارسال شد؛ تأیید نهایی نصب با کاربر است.")
+        try {
+            val installer = context.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            val sessionId = installer.createSession(params)
+            installer.openSession(sessionId).use { session ->
+                apk.inputStream().use { input ->
+                    session.openWrite("mgx-mobile.apk", 0, apk.length()).use { output ->
+                        input.copyTo(output)
+                        session.fsync(output)
+                    }
+                }
+                val callback = Intent(context, UpdateInstallReceiver::class.java)
+                val pending = android.app.PendingIntent.getBroadcast(
+                    context, sessionId, callback,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                        (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+                )
+                session.commit(pending.intentSender)
+            }
+            onStatus("درخواست نصب به Android ارسال شد؛ تأیید نهایی نصب با کاربر است.")
+        } catch (error: Exception) {
+            installPending.set(false)
+            throw error
+        }
     }
 
     private fun openHttps(url: String, allowedHosts: Set<String>): HttpURLConnection {
@@ -269,6 +283,8 @@ class UpdateInstallReceiver : android.content.BroadcastReceiver() {
             val confirmation = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
             confirmation?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (confirmation != null) context.startActivity(confirmation)
+        } else {
+            UpdateManager.onInstallFinished()
         }
     }
 }
