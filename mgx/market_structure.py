@@ -246,8 +246,8 @@ def detect_fair_value_gaps(candles: Iterable[Candle], *,
             (as_of_index is not None and not isinstance(as_of_index, int))):
         raise MarketStructureError("as_of_index must be an integer candle index")
     cutoff = len(all_rows) - 1 if as_of_index is None else as_of_index
-    if cutoff < 4 or cutoff >= len(all_rows):
-        raise MarketStructureError("as_of_index must select at least five available candles")
+    if cutoff < 2 or cutoff >= len(all_rows):
+        raise MarketStructureError("as_of_index must include at least three candles")
     if (isinstance(min_gap_fraction, bool)
             or not isinstance(min_gap_fraction, (int, float))
             or not float("-inf") < min_gap_fraction < float("inf")
