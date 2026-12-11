@@ -33,7 +33,10 @@ def _load_attestations(path_text: str) -> dict[str, dict[str, Any]]:
     if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > 16 * 1024 * 1024:
         raise ValueError("attestation_file_size_or_type_invalid")
     try:
-        value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_json_object)
+        raw = path.read_bytes()
+        if len(raw) > 16 * 1024 * 1024:
+            raise ValueError("attestation_file_size_or_type_invalid")
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise ValueError("attestation_file_json_invalid") from exc
     if not isinstance(value, dict) or not value:
