@@ -171,3 +171,9 @@ Tests added: `mgx/tests/test_monte_carlo_lab.py`, `mgx/tests/test_market_regime.
 
 Added [MGX Dependency and Ownership Map](MGX_DEPENDENCY_OWNERSHIP_MAP_2026-12-11.md), based on the executable department registry, six market-hall routing contracts and the single seven-binding MGXCore capability registry. It distinguishes declared routing contracts from active workers/providers and identifies departments without a binding in the current seven-capability core. The map is source-audited; current-head CI and runtime/device validation remain separate gates.
 
+
+
+## Department dependency cycle remediation (2026-12-11)
+
+The source audit found a circular D04 Liquidity / D09 Broker Due Diligence dependency. D09 now depends on D12's independent governance boundary for the initial identity/regulatory gate; D04 depends on D09. D09 may consume D04's execution-cost evidence as downstream corroboration, but the initial D04 gate no longer waits for a final D09 review. The department registry validator now rejects dependency cycles, with regression tests for a deliberately cyclic graph and the corrected acyclic relationship. CI on the latest source commit is pending.
+
