@@ -105,6 +105,25 @@ class Mt5SnapshotIngestTests(unittest.TestCase):
         self.assertFalse(events[1].payload["attestation"]["execution_allowed"])
         self.assertTrue(self.journal.verify())
 
+    def test_attested_exact_retry_is_idempotent_after_journal_reopen(self):
+        item = snapshot(sequence="7")
+        att, key = self._attestation(item)
+        first = self._ingest_attested(item, att, key)
+        self.assertEqual((first.rows_accepted, first.rows_rejected), (1, 0))
+        original_events = self.journal.list_events(limit=10)
+        original_hashes = tuple(event.event_hash for event in original_events)
+        self.assertEqual(len(original_events), 2)
+
+        # Simulate a fresh importer process reopening the same durable SQLite journal.
+        self.journal = Phase3Journal(self.journal.path)
+        replay = self._ingest_attested(item, att, key)
+
+        self.assertEqual((replay.rows_accepted, replay.rows_rejected), (1, 0))
+        replay_events = self.journal.list_events(limit=10)
+        self.assertEqual(len(replay_events), 2)
+        self.assertEqual(tuple(event.event_hash for event in replay_events), original_hashes)
+        self.assertTrue(self.journal.verify())
+
     def test_nonce_reuse_for_different_snapshot_is_rejected(self):
         first = snapshot(sequence="1")
         att, key = self._attestation(first)
