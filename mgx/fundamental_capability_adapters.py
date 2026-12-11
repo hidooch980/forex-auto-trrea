@@ -71,6 +71,7 @@ def _fundamental_context(request: ResearchRequest) -> FundamentalResearchContext
 
     as_of = _utc(request.as_of_utc, "request_asof")
     normalized = []
+    seen_event_ids = set()
     for index, raw in enumerate(context.observations):
         if not isinstance(raw, Mapping):
             raise ValueError(f"fundamental_observation_{index}_invalid")
@@ -81,6 +82,10 @@ def _fundamental_context(request: ResearchRequest) -> FundamentalResearchContext
         if not all(isinstance(value, str) and value.strip()
                    for value in (event_id, event_name, currency, importance)):
             raise ValueError(f"fundamental_observation_{index}_identity_missing")
+        normalized_event_id = event_id.strip()
+        if normalized_event_id in seen_event_ids:
+            raise ValueError(f"fundamental_observation_{index}_duplicate_event_id")
+        seen_event_ids.add(normalized_event_id)
         if currency.upper() not in {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "XAU"}:
             raise ValueError(f"fundamental_observation_{index}_currency_invalid")
         if importance.lower() not in {"low", "medium", "high", "unknown"}:
