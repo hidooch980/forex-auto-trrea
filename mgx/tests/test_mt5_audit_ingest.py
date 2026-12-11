@@ -72,7 +72,7 @@ class Mt5AuditIngestTests(unittest.TestCase):
 
     def test_encoding_mismatch_fails_closed(self):
         path = write_audit(
-            [["2026.12.11 10:30:01", "EURUSD", "1", "EVENT", "جزئیات"]],
+            [["2026.12.11 10:30:01", "EURUSD", "1", "EVENT", "café"]],
             encoding="cp1252",
         )
         self.addCleanup(lambda: path.unlink(missing_ok=True))
