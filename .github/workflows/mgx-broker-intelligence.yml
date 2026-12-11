@@ -6,11 +6,13 @@ on:
     paths:
       - "mgx/**"
       - "docs/MGX_BROKER_INTELLIGENCE.md"
+      - "docs/MGX_PRODUCTION_READINESS_GATE.md"
       - ".github/workflows/mgx-broker-intelligence.yml"
   pull_request:
     paths:
       - "mgx/**"
       - "docs/MGX_BROKER_INTELLIGENCE.md"
+      - "docs/MGX_PRODUCTION_READINESS_GATE.md"
       - ".github/workflows/mgx-broker-intelligence.yml"
   workflow_dispatch:
 
