@@ -31,7 +31,26 @@ BROKERS: tuple[dict[str, Any], ...] = (
     {"name": "FP Markets", "aliases": ["First Prudential Markets"]},
     {"name": "Admirals", "aliases": ["Admiral Markets"]},
     {"name": "AvaTrade", "aliases": []},
-    {"name": "RoboForex", "aliases": []},
+    {
+        "name": "RoboForex", "aliases": [],
+        "entity_type": "broker",
+        "service_model": "CFD_BROKERAGE",
+        "integration_eligibility": "NO_ORDER_ROUTE_FOR_IRAN_RESIDENTS",
+        "iran_market_status": "RESTRICTED_BY_OFFICIAL_POLICY",
+        "iran_evidence_urls": [
+            "https://roboforex.com/about/company/regulation/",
+            "https://roboforex.com/about/company/documents/",
+        ],
+        "iran_evidence_note": (
+            "RoboForex Ltd identifies Belize FSC licence 9759600 and states in its "
+            "official regulation page and current documents page that it does not work "
+            "in Iran. Its Client Agreement also lists Iran among restricted territories. "
+            "The same official disclosure says RoboForex Ltd and affiliates do not target "
+            "EU/EEA/UK clients. Do not infer eligibility from nationality alone; assess "
+            "actual residence and contracting entity. No geographic or KYC restriction "
+            "may be bypassed with VPN, proxy or false details."
+        ),
+    },
     {"name": "FBS", "aliases": []},
     {"name": "Octa", "aliases": ["OctaFX"]},
     {"name": "Vantage", "aliases": ["Vantage Markets"]},
