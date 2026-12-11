@@ -286,8 +286,12 @@ class UpdateInstallReceiver : android.content.BroadcastReceiver() {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirmation = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-            confirmation?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (confirmation != null) context.startActivity(confirmation)
+            if (confirmation != null) {
+                confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(confirmation)
+            } else {
+                UpdateManager.onInstallFinished()
+            }
         } else {
             UpdateManager.onInstallFinished()
         }
