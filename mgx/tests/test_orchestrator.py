@@ -95,6 +95,7 @@ class MGXCoreTests(unittest.TestCase):
         core.register(CapabilityBinding("broken", "D04", lambda req: (_ for _ in ()).throw(RuntimeError())))
         result = core.run_research(request())
         self.assertEqual(result.failed_capabilities, ("broken",))
+        self.assertEqual(result.capability_failure_codes, (("broken", "RuntimeError"),))
         self.assertEqual(result.canonical_state, CanonicalState.NO_TRADE)
         self.assertFalse(result.execution_allowed)
 
