@@ -93,6 +93,13 @@ def request(context=None):
 
 class RiskCapabilityAdapterTests(unittest.TestCase):
 
+    def test_evidence_digest_rejects_non_finite_values(self):
+        from mgx.risk_capability_adapters import _digest
+        with self.assertRaises(ValueError):
+            _digest({"risk_metric": float("nan")})
+        with self.assertRaises(ValueError):
+            _digest({"risk_metric": float("-inf")})
+
     def test_boolean_snapshot_age_limit_is_rejected(self):
         context = risk_context()
         invalid = RiskResearchContext(
