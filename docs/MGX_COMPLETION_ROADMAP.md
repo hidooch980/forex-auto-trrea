@@ -102,3 +102,12 @@ Tests added: `mgx/tests/test_monte_carlo_lab.py`, `mgx/tests/test_market_regime.
 - Adds stable chart manifest hashing and tests in `mgx/tests/test_visual_contracts.py`.
 - Status: `SOURCE_IMPLEMENTED`; CI result is pending for the current branch head. This is a data-contract foundation only: no renderer, frontend chart, interactive flowchart, live feed or broker connection is implemented by this change.
 - Safety: presentation contracts have no execution authority and do not alter the canonical MGX decision or EA command boundary.
+
+
+## Chart geometry projection (2026-12-11)
+
+- Added `mgx/visual_projection.py` to consume the canonical `ResearchRequest` and typed `MarketResearchContext`, revalidate market-data quality, and project confirmed pivots, trendline candidates, order blocks, breakout/fake-breakout states, retests and ranges into renderer-neutral chart overlays.
+- Every overlay references a dataset-bound evidence record; chart generation rejects stale/invalid market snapshots and bars beyond the as-of cutoff.
+- Confidence remains `UNSCORED`; annotations are descriptive only and have no trade or execution authority.
+- Tests use the actual canonical request/context contracts and cover evidence binding, cutoff rejection and timeframe validation.
+- Status: `SOURCE_IMPLEMENTED`; current-head CI pending. No frontend renderer, chart controls, or live market feed is claimed.
