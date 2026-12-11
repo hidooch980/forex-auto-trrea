@@ -7,6 +7,7 @@ source into the connected registry.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from datetime import date, datetime, timezone
 import re
 from typing import Any, Mapping
@@ -171,7 +172,7 @@ class CFTCPositioningRecord:
             self.source_id, self.dataset_id, self.dataset_variant,
             self.market_name, self.report_period_date,
         ))
-        stable_id = record_id or "cftc-positioning-" + __import__("hashlib").sha256(
+        stable_id = record_id or "cftc-positioning-" + hashlib.sha256(
             identity.encode("utf-8")
         ).hexdigest()
         result = DataRecord(
