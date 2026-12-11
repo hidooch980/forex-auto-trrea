@@ -76,7 +76,8 @@ def validate_provider_record(
     if (not source.terms_reviewed or not source.connectivity_verified
             or not source.verification_evidence_id or not source.last_verified_at_utc):
         raise ProviderRecordError("source review and verification evidence are required")
-    if (not isinstance(record.record_id, str) or not record.record_id.strip()\n            or not isinstance(record.evidence_ref, str) or not record.evidence_ref.strip()):
+    if (not isinstance(record.record_id, str) or not record.record_id.strip()
+            or not isinstance(record.evidence_ref, str) or not record.evidence_ref.strip()):
         raise ProviderRecordError("record_id and evidence_ref are required")
     if max_age_seconds <= 0 or future_tolerance_seconds < 0:
         raise ProviderRecordError("time-window configuration is invalid")
