@@ -57,3 +57,18 @@ def test_unknown_loss_timing_fails_closed():
 def test_non_finite_metrics_rejected():
     with pytest.raises(ValueError, match="finite"):
         evaluate_trade(ACCOUNT, replace(PROPOSAL, risk_pct=float("nan")), BEHAVIOR)
+
+
+def test_boolean_cannot_be_used_as_numeric_risk_or_counter():
+    with pytest.raises(ValueError, match="finite"):
+        evaluate_trade(ACCOUNT, replace(PROPOSAL, risk_pct=True), BEHAVIOR)
+    with pytest.raises(ValueError, match="integer"):
+        evaluate_trade(replace(ACCOUNT, trades_today=True), PROPOSAL, BEHAVIOR)
+
+
+def test_non_boolean_safety_flags_and_invalid_limits_rejected():
+    with pytest.raises(ValueError, match="must be boolean"):
+        evaluate_trade(ACCOUNT, replace(PROPOSAL, market_data_valid=1), BEHAVIOR)
+    from mgx.risk_behavior_guard import RiskLimits
+    with pytest.raises(ValueError, match="limits.max_daily_loss_pct"):
+        evaluate_trade(ACCOUNT, PROPOSAL, BEHAVIOR, replace(RiskLimits(), max_daily_loss_pct=True))
