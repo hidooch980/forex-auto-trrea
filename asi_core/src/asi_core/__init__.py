@@ -18,6 +18,8 @@ from .learning_controls import (
     CauseAssessment, LearningCorrection, ErrorWarning, CorrectionJournal,
     find_repeated_errors,
 )
+from .promotion_gate import PromotionAssessment, PromotionGate
+
 
 __all__ = [
     "ActionClass", "PolicyDecision", "evaluate_action",
@@ -34,5 +36,5 @@ __all__ = [
     "run_benchmark", "compare_reports",
     "EpisodicMemory", "MemoryEpisode", "MemorySnapshot",
     "CauseAssessment", "LearningCorrection", "ErrorWarning", "CorrectionJournal",
-    "find_repeated_errors",
+    "find_repeated_errors", "PromotionAssessment", "PromotionGate",
 ]
