@@ -149,6 +149,50 @@ class SQLiteEd25519KeyRegistryTests(unittest.TestCase):
         loaded = reopened.load_trusted_keys()
         self.assertTrue(loaded[("MGX", "mgx-key-v1")].revoked)
 
+    def test_live_registry_revocation_takes_effect_without_rebuilding_verifier(self):
+        self.assertTrue(self.provision())
+        verifier = Ed25519ProposalAuthenticator(
+            key_registry=self.registry, clock=self.now,
+        )
+        accepted = self.signer.sign(
+            "before-revoke", "before-revoke-nonce",
+            "2026-12-12T10:00:00+00:00", "Before revocation", ("ev-before",),
+        )
+        self.assertTrue(verifier.verify(accepted).accepted)
+
+        self.assertTrue(self.registry.revoke(
+            "MGX", "mgx-key-v1", actor_id="security-admin",
+        ))
+        rejected = self.signer.sign(
+            "after-revoke", "after-revoke-nonce",
+            "2026-12-12T10:00:00+00:00", "After revocation", ("ev-after",),
+        )
+        self.assertEqual(verifier.verify(rejected).reason, "KEY_REVOKED")
+
+    def test_live_registry_integrity_failure_fails_closed(self):
+        self.assertTrue(self.provision())
+        verifier = Ed25519ProposalAuthenticator(
+            key_registry=self.registry, clock=self.now,
+        )
+        self.registry._connection.execute(
+            "UPDATE asi_ed25519_keys SET public_key=? WHERE specialist_id='MGX'",
+            (b"q" * 32,),
+        )
+        envelope = self.signer.sign(
+            "registry-corrupt", "registry-corrupt-nonce",
+            "2026-12-12T10:00:00+00:00", "Must fail closed", ("ev-corrupt",),
+        )
+        self.assertEqual(verifier.verify(envelope).reason, "KEY_REGISTRY_UNAVAILABLE")
+
+    def test_registry_and_static_mapping_are_mutually_exclusive(self):
+        self.assertTrue(self.provision())
+        with self.assertRaises(ValueError):
+            Ed25519ProposalAuthenticator(
+                self.registry.load_trusted_keys(),
+                key_registry=self.registry,
+                clock=self.now,
+            )
+
     def test_authorization_callback_exception_fails_closed(self):
         self.registry.close()
         self.registry = SQLiteEd25519KeyRegistry(
