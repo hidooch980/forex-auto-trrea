@@ -20,12 +20,14 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Typed in-memory knowledge graph with node/relation allowlists and bounded deterministic traversal
 - [x] Advisory independent-review council with distinct reviewer-group labels, evidence-reference checks, conflict preservation, and no execution authority
 - [ ] Calibrated uncertainty propagation and semantic contradiction analysis
-- [ ] Independent evaluation harness and benchmark fixtures
+- [x] Deterministic evidence-coverage benchmark runner with case-level mismatch and regression reports (fixture agreement only)
+- [ ] Independent external evaluation and benchmark governance
 
 ## Phase 2 — Memory and learning controls
 - [ ] Durable encrypted memory adapter (only after storage approval)
 - [ ] Retention, deletion, export, and provenance controls
-- [ ] Offline evaluation before any model or prompt update
+- [x] Offline benchmark comparison primitives; no automatic model or prompt updates
+- [ ] Human-reviewed promotion of any model or prompt update
 - [ ] Regression and catastrophic-forgetting checks
 - [ ] Human-reviewed promotion of learned changes
 
