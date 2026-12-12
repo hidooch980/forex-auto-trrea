@@ -1,0 +1,46 @@
+name: MGX V4.0 Crisis Cost Replay
+on:
+  push:
+    branches: [asi-core/v4-crisis-replay]
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Run replay and existing Arena tests
+        run: |
+          python -m unittest discover -s mt5/tests -p test_crisis_replay.py -v
+          python -m unittest discover -s mt5/tests -p test_strategy_arena.py -v
+          python -m unittest discover -s mt5/tests -p test_robustness_lab.py -v
+      - name: Produce and verify a reproducible synthetic report
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          run_replay() {
+            python mt5/crisis_replay.py --manifest mt5/fixtures/v4-crisis-demo/manifest.json --trades mt5/fixtures/v4-crisis-demo/trades.csv --costs mt5/fixtures/v4-crisis-demo/costs.csv
+          }
+          run_replay > dist/mgx-v4-synthetic-cost-replay.json
+          run_replay > "$RUNNER_TEMP/replay-second.json"
+          cmp dist/mgx-v4-synthetic-cost-replay.json "$RUNNER_TEMP/replay-second.json"
+          python -c 'import json; d=json.load(open("dist/mgx-v4-synthetic-cost-replay.json")); assert d["scenario"]["input_provenance"]=="synthetic" and d["diagnostic_status"]=="NO_TRADE" and not d["execution_allowed"] and not d["promotion_allowed"]'
+          python mt5/robustness_lab.py --manifest mt5/fixtures/v4-crisis-demo/manifest.json --trades mt5/fixtures/v4-crisis-demo/trades.csv --costs mt5/fixtures/v4-crisis-demo/costs.csv --seed 44 --simulations 500 --block-days 1 --min-active-days 2 --drawdown-limit 0.05 --max-loss-probability 0.45 --max-breach-probability 0.1 > dist/mgx-v4-synthetic-block-bootstrap.json
+          python -c 'import json; d=json.load(open("dist/mgx-v4-synthetic-block-bootstrap.json")); assert d["diagnostic_status"]=="NO_TRADE" and d["simulations"]==500 and not d["execution_allowed"]'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mgx-v4-synthetic-cost-replay
+          path: |
+            dist/mgx-v4-synthetic-cost-replay.json
+            dist/mgx-v4-synthetic-block-bootstrap.json
+          if-no-files-found: error
+          retention-days: 14

@@ -34,3 +34,6 @@ The output contains sample size, win rate, expectancy in cash and R, profit fact
 - It does not replace chronological walk-forward, frozen holdout, slippage/latency modeling, multiple-testing correction or independent review.
 - Results are only as trustworthy as the supplied closed-trade export and its fee/currency reconciliation.
 - This module is not a profitability claim.
+
+For the V4.0 incremental-cost comparison and evidence intake, see
+[V4 Crisis Cost Replay](V4_CRISIS_REPLAY.md).

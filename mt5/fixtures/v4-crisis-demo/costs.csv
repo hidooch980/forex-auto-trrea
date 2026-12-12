@@ -1,0 +1,7 @@
+trade_id,strategy_id,extra_execution_cost
+T1,trend_fixture,25
+T2,trend_fixture,20
+M1,mean_reversion_fixture,12
+M2,mean_reversion_fixture,10
+B1,breakout_fixture,20
+B2,breakout_fixture,20

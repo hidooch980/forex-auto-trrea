@@ -1,0 +1,7 @@
+trade_id,strategy_id,exit_time_utc,net_pnl,initial_risk_cash
+T1,trend_fixture,2026-01-05T13:00:00Z,55,100
+T2,trend_fixture,2026-01-06T17:00:00Z,-20,100
+M1,mean_reversion_fixture,2026-01-05T14:00:00Z,20,100
+M2,mean_reversion_fixture,2026-01-06T18:00:00Z,-5,100
+B1,breakout_fixture,2026-01-05T14:30:00Z,35,100
+B2,breakout_fixture,2026-01-06T18:30:00Z,-45,100

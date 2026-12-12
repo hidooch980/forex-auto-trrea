@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "scenario_id": "SYNTHETIC_CRISIS_COST_FIXTURE",
+  "input_provenance": "synthetic",
+  "window_start_utc": "2026-01-05T00:00:00Z",
+  "window_end_utc": "2026-01-07T00:00:00Z",
+  "starting_equity": 10000,
+  "currency": "USD",
+  "strategy_ids": ["trend_fixture", "mean_reversion_fixture", "breakout_fixture"],
+  "source_commit": "SYNTHETIC_FIXTURE",
+  "cost_basis": "NET_BASELINE_PLUS_INCREMENTAL_STRESS_ONLY",
+  "cost_evidence_ref": "Hand-authored fixture; not a measured cost estimate or V3 result.",
+  "min_sample": 2
+}
