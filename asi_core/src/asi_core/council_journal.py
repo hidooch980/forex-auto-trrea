@@ -111,6 +111,8 @@ class SQLiteCouncilJournal:
                 raise ValueError(f"{name} must not contain duplicates")
         if not result.reviewers or len(result.reviewers) > 32:
             raise ValueError("a persisted council result requires 1 to 32 reviewer identities")
+        if not result.limitations:
+            raise ValueError("a persisted council result requires limitations")
         if any(len(value) > 128 for value in result.reviewers):
             raise ValueError("reviewer identities exceed journal bounds")
         if set(result.accepted_evidence_ids) & set(result.excluded_evidence_ids):
@@ -137,7 +139,7 @@ class SQLiteCouncilJournal:
                 sequence, packet_id, claim_id, payload_json, recorded_at, prev, digest = row
                 if (
                     sequence != expected_sequence
-                    or not isinstance(packet_id, str) or not packet_id.strip()
+                    or not isinstance(packet_id, str) or not packet_id.strip() or len(packet_id) > 128
                     or not isinstance(claim_id, str) or not claim_id.strip() or len(claim_id) > 128
                     or not isinstance(payload_json, str) or len(payload_json) > 65536
                     or not isinstance(recorded_at, str) or not recorded_at.strip() or len(recorded_at) > 64
@@ -167,7 +169,8 @@ class SQLiteCouncilJournal:
                     if any(len(value) > limit for value in values):
                         return False
                 if (not payload["reviewers"] or len(payload["reviewers"]) > 32
-                        or any(len(value) > 128 for value in payload["reviewers"])):
+                        or any(len(value) > 128 for value in payload["reviewers"])
+                        or not payload["limitations"]):
                     return False
                 if set(payload["accepted_evidence_ids"]) & set(payload["excluded_evidence_ids"]):
                     return False
