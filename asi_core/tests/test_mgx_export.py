@@ -88,5 +88,41 @@ class MGXCentralDossierExportTests(unittest.TestCase):
             )
 
 
+    def test_export_rejects_reordered_or_duplicate_dossier_references(self):
+        second = MGXEvidenceMaterial(
+            "quote-2", "operator-feed", EvidenceLabel.OBSERVED,
+            self.now, "second observation",
+        )
+        reordered = SimpleNamespace(**vars(self.dossier))
+        reordered.evidence_ids = ("quote-2", "quote-1")
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                reordered, (second, self.material[0]), signer=self.signer,
+                asset_class="FOREX", nonce="export-nonce-7",
+            )
+        duplicated = SimpleNamespace(**vars(self.dossier))
+        duplicated.source_ids = ("operator-feed", "operator-feed")
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                duplicated, self.material, signer=self.signer,
+                asset_class="FOREX", nonce="export-nonce-8",
+            )
+
+    def test_export_rejects_malformed_dossier_metadata(self):
+        invalid = SimpleNamespace(**vars(self.dossier))
+        invalid.governance_flags = ("",)
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                invalid, self.material, signer=self.signer,
+                asset_class="FOREX", nonce="export-nonce-9",
+            )
+        invalid = SimpleNamespace(**vars(self.dossier))
+        invalid.status = None
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                invalid, self.material, signer=self.signer,
+                asset_class="FOREX", nonce="export-nonce-10",
+            )
+
 if __name__ == "__main__":
     unittest.main()
