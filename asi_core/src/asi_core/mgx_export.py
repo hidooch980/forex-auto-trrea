@@ -123,7 +123,7 @@ def sign_central_dossier(
     if len(uncertainty) > 128:
         raise ValueError("dossier uncertainty metadata exceeds packet bounds")
     status = getattr(dossier.status, "value", dossier.status)
-    if status not in {
+    if not isinstance(status, str) or status not in {
         "READY_FOR_HUMAN_REVIEW", "INSUFFICIENT_EVIDENCE",
         "CONFLICTED_NO_TRADE", "BLOCKED_BY_RISK_OR_AUDIT",
     }:
