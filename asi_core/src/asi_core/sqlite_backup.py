@@ -4,6 +4,7 @@ The caller supplies a 256-bit AES key from an OS/hardware secret store. This
 module never stores keys. Restores require the application to be stopped and
 all SQLite connections closed. A valid backup is not an external backup plan.
 """
+from contextlib import closing
 from pathlib import Path
 import os
 import sqlite3
@@ -72,8 +73,8 @@ def create_encrypted_backup(
     os.close(fd)
     try:
         source_uri = source.resolve().as_uri() + "?mode=ro"
-        with sqlite3.connect(source_uri, uri=True, timeout=10.0) as source_db:
-            with sqlite3.connect(snapshot_name, timeout=10.0) as snapshot_db:
+        with closing(sqlite3.connect(source_uri, uri=True, timeout=10.0)) as source_db:
+            with closing(sqlite3.connect(snapshot_name, timeout=10.0)) as snapshot_db:
                 source_db.backup(snapshot_db)
                 check = snapshot_db.execute("PRAGMA integrity_check").fetchone()
                 if check != ("ok",):
@@ -116,6 +117,9 @@ def restore_encrypted_backup(
         raise ValueError("refusing to replace a symlink database")
     if any(Path(str(destination) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")):
         raise RuntimeError("close the database and remove/resolve SQLite sidecars before restore")
+    maximum_backup_bytes = max_database_bytes + len(_MAGIC) + _NONCE_BYTES + 16
+    if backup.stat().st_size > maximum_backup_bytes:
+        raise ValueError("encrypted backup exceeds configured size limit")
     payload = backup.read_bytes()
     minimum = len(_MAGIC) + _NONCE_BYTES + 16
     if len(payload) < minimum or not payload.startswith(_MAGIC):
@@ -139,10 +143,13 @@ def restore_encrypted_backup(
             stream.write(plaintext)
             stream.flush()
             os.fsync(stream.fileno())
-        with sqlite3.connect(temporary) as restored:
+        restored = sqlite3.connect(temporary)
+        try:
             check = restored.execute("PRAGMA integrity_check").fetchone()
             if check != ("ok",):
                 raise ValueError("restored SQLite database failed integrity_check")
+        finally:
+            restored.close()
         os.replace(temporary, destination)
         if os.name == "posix":
             directory_fd = os.open(destination.parent, os.O_RDONLY)
