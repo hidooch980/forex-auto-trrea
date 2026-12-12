@@ -905,3 +905,66 @@ class ProposalAuthenticationTests(unittest.TestCase):
                 "MGX", "proposal-106", "nonce-106",
                 "2026-12-12T08:00:00+00:00", "Analysis only", ("e1", "e1"),
             )
+
+
+class AuthenticatedProposalIntakeTests(unittest.TestCase):
+    def setUp(self):
+        from asi_core import HMACProposalAuthenticator
+        self.auth = HMACProposalAuthenticator({
+            "MGX": ("mgx-key-v1", b"m" * 32),
+        })
+        self.envelope = self.auth.sign(
+            "MGX", "claim-1", "intake-nonce-1",
+            "2026-12-12T08:00:00+00:00", "Read-only market analysis", ("e1",),
+        )
+
+    def test_valid_proposal_binds_configured_group_without_execution_authority(self):
+        from asi_core import authenticate_proposal_intake
+        result = authenticate_proposal_intake(
+            self.envelope, authenticator=self.auth,
+            trusted_independence_groups={"MGX": "market-analysis"},
+            available_evidence_ids={"e1"},
+        )
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.proposal.specialist_id, "MGX")
+        self.assertEqual(result.proposal.independence_group, "market-analysis")
+        self.assertEqual(result.proposal.proposal_id, "claim-1")
+        self.assertFalse(result.execution_authorized)
+        self.assertFalse(result.proposal.execution_authorized)
+
+    def test_unmapped_specialist_and_missing_evidence_fail_closed(self):
+        from asi_core import authenticate_proposal_intake
+        unmapped = authenticate_proposal_intake(
+            self.envelope, authenticator=self.auth,
+            trusted_independence_groups={},
+            available_evidence_ids={"e1"},
+        )
+        self.assertFalse(unmapped.accepted)
+        self.assertEqual(unmapped.reason, "UNTRUSTED_OR_UNMAPPED_SPECIALIST")
+        # A fresh authenticator is required because successful HMAC verification
+        # consumes the process-local nonce even when later intake checks fail.
+        from asi_core import HMACProposalAuthenticator
+        auth = HMACProposalAuthenticator({"MGX": ("mgx-key-v1", b"m" * 32)})
+        envelope = auth.sign(
+            "MGX", "claim-2", "intake-nonce-2",
+            "2026-12-12T08:00:00+00:00", "Read-only market analysis", ("missing",),
+        )
+        missing = authenticate_proposal_intake(
+            envelope, authenticator=auth,
+            trusted_independence_groups={"MGX": "market-analysis"},
+            available_evidence_ids=set(),
+        )
+        self.assertFalse(missing.accepted)
+        self.assertEqual(missing.reason, "UNAVAILABLE_EVIDENCE")
+
+    def test_replay_is_rejected_at_intake(self):
+        from asi_core import authenticate_proposal_intake
+        kwargs = {
+            "authenticator": self.auth,
+            "trusted_independence_groups": {"MGX": "market-analysis"},
+            "available_evidence_ids": {"e1"},
+        }
+        self.assertTrue(authenticate_proposal_intake(self.envelope, **kwargs).accepted)
+        replay = authenticate_proposal_intake(self.envelope, **kwargs)
+        self.assertFalse(replay.accepted)
+        self.assertEqual(replay.reason, "REPLAY_DETECTED")
