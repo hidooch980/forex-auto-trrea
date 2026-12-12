@@ -33,6 +33,8 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Exact-code recurrence warnings (literal matching only; no causal inference)
 - [ ] Retention, export, and deletion policy with user-controlled provenance
 - [x] Offline benchmark comparison primitives; no automatic model or prompt updates
+- [x] Benchmark-integrity and regression-gated promotion proposal (human review only; no promotion action)
+- [ ] Authenticated human review and signed approval workflow
 - [ ] Human-reviewed promotion of any model or prompt update
 - [ ] Regression and catastrophic-forgetting checks
 - [ ] Human-reviewed promotion of learned changes
