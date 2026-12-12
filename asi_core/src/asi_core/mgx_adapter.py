@@ -87,7 +87,7 @@ class MGXReadOnlyAdapter:
             return denied("INVALID_PACKET_TYPE")
         if not isinstance(packet.packet_id, str) or not packet.packet_id.strip():
             return denied("INVALID_PACKET_ID")
-        if packet.asset_class not in _ASSET_CLASSES:
+        if not isinstance(packet.asset_class, str) or packet.asset_class not in _ASSET_CLASSES:
             return denied("UNSUPPORTED_ASSET_CLASS")
         if not isinstance(packet.symbol, str) or not _SYMBOL.fullmatch(packet.symbol):
             return denied("INVALID_SYMBOL")
