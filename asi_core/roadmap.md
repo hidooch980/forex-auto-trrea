@@ -15,7 +15,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Bounded deterministic task planning (cycle, unknown dependency, and depth rejection)
 - [x] Specialist registry with capability allowlists (declaration only; no code execution)
 - [x] Basic contradiction detection that preserves conflicting proposals
-- [ ] Evidence retrieval interface with provenance and freshness
+- [x] Evidence record contract with source, label, timezone-aware observation time, and freshness assessment (retrieval/authentication not implemented)
 - [ ] Uncertainty propagation and semantic contradiction analysis
 - [ ] Independent evaluation harness and benchmark fixtures
 
