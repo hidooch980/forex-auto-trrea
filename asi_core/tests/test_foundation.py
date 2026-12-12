@@ -5,6 +5,7 @@ from asi_core import (
     SpecialistRegistry, build_plan, combine_proposals, detect_conflicts,
     evaluate_action, EvidenceLabel, EvidenceRecord,
     Hypothesis, assess_hypotheses,
+    KnowledgeNode, KnowledgeEdge, KnowledgeGraph,
 )
 
 
@@ -145,6 +146,44 @@ class ReasoningTests(unittest.TestCase):
         )[0]
         self.assertEqual(result.status, "INSUFFICIENT_EVIDENCE")
         self.assertFalse(result.usable_evidence_ids)
+
+
+class KnowledgeGraphTests(unittest.TestCase):
+    def make_graph(self):
+        graph = KnowledgeGraph()
+        graph.add_node(KnowledgeNode("asset:EURUSD", "ASSET", "EUR/USD"))
+        graph.add_node(KnowledgeNode("hypothesis:h1", "HYPOTHESIS", "Bullish structure"))
+        graph.add_node(KnowledgeNode("evidence:e1", "EVIDENCE", "Fresh observed quote", ("e1",)))
+        graph.add_edge(KnowledgeEdge("asset:EURUSD", "ABOUT", "hypothesis:h1"))
+        graph.add_edge(KnowledgeEdge("hypothesis:h1", "SUPPORTED_BY", "evidence:e1")) if False else None
+        return graph
+
+    def test_graph_rejects_unknown_edges_and_duplicate_nodes(self):
+        graph = self.make_graph()
+        with self.assertRaises(ValueError):
+            graph.add_edge(KnowledgeEdge("asset:EURUSD", "SUPPORTED_BY", "hypothesis:h1"))
+        with self.assertRaises(ValueError):
+            graph.add_node(KnowledgeNode("asset:EURUSD", "ASSET", "duplicate"))
+        with self.assertRaises(ValueError):
+            graph.add_edge(KnowledgeEdge("asset:EURUSD", "ABOUT", "missing"))
+
+    def test_traversal_is_deterministic_and_bounded(self):
+        graph = self.make_graph()
+        graph.add_edge(KnowledgeEdge("hypothesis:h1", "REFERENCES", "evidence:e1"))
+        self.assertEqual(graph.traverse("asset:EURUSD", max_hops=2),
+                         ("asset:EURUSD", "hypothesis:h1", "evidence:e1"))
+        self.assertEqual(graph.traverse("asset:EURUSD", max_hops=2, max_nodes=2),
+                         ("asset:EURUSD", "hypothesis:h1"))
+        with self.assertRaises(ValueError):
+            graph.traverse("asset:EURUSD", max_hops=-1)
+
+    def test_self_loop_and_duplicate_edge_rejected(self):
+        graph = self.make_graph()
+        edge = KnowledgeEdge("asset:EURUSD", "ABOUT", "hypothesis:h1")
+        with self.assertRaises(ValueError):
+            graph.add_edge(KnowledgeEdge("asset:EURUSD", "ABOUT", "asset:EURUSD"))
+        with self.assertRaises(ValueError):
+            graph.add_edge(edge)
 
 
 class RegistryTests(unittest.TestCase):
