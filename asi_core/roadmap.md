@@ -42,7 +42,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [ ] Human-reviewed promotion of learned changes
 
 ## Phase 3 — Specialist integration
-- [x] Read-only MGX analysis packet contract/validator (offline caller-supplied packets only; no live MGX connection; duplicate packet IDs rejected within one process)
+- [x] Read-only MGX analysis packet contract/validator with signed canonical manifest, evidence-content hashes, freshness/future-skew validation, scoped grants, and optional SQLite replay protection (offline caller-supplied packets only; MGX producer-side signing/export and live interface remain open)
 - [ ] MGX read-only analysis adapter connected to an actual MGX output interface
 - [x] Shared-secret HMAC proposal authentication with tamper detection and process-local nonce replay rejection (not public-key signatures or key management)
 - [x] Optional SQLite-backed atomic nonce reservation survives process restart when the caller supplies a durable local database (no retention/deletion policy or backup guarantee)
