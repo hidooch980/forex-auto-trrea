@@ -28,7 +28,7 @@ ASI Core is an isolated, testable orchestration foundation intended to host spec
 - `src/asi_core/reasoning.py`: evidence-bounded hypothesis assessment; assumptions, missing records, and stale evidence are never promoted to facts.
 - `src/asi_core/knowledge_graph.py`: typed in-memory graph with allowlisted node/relation types and bounded deterministic traversal.
 - `src/asi_core/council.py`: advisory independent-review protocol that preserves disagreement and checks evidence references.
-- `src/asi_core/proposal_auth.py` and `authenticated_intake.py`: HMAC shared-secret proposal authentication, process-local nonce replay checks, configured specialist grouping, and evidence-reference validation.
+- `src/asi_core/proposal_auth.py`, `authenticated_intake.py`, and `durable_replay.py`: HMAC shared-secret proposal authentication, optional SQLite atomic nonce reservations across restarts, configured specialist grouping, and evidence-reference validation.
 - `src/asi_core/authenticated_council.py`: authenticated multi-specialist review intake; rejects invalid/unmapped reviewers, enforces distinct configured groups and quorum, preserves conflicts, and never authorizes execution.
 - `src/asi_core/evaluation.py`: deterministic benchmark runner and case-level regression comparison; scores fixture agreement, not truth.
 - `src/asi_core/episodic_memory.py`: bounded append-only in-memory episodes, evidence-reference checks, filtered replay, and verifiable read-only snapshots.
