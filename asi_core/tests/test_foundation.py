@@ -1678,7 +1678,10 @@ class DurableCouncilJournalTests(MGXToASICouncilPipelineTests):
                 "packet-journal-2", self.result,
                 recorded_at="2026-12-12T10:01:00+00:00",
             )
-        self.assertEqual(len(self.journal.records()), 1)
+        count = self.journal._connection.execute(
+            "SELECT COUNT(*) FROM asi_council_events"
+        ).fetchone()[0]
+        self.assertEqual(count, 1)
         self.assertFalse(self.journal.verify())
 
     def test_append_only_trigger_blocks_update_and_delete(self):
