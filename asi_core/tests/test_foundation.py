@@ -11,6 +11,7 @@ from asi_core import (
     EpisodicMemory, MemoryEpisode, MemorySnapshot,
     CauseAssessment, LearningCorrection, CorrectionJournal, find_repeated_errors,
     PromotionGate, SpecialistOperation, SpecialistGrant, SpecialistRequest,
+    SpecialistProposal,
     SpecialistAccessBoundary,
 )
 
@@ -82,6 +83,24 @@ class SpecialistAccessTests(unittest.TestCase):
         ))
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "NO_EXPLICIT_GRANT")
+
+    def test_proposal_envelope_rejects_spoofing_and_out_of_scope_evidence(self):
+        boundary = self.make_boundary()
+        valid = boundary.validate_proposal(
+            "MGX", SpecialistProposal("MGX", "wait for confirmation", ("quote-1",)),
+        )
+        spoofed = boundary.validate_proposal(
+            "MGX", SpecialistProposal("OTHER", "approve trade", ("quote-1",)),
+        )
+        leaked = boundary.validate_proposal(
+            "MGX", SpecialistProposal("MGX", "use secret evidence", ("secret-2",)),
+        )
+        self.assertTrue(valid.allowed)
+        self.assertFalse(valid.execution_authorized)
+        self.assertFalse(spoofed.allowed)
+        self.assertEqual(spoofed.reason, "SPECIALIST_IDENTITY_MISMATCH")
+        self.assertFalse(leaked.allowed)
+        self.assertEqual(leaked.reason, "EVIDENCE_OUTSIDE_GRANT")
 
     def test_invalid_or_mutable_request_rejected(self):
         boundary = self.make_boundary()
