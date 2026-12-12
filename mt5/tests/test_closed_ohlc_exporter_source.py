@@ -31,6 +31,13 @@ class ClosedOhlcExporterSourceTests(unittest.TestCase):
         self.assertIn("InpBrokerServerId", self.source)
         self.assertIn("InpTerminalInstanceId", self.source)
 
+    def test_identity_tokens_match_importer_safe_ascii_contract(self):
+        self.assertIn("bool IsSafeIdentityToken(", self.source)
+        self.assertIn("ch=='.' || ch=='_' || ch==':' || ch=='-'", self.source)
+        self.assertIn("!IsSafeIdentityToken(InpBrokerServerId,2,96)", self.source)
+        self.assertIn("!IsSafeIdentityToken(InpTerminalInstanceId,8,96)", self.source)
+        self.assertIn("!IsSafeIdentityToken(InpOffsetEvidenceRef,1,512)", self.source)
+
     def test_schema_marks_closed_bar_and_tick_volume_semantics(self):
         for token in ('"bar_closed"', '"captured_at_utc"', '"BROKER_TICK"', '"true"'):
             self.assertIn(token, self.source)

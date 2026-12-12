@@ -12,6 +12,8 @@ This checklist is a precondition for any signed Android release.
   - `MGX_RELEASE_KEY_ALIAS`
   - `MGX_RELEASE_KEY_PASSWORD`
 - [ ] Add environment variable `MGX_RELEASE_CERT_SHA256` containing the expected signing certificate SHA-256 fingerprint (64 hex characters).
+- [ ] Add environment secret `MGX_MOBILE_UPDATE_SIGNING_KEY_PEM_B64` (base64-encoded RSA-3072 private key PEM); keep it environment-scoped and never commit or paste it into chat.
+- [ ] Add environment variable `MGX_UPDATE_PUBLIC_KEY_PEM` containing the matching public key PEM. Confirm the public key corresponds to the private key before release.
 - [ ] Restrict creation and update of `v*` tags to authorized release maintainers using repository rulesets.
 - [ ] Require review and successful CI before changes reach `main`.
 - [ ] Verify these settings through repository settings / API before the first release.

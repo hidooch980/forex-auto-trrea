@@ -639,8 +639,9 @@ def scan_opportunities(
     opportunities: Iterable[Opportunity], *, now_utc: str,
     trigger_confirmations: Mapping[str, bool],
     material_conflicts: Iterable[str] = (),
-    max_age_seconds: int = 300, high_quality_threshold: float = 80.0,
-    developing_threshold: float = 65.0, limit: int = 10,
+    max_age_seconds: int = 300, evidence_max_age_seconds: int | None = None,
+    high_quality_threshold: float = 80.0, developing_threshold: float = 65.0,
+    limit: int = 10,
     session_open_by_opportunity: Mapping[str, bool] | None = None,
     source_health_state_by_id: Mapping[str, str] | None = None,
     require_source_health: bool = True,
@@ -652,6 +653,11 @@ def scan_opportunities(
     if (isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int)
             or max_age_seconds < 0):
         raise MIEDSError("max_age_seconds_must_be_nonnegative_integer")
+    if (evidence_max_age_seconds is not None
+            and (isinstance(evidence_max_age_seconds, bool)
+                 or not isinstance(evidence_max_age_seconds, int)
+                 or evidence_max_age_seconds < 0)):
+        raise MIEDSError("evidence_max_age_seconds_must_be_nonnegative_integer")
     for value, name in ((high_quality_threshold, "high_quality_threshold"),
                         (developing_threshold, "developing_threshold")):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 100:
@@ -707,20 +713,48 @@ def scan_opportunities(
         score = opportunity.score.score
         item = None
         evidence_source_ids: set[str] = set()
-        if require_source_health or source_health_state_by_id is not None:
-            for evidence in opportunity.supporting_evidence + opportunity.contradictory_evidence:
-                if not isinstance(evidence, Evidence):
-                    raise MIEDSError("source_health_gate_requires_typed_evidence")
-                for source_id in evidence.source_ids:
-                    if not isinstance(source_id, str) or not source_id.strip():
-                        raise MIEDSError("source_health_evidence_source_id_required")
-                    evidence_source_ids.add(source_id)
+        evidence_ids_seen: set[str] = set()
+        evidence_issue: tuple[str, str] | None = None
+        for evidence in opportunity.supporting_evidence + opportunity.contradictory_evidence:
+            if not isinstance(evidence, Evidence):
+                raise MIEDSError("scanner_requires_typed_evidence")
+            if (not isinstance(evidence.evidence_id, str) or not evidence.evidence_id.strip()
+                    or not isinstance(evidence.category, str) or not evidence.category.strip()
+                    or not isinstance(evidence.statement, str) or not evidence.statement.strip()
+                    or not isinstance(evidence.source_ids, tuple) or not evidence.source_ids
+                    or not isinstance(evidence.verdict, DataVerdict)):
+                raise MIEDSError("scanner_evidence_contract_invalid")
+            if evidence.evidence_id in evidence_ids_seen:
+                raise MIEDSError("scanner_evidence_ids_must_be_unique")
+            evidence_ids_seen.add(evidence.evidence_id)
+            observed = _utc(evidence.observed_at_utc, "evidence_observed_at_utc")
+            if observed > now:
+                evidence_issue = ("REJECTED", "future_evidence_observation")
+                break
+            if (evidence_max_age_seconds is not None
+                    and (now - observed).total_seconds() > evidence_max_age_seconds
+                    and evidence in opportunity.supporting_evidence):
+                evidence_issue = ("WAIT", "evidence_snapshot_stale")
+                break
+            for source_id in evidence.source_ids:
+                if not isinstance(source_id, str) or not source_id.strip():
+                    raise MIEDSError("source_health_evidence_source_id_required")
+                evidence_source_ids.add(source_id)
+        if evidence_issue is None:
+            if any(row.verdict is DataVerdict.REJECT for row in opportunity.supporting_evidence):
+                evidence_issue = ("REJECTED", "supporting_evidence_rejected")
+            elif any(row.verdict is not DataVerdict.PASS for row in opportunity.supporting_evidence):
+                evidence_issue = ("WAIT", "supporting_evidence_not_validated")
         if as_of > now:
             item = OpportunityScanItem(oid, "REJECTED", "future_opportunity_snapshot", score)
             rejected.append(item)
         elif (now - as_of).total_seconds() > max_age_seconds:
             item = OpportunityScanItem(oid, "WAIT", "opportunity_snapshot_stale", score)
             waiting.append(item)
+        elif evidence_issue is not None:
+            disposition, reason = evidence_issue
+            item = OpportunityScanItem(oid, disposition, reason, score)
+            (rejected if disposition == "REJECTED" else waiting).append(item)
         elif opportunity.data_verdict is DataVerdict.REJECT:
             item = OpportunityScanItem(oid, "REJECTED", "market_data_rejected", score)
             rejected.append(item)

@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mgx.local/contracts/message_envelope_v1.schema.json",
+  "title": "MGX Shared Non-Execution Message Envelope V1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_family",
+    "contract_version",
+    "message_id",
+    "message_type",
+    "producer",
+    "consumer",
+    "account_context",
+    "terminal_context",
+    "occurred_at_utc",
+    "issued_at_utc",
+    "expires_at_utc",
+    "sequence",
+    "correlation_id",
+    "idempotency_key",
+    "payload",
+    "trust"
+  ],
+  "properties": {
+    "contract_family": {
+      "const": "MGX_SHARED_CONTRACTS"
+    },
+    "contract_version": {
+      "const": "1.0"
+    },
+    "message_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "message_type": {
+      "enum": [
+        "MARKET_TELEMETRY",
+        "MARKET_EVIDENCE",
+        "RESEARCH_OUTPUT",
+        "RISK_STATE",
+        "DECISION_PROPOSAL",
+        "OWNER_APPROVAL_REQUEST",
+        "HEALTH_STATUS",
+        "AUDIT_EVENT"
+      ]
+    },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component",
+        "instance_id",
+        "software_version"
+      ],
+      "properties": {
+        "component": {
+          "enum": [
+            "MGX_CORE",
+            "META_MGX_5",
+            "MGX_MOBILE",
+            "MT5_EA"
+          ]
+        },
+        "instance_id": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "software_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "consumer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component"
+      ],
+      "properties": {
+        "component": {
+          "enum": [
+            "MGX_CORE",
+            "META_MGX_5",
+            "MGX_MOBILE",
+            "MT5_EA"
+          ]
+        },
+        "instance_id": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        }
+      }
+    },
+    "account_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "broker_server_id",
+        "account_fingerprint",
+        "account_mode"
+      ],
+      "properties": {
+        "broker_server_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "account_fingerprint": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$",
+          "description": "Opaque keyed account identifier; never raw credentials or raw account login."
+        },
+        "account_mode": {
+          "enum": [
+            "DEMO",
+            "REAL",
+            "PROP_FUNDED",
+            "UNKNOWN"
+          ]
+        }
+      }
+    },
+    "terminal_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "terminal_instance_id"
+      ],
+      "properties": {
+        "terminal_instance_id": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "terminal_build": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "occurred_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "issued_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "correlation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 128
+    },
+    "payload": {
+      "type": "object"
+    },
+    "trust": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authentication_status",
+        "integrity_status",
+        "authorization_status"
+      ],
+      "properties": {
+        "authentication_status": {
+          "const": "UNVERIFIED"
+        },
+        "integrity_status": {
+          "const": "UNVERIFIED"
+        },
+        "authorization_status": {
+          "const": "NOT_AUTHORIZED"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "description": "This envelope is informational/request metadata only. It cannot represent, authorize, or carry an executable trading command."
+    }
+  ],
+  "x-mgx-contract-version": "1.0",
+  "x-mgx-execution-enabled": false,
+  "x-mgx-transport-implemented": false
+}

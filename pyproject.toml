@@ -1,0 +1,34 @@
+[project]
+name = "mgx-unified"
+version = "0.1.0"
+description = "Local, offline MGX research, evidence and risk-governance package"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+# Core numerical dependencies used by selected Python modules.
+core = ["numpy>=1.26", "pandas>=2.1"]
+# Mirrors apps/control_center/requirements.txt; that existing file is retained.
+control_center = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.27",
+  "pydantic>=2.0",
+  "pandas>=2.0",
+  "numpy>=1.24",
+]
+# Mirrors apps/control_center/desktop/requirements.txt, including its desktop shell.
+desktop = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.27",
+  "pydantic>=2.0",
+  "pandas>=2.0",
+  "numpy>=1.24",
+  "pywebview>=5.0",
+  "pyinstaller>=6.10,<7",
+]
+dev = ["pytest>=8.0"]
+ensemble_ai = ["pydantic>=2.6", "numpy>=1.26", "pandas>=2.1", "scikit-learn>=1.4", "xgboost>=2.0", "tensorflow>=2.15", "joblib>=1.3"]
+
+[tool.mgx]
+contract_catalogue_version = "1.0"
+execution_enabled = false

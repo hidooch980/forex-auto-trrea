@@ -65,6 +65,69 @@ def confirmed_pivots(candles: Iterable[Candle], *, left: int = 2, right: int = 2
             found.append(Pivot("low", i, i + right, rows[i].low))
     return tuple(sorted(found, key=lambda p: (p.confirmed_index, p.index, p.kind)))
 
+def detect_structure_breaks(candles: Iterable[Candle], *, left: int = 2,
+                             right: int = 2,
+                             as_of_index: int | None = None) -> tuple[dict, ...]:
+    """Detect close-confirmed BOS/CHoCH events from already-confirmed swing pivots.
+
+    The first directional break bootstraps structure as BOS. A later break in
+    the opposite direction is CHoCH; a same-direction break is BOS. Only bars
+    through the inclusive as_of_index participate. This is descriptive evidence,
+    not an entry signal or execution permission.
+    """
+    all_rows = validate_candles(candles)
+    if isinstance(as_of_index, bool) or (
+        as_of_index is not None and not isinstance(as_of_index, int)
+    ):
+        raise MarketStructureError("as_of_index must be an integer candle index")
+    cutoff = len(all_rows) - 1 if as_of_index is None else as_of_index
+    if cutoff < 4 or cutoff >= len(all_rows):
+        raise MarketStructureError("as_of_index must select at least five available candles")
+    rows = all_rows[:cutoff + 1]
+    pivots = confirmed_pivots(rows, left=left, right=right)
+    broken: set[tuple[str, int]] = set()
+    prior_direction = None
+    events = []
+    for index in range(1, len(rows)):
+        eligible = [p for p in pivots if p.confirmed_index < index]
+        candidates = []
+        for kind, direction in (("high", "BULLISH"), ("low", "BEARISH")):
+            levels = [p for p in eligible if p.kind == kind]
+            if not levels:
+                continue
+            pivot = max(levels, key=lambda p: p.confirmed_index)
+            key = (kind, pivot.index)
+            if key in broken:
+                continue
+            crossed = (
+                rows[index - 1].close <= pivot.price < rows[index].close
+                if direction == "BULLISH" else
+                rows[index - 1].close >= pivot.price > rows[index].close
+            )
+            if crossed:
+                candidates.append((pivot, direction, key))
+        # A single candle crossing both levels is ambiguous; retain neither.
+        if len(candidates) != 1:
+            continue
+        pivot, direction, key = candidates[0]
+        event_type = "CHoCH" if prior_direction and direction != prior_direction else "BOS"
+        events.append({
+            "event_type": event_type,
+            "direction": direction,
+            "break_index": index,
+            "break_timestamp_utc": rows[index].timestamp_utc,
+            "pivot_index": pivot.index,
+            "pivot_confirmed_index": pivot.confirmed_index,
+            "broken_level": pivot.price,
+            "prior_structure_direction": prior_direction or "UNKNOWN",
+            "as_of_index": cutoff,
+            "is_trade_signal": False,
+        })
+        broken.add(key)
+        prior_direction = direction
+    return tuple(events)
+
+
 def detect_order_blocks(candles: Iterable[Candle], *, pivot_left: int = 2,
                          pivot_right: int = 2, lookback: int = 12,
                          as_of_index: int | None = None) -> tuple[dict, ...]:
@@ -164,5 +227,64 @@ def detect_trendlines(candles: Iterable[Candle], *, left: int = 2, right: int = 
             "slope_per_candle": slope, "touch_count": len(touches),
             "touch_indices": tuple(touches), "validated_by_third_touch": len(touches) >= 3,
             "tolerance_fraction": tolerance_fraction, "is_trade_signal": False,
+        })
+    return tuple(output)
+
+
+def detect_fair_value_gaps(candles: Iterable[Candle], *,
+                           min_gap_fraction: float = 0.0,
+                           as_of_index: int | None = None) -> tuple[dict, ...]:
+    """Detect three-candle FVGs and their post-formation lifecycle.
+
+    Bullish: candle[3].low > candle[1].high. Bearish:
+    candle[3].high < candle[1].low. The middle candle is retained as
+    displacement context, not used as a trade trigger. Lifecycle uses only
+    candles after formation through the inclusive as_of_index cutoff.
+    """
+    all_rows = validate_candles(candles)
+    if (isinstance(as_of_index, bool) or
+            (as_of_index is not None and not isinstance(as_of_index, int))):
+        raise MarketStructureError("as_of_index must be an integer candle index")
+    cutoff = len(all_rows) - 1 if as_of_index is None else as_of_index
+    if cutoff < 2 or cutoff >= len(all_rows):
+        raise MarketStructureError("as_of_index must include at least three candles")
+    if (isinstance(min_gap_fraction, bool)
+            or not isinstance(min_gap_fraction, (int, float))
+            or not float("-inf") < min_gap_fraction < float("inf")
+            or not 0 <= min_gap_fraction <= 0.05):
+        raise MarketStructureError("min_gap_fraction must be finite and between 0 and 0.05")
+    rows = all_rows[:cutoff + 1]
+    output = []
+    for index in range(2, len(rows)):
+        first, middle, third = rows[index - 2], rows[index - 1], rows[index]
+        if third.low > first.high:
+            kind, lower, upper = "bullish", first.high, third.low
+        elif third.high < first.low:
+            kind, lower, upper = "bearish", third.high, first.low
+        else:
+            continue
+        gap_fraction = (upper - lower) / max((upper + lower) / 2.0, 1e-12)
+        if gap_fraction < min_gap_fraction:
+            continue
+        later = rows[index + 1:]
+        if kind == "bullish":
+            invalidated = any(bar.close <= lower for bar in later)
+        else:
+            invalidated = any(bar.close >= upper for bar in later)
+        mitigated = any(bar.low <= upper and bar.high >= lower for bar in later)
+        output.append({
+            "kind": kind,
+            "formation_index": index,
+            "formation_timestamp_utc": third.timestamp_utc,
+            "first_candle_index": index - 2,
+            "middle_candle_index": index - 1,
+            "gap_low": lower,
+            "gap_high": upper,
+            "gap_fraction": gap_fraction,
+            "middle_body_fraction": abs(middle.close - middle.open) / max(middle.high - middle.low, 1e-12),
+            "as_of_index": cutoff,
+            "as_of_timestamp_utc": rows[-1].timestamp_utc,
+            "status": "invalidated" if invalidated else ("mitigated" if mitigated else "unmitigated"),
+            "is_trade_signal": False,
         })
     return tuple(output)

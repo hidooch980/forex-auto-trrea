@@ -29,7 +29,7 @@ Profiles are defined for scalping, day, swing, position, smart-money, order-flow
 |---|---|---|
 | Trendlines | pivots, support/resistance trendline candidates | Partial primitive implemented |
 | Support/resistance | horizontal pivot clusters | Partial primitive implemented |
-| Fibonacci | retracement/extension/fan/arc/time zones/clusters | Not implemented |
+| Fibonacci | confirmed-pivot retracement and extension levels | Partial implementation added; fan/arc/time zones/clusters not implemented |
 | Andrews pitchfork | classic/Schiff variants and parallels | Not implemented |
 | Channels | parallel/regression/Donchian/Keltner/adaptive | Not implemented |
 | Gann | fan/grid/square/box/time cycles | Not implemented; requires explicit price-time scale calibration |
@@ -74,3 +74,33 @@ This v1 baseline implements validation, confirmed pivots, trendline candidates, 
 - Regression tests cover matching/missing/mismatched volume semantics and malformed line, baseline and pivot inputs.
 
 This strengthens the existing research primitive only. It does not implement a chart renderer, full Fibonacci/channel/order-block/volume-profile detector family, broker feed, or execution path. Missing tool families remain explicitly unavailable rather than being represented as completed detections.
+
+
+### Breakout lifecycle follow-up
+
+- Added point-in-time close-break lifecycle classification with explicit `RETEST_PENDING`, `RETEST_CONFIRMED`, `RETEST_EXPIRED` and `FAILED_BREAKOUT` outcomes.
+- The classifier only evaluates candles through the requested closed-bar cutoff, requires a close back across the line to mark failure, and requires a later wick touch with a close retained on the breakout side to confirm a retest.
+- This is descriptive research evidence only. It does not create an entry, stop, target, probability or execution permission.
+
+
+### Geometry report integration
+
+- `build_geometry_report` now selects the latest confirmed alternating pivot pair available at the requested as-of cutoff and includes its Fibonacci retracement/extension overlays in the report. If no valid pair exists, the report returns no Fibonacci levels rather than synthesizing anchors.
+
+
+### MGX technical-adapter wiring
+
+- The canonical technical capability adapter now includes a chart-geometry report in its market-structure evidence digest when (and only when) the operator supplies an explicit timeframe in `MarketResearchContext.timeframe`.
+- The report symbol is bound to the research request instrument ID; the timeframe is never inferred from candle spacing or broker defaults.
+- If timeframe is absent, geometry is explicitly marked unavailable in the evidence digest and the adapter records `chart_geometry_unavailable:explicit_timeframe_required`; the rest of the validated technical research may continue.
+- Geometry output is checked for descriptive-only semantics and valid data quality. It cannot authorize trades or create a trade signal.
+- Adapter tests cover absent, blank and explicit timeframe behavior, including symbol/timeframe binding.
+
+
+### Confirmed BOS / CHoCH events
+
+- The market-structure engine now emits close-confirmed BOS/CHoCH research events from previously confirmed swing pivots.
+- The first directional break bootstraps the observed structure direction as BOS; a subsequent break against that direction is CHoCH; a same-direction break remains BOS.
+- Each event records its pivot confirmation index, break index, broken level and point-in-time cutoff. Only bars through the inclusive cutoff are considered.
+- An ambiguous candle crossing both the latest confirmed high and low levels is ignored rather than guessed. Outputs are explicitly non-trade-signals.
+- MSS is not aliased to CHoCH: it remains a separately specified/unsupported family until its displacement and confirmation semantics are independently defined and tested.

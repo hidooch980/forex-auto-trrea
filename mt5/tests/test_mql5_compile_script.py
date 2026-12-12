@@ -24,6 +24,11 @@ class LocalMetaEditorCompileScriptTests(unittest.TestCase):
         self.assertIn("Test-Path -LiteralPath $compiledPath", SCRIPT)
         self.assertIn("Get-FileHash -LiteralPath $destination -Algorithm SHA256", SCRIPT)
 
+    def test_manifest_records_lifecycle_include_sha256(self):
+        self.assertIn("lifecycle_include_sha256=", SCRIPT)
+        self.assertIn("Get-FileHash -LiteralPath (Join-Path $PSScriptRoot", SCRIPT)
+        self.assertIn("MGX_Order_Lifecycle.mqh", SCRIPT)
+
     def test_does_not_deploy_or_connect_to_broker(self):
         for forbidden in ("WebRequest(", "SocketConnect(", "OrderSend(",
                           "Start-Process.*terminal", "https://"):

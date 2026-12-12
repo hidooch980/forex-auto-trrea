@@ -55,6 +55,47 @@ ulong LegacyRiskStateChecksum(const string payload)
    return(hash);
   }
 
+bool FilesAreByteIdentical(const string firstName,const string secondName)
+  {
+   int first=FileOpen(firstName,FILE_READ|FILE_BIN|FILE_COMMON);
+   if(first==INVALID_HANDLE)
+      return(false);
+   int second=FileOpen(secondName,FILE_READ|FILE_BIN|FILE_COMMON);
+   if(second==INVALID_HANDLE)
+     {
+      FileClose(first);
+      return(false);
+     }
+   long firstSize=FileSize(first);
+   long secondSize=FileSize(second);
+   if(firstSize<=0 || firstSize>1024 || firstSize!=secondSize)
+     {
+      FileClose(first);
+      FileClose(second);
+      return(false);
+     }
+   uchar firstBytes[];
+   uchar secondBytes[];
+   bool allocated=(ArrayResize(firstBytes,(int)firstSize)==(int)firstSize &&
+                   ArrayResize(secondBytes,(int)secondSize)==(int)secondSize);
+   if(!allocated)
+     {
+      FileClose(first);
+      FileClose(second);
+      return(false);
+     }
+   uint firstRead=FileReadArray(first,firstBytes,0,(uint)firstSize);
+   uint secondRead=FileReadArray(second,secondBytes,0,(uint)secondSize);
+   FileClose(first);
+   FileClose(second);
+   if(firstRead!=(uint)firstSize || secondRead!=(uint)secondSize)
+      return(false);
+   for(int i=0;i<(int)firstSize;i++)
+      if(firstBytes[i]!=secondBytes[i])
+         return(false);
+   return(true);
+  }
+
 void OnStart()
   {
    string approval="MGX_RESET_DRAWDOWN_LOCK_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+
@@ -164,10 +205,11 @@ void OnStart()
    // Keep an immutable pre-reset copy before changing the durable snapshot.
    string backupName=stateName+".bak."+(string)TimeLocal();
    if(!FileCopy(stateName,FILE_COMMON,backupName,FILE_COMMON) ||
-      !FileIsExist(backupName,FILE_COMMON))
+      !FileIsExist(backupName,FILE_COMMON) ||
+      !FilesAreByteIdentical(stateName,backupName))
      {
       FileClose(lockHandle);
-      Print("MGX: drawdown reset refused. Could not create the required pre-reset backup.");
+      Print("MGX: drawdown reset refused. Pre-reset backup is missing, truncated or differs from the validated source.");
       return;
      }
 

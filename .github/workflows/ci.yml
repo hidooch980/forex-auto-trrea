@@ -27,7 +27,7 @@ jobs:
       - name: Install hash-locked CI dependencies
         run: "python -m pip install --only-binary=:all: --require-hashes --requirement requirements-ci.txt"
       - name: Compile Python modules
-        run: python -m compileall -q apps modules mgx
+        run: python -m compileall -q apps mgx
       - name: MGX durable order lifecycle reference tests
         run: python -m unittest mgx.tests.test_order_lifecycle -v
       - name: MGX MT5 EA source safety contracts
@@ -110,47 +110,49 @@ jobs:
         run: python -m unittest mgx.tests.test_cftc_bpr_store -v
       - name: MGX broker intelligence and governance tests
         run: python -m unittest discover -s mgx/tests -v
+      - name: MGX broker directory entity and eligibility tests
+        run: python -m pytest -q mgx/broker_directory/tests
       - name: MGX mgx/tests pytest compatibility run
         run: python -m pytest -q mgx/tests
       - name: MGX pre-trade financial decision council tests
         run: python -m unittest mgx.tests.test_pre_trade_council -v
       - name: Risk and behavioral guard tests
-        run: python -m pytest -q modules/risk_behavior_guard/tests
+        run: python -m pytest -q mgx/risk_behavior_guard/tests
       - name: Cross-market portfolio risk tests
-        run: python -m pytest -q modules/portfolio_risk_guard/tests
+        run: python -m pytest -q mgx/portfolio_risk_guard/tests
       - name: Persistent risk ledger tests
-        run: python -m pytest -q modules/risk_state_store/tests
+        run: python -m pytest -q mgx/risk_state_store/tests
       - name: Persistent data pipeline tests
-        run: python -m pytest -q modules/data_pipeline/tests
+        run: python -m pytest -q mgx/data_pipeline/tests
       - name: Agent performance memory tests
-        run: python -m pytest -q modules/performance_memory/tests
+        run: python -m pytest -q mgx/performance_memory/tests
       - name: Cognitive cell learning tests
-        run: python -m pytest -q modules/cognitive_cells/tests
+        run: python -m pytest -q mgx/cognitive_cells/tests
       - name: Unified ERP API integration tests
-        run: python -m pytest -q modules/erp_api/tests
+        run: python -m pytest -q mgx/erp_api/tests
       - name: XAUUSD Phantom four-engine tests
-        run: PYTHONPATH=modules python -m pytest -q modules/xauusd_phantom/tests
+        run: PYTHONPATH=mgx python -m pytest -q mgx/xauusd_phantom/tests
       - name: Smart exit tests
-        working-directory: modules/smart_exit
+        working-directory: mgx/smart_exit
         run: PYTHONPATH=. python -m pytest -q
       - name: Market data quality tests
-        run: python -m pytest -q modules/market_data_quality/tests
+        run: python -m pytest -q mgx/market_data_quality/tests
       - name: Agent contract tests
-        run: python -m pytest -q modules/agent_contracts/tests
-      - name: Ensemble guard tests
-        working-directory: modules/ensemble_ai
+        run: python -m pytest -q mgx/agent_contracts/tests
+      - name: Ensemble model sandbox tests
+        working-directory: mgx/ensemble_ai
         run: PYTHONPATH=. python -m pytest -q
       - name: Analytics tests
-        working-directory: modules/analytics
+        working-directory: mgx/analytics
         run: PYTHONPATH=. python -m pytest -q
       - name: FTMO compliance tests
-        working-directory: modules/ftmo_compliance
+        working-directory: mgx/ftmo_compliance
         run: PYTHONPATH=. python -m pytest -q
       - name: News AI tests
-        working-directory: modules/news_ai
+        working-directory: mgx/news_ai
         run: PYTHONPATH=. python -m pytest -q
       - name: Broker directory tests
-        run: python -m pytest -q modules/broker_directory/tests
+        run: python -m pytest -q mgx/broker_directory/tests
       - name: Control center tests
         working-directory: apps/control_center
         env:

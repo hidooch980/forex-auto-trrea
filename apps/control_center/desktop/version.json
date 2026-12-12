@@ -1,0 +1,8 @@
+{
+  "product": "Meta_MGX_5",
+  "version": "0.1.0",
+  "channel": "preview",
+  "contract_version": "1.0",
+  "update_public_key_b64": "",
+  "minimum_version": "0.1.0"
+}

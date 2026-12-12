@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MGX TITAN FX Collector CSV row",
+  "type": "object",
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Schema package version; not emitted in the legacy MQL5 CSV record."
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^2$",
+      "description": "Collector schema version 2"
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^MT5_TERMINAL$",
+      "description": "MT5_TERMINAL"
+    },
+    "symbol": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9._-]{0,31}$",
+      "description": "Symbol"
+    },
+    "calc_mode": {
+      "type": "string",
+      "pattern": "^[01]$",
+      "description": "MQL5 symbol calculation mode: 0/1 FX"
+    },
+    "source_time_msc": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "MqlTick.time_msc in broker-server epoch milliseconds"
+    },
+    "server_utc_offset_seconds": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$",
+      "description": "Server minus UTC offset seconds"
+    },
+    "received_utc": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "UTC ISO-8601 capture/receive time"
+    },
+    "bid": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Bid price"
+    },
+    "ask": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Ask price"
+    },
+    "last": {
+      "type": "string",
+      "pattern": "^[0-9]*(?:\\.[0-9]+)?$",
+      "description": "Last price (zero may mean unavailable)"
+    },
+    "volume": {
+      "type": "string",
+      "pattern": "^[0-9]*$",
+      "description": "MqlTick volume integer"
+    },
+    "volume_real": {
+      "type": "string",
+      "pattern": "^[0-9]*(?:\\.[0-9]+)?$",
+      "description": "MqlTick real volume source value"
+    },
+    "flags": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "MqlTick flags bitmask"
+    },
+    "digits": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Symbol digits"
+    },
+    "point": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Symbol point size"
+    },
+    "tick_size": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Symbol tick size"
+    },
+    "quality": {
+      "type": "string",
+      "pattern": "^(VALID|INVALID_QUOTE)$",
+      "description": "VALID or INVALID_QUOTE"
+    },
+    "capture_mode": {
+      "type": "string",
+      "pattern": "^(ON_TICK|POLL_LATEST)$",
+      "description": "ON_TICK or POLL_LATEST"
+    },
+    "broker_server": {
+      "type": "string",
+      "description": "Optional legacy importer-compatible broker label; the current collector does not emit this column."
+    }
+  },
+  "required": [
+    "schema_version",
+    "source",
+    "symbol",
+    "calc_mode",
+    "source_time_msc",
+    "server_utc_offset_seconds",
+    "received_utc",
+    "bid",
+    "ask",
+    "last",
+    "volume",
+    "volume_real",
+    "flags",
+    "digits",
+    "point",
+    "tick_size",
+    "quality",
+    "capture_mode"
+  ],
+  "additionalProperties": false,
+  "x-mgx-contract-version": "1.0",
+  "x-mgx-column-order": [
+    "schema_version",
+    "source",
+    "symbol",
+    "calc_mode",
+    "source_time_msc",
+    "server_utc_offset_seconds",
+    "received_utc",
+    "bid",
+    "ask",
+    "last",
+    "volume",
+    "volume_real",
+    "flags",
+    "digits",
+    "point",
+    "tick_size",
+    "quality",
+    "capture_mode"
+  ]
+}

@@ -34,8 +34,13 @@ class EconomicCalendarTests(unittest.TestCase):
         self.assertFalse(self.calendar.execution_allowed)
 
     def test_actual_forecast_surprise_is_exact_and_directional(self):
-        released = CSV.replace("SCHEDULED,2026-12-08T09:55:00Z,2.7,2.8,,percent,", "RELEASED,2026-12-08T09:55:00Z,2.7,2.8,3.0,percent,")
-        calendar = import_economic_calendar_csv(released, imported_at_utc=IMPORTED)
+        released = CSV.replace(
+            "2026-12-08T11:00:00Z,SCHEDULED,2026-12-08T09:55:00Z,2.7,2.8,,percent,",
+            "2026-12-08T11:00:00Z,RELEASED,2026-12-08T11:01:00Z,2.7,2.8,3.0,percent,",
+        )
+        calendar = import_economic_calendar_csv(
+            released, imported_at_utc="2026-12-08T11:02:00Z",
+        )
         self.assertEqual(calendar.events[0].surprise, "0.2")
         self.assertEqual(calendar.events[0].surprise_direction, "ABOVE_FORECAST")
         self.assertEqual(self.calendar.events[0].surprise_direction, "UNAVAILABLE")
@@ -123,6 +128,16 @@ class EconomicCalendarTests(unittest.TestCase):
             import_economic_calendar_csv(duplicate, imported_at_utc=IMPORTED)
         bad = CSV.replace(",SCHEDULED,2026-12-08T09:55:00Z,2.7,2.8,,percent,", ",SCHEDULED,2026-12-08T09:55:00Z,2.7,2.8,2.9,percent,")
         with self.assertRaisesRegex(EconomicCalendarError, "actual_value_requires_released_status"):
+            import_economic_calendar_csv(bad, imported_at_utc=IMPORTED)
+
+    def test_released_event_cannot_be_observed_before_release_time(self):
+        bad = CSV.replace(
+            "2026-12-08T11:00:00Z,SCHEDULED,2026-12-08T09:55:00Z,2.7,2.8,,percent,",
+            "2026-12-08T11:00:00Z,RELEASED,2026-12-08T10:30:00Z,2.7,2.8,2.9,percent,",
+        )
+        with self.assertRaisesRegex(
+            EconomicCalendarError, "released_event_observed_before_release_time"
+        ):
             import_economic_calendar_csv(bad, imported_at_utc=IMPORTED)
 
     def test_future_observation_and_reschedule_without_revision_rejected(self):

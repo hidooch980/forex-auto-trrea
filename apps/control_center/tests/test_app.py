@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 import inspect
 import secrets
@@ -107,6 +108,239 @@ def test_status_is_safe_by_default():
     assert result["integrations"]["order_execution"] == "disabled"
 
 
+def test_control_center_uses_one_canonical_mgx_core_without_execution():
+    request, _ = make_user("viewer")
+    result = app_module.mgx_core_status(request)
+    assert result["core_loaded"] is True
+    assert result["capability_count"] == 12
+    assert result["capability_ids"] == list(app_module.MGX_CORE.capability_ids)
+    assert result["research_inputs_required"] is True
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_control_center_research_run_fails_closed_without_operator_snapshots():
+    request, csrf = make_user("analyst")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    payload = app_module.MGXResearchRunPayload(
+        request_id="empty-snapshot-test",
+        instrument_id="EURUSD",
+        hall_id="forex-research",
+        as_of_utc="2026-12-10T20:00:00Z",
+    )
+    result = app_module.mgx_research_run(payload, request)
+    assert result["canonical_state"] == "NO_TRADE"
+    assert len(result["failed_capabilities"]) == 12
+    assert result["result_event_sequence"] is not None
+    stored = app_module.MGX_STORE.phase3.get_event("mgx-research-result:empty-snapshot-test")
+    assert stored is not None
+    assert stored.event_type == "analysis_run"
+    assert stored.payload["canonical_state"] == "NO_TRADE"
+    assert stored.payload["execution_allowed"] is False
+    replay = app_module.mgx_research_run(payload, request)
+    assert replay["result_event_sequence"] == result["result_event_sequence"]
+    changed = payload.model_dump()
+    changed["instrument_id"] = "GBPUSD"
+    try:
+        app_module.mgx_research_run(app_module.MGXResearchRunPayload(**changed), request)
+        assert False, "reusing a research request id with different inputs must conflict"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 409
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_mgx_research_ingests_typed_mt5_closed_ohlc_snapshot_into_core():
+    request, csrf = make_user("analyst")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    row = {
+        "schema_version": "2",
+        "source": "MT5_TERMINAL",
+        "broker_server_id": "BROKER-LIVE-01",
+        "terminal_instance_id": "terminal-12345678",
+        "symbol": "EURUSD",
+        "timeframe": "H1",
+        "bar_open_utc": "2026-12-10T10:00:00Z",
+        "server_utc_offset_seconds": "7200",
+        "offset_evidence_ref": "operator-evidence-2026-12-10",
+        "offset_verified_at_utc": "2026-12-10T09:00:00Z",
+        "offset_valid_from_utc": "2026-12-10T00:00:00Z",
+        "offset_valid_until_utc": "2026-12-11T00:00:00Z",
+        "open": "1.0800",
+        "high": "1.0850",
+        "low": "1.0780",
+        "close": "1.0830",
+        "tick_volume": "120",
+        "volume_kind": "BROKER_TICK",
+        "bar_closed": "true",
+        "captured_at_utc": "2026-12-10T11:00:05Z",
+    }
+    payload = app_module.MGXResearchRunPayload(
+        request_id="typed-mt5-ingestion-test",
+        instrument_id="EURUSD",
+        hall_id="forex-research",
+        as_of_utc="2026-12-10T11:01:00Z",
+        market_snapshot={
+            "market_source_id": "operator-mt5-terminal",
+            "market_dataset_id": "eurusd-h1-snapshot-001",
+            "symbol": "EURUSD",
+            "timeframe": "H1",
+            "rows": [row],
+        },
+    )
+    result = app_module.mgx_research_run(payload, request)
+    assert result["market_snapshot_ingestion"] == "VALIDATED_OPERATOR_SUPPLIED_UNAUTHENTICATED"
+    assert result["accepted_closed_bar_count"] == 1
+    assert result["snapshot_event_sequence"] is not None
+    assert result["snapshot_event_hash"]
+    stored = app_module.MGX_STORE.phase3.get_event(
+        "mgx-research-inputs:typed-mt5-ingestion-test"
+    )
+    assert stored is not None
+    assert stored.payload["trust_status"] == "OPERATOR_SUPPLIED_UNAUTHENTICATED"
+    assert len(stored.payload["market_snapshot"]["raw_rows"]) == 1
+    assert "market_data_quality" not in result["failed_capabilities"]
+    replay = app_module.mgx_research_run(payload, request)
+    assert replay["snapshot_event_sequence"] == result["snapshot_event_sequence"]
+    changed = payload.model_dump()
+    changed["market_snapshot"]["rows"][0]["close"] = "1.0820"
+    conflicting_payload = app_module.MGXResearchRunPayload(**changed)
+    try:
+        app_module.mgx_research_run(conflicting_payload, request)
+        assert False, "reusing a request id with different snapshot data must conflict"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 409
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_mgx_research_ingests_typed_news_snapshot_and_persists_provenance():
+    request, csrf = make_user("analyst")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    payload = app_module.MGXResearchRunPayload(
+        request_id="typed-news-ingestion-test",
+        instrument_id="EURUSD",
+        hall_id="forex-research",
+        as_of_utc="2026-12-10T11:01:00Z",
+        news_snapshot={
+            "news_dataset_id": "eurusd-news-test-001",
+            "articles": [{
+                "article_id": "synthetic-article-001",
+                "url": "https://example.invalid/research/article-001",
+                "title": "Synthetic test headline",
+                "summary": "Synthetic test summary",
+                "currencies": ["EUR", "USD"],
+                "published_at_utc": "2026-12-10T10:50:00Z",
+                "impact": "high",
+                "source_id": "synthetic-test-source",
+            }],
+        },
+    )
+    result = app_module.mgx_research_run(payload, request)
+    assert result["news_snapshot_ingestion"] == "STRUCTURED_OPERATOR_SUPPLIED_UNAUTHENTICATED"
+    assert result["market_snapshot_ingestion"] == "NOT_SUPPLIED"
+    assert "news_context" not in result["failed_capabilities"]
+    stored = app_module.MGX_STORE.phase3.get_event(
+        "mgx-research-inputs:typed-news-ingestion-test"
+    )
+    assert stored is not None
+    assert stored.payload["trust_status"] == "OPERATOR_SUPPLIED_UNAUTHENTICATED"
+    assert stored.payload["news_snapshot"]["articles"][0]["source_id"] == "synthetic-test-source"
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_mgx_research_rejects_unclosed_mt5_snapshot_before_core():
+    row = {
+        "schema_version": "2", "source": "MT5_TERMINAL",
+        "broker_server_id": "BROKER-LIVE-01",
+        "terminal_instance_id": "terminal-12345678",
+        "symbol": "EURUSD", "timeframe": "H1",
+        "bar_open_utc": "2026-12-10T10:00:00Z",
+        "server_utc_offset_seconds": "7200",
+        "offset_evidence_ref": "operator-evidence-2026-12-10",
+        "offset_verified_at_utc": "2026-12-10T09:00:00Z",
+        "offset_valid_from_utc": "2026-12-10T00:00:00Z",
+        "offset_valid_until_utc": "2026-12-11T00:00:00Z",
+        "open": "1.0800", "high": "1.0850", "low": "1.0780",
+        "close": "1.0830", "tick_volume": "120",
+        "volume_kind": "BROKER_TICK", "bar_closed": "false",
+        "captured_at_utc": "2026-12-10T11:00:05Z",
+    }
+    try:
+        app_module.MGXResearchRunPayload(
+            request_id="unclosed-mt5-ingestion-test",
+            instrument_id="EURUSD", hall_id="forex-research",
+            as_of_utc="2026-12-10T11:01:00Z",
+            market_snapshot={
+                "market_source_id": "operator-mt5-terminal",
+                "market_dataset_id": "eurusd-h1-snapshot-invalid",
+                "symbol": "EURUSD", "timeframe": "H1", "rows": [row],
+            },
+        )
+        assert False, "unclosed bars must be rejected by the typed request model"
+    except ValueError:
+        pass
+
+
+def test_mgx_research_payload_rejects_unrecognized_snapshot_fields():
+    try:
+        app_module.MGXResearchRunPayload(
+            request_id="unknown-field-test", instrument_id="EURUSD",
+            hall_id="forex-research", as_of_utc="2026-12-10T20:00:00Z",
+            market_context={"fake": "must-not-be-silently-ignored"},
+        )
+        assert False, "unrecognized snapshot data must be rejected"
+    except ValueError:
+        pass
+
+
+def test_mgx_research_accepts_timezone_aware_offset_and_fails_closed():
+    request, csrf = make_user("analyst")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    payload = app_module.MGXResearchRunPayload(
+        request_id="offset-asof-test", instrument_id="EURUSD",
+        hall_id="forex-research", as_of_utc="2026-12-10T22:00:00+02:00",
+    )
+    result = app_module.mgx_research_run(payload, request)
+    assert result["canonical_state"] == "NO_TRADE"
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_mgx_research_rejects_invalid_or_timezone_naive_asof():
+    for value in ("not-a-date-invalid-input", "2026-12-10T20:00:00.000"):
+        request, _ = make_user("analyst")
+        request.method = "POST"
+        payload = app_module.MGXResearchRunPayload(
+            request_id="invalid-asof-test", instrument_id="EURUSD",
+            hall_id="forex-research", as_of_utc=value,
+        )
+        try:
+            app_module.mgx_research_run(payload, request)
+            assert False, "invalid or timezone-naive as_of must be rejected"
+        except app_module.HTTPException as exc:
+            assert exc.status_code == 400
+
+
+def test_viewer_cannot_run_mgx_research():
+    request, _ = make_user("viewer")
+    request.method = "POST"
+    payload = app_module.MGXResearchRunPayload(
+        request_id="viewer-denied", instrument_id="EURUSD",
+        hall_id="forex-research", as_of_utc="2026-12-10T20:00:00Z",
+    )
+    try:
+        app_module.mgx_research_run(payload, request)
+        assert False, "viewer must not run research"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 403
+
+
 def test_emergency_stop_requires_authorized_role_and_csrf():
     request, _ = make_user("trader")
     request.method = "POST"
@@ -203,7 +437,7 @@ def test_dashboard_has_broker_server_autocomplete():
 
 
 def test_broker_directory_api_search_and_user_server_suggestions(tmp_path, monkeypatch):
-    from modules.broker_directory import directory
+    from mgx.broker_directory import directory
     monkeypatch.setattr(directory, "DB_PATH", tmp_path / "broker-directory.sqlite3")
     request, _ = make_user("trader")
     found = app_module.search_brokers(request, q="pepper")
@@ -223,7 +457,7 @@ def test_broker_directory_api_search_and_user_server_suggestions(tmp_path, monke
 
 
 def test_viewer_cannot_add_broker_server(tmp_path, monkeypatch):
-    from modules.broker_directory import directory
+    from mgx.broker_directory import directory
     monkeypatch.setattr(directory, "DB_PATH", tmp_path / "broker-directory.sqlite3")
     request, _ = make_user("viewer")
     request.method = "POST"
@@ -517,3 +751,415 @@ def test_mgx_omnibrain_task_status_api_enforces_output_before_completion(tmp_pat
     except app_module.HTTPException as exc:
         assert exc.status_code == 400
     assert app_module.MGX_JOURNAL.verify()
+
+
+def _specialist_council_payload(as_of, *, include_all=True):
+    specialist_ids = [
+        "market_data_sentinel", "independent_critic", "technical_structure",
+        "market_sentiment", "news_intelligence",
+    ]
+    if not include_all:
+        specialist_ids = specialist_ids[:-1]
+    outputs = []
+    for agent_id in specialist_ids:
+        outputs.append({
+            "agent_id": agent_id,
+            "schema_version": "1.0",
+            "scope": "EURUSD:H1",
+            "as_of": as_of,
+            "source_ids": ["fixture-source-1"],
+            "data_quality": "valid",
+            "confidence": 0.5,
+            "stance": "neutral",
+            "rationale": "Synthetic test fixture only.",
+            "invalidations": ["Synthetic invalidation review."]
+            if agent_id == "independent_critic" else [],
+            "limitations": ["Synthetic fixture; not market evidence."],
+        })
+    return {
+        "request_id": "council-api-test-complete" if include_all else "council-api-test-incomplete",
+        "expected_scope": "EURUSD:H1",
+        "as_of_utc": as_of,
+        "max_age_seconds": 900,
+        "outputs": outputs,
+    }
+
+
+def test_specialist_council_api_routes_through_single_core_and_fails_closed_when_missing():
+    from datetime import datetime, timezone
+    request, csrf = make_user("analyst")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    payload = app_module.MGXSpecialistCouncilPayload(
+        **_specialist_council_payload(as_of, include_all=False)
+    )
+    result = app_module.mgx_assess_specialist_council(payload, request)
+    assert result["status"] == "NO_TRADE"
+    assert any(flag.startswith("missing_specialist:") for flag in result["unresolved_flags"])
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_specialist_council_api_complete_council_waits_for_human_review_only():
+    from datetime import datetime, timezone
+    request, csrf = make_user("trader")
+    request.method = "POST"
+    request.headers = {"x-csrf-token": csrf}
+    as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    payload = app_module.MGXSpecialistCouncilPayload(
+        **_specialist_council_payload(as_of)
+    )
+    result = app_module.mgx_assess_specialist_council(payload, request)
+    assert result["status"] == "WAIT_HUMAN_REVIEW"
+    assert len(result["specialist_ids"]) == 5
+    assert result["event_sequence"] is not None
+    stored = app_module.MGX_STORE.phase3.get_event(
+        "mgx-specialist-council:council-api-test-complete"
+    )
+    assert stored is not None
+    assert stored.event_type == "decision_review"
+    assert stored.payload["status"] == "WAIT_HUMAN_REVIEW"
+    replay = app_module.mgx_assess_specialist_council(payload, request)
+    assert replay["event_sequence"] == result["event_sequence"]
+    changed = payload.model_dump()
+    changed["expected_scope"] = "GBPUSD:H1"
+    try:
+        app_module.mgx_assess_specialist_council(
+            app_module.MGXSpecialistCouncilPayload(**changed), request,
+        )
+        assert False, "reusing a council request id with different inputs must conflict"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 409
+    assert result["execution_allowed"] is False
+    assert result["command"] is None
+
+
+def test_viewer_cannot_assess_specialist_council():
+    from datetime import datetime, timezone
+    request, _ = make_user("viewer")
+    request.method = "POST"
+    as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    payload = app_module.MGXSpecialistCouncilPayload(
+        **_specialist_council_payload(as_of)
+    )
+    try:
+        app_module.mgx_assess_specialist_council(payload, request)
+        assert False, "viewer must not assess specialist council"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 403
+
+
+def test_specialist_council_payload_rejects_unrecognized_fields():
+    from datetime import datetime, timezone
+    as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    payload = _specialist_council_payload(as_of)
+    payload["outputs"][0]["order_send"] = True
+    try:
+        app_module.MGXSpecialistCouncilPayload(**payload)
+        assert False, "unknown specialist fields must be rejected"
+    except ValueError:
+        pass
+
+
+# HTTP-level tests exercise the ASGI application without introducing an
+# unpinned test-client dependency into the hash-locked CI environment.
+def _asgi_request(method, path, *, payload=None, token=None, csrf=None):
+    import asyncio
+    import json
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(path)
+    body = b"" if payload is None else json.dumps(payload).encode("utf-8")
+    headers = [(b"host", b"testserver"), (b"content-length", str(len(body)).encode())]
+    if payload is not None:
+        headers.append((b"content-type", b"application/json"))
+    if token:
+        headers.append((b"cookie", ("forex_session=" + token).encode()))
+    if csrf:
+        headers.append((b"x-csrf-token", csrf.encode()))
+
+    messages = []
+    sent_body = False
+
+    async def receive():
+        nonlocal sent_body
+        if not sent_body:
+            sent_body = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        messages.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": method.upper(),
+        "scheme": "http",
+        "path": parsed.path,
+        "raw_path": parsed.path.encode(),
+        "query_string": parsed.query.encode(),
+        "root_path": "",
+        "headers": headers,
+        "client": ("127.0.0.1", 54321),
+        "server": ("testserver", 80),
+    }
+    asyncio.run(app_module.app(scope, receive, send))
+    start = next(message for message in messages if message["type"] == "http.response.start")
+    response_body = b"".join(
+        message.get("body", b"")
+        for message in messages
+        if message["type"] == "http.response.body"
+    )
+    decoded_headers = {
+        key.decode("latin-1").lower(): value.decode("latin-1")
+        for key, value in start.get("headers", [])
+    }
+    try:
+        decoded_body = json.loads(response_body) if response_body else None
+    except (ValueError, UnicodeDecodeError):
+        decoded_body = response_body.decode("utf-8", errors="replace")
+    return SimpleNamespace(
+        status_code=start["status"],
+        headers=decoded_headers,
+        json=lambda: decoded_body,
+        text=decoded_body if isinstance(decoded_body, str) else response_body.decode("utf-8", errors="replace"),
+    )
+
+
+def _http_identity(role):
+    user = auth.add_user(
+        "http_" + role + "_" + secrets.token_hex(4),
+        "a-long-http-test-password-2026",
+        role,
+    )
+    token, csrf, _ = auth.create_session(user["id"])
+    return token, csrf
+
+
+def test_http_api_health_and_core_status_are_served_through_asgi():
+    health = _asgi_request("GET", "/api/health")
+    assert health.status_code == 200
+    assert health.json()["ok"] is True
+    assert health.headers["x-content-type-options"] == "nosniff"
+    assert health.headers["cache-control"] == "no-store"
+
+    token, _ = _http_identity("viewer")
+    status = _asgi_request("GET", "/api/mgx/core/status", token=token)
+    assert status.status_code == 200
+    body = status.json()
+    assert body["core_loaded"] is True
+    assert body["execution_allowed"] is False
+    assert body["command"] is None
+
+
+def test_http_research_endpoint_enforces_session_role_csrf_and_schema():
+    token, csrf = _http_identity("analyst")
+    unauthenticated = _asgi_request(
+        "POST", "/api/mgx/research/run",
+        payload={
+            "request_id": "http-unauth-" + secrets.token_hex(8),
+            "instrument_id": "EURUSD",
+            "hall_id": "forex-research",
+            "as_of_utc": "2026-12-10T20:00:00Z",
+        },
+    )
+    assert unauthenticated.status_code == 401
+
+    payload = {
+        "request_id": "http-research-" + secrets.token_hex(8),
+        "instrument_id": "EURUSD",
+        "hall_id": "forex-research",
+        "as_of_utc": "2026-12-10T20:00:00Z",
+    }
+    no_csrf = _asgi_request(
+        "POST", "/api/mgx/research/run", payload=payload, token=token,
+    )
+    assert no_csrf.status_code == 403
+
+    invalid = _asgi_request(
+        "POST", "/api/mgx/research/run",
+        payload=dict(payload, order_send=True), token=token, csrf=csrf,
+    )
+    assert invalid.status_code == 422
+
+    accepted = _asgi_request(
+        "POST", "/api/mgx/research/run",
+        payload=payload, token=token, csrf=csrf,
+    )
+    assert accepted.status_code == 200
+    body = accepted.json()
+    assert body["canonical_state"] == "NO_TRADE"
+    assert body["execution_allowed"] is False
+    assert body["command"] is None
+
+
+def test_http_research_endpoint_denies_viewer_write_role():
+    token, csrf = _http_identity("viewer")
+    response = _asgi_request(
+        "POST", "/api/mgx/research/run",
+        payload={
+            "request_id": "http-viewer-" + secrets.token_hex(8),
+            "instrument_id": "EURUSD",
+            "hall_id": "forex-research",
+            "as_of_utc": "2026-12-10T20:00:00Z",
+        },
+        token=token, csrf=csrf,
+    )
+    assert response.status_code == 403
+
+
+def test_http_specialist_council_endpoint_returns_human_review_not_execution():
+    from datetime import datetime, timezone
+
+    token, csrf = _http_identity("trader")
+    as_of = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    payload = _specialist_council_payload(as_of)
+    payload["request_id"] = "http-council-" + secrets.token_hex(8)
+    response = _asgi_request(
+        "POST", "/api/mgx/agents/council/assess",
+        payload=payload, token=token, csrf=csrf,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "WAIT_HUMAN_REVIEW"
+    assert len(body["specialist_ids"]) == 5
+    assert body["execution_allowed"] is False
+    assert body["command"] is None
+
+
+def test_http_research_endpoint_rejects_timezone_naive_timestamp_with_400():
+    token, csrf = _http_identity("analyst")
+    response = _asgi_request(
+        "POST", "/api/mgx/research/run",
+        payload={
+            "request_id": "http-naive-" + secrets.token_hex(8),
+            "instrument_id": "EURUSD",
+            "hall_id": "forex-research",
+            "as_of_utc": "2026-12-10T20:00:00.000",
+        },
+        token=token, csrf=csrf,
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "research_as_of_must_include_timezone"
+
+
+def test_http_service_output_idempotency_conflict_returns_409():
+    token, csrf = _http_identity("analyst")
+    event_id = "http-idempotency-" + secrets.token_hex(8)
+    recorded_at = "2026-12-10T20:00:00Z"
+    payload = {
+        "service": "asset_lifecycle",
+        "event_id": event_id,
+        "subject_id": "EURUSD",
+        "recorded_at_utc": recorded_at,
+        "idempotency_key": event_id,
+        "result": {"state": "RESEARCH_ONLY"},
+    }
+    first = _asgi_request(
+        "POST", "/api/mgx/service-outputs",
+        payload=payload, token=token, csrf=csrf,
+    )
+    assert first.status_code == 200
+    assert first.json()["execution_allowed"] is False
+
+    conflicting = dict(payload, result={"state": "UNEXPECTED_DIFFERENT_PAYLOAD"})
+    second = _asgi_request(
+        "POST", "/api/mgx/service-outputs",
+        payload=conflicting, token=token, csrf=csrf,
+    )
+    assert second.status_code == 409
+
+
+def test_mgx_news_article_payload_rejects_malformed_or_credential_urls():
+    from pydantic import ValidationError
+
+    base = {
+        "article_id": "article-1",
+        "title": "Fixture headline",
+        "currencies": ["USD"],
+        "published_at_utc": "2026-12-10T20:00:00Z",
+        "impact": "medium",
+        "source_id": "fixture-source",
+    }
+    for url in ("https://", "https:///missing-host", "https://user:pass@example.com/story", "https://example.com:bad/story", "https://example.com:65536/story", "http://example.com/story"):
+        try:
+            app_module.MGXNewsArticlePayload(**dict(base, url=url))
+            assert False, f"invalid article URL accepted: {url}"
+        except ValidationError:
+            pass
+
+
+def test_mgx_news_article_payload_rejects_coerced_duplicate_and_malformed_currencies():
+    from pydantic import ValidationError
+
+    base = {
+        "article_id": "article-2",
+        "url": "https://example.com/story",
+        "title": "Fixture headline",
+        "published_at_utc": "2026-12-10T20:00:00Z",
+        "impact": "medium",
+        "source_id": "fixture-source",
+    }
+    for currencies in ([7], ["USD", "usd"], ["U S D"], ["€UR"]):
+        try:
+            app_module.MGXNewsArticlePayload(**dict(base, currencies=currencies))
+            assert False, f"invalid currencies accepted: {currencies!r}"
+        except ValidationError:
+            pass
+
+
+def test_specialist_api_payload_rejects_boolean_and_non_finite_confidence():
+    from datetime import datetime, timezone
+    from pydantic import ValidationError
+
+    payload = _specialist_council_payload(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    for invalid_confidence in (True, False, float("nan"), float("inf"), float("-inf")):
+        candidate = json.loads(json.dumps(payload))
+        candidate["outputs"][0]["confidence"] = invalid_confidence
+        try:
+            app_module.MGXSpecialistCouncilPayload(**candidate)
+            assert False, f"invalid confidence accepted: {invalid_confidence!r}"
+        except ValidationError:
+            pass
+
+
+def test_specialist_api_payload_rejects_boolean_max_age():
+    from datetime import datetime, timezone
+    from pydantic import ValidationError
+
+    payload = _specialist_council_payload(
+        datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    payload["max_age_seconds"] = True
+    try:
+        app_module.MGXSpecialistCouncilPayload(**payload)
+        assert False, "boolean max_age_seconds must not be coerced to integer"
+    except ValidationError:
+        pass
+
+
+def test_source_registry_status_is_read_only_and_all_candidates_are_unconfigured():
+    request, _ = make_user("viewer")
+    result = app_module.mgx_source_registry_status(request)
+    assert result["collection_enabled"] is False
+    assert result["network_requests_enabled"] is False
+    assert len(result["sources"]) == 25
+    assert all(source["status"] == "NOT_CONFIGURED" for source in result["sources"])
+    assert result["status_summary"]["NOT_CONFIGURED"] == 25
+    assert result["status_summary"]["CONNECTED"] == 0
+    assert all(source["connectivity_verified"] is False for source in result["sources"])
+
+
+
+def test_source_registry_status_requires_authenticated_role():
+    request = make_request("invalid-session-token")
+    try:
+        app_module.mgx_source_registry_status(request)
+        assert False, "source registry must not be public"
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 401

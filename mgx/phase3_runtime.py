@@ -39,6 +39,10 @@ class IdempotencyConflict(Phase3StoreError):
     """An idempotency key was reused with a different request."""
 
 
+class MonotonicSequenceConflict(IdempotencyConflict):
+    """A scoped append would move a durable sequence head backwards or repeat it."""
+
+
 @dataclass(frozen=True)
 class StoredEvent:
     sequence: int
@@ -213,7 +217,8 @@ class Phase3Journal:
 
     def append(self, *, event_id: str, event_type: str, subject_id: str,
                actor_ref: str, recorded_at_utc: str, idempotency_key: str,
-               payload: dict[str, Any]) -> StoredEvent:
+               payload: dict[str, Any], monotonic_scope: str | None = None,
+               monotonic_sequence: int | None = None) -> StoredEvent:
         for name, value in (("event_id", event_id), ("subject_id", subject_id),
                             ("actor_ref", actor_ref), ("idempotency_key", idempotency_key)):
             if not isinstance(value, str) or not value.strip() or len(value) > 200:
@@ -222,6 +227,20 @@ class Phase3Journal:
             raise Phase3StoreError("event_type is not allowed in the research journal")
         if not isinstance(payload, dict):
             raise Phase3StoreError("payload must be an object")
+        if (monotonic_scope is None) != (monotonic_sequence is None):
+            raise Phase3StoreError("monotonic_scope_and_sequence_must_be_provided_together")
+        if monotonic_scope is not None:
+            if not isinstance(monotonic_scope, str) or not monotonic_scope.strip() or len(monotonic_scope) > 200:
+                raise Phase3StoreError("monotonic_scope_invalid")
+            if isinstance(monotonic_sequence, bool) or not isinstance(monotonic_sequence, int) or monotonic_sequence < 1:
+                raise Phase3StoreError("monotonic_sequence_must_be_positive_integer")
+            if event_type != "account_twin_snapshot" or subject_id != monotonic_scope:
+                raise Phase3StoreError("monotonic_guard_only_supports_account_twin_snapshot_scope")
+            if payload.get("sequence") != str(monotonic_sequence):
+                raise Phase3StoreError("monotonic_sequence_payload_mismatch")
+            expected_scope = f'{payload.get("account_fingerprint")}:{payload.get("terminal_instance_id")}'
+            if expected_scope != monotonic_scope:
+                raise Phase3StoreError("monotonic_scope_payload_mismatch")
         timestamp = _utc(recorded_at_utc)
         payload_json = _canonical(payload).decode("utf-8")
         normalized_payload = json.loads(payload_json)
@@ -242,6 +261,20 @@ class Phase3Journal:
                     raise IdempotencyConflict("idempotency key was already used for a different request")
                 conn.commit()
                 return self._from_row(existing)
+            if monotonic_scope is not None:
+                rows = conn.execute(
+                    "SELECT payload_json FROM mgx_events WHERE event_type=? AND subject_id=?",
+                    ("account_twin_snapshot", monotonic_scope),
+                ).fetchall()
+                durable_head = 0
+                for stored in rows:
+                    try:
+                        stored_sequence = int(json.loads(stored["payload_json"]).get("sequence", 0))
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        raise Phase3StoreError("stored_account_snapshot_sequence_corrupt")
+                    durable_head = max(durable_head, stored_sequence)
+                if monotonic_sequence <= durable_head:
+                    raise MonotonicSequenceConflict("account_snapshot_sequence_not_strictly_increasing")
             previous = conn.execute(
                 "SELECT event_hash FROM mgx_events ORDER BY sequence DESC LIMIT 1"
             ).fetchone()

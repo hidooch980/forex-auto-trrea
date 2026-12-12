@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MGX MT5 closed OHLC exporter CSV row",
+  "type": "object",
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Schema package version; not emitted in the legacy MQL5 CSV record."
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^2$",
+      "description": "Exporter schema version 2"
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^MT5_TERMINAL$",
+      "description": "MT5_TERMINAL"
+    },
+    "broker_server_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{1,95}$",
+      "description": "Operator-asserted broker/server label"
+    },
+    "terminal_instance_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,95}$",
+      "description": "Operator-asserted terminal instance label"
+    },
+    "symbol": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9._-]{0,31}$",
+      "description": "Symbol"
+    },
+    "timeframe": {
+      "type": "string",
+      "pattern": "^(M5|M15|M30|H1|H4|D1|W1)$",
+      "description": "M5/M15/M30/H1/H4/D1/W1"
+    },
+    "bar_open_utc": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "Closed bar open time normalized to UTC"
+    },
+    "server_utc_offset_seconds": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$",
+      "description": "Server minus UTC offset seconds"
+    },
+    "offset_evidence_ref": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,511}$",
+      "description": "ASCII-safe operator-supplied offset evidence token; must match the MQL5 exporter and Python importer"
+    },
+    "offset_verified_at_utc": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "UTC time when offset evidence was verified"
+    },
+    "offset_valid_from_utc": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "UTC start of offset validity"
+    },
+    "offset_valid_until_utc": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "UTC exclusive end of offset validity"
+    },
+    "open": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Open price"
+    },
+    "high": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "High price"
+    },
+    "low": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Low price"
+    },
+    "close": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Close price"
+    },
+    "tick_volume": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Broker tick volume"
+    },
+    "volume_kind": {
+      "type": "string",
+      "pattern": "^BROKER_TICK$",
+      "description": "BROKER_TICK"
+    },
+    "bar_closed": {
+      "type": "string",
+      "pattern": "^true$",
+      "description": "Explicitly closed bar flag"
+    },
+    "captured_at_utc": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "UTC capture time"
+    }
+  },
+  "required": [
+    "schema_version",
+    "source",
+    "broker_server_id",
+    "terminal_instance_id",
+    "symbol",
+    "timeframe",
+    "bar_open_utc",
+    "server_utc_offset_seconds",
+    "offset_evidence_ref",
+    "offset_verified_at_utc",
+    "offset_valid_from_utc",
+    "offset_valid_until_utc",
+    "open",
+    "high",
+    "low",
+    "close",
+    "tick_volume",
+    "volume_kind",
+    "bar_closed",
+    "captured_at_utc"
+  ],
+  "additionalProperties": false,
+  "x-mgx-contract-version": "1.0",
+  "x-mgx-column-order": [
+    "schema_version",
+    "source",
+    "broker_server_id",
+    "terminal_instance_id",
+    "symbol",
+    "timeframe",
+    "bar_open_utc",
+    "server_utc_offset_seconds",
+    "offset_evidence_ref",
+    "offset_verified_at_utc",
+    "offset_valid_from_utc",
+    "offset_valid_until_utc",
+    "open",
+    "high",
+    "low",
+    "close",
+    "tick_volume",
+    "volume_kind",
+    "bar_closed",
+    "captured_at_utc"
+  ]
+}
