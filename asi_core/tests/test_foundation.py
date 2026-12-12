@@ -1161,3 +1161,77 @@ class Ed25519ProposalAuthenticationTests(unittest.TestCase):
             )
             self.assertEqual(verifier2.verify(envelope).reason, "REPLAY_DETECTED")
             store2.close()
+
+
+class Ed25519AuthenticatedCouncilTests(unittest.TestCase):
+    def test_ed25519_council_authenticates_reviewers_and_preserves_conflict(self):
+        from asi_core import (
+            Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
+            Ed25519TrustedReviewer, review_ed25519_claim,
+        )
+        market_signer, market_public = Ed25519ProposalSigner.generate("MARKET", "market-v1")
+        risk_signer, risk_public = Ed25519ProposalSigner.generate("RISK", "risk-v1")
+        verifier = Ed25519ProposalAuthenticator({
+            ("MARKET", "market-v1"): market_public,
+            ("RISK", "risk-v1"): risk_public,
+        })
+        market = market_signer.sign("claim-council-ed", "market-1",
+            "2026-12-12T10:00:00+00:00", "Evidence supports claim", ("ev-1",))
+        risk = risk_signer.sign("claim-council-ed", "risk-1",
+            "2026-12-12T10:00:00+00:00", "Evidence challenges claim", ("ev-1",))
+        result = review_ed25519_claim(
+            (market, risk), authenticator=verifier,
+            trusted_reviewers={
+                "MARKET": Ed25519TrustedReviewer("market-team", "SUPPORT"),
+                "RISK": Ed25519TrustedReviewer("risk-team", "CHALLENGE"),
+            },
+            available_evidence_ids={"ev-1"},
+        )
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.result.status, "CONFLICTED")
+        self.assertFalse(result.execution_authorized)
+        self.assertFalse(result.result.execution_authorized)
+
+    def test_ed25519_council_rejects_bad_key_group_and_missing_evidence(self):
+        from dataclasses import replace
+        from asi_core import (
+            Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
+            Ed25519TrustedReviewer, review_ed25519_claim,
+        )
+        signer_a, pub_a = Ed25519ProposalSigner.generate("A", "a-v1")
+        signer_b, pub_b = Ed25519ProposalSigner.generate("B", "b-v1")
+        verifier = Ed25519ProposalAuthenticator({("A", "a-v1"): pub_a, ("B", "b-v1"): pub_b})
+        a = signer_a.sign("claim-ed-check", "a-nonce",
+            "2026-12-12T10:00:00+00:00", "Proposal A", ("missing",))
+        b = signer_b.sign("claim-ed-check", "b-nonce",
+            "2026-12-12T10:00:00+00:00", "Proposal B", ("missing",))
+        trusted = {
+            "A": Ed25519TrustedReviewer("group-a", "SUPPORT"),
+            "B": Ed25519TrustedReviewer("group-b", "CHALLENGE"),
+        }
+        missing = review_ed25519_claim(
+            (a, b), authenticator=verifier, trusted_reviewers=trusted,
+            available_evidence_ids=set(),
+        )
+        self.assertFalse(missing.accepted)
+        self.assertEqual(missing.reason, "AUTHENTICATION_OR_TRUST_CONFIGURATION_FAILED")
+
+        signer_c, pub_c = Ed25519ProposalSigner.generate("C", "c-v1")
+        c = signer_c.sign("claim-ed-check", "c-nonce",
+            "2026-12-12T10:00:00+00:00", "Proposal C", ("ev-1",))
+        verifier2 = Ed25519ProposalAuthenticator({
+            ("A", "a-v1"): pub_a, ("C", "c-v1"): pub_c,
+        })
+        aa = signer_a.sign("claim-ed-check", "a-new",
+            "2026-12-12T10:00:00+00:00", "Proposal A", ("ev-1",))
+        cc = c
+        same_group = review_ed25519_claim(
+            (aa, cc), authenticator=verifier2,
+            trusted_reviewers={
+                "A": Ed25519TrustedReviewer("same", "SUPPORT"),
+                "C": Ed25519TrustedReviewer("same", "CHALLENGE"),
+            },
+            available_evidence_ids={"ev-1"},
+        )
+        self.assertFalse(same_group.accepted)
+        self.assertIn("COUNCIL_INPUT_REJECTED", same_group.reason)
