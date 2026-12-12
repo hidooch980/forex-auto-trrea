@@ -39,6 +39,8 @@
 
 MGX is a specialist domain engine. It may return structured analysis, evidence references, uncertainty, and a proposed disposition such as WAIT or NO_TRADE. It must not receive general ASI authority. Existing MGX risk/compliance vetoes and execution locks remain independent and authoritative.
 
+`ASIMGXGateway` currently implements an in-process v1 protocol boundary. It accepts a caller-supplied MGX packet plus Ed25519 envelope, delegates signature, freshness, scope, evidence, and replay checks to the read-only adapter, and returns a signed ASI receipt. Receipt states are deliberately limited to `RECEIVED_FOR_REVIEW` and `REJECTED`; `decision_state` is always `NOT_EVALUATED`. The response signature binds request ID, status, reason, timestamp, and the non-authorizing state. This is not a network transport, actual MGX output connection, semantic review, final accept/reject decision, or execution authorization. MGX-side signing/export and ASI-side review orchestration remain separate integration work.
+
 ## Runtime target
 
 The first target is a deterministic Python library and CI validation. A persistent service, database, model runtime, mobile client, or external connector is explicitly out of scope until separately reviewed and approved.
