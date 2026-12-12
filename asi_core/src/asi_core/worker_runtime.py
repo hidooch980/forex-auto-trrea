@@ -215,7 +215,9 @@ class BoundedProcessRunner:
                     ) if hard_limits else None),
                 )
             except (OSError, ValueError, subprocess.SubprocessError):
-                return result("WORKER_START_FAILED", hard=hard_limits)
+                # No worker survived Popen, so no runtime limit can be claimed
+                # as enforced even when the POSIX backend was requested.
+                return result("WORKER_START_FAILED", hard=False)
             if not self._kill_switch.register(process):
                 _terminate_tree(process)
                 return result("KILL_SWITCH_TRIPPED", process.poll(), hard=hard_limits)
