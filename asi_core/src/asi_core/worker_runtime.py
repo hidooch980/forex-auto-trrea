@@ -254,6 +254,8 @@ class BoundedProcessRunner:
                         pipe.close()
             if overflow.is_set() and status == "COMPLETED":
                 status = "OUTPUT_LIMIT_EXCEEDED"
+            if self._kill_switch.tripped and status == "COMPLETED":
+                status = "KILL_SWITCH_TRIPPED"
             return result(
                 status, process.returncode, bytes(stdout_buffer),
                 bytes(stderr_buffer), hard_limits,
