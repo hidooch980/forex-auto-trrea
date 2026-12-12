@@ -123,12 +123,30 @@ class Ed25519ProposalSigner:
 class Ed25519ProposalAuthenticator:
     """Verification side; public keys are allowlisted by specialist and key ID."""
 
-    def __init__(self, trusted_public_keys: Mapping[tuple[str, str], bytes | Ed25519TrustedKey], *, nonce_store=None, clock=None):
-        if not isinstance(trusted_public_keys, Mapping) or not trusted_public_keys:
-            raise ValueError("trusted public key mapping is required")
+    def __init__(
+        self,
+        trusted_public_keys: Mapping[tuple[str, str], bytes | Ed25519TrustedKey] | None = None,
+        *,
+        key_registry=None,
+        nonce_store=None,
+        clock=None,
+    ):
+        if key_registry is not None:
+            if trusted_public_keys is not None:
+                raise ValueError("provide either trusted_public_keys or key_registry, not both")
+            if not callable(getattr(key_registry, "load_trusted_keys", None)):
+                raise TypeError("key_registry must provide load_trusted_keys()")
+            initial_keys = key_registry.load_trusted_keys()
+            if not isinstance(initial_keys, Mapping) or not initial_keys:
+                raise ValueError("key registry must contain at least one trusted key")
+        else:
+            if not isinstance(trusted_public_keys, Mapping) or not trusted_public_keys:
+                raise ValueError("trusted public key mapping or key_registry is required")
+            initial_keys = trusted_public_keys
+        self._key_registry = key_registry
         self._keys = {}
         self._clock = clock or (lambda: datetime.now(timezone.utc))
-        for identity, entry in trusted_public_keys.items():
+        for identity, entry in initial_keys.items():
             if not isinstance(identity, tuple) or len(identity) != 2:
                 raise TypeError("key identity must be (specialist_id, key_id)")
             specialist_id, key_id = identity
@@ -169,10 +187,28 @@ class Ed25519ProposalAuthenticator:
                              envelope.evidence_ids)
             if not isinstance(envelope.signature_hex, str) or not re.fullmatch(r"[0-9a-f]{128}", envelope.signature_hex):
                 return Ed25519Verification(False, "INVALID_SIGNATURE_FORMAT")
-            key_entry = self._keys.get((envelope.specialist_id, envelope.key_id))
-            if key_entry is None:
-                return Ed25519Verification(False, "UNKNOWN_OR_REVOKED_KEY")
-            public_key, key_record = key_entry
+            if self._key_registry is not None:
+                try:
+                    current_keys = self._key_registry.load_trusted_keys()
+                except Exception:
+                    return Ed25519Verification(False, "KEY_REGISTRY_UNAVAILABLE")
+                if not isinstance(current_keys, Mapping):
+                    return Ed25519Verification(False, "KEY_REGISTRY_UNAVAILABLE")
+                entry = current_keys.get((envelope.specialist_id, envelope.key_id))
+                if entry is None:
+                    return Ed25519Verification(False, "UNKNOWN_OR_REVOKED_KEY")
+                if not isinstance(entry, Ed25519TrustedKey):
+                    return Ed25519Verification(False, "KEY_REGISTRY_UNAVAILABLE")
+                try:
+                    public_key = Ed25519PublicKey.from_public_bytes(entry.public_key_bytes)
+                except (TypeError, ValueError):
+                    return Ed25519Verification(False, "KEY_REGISTRY_UNAVAILABLE")
+                key_record = entry
+            else:
+                key_entry = self._keys.get((envelope.specialist_id, envelope.key_id))
+                if key_entry is None:
+                    return Ed25519Verification(False, "UNKNOWN_OR_REVOKED_KEY")
+                public_key, key_record = key_entry
             if key_record.revoked:
                 return Ed25519Verification(False, "KEY_REVOKED")
             try:
