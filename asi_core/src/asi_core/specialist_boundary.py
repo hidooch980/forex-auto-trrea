@@ -87,13 +87,15 @@ class SpecialistAccessBoundary:
             return AccessDecision(False, "NO_EXPLICIT_GRANT")
         if not isinstance(request.operation, SpecialistOperation):
             return AccessDecision(False, "UNKNOWN_OPERATION")
-        if not isinstance(request.scope, str) or not request.scope.strip():
+        if (not isinstance(request.scope, str) or not request.scope.strip()
+                or len(request.scope) > 256):
             return AccessDecision(False, "INVALID_SCOPE")
         if request.scope not in grant.allowed_scopes:
             return AccessDecision(False, "SCOPE_NOT_GRANTED")
         if not isinstance(request.evidence_ids, tuple):
             return AccessDecision(False, "EVIDENCE_IDS_MUST_BE_IMMUTABLE")
-        if any(not isinstance(item, str) or not item.strip() for item in request.evidence_ids):
+        if any(not isinstance(item, str) or not item.strip() or len(item) > 256
+               for item in request.evidence_ids):
             return AccessDecision(False, "INVALID_EVIDENCE_REFERENCE")
         if len(set(request.evidence_ids)) != len(request.evidence_ids):
             return AccessDecision(False, "DUPLICATE_EVIDENCE_REFERENCE")
@@ -141,9 +143,11 @@ class SpecialistAccessBoundary:
             or not isinstance(proposal.disposition, str) or len(proposal.disposition) > 128
         ):
             return AccessDecision(False, "INVALID_PROPOSAL_METADATA")
-        if not isinstance(max_summary_chars, int) or max_summary_chars < 1:
+        if (not isinstance(max_summary_chars, int) or isinstance(max_summary_chars, bool)
+                or max_summary_chars < 1):
             return AccessDecision(False, "INVALID_SUMMARY_LIMIT")
-        if not isinstance(max_evidence_refs, int) or max_evidence_refs < 1:
+        if (not isinstance(max_evidence_refs, int) or isinstance(max_evidence_refs, bool)
+                or max_evidence_refs < 1):
             return AccessDecision(False, "INVALID_EVIDENCE_LIMIT")
         if len(proposal.summary) > max_summary_chars:
             return AccessDecision(False, "PROPOSAL_SUMMARY_TOO_LARGE")
@@ -151,7 +155,8 @@ class SpecialistAccessBoundary:
             return AccessDecision(False, "EVIDENCE_IDS_MUST_BE_IMMUTABLE")
         if len(proposal.evidence_ids) > max_evidence_refs:
             return AccessDecision(False, "TOO_MANY_EVIDENCE_REFERENCES")
-        if any(not isinstance(item, str) or not item.strip() for item in proposal.evidence_ids):
+        if any(not isinstance(item, str) or not item.strip() or len(item) > 256
+               for item in proposal.evidence_ids):
             return AccessDecision(False, "INVALID_EVIDENCE_REFERENCE")
         if len(set(proposal.evidence_ids)) != len(proposal.evidence_ids):
             return AccessDecision(False, "DUPLICATE_EVIDENCE_REFERENCE")
