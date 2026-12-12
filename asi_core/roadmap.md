@@ -14,6 +14,8 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 ## Phase 1 — Reliable cognition substrate
 - [x] Bounded deterministic task planning (cycle, unknown dependency, and depth rejection)
 - [x] Specialist registry with capability allowlists (declaration only; no code execution)
+- [x] Explicit specialist grants intersected with registry capabilities; per-scope/evidence access checks and proposal-envelope validation (metadata-level only; not a runtime sandbox)
+- [ ] Runtime process isolation, adapter timeout/crash containment, and resource quotas
 - [x] Basic contradiction detection that preserves conflicting proposals
 - [x] Evidence record contract with source, label, timezone-aware observation time, and freshness assessment (retrieval/authentication not implemented)
 - [x] Evidence-bounded hypothesis assessment; missing, stale, future-dated, and assumption-only references are excluded
@@ -41,6 +43,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 
 ## Phase 3 — Specialist integration
 - [ ] MGX read-only analysis adapter
+- [ ] Authenticated specialist identities and signed proposal envelopes
 - [ ] Security and software-engineering specialists
 - [ ] Cross-specialist disagreement protocol
 - [ ] Independent risk/compliance veto integration tests
