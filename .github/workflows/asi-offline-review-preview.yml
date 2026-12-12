@@ -1,0 +1,107 @@
+name: MGX ASI Offline Preview
+
+on:
+  push:
+    branches: [asi-core/unified-review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  control-center:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ./asi_core -r apps/control_center/requirements.txt pytest httpx
+      - run: python -m pip check
+      - name: Test authenticated unified panel
+        working-directory: apps/control_center
+        env:
+          MGX_BOOTSTRAP_EMPTY_STORE: "true"
+          MGX_JOURNAL_PATH: ${{ runner.temp }}/mgx-asi-test.sqlite3
+          AUTH_BOOTSTRAP_EMPTY_DB: "true"
+          AUTH_DB_PATH: ${{ runner.temp }}/mgx-asi-auth.sqlite3
+        run: PYTHONPATH=. python -m pytest -q tests
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ./asi_core pyinstaller==6.18.0
+      - run: python -m pip check
+      - name: Build and verify unsigned preview EXE
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --onefile --name MGX_ASI_Offline_Preview --paths . asi_preview/desktop.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./dist/MGX_ASI_Offline_Preview.exe --report ./dist/mgx-asi-offline-report.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Get-Content ./dist/mgx-asi-offline-report.json -Raw | ConvertFrom-Json
+          if ($report.schema -ne 'mgx-asi-offline-review-v1' -or $report.synthetic -ne $true -or $report.execution_authorized -ne $false -or $report.replay_rejected -ne $true -or $report.journal_verified -ne $true) {
+            throw 'Offline safety and report smoke check failed'
+          }
+          (Get-FileHash ./dist/MGX_ASI_Offline_Preview.exe -Algorithm SHA256).Hash | Set-Content ./dist/MGX_ASI_Offline_Preview.sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mgx-asi-windows-preview
+          path: |
+            dist/MGX_ASI_Offline_Preview.exe
+            dist/MGX_ASI_Offline_Preview.sha256.txt
+            dist/mgx-asi-offline-report.json
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install checksum-verified Gradle and build debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/gradle-8.9-bin.zip"
+          curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 --retry 3 https://services.gradle.org/distributions/gradle-8.9-bin.zip --output "$zip"
+          printf '%s  %s\n' d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab "$zip" | sha256sum --check --strict -
+          unzip -q "$zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-8.9/bin/gradle" --no-daemon -p asi_preview/android :app:assembleDebug
+          apk=asi_preview/android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          analyzer=$(find "${ANDROID_HOME:?}/cmdline-tools" -type f -name apkanalyzer -print -quit)
+          test -x "$analyzer"
+          "$analyzer" manifest permissions "$apk" > "$RUNNER_TEMP/asi-preview-permissions.txt"
+          if grep -E 'android.permission.(INTERNET|REQUEST_INSTALL_PACKAGES)' "$RUNNER_TEMP/asi-preview-permissions.txt"; then
+            echo 'Unexpected network or installer permission'
+            exit 1
+          fi
+          mkdir -p preview-output
+          cp "$apk" preview-output/MGX_ASI_Report_Preview.apk
+          (cd preview-output && sha256sum MGX_ASI_Report_Preview.apk > MGX_ASI_Report_Preview.apk.sha256)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mgx-asi-android-preview
+          path: preview-output/
+          if-no-files-found: error
+          retention-days: 14

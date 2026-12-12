@@ -517,3 +517,54 @@ def test_mgx_omnibrain_task_status_api_enforces_output_before_completion(tmp_pat
     except app_module.HTTPException as exc:
         assert exc.status_code == 400
     assert app_module.MGX_JOURNAL.verify()
+
+
+def test_asi_review_needs_an_authenticated_session_before_running(monkeypatch):
+    def must_not_run():
+        raise AssertionError("unauthenticated callers must not run ASI")
+    monkeypatch.setattr(app_module, "_build_asi_demo_review", must_not_run)
+    try:
+        app_module.mgx_asi_review_report(make_request("invalid-session-token"))
+    except app_module.HTTPException as exc:
+        assert exc.status_code == 401
+    else:
+        assert False, "expected authentication to block the request"
+
+
+def test_asi_review_viewer_gets_only_a_synthetic_non_execution_report(monkeypatch):
+    request, _ = make_user("viewer")
+    report = {"schema": "mgx-asi-offline-review-v1", "synthetic": True,
+              "execution_authorized": False, "journal_verified": True}
+    monkeypatch.setattr(app_module, "_build_asi_demo_review", lambda: report)
+    assert app_module.mgx_asi_review_report(request) == report
+    for unsafe in ({"execution_authorized": True}, {"synthetic": False}):
+        monkeypatch.setattr(app_module, "_build_asi_demo_review", lambda: report | unsafe)
+        try:
+            app_module.mgx_asi_review_report(request)
+        except app_module.HTTPException as exc:
+            assert exc.status_code == 503
+        else:
+            assert False, "unsafe states must not be displayed"
+
+
+def test_asi_review_http_uses_the_real_offline_pipeline():
+    import pytest
+    pytest.importorskip("cryptography")
+    pytest.importorskip("asi_core.mgx_export")
+    from fastapi.testclient import TestClient
+
+    request, _ = make_user("viewer")
+    with TestClient(app_module.app) as client:
+        path = "/api/mgx/asi-review-report"
+        assert client.get(path).status_code == 401
+        client.cookies.set("forex_session", request.cookies["forex_session"])
+        response = client.get(path)
+        assert response.status_code == 200, response.text
+        assert response.headers["cache-control"] == "no-store"
+        report = response.json()
+        assert report["council_status"] == "CONFLICTED"
+        assert report["synthetic"] is True
+        assert report["journal_verified"] is True
+        assert report["replay_rejected"] is True
+        assert report["execution_authorized"] is False
+        assert client.post(path).status_code == 405

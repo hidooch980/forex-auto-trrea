@@ -296,6 +296,30 @@ def mgx_live_report(request: Request, max_age_seconds: int = 30):
         ) from exc
 
 
+def _build_asi_demo_review():
+    # ASI remains an optional local dependency of the existing Control Center.
+    from asi_preview.desktop import run_demo
+    return run_demo()
+
+
+@app.get("/api/mgx/asi-review-report")
+def mgx_asi_review_report(request: Request):
+    """Review synthetic evidence only. No broker, MT5, or order access."""
+    require_role(request, "admin", "trader", "analyst", "viewer")
+    try:
+        report = _build_asi_demo_review()
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:
+        raise HTTPException(
+            status_code=503, detail="Offline ASI review is unavailable.",
+        ) from exc
+    if (not isinstance(report, dict)
+            or report.get("schema") != "mgx-asi-offline-review-v1"
+            or report.get("synthetic") is not True
+            or report.get("execution_authorized") is not False):
+        raise HTTPException(status_code=503, detail="Unexpected ASI report safety state.")
+    return report
+
+
 @app.get("/api/mgx/integrity")
 def mgx_integrity(request: Request):
     require_role(request, "admin", "trader", "analyst", "viewer")
@@ -1366,6 +1390,13 @@ html[dir=rtl] .nav button:hover{transform:translateX(-3px)}html[dir=ltr] .nav bu
     <article class="card"><div class="metric-top"><span>پیش‌بینی‌های حل‌شده</span></div><div class="metric-value" id="omnibrain-forecast-status">—</div></article>
     <article class="card"><div class="metric-top"><span>وضعیت میزهای کاری</span></div><div class="metric-value" id="omnibrain-task-status">—</div></article>
    </div>
+   <article class="card">
+    <h3>بازبینی مشترک MGX + ASI</h3>
+    <p>دادهٔ ساختگی؛ بدون اتصال به حساب یا صدور سفارش.</p>
+    <div class="actions"><button class="ghost" id="asi-review-button" onclick="loadASIReview()">اجرای بازبینی آفلاین</button>
+    <button class="ghost" id="asi-review-download" onclick="downloadASIReview()" hidden>دانلود گزارش JSON</button></div>
+    <pre class="status" id="asi-review-result" role="status" aria-live="polite">هنوز اجرا نشده است.</pre>
+   </article>
    <div class="actions"><button class="ghost" onclick="loadOmniBrain()">بازخوانی OMNIBRAIN</button><span class="eyebrow" id="omnibrain-safety-status">معاملات زنده غیرفعال</span></div>
    <div class="section-head"><h3>۲۴ میز فرماندهی تخصصی</h3><span class="eyebrow">مالکیت از دپارتمان‌های اصلی MGX</span></div>
    <div id="omnibrain-desk-registry" class="modules"><div class="notice">در حال دریافت فهرست میزها…</div></div>
@@ -1420,6 +1451,38 @@ let currentPage="overview";
 const pageTitles={performance:"عملکرد و نبض بازار",mgx:"دفتر هوشمندی MGX",news:"اخبار بازار",overview:"داشبورد معاملاتی",signals:"سیگنال‌های معاملاتی",analysis:"تحلیل بازار",simulator:"شبیه‌ساز تصمیم",modules:"ماژول‌های هوش مصنوعی",ftmo:"حساب‌های FTMO",users:"مدیریت کاربران"};
 let csrfToken='',currentUser=null;
 async function api(path,options={}){const headers=Object.assign({"X-UI-Language":activeLocale},options.headers||{});if(options.method&&options.method!=='GET')headers['X-CSRF-Token']=csrfToken;return fetch(path,Object.assign({credentials:'same-origin'},options,{headers}));}
+let asiReviewReport = null;
+async function loadASIReview(){
+  const button=document.getElementById('asi-review-button');
+  const slot=document.getElementById('asi-review-result');
+  const download=document.getElementById('asi-review-download');
+  button.disabled=true; download.hidden=true; asiReviewReport=null;
+  slot.textContent='در حال بازبینی آفلاین…';
+  try {
+    const response=await api('/api/mgx/asi-review-report');
+    if(!response.ok) throw Error('ASI_REVIEW_UNAVAILABLE');
+    const report=await response.json();
+    if(report.synthetic!==true || report.execution_authorized!==false) throw Error('ASI_REVIEW_UNVERIFIED');
+    asiReviewReport=report;
+    slot.textContent='داده: ساختگی | نماد نمونه: '+report.instrument+'\\n'+
+      'نتیجهٔ بازبینی: '+report.council_status+'\\n'+
+      'دفتر ثبت: '+(report.journal_verified===true?'تأیید شد':'تأیید نشد')+'\\n'+
+      'درخواست تکراری: '+(report.replay_rejected===true?'رد شد':'نامعلوم')+'\\n'+
+      'مجوز سفارش: ندارد';
+    download.hidden=false;
+  } catch(e) {
+    slot.textContent='گزارش قابل تأیید نیست. دسترسی یا نصب مؤلفهٔ محلی ASI را بررسی کنید.';
+  } finally {
+    button.disabled=false;
+  }
+}
+function downloadASIReview(){
+  if(!asiReviewReport) return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(asiReviewReport,null,2)+'\\n'],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url; link.download='mgx-asi-offline-report.json'; link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 async function login(){const msg=document.getElementById('login-message');try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-UI-Language':activeLocale},body:JSON.stringify({username:document.getElementById('login-user').value,password:document.getElementById('login-pass').value})});const d=await r.json();if(!r.ok)throw Error(t('ورود ناموفق بود')+(d.detail?' · '+d.detail:''));csrfToken=d.csrf_token;document.getElementById('login-pass').value='';showApp(d.user);}catch(e){msg.textContent=e.message;}}
 function showApp(user){currentUser=user;document.getElementById('login-screen').hidden=true;document.getElementById('app-shell').hidden=false;document.getElementById('account-label').textContent=user.username;document.getElementById('role-label').textContent=t('نقش: ')+t(user.role);document.getElementById('avatar').textContent=(user.username||'U').slice(0,1).toUpperCase();document.getElementById('users-nav').hidden=user.role!=='admin';refreshStatus();loadFtmoProducts();loadFtmoAccounts();if(user.role==='admin')loadUsers();}
 async function restoreSession(){try{const r=await fetch('/api/auth/me',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();csrfToken=d.csrf_token;showApp(d.user);}catch(e){}}
