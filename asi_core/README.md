@@ -22,6 +22,7 @@ ASI Core is an isolated, testable orchestration foundation intended to host spec
 - `roadmap.md`: staged implementation and evidence gates.
 - `src/asi_core/ledger.py`: in-memory hash-linked ledger with defensive copies.
 - `src/asi_core/registry.py`: explicit specialist capability allowlist.
+- `src/asi_core/evidence.py`: provenance-bearing evidence records and explicit freshness checks.
 - `src/asi_core/planner.py`: bounded deterministic dependency planner.
 - `src/asi_core/conflicts.py`: disagreement preservation and conflict detection.
 - `src/asi_core/policy.py`: fail-closed action policy.
@@ -37,4 +38,4 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 
 ## Current limitations
 
-This is a source-level foundation only. It is not continuously running, self-learning, connected to live data, or validated as ASI. The ledger is an in-process data structure, not durable storage. The registry does not sandbox specialist code; it only declares capabilities. The planner produces a bounded plan but does not execute it. Conflict detection is syntactic and does not establish which claim is true. No model weights, training pipeline, external tools, or execution connectors are included.
+This is a source-level foundation only. It is not continuously running, self-learning, connected to live data, or validated as ASI. The ledger is an in-process data structure, not durable storage. The evidence contract does not retrieve or authenticate external sources. The registry does not sandbox specialist code; it only declares capabilities. The planner produces a bounded plan but does not execute it. Conflict detection is syntactic and does not establish which claim is true. No model weights, training pipeline, external tools, or execution connectors are included.
