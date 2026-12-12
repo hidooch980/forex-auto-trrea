@@ -24,10 +24,11 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Evidence-bounded hypothesis assessment; missing, stale, future-dated, and assumption-only references are excluded
 - [x] Typed in-memory knowledge graph with node/relation allowlists and bounded deterministic traversal
 - [x] Advisory independent-review council with distinct reviewer-group labels, evidence-reference checks, conflict preservation, and no execution authority
+- [x] Evidence-bounded structured semantic constraint checks for categorical and numeric assertions with temporal validity windows (not natural-language entailment or truth verification)
 - [ ] Calibrated uncertainty propagation and semantic contradiction analysis
 - [ ] Independent semantic evaluation against external ground truth and blinded expert-labelled benchmark sets
 - [x] Deterministic evidence-coverage benchmark runner with case-level mismatch and regression reports (fixture agreement only)
-- [ ] Independent external evaluation and benchmark governance
+- [ ] Independent external evaluation and benchmark governance (requires blinded expert-labelled ground truth; current tests validate logic and fixtures only)
 
 ## Phase 2 — Memory and learning controls
 - [x] Bounded append-only in-memory episodic records with evidence-reference validation
