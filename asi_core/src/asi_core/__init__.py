@@ -36,6 +36,10 @@ from .human_approval import HumanApprovalRequest, HumanApprovalDecision, HumanAp
 from .sqlite_backup import create_encrypted_backup, restore_encrypted_backup
 from .mtls_transport import MutualTLSJSONClient, MutualTLSJSONServer
 from .mgx_network import build_mgx_review_handler, envelope_from_wire, packet_from_wire
+from .structured_semantics import (
+    SemanticAssertion, SemanticConflict, SemanticAssertionAssessment,
+    SemanticAssessmentReport, assess_structured_semantics,
+)
 from .ed25519_intake import (
     AuthenticatedEd25519Proposal, Ed25519IntakeResult,
     authenticate_ed25519_intake,
@@ -83,6 +87,8 @@ __all__ = [
     "create_encrypted_backup", "restore_encrypted_backup",
     "MutualTLSJSONClient", "MutualTLSJSONServer",
     "build_mgx_review_handler", "envelope_from_wire", "packet_from_wire",
+    "SemanticAssertion", "SemanticConflict", "SemanticAssertionAssessment",
+    "SemanticAssessmentReport", "assess_structured_semantics",
     "Ed25519TrustedReviewer", "Ed25519CouncilIntake", "review_ed25519_claim",
     "AuthenticatedProposal", "ProposalIntakeResult", "authenticate_proposal_intake",
     "TrustedReviewer", "AuthenticatedCouncilIntake", "review_authenticated_claim",
