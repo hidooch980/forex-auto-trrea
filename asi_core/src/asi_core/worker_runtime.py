@@ -150,7 +150,10 @@ class BoundedProcessRunner:
             raise ValueError("argv executable must be non-empty")
         executable = str(Path(argv[0]).resolve())
         prefixes = self._allowed.get(executable)
-        if prefixes is None or not any(argv[1:1 + len(prefix)] == prefix for prefix in prefixes):
+        if prefixes is None or not any(
+            argv[1:1 + len(prefix)] == prefix and (bool(prefix) or len(argv) == 1)
+            for prefix in prefixes
+        ):
             return result("COMMAND_NOT_ALLOWLISTED")
         if (isinstance(timeout_seconds, bool)
                 or not isinstance(timeout_seconds, (int, float))
@@ -179,15 +182,17 @@ class BoundedProcessRunner:
                 raise TypeError("environment must be a mapping")
             for key, value in environment.items():
                 if (not isinstance(key, str) or not key or "=" in key or "\x00" in key
+                        or not (key.startswith("ASI_") or key in {"LANG", "LC_ALL", "TZ"})
                         or not isinstance(value, str) or "\x00" in value):
-                    raise ValueError("environment contains invalid entries")
+                    raise ValueError("environment contains invalid or non-allowlisted entries")
                 env[key] = value
 
         hard_limits = os.name == "posix"
         with tempfile.TemporaryDirectory(prefix="asi-worker-") as workdir:
             try:
+                command = (executable, *argv[1:])
                 process = subprocess.Popen(
-                    argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE, cwd=workdir, env=env, shell=False,
                     close_fds=True, start_new_session=(os.name == "posix"),
                     creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0),
