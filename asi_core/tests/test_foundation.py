@@ -1014,7 +1014,8 @@ class AuthenticatedCouncilTests(unittest.TestCase):
             "available_evidence_ids": {"evidence-1"},
         }
         first = review_authenticated_claim((envelope,), **kwargs)
-        self.assertFalse(first.accepted)  # one reviewer cannot satisfy the default quorum
+        self.assertTrue(first.accepted)
+        self.assertEqual(first.result.status, "INSUFFICIENT_REVIEW")
         replay = review_authenticated_claim((envelope,), **kwargs)
         self.assertFalse(replay.accepted)
         self.assertEqual(replay.reason, "AUTHENTICATION_OR_TRUST_CONFIGURATION_FAILED")
