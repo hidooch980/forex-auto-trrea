@@ -51,6 +51,8 @@ def review_claim(
     items = tuple(opinions)
     if any(not isinstance(item, ReviewOpinion) for item in items):
         raise TypeError("all opinions must be ReviewOpinion instances")
+    if len(items) > 32:
+        raise ValueError("council review is limited to 32 reviewers")
     if not items:
         return CouncilResult(
             "", "INSUFFICIENT_REVIEW", (), (), (),
@@ -59,13 +61,14 @@ def review_claim(
     for item in items:
         for name in ("reviewer_id", "independence_group", "claim_id", "position"):
             value = getattr(item, name)
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"{name} must be a non-empty string")
+            if not isinstance(value, str) or not value.strip() or len(value) > 128:
+                raise ValueError(f"{name} must be non-empty bounded text")
         if not isinstance(item.evidence_ids, tuple):
             raise TypeError("evidence_ids must be an immutable tuple")
-        if any(not isinstance(value, str) or not value.strip()
-               for value in item.evidence_ids):
-            raise ValueError("evidence references must be non-empty strings")
+        if (len(item.evidence_ids) > 128
+                or any(not isinstance(value, str) or not value.strip() or len(value) > 256
+                       for value in item.evidence_ids)):
+            raise ValueError("evidence references must be non-empty bounded strings")
         if len(set(item.evidence_ids)) != len(item.evidence_ids):
             raise ValueError("duplicate evidence references are not allowed")
     claim_ids = {item.claim_id for item in items}
