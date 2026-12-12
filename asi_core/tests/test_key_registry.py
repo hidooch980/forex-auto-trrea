@@ -184,6 +184,55 @@ class SQLiteEd25519KeyRegistryTests(unittest.TestCase):
         )
         self.assertEqual(verifier.verify(envelope).reason, "KEY_REGISTRY_UNAVAILABLE")
 
+    def test_concurrent_verification_and_revocation_remain_fail_closed_after_revoke(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        self.assertTrue(self.provision())
+        verifier = Ed25519ProposalAuthenticator(
+            key_registry=self.registry, clock=self.now,
+        )
+        workers = 12
+        barrier = Barrier(workers + 1)
+        envelopes = [
+            self.signer.sign(
+                f"race-proposal-{index}", f"race-nonce-{index}",
+                "2026-12-12T10:00:00+00:00",
+                "Concurrent read-only proposal", (f"race-ev-{index}",),
+            )
+            for index in range(workers)
+        ]
+
+        def verify_one(envelope):
+            barrier.wait()
+            result = verifier.verify(envelope)
+            self.assertFalse(result.execution_authorized)
+            return result.reason
+
+        def revoke_one():
+            barrier.wait()
+            return self.registry.revoke(
+                "MGX", "mgx-key-v1", actor_id="security-admin",
+            )
+
+        with ThreadPoolExecutor(max_workers=workers + 1) as pool:
+            futures = [pool.submit(verify_one, envelope) for envelope in envelopes]
+            revoke_future = pool.submit(revoke_one)
+            reasons = [future.result(timeout=15) for future in futures]
+            self.assertTrue(revoke_future.result(timeout=15))
+
+        self.assertTrue(all(
+            reason in {"AUTHENTICATED_ED25519", "KEY_REVOKED"}
+            for reason in reasons
+        ))
+        after = self.signer.sign(
+            "after-race-revoke", "after-race-revoke-nonce",
+            "2026-12-12T10:00:00+00:00",
+            "Must be rejected after revocation completes", ("after-race-ev",),
+        )
+        self.assertEqual(verifier.verify(after).reason, "KEY_REVOKED")
+        self.assertFalse(self.registry.verify_audit_chain() is False)
+
     def test_registry_and_static_mapping_are_mutually_exclusive(self):
         self.assertTrue(self.provision())
         with self.assertRaises(ValueError):
