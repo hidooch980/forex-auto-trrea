@@ -180,6 +180,13 @@ class BoundedProcessRunner:
             raise ValueError("output, CPU, memory, or timeout limit is outside safe configured bounds")
         if os.name != "posix" and self._require_hard_limits:
             return result("HARD_LIMIT_BACKEND_UNAVAILABLE")
+        # Python documents preexec_fn as unsafe when the parent process has
+        # multiple threads: a forked child can inherit locks held by vanished
+        # threads and deadlock before exec. Refuse rather than claim hard
+        # limits are safe in a threaded host. Reader threads are created only
+        # after Popen, so a single-threaded caller remains valid.
+        if os.name == "posix" and threading.active_count() > 1:
+            return result("HARD_LIMIT_BACKEND_UNSAFE_IN_THREADED_PARENT")
         if self._kill_switch.tripped:
             return result("KILL_SWITCH_TRIPPED")
 
