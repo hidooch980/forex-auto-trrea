@@ -12,7 +12,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Defensive input validation across evidence, proposals, councils, graph, planner, and evaluation reports
 - [x] Thread-safe in-memory ledger, episodic memory, correction journal, and promotion assessment mutation
 - [x] SQLite council-journal schema validation on append/read, full-chain verification, and corruption fail-closed tests
-- [x] ASI Core CI passed on commit `e7d46e0ce5489e4e7206981d1989348d292df123`
+- [x] ASI Core CI passed on commit `78165a2a84994e0b56b3c5857be498e2f2c99cc3` (Python 3.11/3.12 matrix and unit-test jobs successful; one duplicate run remained queued at last status check)
 
 ## Phase 1 — Reliable cognition substrate
 - [x] Bounded deterministic task planning (cycle, unknown dependency, and depth rejection)
@@ -61,7 +61,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] SQLite public-key registry with append-only hash-linked lifecycle events, transactional integrity checks, timestamp projection verification, caller-injected admin authorization, and live durable revocation (no authenticated admin identity, key rotation ceremony, secure DB backup, or external audit anchor)
 - [x] Authenticated proposal intake binds verified specialist IDs to configured independence-group labels and checks evidence availability (does not prove real-world independence or authorize execution)
 - [ ] Authenticated real-world specialist identities and signed proposal envelopes (cryptographic key authentication exists; Windows Credential Manager/Android Keystore-backed private-key providers, identity proofing, and rotation ceremony remain open)
-- [x] Mutual-TLS JSON transport with CA validation, client-certificate fingerprint pinning, bounded payloads/concurrency, and MGX signed-review wire handler (no reconnect policy, persistent service supervisor, or production endpoint)
+- [x] Mutual-TLS JSON transport with CA validation, client-certificate fingerprint pinning, bounded payloads/concurrency, TLS handshake isolated from the accept loop, and MGX signed-review wire handler (tests cover a stalled TLS peer; no reconnect policy, persistent service supervisor, or production endpoint)
 - [ ] Security and software-engineering specialists
 - [x] Authenticated cross-specialist disagreement protocol (HMAC and Ed25519 envelope intake; quorum and distinct configured groups; advisory only, no execution authority; key lifecycle remains incomplete)
 - [x] Independent risk/compliance veto integration tests and malformed-input validation (advisory gate; unauthenticated reviewer labels; no execution authority)
