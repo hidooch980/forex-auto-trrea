@@ -7,6 +7,7 @@ from asi_core import (
     Hypothesis, assess_hypotheses,
     KnowledgeNode, KnowledgeEdge, KnowledgeGraph,
     ReviewOpinion, review_claim,
+    BenchmarkCase, run_benchmark, compare_reports,
 )
 
 
@@ -215,6 +216,61 @@ class CouncilTests(unittest.TestCase):
         result = review_claim(self.opinions()[:1], available_evidence_ids={"e1"})
         self.assertEqual(result.status, "INSUFFICIENT_REVIEW")
         self.assertFalse(result.execution_authorized)
+
+
+class EvaluationTests(unittest.TestCase):
+    def fixtures(self, expected_status="EVIDENCE_AVAILABLE"):
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+        evidence = {
+            "e1": EvidenceRecord("e1", "fixture-source", EvidenceLabel.OBSERVED,
+                                "2026-12-11T23:59:30Z", "fixture observation"),
+        }
+        case = BenchmarkCase(
+            "case-1", Hypothesis("h1", "fixture hypothesis", ("e1",)),
+            expected_status, ("e1",),
+        )
+        return now, evidence, case
+
+    def test_benchmark_passes_expected_evidence_coverage(self):
+        now, evidence, case = self.fixtures()
+        report = run_benchmark("baseline", [case], evidence,
+                               as_of=now, max_age_seconds=120)
+        self.assertEqual(report.passed_count, 1)
+        self.assertEqual(report.failed_count, 0)
+        self.assertEqual(report.pass_rate, 1.0)
+        self.assertTrue(report.case_results[0].passed)
+        self.assertTrue(any("not truth" in item for item in report.limitations))
+
+    def test_benchmark_reports_mismatch_and_regression(self):
+        now, evidence, good_case = self.fixtures()
+        baseline = run_benchmark("baseline", [good_case], evidence,
+                                 as_of=now, max_age_seconds=120)
+        _, _, bad_case = self.fixtures("INSUFFICIENT_EVIDENCE")
+        candidate = run_benchmark("candidate", [bad_case], evidence,
+                                  as_of=now, max_age_seconds=120)
+        regression = compare_reports(baseline, candidate)
+        self.assertEqual(regression.newly_failed_case_ids, ("case-1",))
+        self.assertTrue(regression.comparable)
+        self.assertFalse(candidate.case_results[0].passed)
+
+    def test_duplicate_cases_and_invalid_status_rejected(self):
+        now, evidence, case = self.fixtures()
+        with self.assertRaises(ValueError):
+            run_benchmark("suite", [case, case], evidence,
+                          as_of=now, max_age_seconds=120)
+        invalid = BenchmarkCase("bad", case.hypothesis, "TRUE", ("e1",))
+        with self.assertRaises(ValueError):
+            run_benchmark("suite", [invalid], evidence,
+                          as_of=now, max_age_seconds=120)
+
+    def test_changed_case_set_is_not_comparable(self):
+        now, evidence, case = self.fixtures()
+        baseline = run_benchmark("baseline", [case], evidence,
+                                 as_of=now, max_age_seconds=120)
+        candidate = run_benchmark("candidate", [], evidence,
+                                  as_of=now, max_age_seconds=120)
+        self.assertFalse(compare_reports(baseline, candidate).comparable)
 
 
 class RegistryTests(unittest.TestCase):
