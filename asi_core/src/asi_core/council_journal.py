@@ -14,7 +14,7 @@ from threading import Lock
 
 from .council import CouncilResult
 
-_DOMAIN = b"ASI-COUNCIL-JOURNAL-V1\\x00"
+_DOMAIN = b"ASI-COUNCIL-JOURNAL-V1\x00"
 _ZERO_HASH = "0" * 64
 
 
