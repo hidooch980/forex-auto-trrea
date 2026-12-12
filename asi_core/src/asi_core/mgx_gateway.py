@@ -55,6 +55,8 @@ class ASIMGXGateway:
             raise TypeError("asi_signer must be an Ed25519ProposalSigner")
         if asi_signer.specialist_id != self.RESPONSE_SPECIALIST:
             raise ValueError("ASI response signer must use specialist_id ASI_CORE")
+        if clock is not None and not callable(clock):
+            raise TypeError("clock must be callable")
         self._adapter = adapter
         self._mgx_authenticator = mgx_authenticator
         self._asi_signer = asi_signer
