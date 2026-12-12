@@ -100,6 +100,11 @@ class SpecialistAccessTests(unittest.TestCase):
         self.assertEqual(spoofed.reason, "SPECIALIST_IDENTITY_MISMATCH")
         self.assertFalse(leaked.allowed)
         self.assertEqual(leaked.reason, "EVIDENCE_OUTSIDE_GRANT")
+        invalid_meta = boundary.validate_proposal(
+            "MGX", SpecialistProposal("MGX", "summary", ("quote-1",), uncertainty="x" * 129),
+        )
+        self.assertFalse(invalid_meta.allowed)
+        self.assertEqual(invalid_meta.reason, "INVALID_PROPOSAL_METADATA")
 
     def test_grants_cannot_expand_registry_capabilities(self):
         registry = SpecialistRegistry({"evidence:read"})
@@ -124,6 +129,11 @@ class SpecialistAccessTests(unittest.TestCase):
         ))
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "EVIDENCE_IDS_MUST_BE_IMMUTABLE")
+        invalid_name = boundary.authorize(SpecialistRequest(
+            [], SpecialistOperation.READ_EVIDENCE, "forex:EURUSD", ("quote-1",),
+        ))
+        self.assertFalse(invalid_name.allowed)
+        self.assertEqual(invalid_name.reason, "INVALID_SPECIALIST_NAME")
         with self.assertRaises(TypeError):
             SpecialistGrant("MGX", {"evidence:read"}, frozenset(), frozenset())
 
