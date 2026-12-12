@@ -3,7 +3,7 @@ import unittest
 from asi_core import (
     ActionClass, Claim, EvidenceLedger, PlanStep, SpecialistProposal,
     SpecialistRegistry, build_plan, combine_proposals, detect_conflicts,
-    evaluate_action,
+    evaluate_action, EvidenceLabel, EvidenceRecord,
 )
 
 
@@ -69,6 +69,42 @@ class LedgerTests(unittest.TestCase):
     def test_invalid_event_rejected(self):
         with self.assertRaises(ValueError):
             EvidenceLedger().append(" ", {})
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_freshness_requires_timezone_and_marks_stale_data(self):
+        from datetime import datetime, timezone, timedelta
+        record = EvidenceRecord(
+            "e-1", "official-source", EvidenceLabel.OBSERVED,
+            "2026-12-12T00:00:00Z", "sample quote",
+        )
+        self.assertEqual(
+            record.freshness(as_of=datetime(2026, 12, 12, 0, 0, 30, tzinfo=timezone.utc),
+                             max_age_seconds=60),
+            "FRESH",
+        )
+        self.assertEqual(
+            record.freshness(as_of=datetime(2026, 12, 12, 0, 2, tzinfo=timezone.utc),
+                             max_age_seconds=60),
+            "STALE",
+        )
+        with self.assertRaises(ValueError):
+            record.freshness(as_of=datetime(2026, 12, 12), max_age_seconds=60)
+
+    def test_future_timestamp_is_unknown_and_naive_observation_rejected(self):
+        from datetime import datetime, timezone
+        future = EvidenceRecord(
+            "e-2", "source", EvidenceLabel.DERIVED,
+            "2026-12-13T00:00:00+00:00", "derived",
+        )
+        self.assertEqual(
+            future.freshness(as_of=datetime(2026, 12, 12, tzinfo=timezone.utc),
+                             max_age_seconds=60),
+            "UNKNOWN",
+        )
+        with self.assertRaises(ValueError):
+            EvidenceRecord("e-3", "source", EvidenceLabel.OBSERVED,
+                           "2026-12-12T00:00:00", "bad timestamp")
 
 
 class RegistryTests(unittest.TestCase):
