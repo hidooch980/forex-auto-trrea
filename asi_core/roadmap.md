@@ -17,6 +17,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Basic contradiction detection that preserves conflicting proposals
 - [x] Evidence record contract with source, label, timezone-aware observation time, and freshness assessment (retrieval/authentication not implemented)
 - [x] Evidence-bounded hypothesis assessment; missing, stale, future-dated, and assumption-only references are excluded
+- [x] Typed in-memory knowledge graph with node/relation allowlists and bounded deterministic traversal
 - [ ] Calibrated uncertainty propagation and semantic contradiction analysis
 - [ ] Independent evaluation harness and benchmark fixtures
 
