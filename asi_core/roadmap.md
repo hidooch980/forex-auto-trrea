@@ -16,7 +16,8 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Specialist registry with capability allowlists (declaration only; no code execution)
 - [x] Basic contradiction detection that preserves conflicting proposals
 - [x] Evidence record contract with source, label, timezone-aware observation time, and freshness assessment (retrieval/authentication not implemented)
-- [ ] Uncertainty propagation and semantic contradiction analysis
+- [x] Evidence-bounded hypothesis assessment; missing, stale, future-dated, and assumption-only references are excluded
+- [ ] Calibrated uncertainty propagation and semantic contradiction analysis
 - [ ] Independent evaluation harness and benchmark fixtures
 
 ## Phase 2 — Memory and learning controls
