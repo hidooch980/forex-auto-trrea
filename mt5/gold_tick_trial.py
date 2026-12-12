@@ -49,9 +49,9 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def read_quotes(path):
+def read_quotes(path, *, dates=None):
     out = defaultdict(list)
-    wanted = {d.isoformat():d for d in (*SELECTION,*EVALUATION)}
+    wanted = {d.isoformat():d for d in ((*SELECTION,*EVALUATION) if dates is None else dates)}
     n = 0
     with gzip.open(path,"rt",encoding="utf-8-sig",newline="") as stream:
         reader = csv.DictReader(stream)
