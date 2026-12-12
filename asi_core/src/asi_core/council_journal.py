@@ -84,8 +84,8 @@ class SQLiteCouncilJournal:
     def _payload(result: CouncilResult) -> dict:
         if not isinstance(result, CouncilResult):
             raise TypeError("result must be a CouncilResult")
-        if not isinstance(result.claim_id, str) or not result.claim_id.strip():
-            raise ValueError("result claim_id is required")
+        if not isinstance(result.claim_id, str) or not result.claim_id.strip() or len(result.claim_id) > 128:
+            raise ValueError("result claim_id must be non-empty and at most 128 characters")
         if not isinstance(result.status, str) or result.status not in {
             "INSUFFICIENT_REVIEW", "INSUFFICIENT_EVIDENCE", "CONFLICTED",
             "CHALLENGED", "UNANIMOUS_SUPPORT_REQUIRES_EXTERNAL_REVIEW",
@@ -104,10 +104,15 @@ class SQLiteCouncilJournal:
                 raise TypeError(f"{name} must be an immutable tuple")
             if any(not isinstance(value, str) or not value.strip() for value in values):
                 raise ValueError(f"{name} must contain non-empty strings")
+            limit = 512 if name == "limitations" else 256
+            if len(values) > 128 or any(len(value) > limit for value in values):
+                raise ValueError(f"{name} exceeds journal bounds")
             if len(set(values)) != len(values):
                 raise ValueError(f"{name} must not contain duplicates")
-        if not result.reviewers:
-            raise ValueError("a persisted council result requires reviewer identities")
+        if not result.reviewers or len(result.reviewers) > 32:
+            raise ValueError("a persisted council result requires 1 to 32 reviewer identities")
+        if any(len(value) > 128 for value in result.reviewers):
+            raise ValueError("reviewer identities exceed journal bounds")
         if set(result.accepted_evidence_ids) & set(result.excluded_evidence_ids):
             raise ValueError("accepted and excluded evidence references must be disjoint")
         return {
@@ -133,9 +138,9 @@ class SQLiteCouncilJournal:
                 if (
                     sequence != expected_sequence
                     or not isinstance(packet_id, str) or not packet_id.strip()
-                    or not isinstance(claim_id, str) or not claim_id.strip()
-                    or not isinstance(payload_json, str)
-                    or not isinstance(recorded_at, str) or not recorded_at.strip()
+                    or not isinstance(claim_id, str) or not claim_id.strip() or len(claim_id) > 128
+                    or not isinstance(payload_json, str) or len(payload_json) > 65536
+                    or not isinstance(recorded_at, str) or not recorded_at.strip() or len(recorded_at) > 64
                     or not isinstance(prev, str) or not isinstance(digest, str)
                     or prev != previous_hash
                 ):
@@ -156,9 +161,13 @@ class SQLiteCouncilJournal:
                     values = payload[field]
                     if (not isinstance(values, list)
                             or any(not isinstance(value, str) or not value.strip() for value in values)
-                            or len(set(values)) != len(values)):
+                            or len(set(values)) != len(values) or len(values) > 128):
                         return False
-                if not payload["reviewers"]:
+                    limit = 512 if field == "limitations" else 256
+                    if any(len(value) > limit for value in values):
+                        return False
+                if (not payload["reviewers"] or len(payload["reviewers"]) > 32
+                        or any(len(value) > 128 for value in payload["reviewers"])):
                     return False
                 if set(payload["accepted_evidence_ids"]) & set(payload["excluded_evidence_ids"]):
                     return False
@@ -176,10 +185,10 @@ class SQLiteCouncilJournal:
             return False
 
     def append(self, packet_id: str, result: CouncilResult, *, recorded_at: str) -> CouncilJournalRecord:
-        if not isinstance(packet_id, str) or not packet_id.strip():
-            raise ValueError("packet_id is required")
-        if not isinstance(recorded_at, str) or not recorded_at.strip():
-            raise ValueError("recorded_at is required")
+        if not isinstance(packet_id, str) or not packet_id.strip() or len(packet_id) > 128:
+            raise ValueError("packet_id must be non-empty and at most 128 characters")
+        if not isinstance(recorded_at, str) or not recorded_at.strip() or len(recorded_at) > 64:
+            raise ValueError("recorded_at must be a bounded ISO-8601 timestamp")
         parsed = datetime.fromisoformat(recorded_at.replace("Z", "+00:00"))
         if parsed.tzinfo is None or parsed.utcoffset() is None:
             raise ValueError("recorded_at must include a timezone")
