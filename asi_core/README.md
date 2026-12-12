@@ -10,27 +10,31 @@ ASI Core is an isolated, testable orchestration foundation intended to host spec
 2. Human authority: sensitive, external, irreversible, and financial actions require explicit human approval.
 3. Deny by default: no execution adapter is included in this foundation.
 4. Specialist isolation: specialists propose analyses; they do not inherit central authority.
-5. Auditable memory: records are append-only in the application model and linked by hashes.
+5. Auditable memory: records are append-only through the public API and linked by hashes.
 6. Reproducibility: deterministic core, standard-library runtime, automated tests.
 7. No hidden services: this scaffold has no hosted runtime, database, external API, or background agent.
 
-## Initial modules
+## Implemented modules
 
 - `constitution.md`: non-negotiable system rules.
 - `architecture.md`: components and trust boundaries.
 - `threat-model.md`: initial defensive threat model.
 - `roadmap.md`: staged implementation and evidence gates.
-- `src/asi_core`: minimal policy, orchestration, and evidence-ledger code.
-- `tests`: deterministic unit tests.
+- `src/asi_core/ledger.py`: in-memory hash-linked ledger with defensive copies.
+- `src/asi_core/registry.py`: explicit specialist capability allowlist.
+- `src/asi_core/planner.py`: bounded deterministic dependency planner.
+- `src/asi_core/conflicts.py`: disagreement preservation and conflict detection.
+- `src/asi_core/policy.py`: fail-closed action policy.
+- `tests`: deterministic unit and regression tests.
 
 ## Run tests
 
 From this directory:
 
 ```bash
-python -m unittest discover -s tests -v
+PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
 ## Current limitations
 
-This is a source-level foundation only. It is not continuously running, self-learning, connected to live data, or validated as ASI. The ledger is an in-process data structure, not durable storage. No model weights, training pipeline, external tools, or execution connectors are included.
+This is a source-level foundation only. It is not continuously running, self-learning, connected to live data, or validated as ASI. The ledger is an in-process data structure, not durable storage. The registry does not sandbox specialist code; it only declares capabilities. The planner produces a bounded plan but does not execute it. Conflict detection is syntactic and does not establish which claim is true. No model weights, training pipeline, external tools, or execution connectors are included.
