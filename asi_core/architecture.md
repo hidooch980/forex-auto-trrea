@@ -6,7 +6,8 @@
 2. **Coordinator** — decomposes requests, selects specialist capabilities, and combines proposals.
 3. **Reasoning & Research** — deterministic evidence-coverage assessment is implemented; semantic reasoning and model providers are not bundled.
 4. **Knowledge & Memory** — provenance-aware records and a typed in-memory graph are implemented; retention and durable storage remain future work.
-5. **Specialist Registry & Access Boundary** — capability declarations plus explicit per-specialist scope/evidence grants and proposal-envelope validation; tool calls, policy mutation, and execution are denied.
+5. **MGX Read-Only Adapter** — validates caller-supplied analysis packets, provenance, asset/symbol scope, evidence grants, and proposal envelope; no network or trading authority.
+6. **Specialist Registry & Access Boundary** — capability declarations plus explicit per-specialist scope/evidence grants and proposal-envelope validation; tool calls, policy mutation, and execution are denied.
 6. **Evaluation** — deterministic tests, adversarial cases, calibration, and outcome review.
 7. **Audit Ledger** — tamper-evident event chaining; external anchoring is a future requirement.
 8. **Independent Review Council** — advisory multi-reviewer protocol; identities are not authenticated and its result cannot authorize execution.
@@ -19,6 +20,7 @@
 ## Trust boundaries
 
 - Specialist outputs are untrusted proposals, not commands.
+- MGX adapter accepts only explicit `FOREX` or `CRYPTO` packet schemas and requires exact symbol scopes and evidence-ID grants. This is a local data contract, not a live connector or authenticated source.
 - Specialist grants are intersected with registry capabilities and constrained by explicit scope/evidence IDs; a proposal cannot claim another specialist identity or reference evidence outside its grant. This is metadata-level enforcement, not an OS/process sandbox or authenticated identity system.
 - A specialist adapter that crashes or times out is not currently invoked/isolated by this library; runtime fault containment, resource limits, and kill-switch enforcement remain unimplemented.
 - Hypothesis assessment reports evidence coverage only; it never certifies truth or causal validity.
