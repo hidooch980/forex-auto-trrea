@@ -750,3 +750,74 @@ class ConflictTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RiskComplianceIntegrationTests(unittest.TestCase):
+    def opinions(self, risk="APPROVE_FOR_REVIEW", compliance="APPROVE_FOR_REVIEW",
+                 risk_evidence=("risk-e1",), compliance_evidence=("compliance-e1",)):
+        from asi_core import ControlOpinion
+        return (
+            ControlOpinion("RISK", "risk-reviewer", "risk-group", risk, risk_evidence),
+            ControlOpinion("COMPLIANCE", "compliance-reviewer", "compliance-group",
+                           compliance, compliance_evidence),
+        )
+
+    def test_two_independent_clear_opinions_only_request_human_review(self):
+        from asi_core import evaluate_risk_compliance
+        result = evaluate_risk_compliance(
+            "proposal-1", self.opinions(),
+            available_evidence_ids={"risk-e1", "compliance-e1"},
+        )
+        self.assertEqual(result.status, "HUMAN_REVIEW_REQUIRED")
+        self.assertTrue(result.human_review_required)
+        self.assertFalse(result.execution_authorized)
+
+    def test_either_domain_veto_blocks(self):
+        from asi_core import evaluate_risk_compliance
+        for risk, compliance, expected in (
+            ("VETO", "APPROVE_FOR_REVIEW", "RISK_VETO"),
+            ("APPROVE_FOR_REVIEW", "VETO", "COMPLIANCE_VETO"),
+        ):
+            result = evaluate_risk_compliance(
+                "proposal-2", self.opinions(risk, compliance),
+                available_evidence_ids={"risk-e1", "compliance-e1"},
+            )
+            self.assertEqual(result.status, "BLOCKED")
+            self.assertIn(expected, result.blockers)
+            self.assertFalse(result.execution_authorized)
+
+    def test_missing_domain_or_evidence_fails_closed(self):
+        from asi_core import ControlOpinion, evaluate_risk_compliance
+        incomplete = evaluate_risk_compliance(
+            "proposal-3", (self.opinions()[0],),
+            available_evidence_ids={"risk-e1"},
+        )
+        self.assertEqual(incomplete.status, "BLOCKED_MISSING_OR_DUPLICATE_DOMAIN")
+        missing = evaluate_risk_compliance(
+            "proposal-4", self.opinions(),
+            available_evidence_ids={"risk-e1"},
+        )
+        self.assertEqual(missing.status, "BLOCKED")
+        self.assertIn("UNAVAILABLE_EVIDENCE", missing.blockers)
+        duplicate_identity = evaluate_risk_compliance(
+            "proposal-5",
+            (ControlOpinion("RISK", "same", "g1", "APPROVE_FOR_REVIEW", ("risk-e1",)),
+             ControlOpinion("COMPLIANCE", "same", "g2", "APPROVE_FOR_REVIEW",
+                            ("compliance-e1",))),
+            available_evidence_ids={"risk-e1", "compliance-e1"},
+        )
+        self.assertEqual(duplicate_identity.status, "BLOCKED_NON_INDEPENDENT_REVIEW")
+
+    def test_abstention_and_bad_inputs_block_or_reject(self):
+        from asi_core import ControlOpinion, evaluate_risk_compliance
+        result = evaluate_risk_compliance(
+            "proposal-6", self.opinions("ABSTAIN", "APPROVE_FOR_REVIEW"),
+            available_evidence_ids={"risk-e1", "compliance-e1"},
+        )
+        self.assertEqual(result.status, "BLOCKED")
+        self.assertIn("ABSTENTION", result.blockers)
+        with self.assertRaises(ValueError):
+            evaluate_risk_compliance("", (), available_evidence_ids=set())
+        with self.assertRaises(TypeError):
+            evaluate_risk_compliance("proposal-7", (object(),),
+                                      available_evidence_ids=set())
