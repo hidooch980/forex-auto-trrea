@@ -32,7 +32,8 @@ _FRAME = timedelta(minutes=5)
 _FIELDS = {"symbol", "timeframe", "as_of_utc", "window_status", "news_status", "cost_usd_per_oz", "bars"}
 
 
-def scan(case):
+def scan(case, *, historical_news_unverified=False):
+    """Research scanning. The explicit historical bypass never authorizes execution."""
     if not isinstance(case, dict) or set(case) != _FIELDS:
         raise ValueError("invalid XAUUSD snapshot schema")
     if case["symbol"] != "XAUUSD" or case["timeframe"] != "M5":
@@ -78,7 +79,8 @@ def scan(case):
         reasons.append("STALE_BARS")
     if case["window_status"] != "OPEN":
         reasons.append("SESSION_CLOSED_OR_UNKNOWN")
-    if case["news_status"] != "CLEAR":
+    if case["news_status"] == "BLOCKED" or (case["news_status"] == "UNKNOWN"
+                                            and historical_news_unverified is not True):
         reasons.append("NEWS_BLOCKED_OR_UNKNOWN")
     if atr <= 0 or cost is None or cost > 0.20*atr:
         reasons.append("EXCESSIVE_OR_UNKNOWN_COST_OR_FLAT_VOLATILITY")
