@@ -113,8 +113,13 @@ def restore_encrypted_backup(
     destination = Path(database_path)
     if backup.is_symlink() or not backup.is_file():
         raise ValueError("backup must be an existing regular file")
+    if backup.resolve() == destination.resolve():
+        raise ValueError("restore source and database destination must differ")
     if destination.is_symlink():
         raise ValueError("refusing to replace a symlink database")
+    maximum_encrypted_bytes = len(_MAGIC) + _NONCE_BYTES + max_database_bytes + 16
+    if backup.stat().st_size > maximum_encrypted_bytes:
+        raise ValueError("encrypted backup exceeds configured size limit")
     if any(Path(str(destination) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")):
         raise RuntimeError("close the database and remove/resolve SQLite sidecars before restore")
     maximum_backup_bytes = max_database_bytes + len(_MAGIC) + _NONCE_BYTES + 16
