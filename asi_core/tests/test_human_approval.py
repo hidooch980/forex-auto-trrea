@@ -92,5 +92,21 @@ class HumanApprovalGateTests(unittest.TestCase):
                          "APPROVAL_TTL_EXCEEDS_POLICY")
 
 
+    def test_gate_refuses_process_local_replay_protection(self):
+        ephemeral = Ed25519ProposalAuthenticator(
+            {("human.admin", "admin-key-v1"): self.signer._private_key.public_key().public_bytes(
+                __import__("cryptography.hazmat.primitives.serialization", fromlist=["Encoding"]).Encoding.Raw,
+                __import__("cryptography.hazmat.primitives.serialization", fromlist=["PublicFormat"]).PublicFormat.Raw,
+            )},
+            clock=lambda: self.now,
+        )
+        with self.assertRaisesRegex(ValueError, "durable replay store"):
+            HumanApprovalGate(
+                ephemeral,
+                approver_roles={"human.admin": frozenset({"security-admin"})},
+                clock=lambda: self.now,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
