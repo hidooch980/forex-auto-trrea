@@ -47,7 +47,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [ ] Authenticated specialist identities and signed proposal envelopes
 - [ ] Security and software-engineering specialists
 - [ ] Cross-specialist disagreement protocol
-- [ ] Independent risk/compliance veto integration tests
+- [x] Independent risk/compliance veto integration tests (advisory gate; unauthenticated reviewer labels; no execution authority)
 
 ## Phase 4 — Controlled runtime
 - [ ] Runtime threat model and sandboxing
