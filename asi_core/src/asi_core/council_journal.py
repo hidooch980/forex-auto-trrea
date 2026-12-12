@@ -86,7 +86,7 @@ class SQLiteCouncilJournal:
             raise TypeError("result must be a CouncilResult")
         if not isinstance(result.claim_id, str) or not result.claim_id.strip():
             raise ValueError("result claim_id is required")
-        if result.status not in {
+        if not isinstance(result.status, str) or result.status not in {
             "INSUFFICIENT_REVIEW", "INSUFFICIENT_EVIDENCE", "CONFLICTED",
             "CHALLENGED", "UNANIMOUS_SUPPORT_REQUIRES_EXTERNAL_REVIEW",
         }:
