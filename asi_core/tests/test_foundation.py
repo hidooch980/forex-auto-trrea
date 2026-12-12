@@ -1235,3 +1235,54 @@ class Ed25519AuthenticatedCouncilTests(unittest.TestCase):
         )
         self.assertFalse(same_group.accepted)
         self.assertIn("COUNCIL_INPUT_REJECTED", same_group.reason)
+
+
+class Ed25519KeyLifecycleTests(unittest.TestCase):
+    def test_revoked_and_expired_keys_fail_closed(self):
+        from datetime import datetime, timezone
+        from asi_core import (
+            Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
+            Ed25519TrustedKey,
+        )
+        signer, public = Ed25519ProposalSigner.generate("OPS", "ops-v2")
+        envelope = signer.sign("key-lifecycle-1", "key-nonce-1",
+            "2026-12-12T10:00:00+00:00", "Key lifecycle check", ("ev-key",))
+        now = lambda: datetime(2026, 12, 12, 11, 0, tzinfo=timezone.utc)
+        revoked = Ed25519ProposalAuthenticator({
+            ("OPS", "ops-v2"): Ed25519TrustedKey(
+                public, "2026-01-01T00:00:00+00:00",
+                "2027-01-01T00:00:00+00:00", True,
+            ),
+        }, clock=now)
+        self.assertEqual(revoked.verify(envelope).reason, "KEY_REVOKED")
+        expired = Ed25519ProposalAuthenticator({
+            ("OPS", "ops-v2"): Ed25519TrustedKey(
+                public, "2025-01-01T00:00:00+00:00",
+                "2026-12-01T00:00:00+00:00", False,
+            ),
+        }, clock=now)
+        self.assertEqual(expired.verify(envelope).reason, "SIGNATURE_OUTSIDE_KEY_VALIDITY")
+
+    def test_validity_window_is_enforced_at_verification_time(self):
+        from datetime import datetime, timezone
+        from asi_core import (
+            Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
+            Ed25519TrustedKey,
+        )
+        signer, public = Ed25519ProposalSigner.generate("OPS2", "ops2-v1")
+        envelope = signer.sign("key-lifecycle-2", "key-nonce-2",
+            "2026-12-12T10:00:00+00:00", "Valid interval", ("ev-key2",))
+        key = Ed25519TrustedKey(
+            public, "2026-12-01T00:00:00+00:00",
+            "2026-12-31T23:59:59+00:00", False,
+        )
+        inside = Ed25519ProposalAuthenticator(
+            {("OPS2", "ops2-v1"): key},
+            clock=lambda: datetime(2026, 12, 12, 11, 0, tzinfo=timezone.utc),
+        )
+        self.assertTrue(inside.verify(envelope).accepted)
+        outside = Ed25519ProposalAuthenticator(
+            {("OPS2", "ops2-v1"): key},
+            clock=lambda: datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(outside.verify(envelope).reason, "KEY_NOT_CURRENTLY_VALID")
