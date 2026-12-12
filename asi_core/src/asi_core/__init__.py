@@ -28,6 +28,7 @@ from .ed25519_auth import (
     Ed25519ProposalEnvelope, Ed25519Verification, Ed25519TrustedKey,
     Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
 )
+from .key_registry import SQLiteEd25519KeyRegistry
 from .ed25519_intake import (
     AuthenticatedEd25519Proposal, Ed25519IntakeResult,
     authenticate_ed25519_intake,
@@ -66,7 +67,7 @@ __all__ = [
     "ControlOpinion", "RiskComplianceDecision", "evaluate_risk_compliance",
     "SignedProposalEnvelope", "EnvelopeVerification", "HMACProposalAuthenticator", "SQLiteNonceStore",
     "Ed25519ProposalEnvelope", "Ed25519Verification", "Ed25519TrustedKey",
-    "Ed25519ProposalSigner", "Ed25519ProposalAuthenticator",
+    "Ed25519ProposalSigner", "Ed25519ProposalAuthenticator", "SQLiteEd25519KeyRegistry",
     "AuthenticatedEd25519Proposal", "Ed25519IntakeResult", "authenticate_ed25519_intake",
     "Ed25519TrustedReviewer", "Ed25519CouncilIntake", "review_ed25519_claim",
     "AuthenticatedProposal", "ProposalIntakeResult", "authenticate_proposal_intake",
