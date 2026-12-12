@@ -213,11 +213,14 @@ class Ed25519ProposalAuthenticator:
                 return Ed25519Verification(False, "KEY_REVOKED")
             try:
                 issued_at = datetime.fromisoformat(envelope.issued_at)
-                now = self._clock()
                 not_before = datetime.fromisoformat(key_record.not_before)
                 expires_at = datetime.fromisoformat(key_record.expires_at)
             except (TypeError, ValueError, OverflowError):
                 return Ed25519Verification(False, "INVALID_KEY_OR_ENVELOPE_TIME")
+            try:
+                now = self._clock()
+            except Exception:
+                return Ed25519Verification(False, "TRUSTED_CLOCK_UNAVAILABLE")
             if (
                 not isinstance(now, datetime)
                 or issued_at.tzinfo is None or issued_at.utcoffset() is None
@@ -244,8 +247,10 @@ class Ed25519ProposalAuthenticator:
                     reserved = self._nonce_store.reserve(*replay_key)
                 except Exception:
                     return Ed25519Verification(False, "REPLAY_STORE_UNAVAILABLE")
-                if not reserved:
-                    return Ed25519Verification(False, "REPLAY_DETECTED")
+                if reserved is not True:
+                    if reserved is False:
+                        return Ed25519Verification(False, "REPLAY_DETECTED")
+                    return Ed25519Verification(False, "REPLAY_STORE_UNAVAILABLE")
             else:
                 with self._lock:
                     if replay_key in self._seen:
