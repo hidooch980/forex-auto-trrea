@@ -7,6 +7,7 @@ from .planner import BoundedPlan, PlanStep, build_plan
 from .policy import ActionClass, PolicyDecision, evaluate_action
 from .registry import Specialist, SpecialistRegistry
 from .reasoning import Hypothesis, HypothesisAssessment, assess_hypotheses
+from .knowledge_graph import KnowledgeEdge, KnowledgeGraph, KnowledgeNode
 
 __all__ = [
     "ActionClass", "PolicyDecision", "evaluate_action",
@@ -17,4 +18,5 @@ __all__ = [
     "Claim", "detect_conflicts",
     "EvidenceLabel", "EvidenceRecord",
     "Hypothesis", "HypothesisAssessment", "assess_hypotheses",
+    "KnowledgeNode", "KnowledgeEdge", "KnowledgeGraph",
 ]
