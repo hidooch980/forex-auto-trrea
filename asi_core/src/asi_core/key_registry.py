@@ -104,7 +104,7 @@ class SQLiteEd25519KeyRegistry:
     @staticmethod
     def _event_hash(event: Mapping[str, str]) -> str:
         canonical = json.dumps(dict(event), sort_keys=True, separators=(",", ":")).encode("utf-8")
-        return hashlib.sha256(b"ASI-ED25519-KEY-EVENT-V1\\x00" + canonical).hexdigest()
+        return hashlib.sha256(b"ASI-ED25519-KEY-EVENT-V1\x00" + canonical).hexdigest()
 
     def _append_event(
         self, action: str, specialist_id: str, key_id: str, actor_id: str,
