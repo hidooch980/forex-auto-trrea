@@ -29,7 +29,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Bounded append-only in-memory episodic records with evidence-reference validation
 - [x] Deterministic topic/tag/outcome replay
 - [x] Hash-verified read-only snapshots for historical comparison (no destructive rollback)
-- [ ] Durable encrypted memory adapter (only after storage approval)
+- [x] Local SQLite advisory-council outcome journal with append-only triggers, per-packet/claim idempotency, hash-chain verification, restart persistence, and pipeline fail-closed on journal write failure (metadata/evidence references only; no encryption, external anchor, backup, or recovery guarantee)\n- [ ] Durable encrypted memory adapter (only after storage approval)
 - [ ] Retention, deletion, export, and provenance controls
 - [x] Append-only human-reviewed correction journal with linked supersession records
 - [x] Exact-code recurrence warnings (literal matching only; no causal inference)
