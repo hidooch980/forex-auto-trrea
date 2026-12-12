@@ -1,10 +1,13 @@
 """Read-only MGX packet adapter. No network, broker, filesystem, or execution access."""
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from threading import Lock
+import hashlib
+import json
 import re
 
 from .evidence import EvidenceRecord, EvidenceLabel
+from .ed25519_auth import Ed25519ProposalAuthenticator, Ed25519ProposalEnvelope
 from .orchestrator import SpecialistProposal
 from .specialist_boundary import (
     SpecialistAccessBoundary, SpecialistOperation, SpecialistRequest,
@@ -66,6 +69,10 @@ class MGXReadOnlyAdapter:
         max_summary_chars: int = 2000,
         max_evidence_count: int = 32,
         max_evidence_chars: int = 4000,
+        max_age_seconds: int = 900,
+        max_future_skew_seconds: int = 30,
+        clock=None,
+        nonce_store=None,
     ) -> None:
         if not isinstance(boundary, SpecialistAccessBoundary):
             raise TypeError("boundary must be a SpecialistAccessBoundary")
@@ -76,12 +83,84 @@ class MGXReadOnlyAdapter:
         ):
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
+        if not isinstance(max_age_seconds, int) or isinstance(max_age_seconds, bool) or max_age_seconds < 1:
+            raise ValueError("max_age_seconds must be a positive integer")
+        if not isinstance(max_future_skew_seconds, int) or isinstance(max_future_skew_seconds, bool) or max_future_skew_seconds < 0:
+            raise ValueError("max_future_skew_seconds must be a non-negative integer")
+        if nonce_store is not None and not callable(getattr(nonce_store, "reserve", None)):
+            raise TypeError("nonce_store must provide reserve(specialist_id, key_id, nonce)")
         self._boundary = boundary
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._max_age_seconds = max_age_seconds
+        self._max_future_skew_seconds = max_future_skew_seconds
+        self._nonce_store = nonce_store
         self._seen_packet_ids: set[str] = set()
         self._seen_lock = Lock()
         self._max_summary_chars = max_summary_chars
         self._max_evidence_count = max_evidence_count
         self._max_evidence_chars = max_evidence_chars
+
+    @staticmethod
+    def signing_manifest(packet: MGXAnalysisPacket) -> str:
+        """Canonical signed summary; binds packet metadata and every evidence body hash."""
+        if not isinstance(packet, MGXAnalysisPacket):
+            raise TypeError("packet must be an MGXAnalysisPacket")
+        body = {
+            "asset_class": packet.asset_class,
+            "evidence": [
+                {
+                    "content_sha256": hashlib.sha256(item.content.encode("utf-8")).hexdigest(),
+                    "evidence_id": item.evidence_id,
+                    "label": item.label.value if isinstance(item.label, EvidenceLabel) else str(item.label),
+                    "observed_at": item.observed_at,
+                    "source": item.source,
+                }
+                for item in packet.evidence
+            ],
+            "observed_at": packet.observed_at,
+            "packet_id": packet.packet_id,
+            "source": packet.source,
+            "summary": packet.summary,
+            "symbol": packet.symbol,
+            "uncertainty": packet.uncertainty,
+            "disposition": packet.disposition,
+            "version": 1,
+        }
+        return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+    def ingest_signed(
+        self,
+        packet: MGXAnalysisPacket,
+        envelope: Ed25519ProposalEnvelope,
+        *,
+        authenticator: Ed25519ProposalAuthenticator,
+    ) -> MGXAdapterResult:
+        """Accept only a packet whose complete canonical manifest is signed by MGX."""
+        denied = lambda reason: MGXAdapterResult(
+            False, reason, self.SPECIALIST, "", execution_authorized=False,
+        )
+        if not isinstance(packet, MGXAnalysisPacket):
+            return denied("INVALID_PACKET_TYPE")
+        if not isinstance(envelope, Ed25519ProposalEnvelope):
+            return denied("INVALID_SIGNATURE_ENVELOPE")
+        try:
+            manifest = self.signing_manifest(packet)
+        except (AttributeError, TypeError, ValueError):
+            return denied("INVALID_PACKET_MANIFEST")
+        evidence_ids = tuple(item.evidence_id for item in packet.evidence
+                             if isinstance(item, MGXEvidence))
+        if (envelope.specialist_id != self.SPECIALIST
+                or envelope.proposal_id != packet.packet_id
+                or envelope.summary != manifest
+                or envelope.evidence_ids != evidence_ids
+                or envelope.issued_at != packet.observed_at):
+            return denied("SIGNED_PACKET_BINDING_MISMATCH")
+        if not isinstance(authenticator, Ed25519ProposalAuthenticator):
+            return denied("TRUSTED_MGX_AUTHENTICATOR_REQUIRED")
+        verified = authenticator.verify(envelope)
+        if not verified.accepted:
+            return denied("SIGNATURE_" + verified.reason)
+        return self.ingest(packet)
 
     def ingest(self, packet: MGXAnalysisPacket) -> MGXAdapterResult:
         denied = lambda reason, scope="": MGXAdapterResult(
@@ -115,9 +194,17 @@ class MGXReadOnlyAdapter:
             return denied("INVALID_EVIDENCE_COUNT", scope)
         try:
             parsed = datetime.fromisoformat(packet.observed_at.replace("Z", "+00:00"))
+            now = self._clock()
             if parsed.tzinfo is None or parsed.utcoffset() is None:
                 return denied("PACKET_TIMESTAMP_REQUIRES_TIMEZONE", scope)
-        except (AttributeError, TypeError, ValueError):
+            if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+                return denied("TRUSTED_CLOCK_INVALID", scope)
+            age = (now.astimezone(timezone.utc) - parsed.astimezone(timezone.utc)).total_seconds()
+            if age > self._max_age_seconds:
+                return denied("STALE_PACKET", scope)
+            if age < -self._max_future_skew_seconds:
+                return denied("FUTURE_DATED_PACKET", scope)
+        except (AttributeError, TypeError, ValueError, OverflowError):
             return denied("INVALID_PACKET_TIMESTAMP", scope)
 
         records = []
@@ -129,8 +216,17 @@ class MGXReadOnlyAdapter:
             if len(item.content) > self._max_evidence_chars:
                 return denied("EVIDENCE_CONTENT_TOO_LARGE", scope)
             try:
-                records.append(item.to_record())
-            except (TypeError, ValueError, AttributeError):
+                record = item.to_record()
+                observed = datetime.fromisoformat(record.observed_at.replace("Z", "+00:00"))
+                if observed.tzinfo is None or observed.utcoffset() is None:
+                    return denied("EVIDENCE_TIMESTAMP_REQUIRES_TIMEZONE", scope)
+                evidence_age = (now.astimezone(timezone.utc) - observed.astimezone(timezone.utc)).total_seconds()
+                if evidence_age > self._max_age_seconds:
+                    return denied("STALE_EVIDENCE", scope)
+                if evidence_age < -self._max_future_skew_seconds:
+                    return denied("FUTURE_DATED_EVIDENCE", scope)
+                records.append(record)
+            except (TypeError, ValueError, AttributeError, OverflowError):
                 return denied("INVALID_EVIDENCE_RECORD", scope)
         evidence_ids = tuple(record.evidence_id for record in records)
         if len(set(evidence_ids)) != len(evidence_ids):
@@ -148,6 +244,15 @@ class MGXReadOnlyAdapter:
         validation = self._boundary.validate_proposal(self.SPECIALIST, proposal)
         if not validation.allowed:
             return denied(validation.reason, scope)
+        if self._nonce_store is not None:
+            try:
+                reserved = self._nonce_store.reserve(
+                    self.SPECIALIST, "mgx-packet-v1", packet.packet_id,
+                )
+            except Exception:
+                return denied("DURABLE_REPLAY_STORE_UNAVAILABLE", scope)
+            if not reserved:
+                return denied("DUPLICATE_PACKET_ID", scope)
         with self._seen_lock:
             if packet.packet_id in self._seen_packet_ids:
                 return denied("DUPLICATE_PACKET_ID", scope)
