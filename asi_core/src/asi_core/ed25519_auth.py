@@ -186,6 +186,11 @@ class Ed25519ProposalAuthenticator:
         self._seen = set()
         self._lock = Lock()
 
+    @property
+    def has_durable_replay_store(self) -> bool:
+        """Whether replay reservations survive verifier/process restarts."""
+        return self._nonce_store is not None
+
     def verify(self, envelope: Ed25519ProposalEnvelope) -> Ed25519Verification:
         if not isinstance(envelope, Ed25519ProposalEnvelope):
             return Ed25519Verification(False, "INVALID_ENVELOPE_TYPE")
