@@ -87,6 +87,8 @@ class MutualTLSJSONServer:
                 raise ValueError(f"{name} must be a positive integer")
         if max_request_bytes > 16 * 1024 * 1024 or max_response_bytes > 16 * 1024 * 1024:
             raise ValueError("transport message limits may not exceed 16 MiB")
+        if socket_timeout_seconds > 120 or max_concurrent_requests > 256:
+            raise ValueError("socket timeout or concurrency limit exceeds safe bounds")
         self._handler = handler
         self._allowed_clients = allowed_client_sha256
         self._max_request_bytes = max_request_bytes
@@ -165,8 +167,15 @@ class MutualTLSJSONServer:
                 if self.headers.get_content_type() != "application/json":
                     self._respond(415, {"ok": False, "reason": "JSON_REQUIRED"})
                     return
-                raw_length = self.headers.get("Content-Length")
-                if raw_length is None or not raw_length.isdigit():
+                # Reject ambiguous HTTP framing. This endpoint accepts only
+                # one explicit Content-Length and never accepts chunked bodies.
+                content_lengths = self.headers.get_all("Content-Length", [])
+                transfer_encodings = self.headers.get_all("Transfer-Encoding", [])
+                if transfer_encodings or len(content_lengths) > 1:
+                    self._respond(400, {"ok": False, "reason": "AMBIGUOUS_HTTP_FRAMING"})
+                    return
+                raw_length = content_lengths[0] if content_lengths else None
+                if raw_length is None or not raw_length.isascii() or not raw_length.isdigit():
                     self._respond(411, {"ok": False, "reason": "CONTENT_LENGTH_REQUIRED"})
                     return
                 if len(raw_length) > 10:
