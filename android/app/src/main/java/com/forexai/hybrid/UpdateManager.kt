@@ -260,7 +260,12 @@ internal object UpdateManager {
                 connectTimeout = 15000
                 readTimeout = 30000
             }
-            val code = connection.responseCode
+            val code = try {
+                connection.responseCode
+            } catch (error: Exception) {
+                connection.disconnect()
+                throw error
+            }
             if (code in 300..399) {
                 val location = connection.getHeaderField("Location")
                 connection.disconnect()
@@ -270,8 +275,16 @@ internal object UpdateManager {
                 current = URL(current, location)
                 validateHttps(current.toString(), allowedHosts)
             } else {
-                require(code == 200) { "دریافت منبع به‌روزرسانی ناموفق بود." }
-                validateHttps(connection.url.toString(), allowedHosts)
+                if (code != 200) {
+                    connection.disconnect()
+                    throw IllegalStateException("دریافت منبع به‌روزرسانی ناموفق بود.")
+                }
+                try {
+                    validateHttps(connection.url.toString(), allowedHosts)
+                } catch (error: Exception) {
+                    connection.disconnect()
+                    throw error
+                }
                 return connection
             }
         }
