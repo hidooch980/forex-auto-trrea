@@ -1612,8 +1612,9 @@ class MGXToASICouncilPipelineTests(unittest.TestCase):
 
 
 
-class DurableCouncilJournalTests(unittest.TestCase):
+class DurableCouncilJournalTests(MGXToASICouncilPipelineTests):
     def setUp(self):
+        super().setUp()
         import tempfile
         from pathlib import Path
         self.temp = tempfile.TemporaryDirectory()
@@ -1669,7 +1670,7 @@ class DurableCouncilJournalTests(unittest.TestCase):
         import sqlite3
         with self.assertRaises(sqlite3.IntegrityError):
             self.journal._connection.execute(
-                "UPDATE asi_council_events SET status='APPROVED' WHERE sequence=1"
+                "UPDATE asi_council_events SET payload_json='{}' WHERE sequence=1"
             )
         with self.assertRaises(sqlite3.IntegrityError):
             self.journal._connection.execute(
