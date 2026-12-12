@@ -17,7 +17,7 @@
 | Ledger alteration | Hash-linked records | No external anchor or durable storage |
 | Secret leakage | No secrets in scaffold; CI secret scanning to be added | Repository-level controls not verified |
 | Fail-open behavior | Sensitive actions default to deny | Additional fault-injection tests required |
-| Forged or replayed specialist proposals and MGX packets | HMAC and Ed25519 authenticated council intake; signed MGX manifest binds metadata and evidence hashes; optional SQLite nonce store atomically rejects replay across restarts | Private-key custody, authenticated key-registry updates, durable/live revocation, automated rotation, human/organization identity proof, database encryption, retention, backup, and recovery remain unimplemented |
+| Forged or replayed specialist proposals and MGX packets | HMAC and Ed25519 authenticated council intake; signed MGX manifest binds metadata and evidence hashes; optional SQLite nonce store atomically rejects replay across restarts; ASI↔MGX in-process receipt is signed and explicitly non-authorizing | Private-key custody, authenticated key-registry updates, durable/live revocation, automated rotation, human/organization identity proof, network transport security, database encryption, retention, backup, and recovery remain unimplemented |
 
 ## Required before any production runtime
 - Independent security review and threat-model refresh
