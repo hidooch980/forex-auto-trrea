@@ -1,0 +1,92 @@
+import unittest
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+from asi_core import Ed25519ProposalAuthenticator, Ed25519ProposalSigner, EvidenceLabel
+from asi_core.mgx_adapter import MGXReadOnlyAdapter
+from asi_core.mgx_export import MGXEvidenceMaterial, sign_central_dossier
+
+
+class MGXCentralDossierExportTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime.now(timezone.utc).isoformat()
+        self.signer, public = Ed25519ProposalSigner.generate("MGX", "mgx-export-test")
+        self.authenticator = Ed25519ProposalAuthenticator({
+            ("MGX", "mgx-export-test"): public,
+        })
+        self.dossier = SimpleNamespace(
+            dossier_id="dossier-EURUSD-001",
+            instrument_id="EURUSD",
+            as_of_utc=self.now,
+            disposition="RESEARCH_ONLY_HUMAN_REVIEW",
+            status="READY_FOR_HUMAN_REVIEW",
+            evidence_ids=("quote-1",),
+            source_ids=("operator-feed",),
+            unresolved_limitations=("No live feed verification",),
+            governance_flags=(),
+        )
+        self.material = (
+            MGXEvidenceMaterial(
+                "quote-1", "operator-feed", EvidenceLabel.OBSERVED,
+                self.now, "operator supplied quote evidence; not live-verified",
+            ),
+        )
+
+    def test_dossier_export_is_signed_and_verifiable(self):
+        packet, envelope = sign_central_dossier(
+            self.dossier, self.material, signer=self.signer,
+            asset_class="FOREX", nonce="export-nonce-1",
+        )
+        self.assertEqual(packet.packet_id, self.dossier.dossier_id)
+        self.assertEqual(envelope.summary, MGXReadOnlyAdapter.signing_manifest(packet))
+        self.assertTrue(self.authenticator.verify(envelope).accepted)
+        self.assertFalse(self.authenticator.verify(envelope).execution_authorized)
+
+    def test_export_rejects_missing_or_extra_evidence(self):
+        bad = (MGXEvidenceMaterial(
+            "invented-evidence", "operator-feed", EvidenceLabel.OBSERVED,
+            self.now, "not part of dossier",
+        ),)
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                self.dossier, bad, signer=self.signer,
+                asset_class="FOREX", nonce="export-nonce-2",
+            )
+
+    def test_export_rejects_undeclared_source_and_future_evidence(self):
+        undeclared = (MGXEvidenceMaterial(
+            "quote-1", "unknown-source", EvidenceLabel.OBSERVED,
+            self.now, "content",
+        ),)
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                self.dossier, undeclared, signer=self.signer,
+                asset_class="FOREX", nonce="export-nonce-3",
+            )
+        future = (MGXEvidenceMaterial(
+            "quote-1", "operator-feed", EvidenceLabel.OBSERVED,
+            "2999-01-01T00:00:00+00:00", "content",
+        ),)
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                self.dossier, future, signer=self.signer,
+                asset_class="FOREX", nonce="export-nonce-4",
+            )
+
+    def test_export_rejects_bad_asset_class_and_naive_time(self):
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                self.dossier, self.material, signer=self.signer,
+                asset_class="UNKNOWN", nonce="export-nonce-5",
+            )
+        naive = SimpleNamespace(**vars(self.dossier))
+        naive.as_of_utc = "2026-12-12T10:00:00"
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                naive, self.material, signer=self.signer,
+                asset_class="FOREX", nonce="export-nonce-6",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
