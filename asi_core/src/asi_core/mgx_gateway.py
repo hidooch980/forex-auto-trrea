@@ -62,6 +62,11 @@ class ASIMGXGateway:
         self._asi_signer = asi_signer
         self._clock = clock or (lambda: datetime.now(timezone.utc))
 
+    @property
+    def has_durable_mgx_replay_store(self) -> bool:
+        """Whether MGX envelope replay protection survives process restarts."""
+        return self._mgx_authenticator.has_durable_replay_store
+
     @staticmethod
     def _accepted_payload_digest(
         proposal: SpecialistProposal, evidence: tuple[EvidenceRecord, ...],
