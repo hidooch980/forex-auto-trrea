@@ -9,6 +9,10 @@ from .registry import Specialist, SpecialistRegistry
 from .reasoning import Hypothesis, HypothesisAssessment, assess_hypotheses
 from .knowledge_graph import KnowledgeEdge, KnowledgeGraph, KnowledgeNode
 from .council import CouncilResult, ReviewOpinion, review_claim
+from .evaluation import (
+    BenchmarkCase, CaseEvaluation, EvaluationReport, RegressionReport,
+    run_benchmark, compare_reports,
+)
 
 __all__ = [
     "ActionClass", "PolicyDecision", "evaluate_action",
@@ -21,4 +25,6 @@ __all__ = [
     "Hypothesis", "HypothesisAssessment", "assess_hypotheses",
     "KnowledgeNode", "KnowledgeEdge", "KnowledgeGraph",
     "ReviewOpinion", "CouncilResult", "review_claim",
+    "BenchmarkCase", "CaseEvaluation", "EvaluationReport", "RegressionReport",
+    "run_benchmark", "compare_reports",
 ]
