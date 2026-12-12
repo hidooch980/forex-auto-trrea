@@ -1683,6 +1683,10 @@ class DurableCouncilJournalTests(MGXToASICouncilPipelineTests):
         ).fetchone()[0]
         self.assertEqual(count, 1)
         self.assertFalse(self.journal.verify())
+        with self.assertRaises(Exception):
+            self.journal.records()
+        with self.assertRaises(Exception):
+            self.journal.get("packet-journal-1", "packet-journal-1")
 
     def test_append_only_trigger_blocks_update_and_delete(self):
         self.journal.append("packet-journal-1", self.result,
