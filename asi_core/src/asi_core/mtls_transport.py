@@ -162,7 +162,12 @@ class MutualTLSJSONServer:
                 try:
                     payload = json.loads(body)
                     if not isinstance(payload, dict):
-                        raise ValueError("JSON root must be an object")
+                        self._respond(400, {"ok": False, "reason": "JSON_OBJECT_REQUIRED"})
+                        return
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    self._respond(400, {"ok": False, "reason": "INVALID_JSON_REQUEST"})
+                    return
+                try:
                     result = outer._handler(payload, fingerprint)
                     if not isinstance(result, dict):
                         raise TypeError("handler result must be a JSON object")
@@ -177,8 +182,8 @@ class MutualTLSJSONServer:
                     self.send_header("X-Content-Type-Options", "nosniff")
                     self.end_headers()
                     self.wfile.write(response)
-                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
-                    self._respond(400, {"ok": False, "reason": "INVALID_JSON_REQUEST"})
+                except PermissionError:
+                    self._respond(403, {"ok": False, "reason": "APPLICATION_PEER_NOT_ALLOWED"})
                 except Exception:
                     self._respond(500, {"ok": False, "reason": "HANDLER_FAILURE"})
 
