@@ -131,6 +131,7 @@ class SQLiteEd25519KeyRegistry:
     def verify_audit_chain(self) -> bool:
         with self._lock:
             previous = "GENESIS"
+            projection = {}
             rows = self._connection.execute(
                 """SELECT action, specialist_id, key_id, actor_id, occurred_at,
                           public_key_sha256, not_before, expires_at, previous_hash, event_hash
@@ -140,10 +141,44 @@ class SQLiteEd25519KeyRegistry:
                 keys = ("action", "specialist_id", "key_id", "actor_id", "occurred_at",
                         "public_key_sha256", "not_before", "expires_at", "previous_hash")
                 event = dict(zip(keys, row[:-1]))
+                identity = (event["specialist_id"], event["key_id"])
                 if event["previous_hash"] != previous or self._event_hash(event) != row[-1]:
                     return False
+                if event["action"] == "PROVISION":
+                    if identity in projection:
+                        return False
+                    projection[identity] = {
+                        "public_key_sha256": event["public_key_sha256"],
+                        "not_before": event["not_before"],
+                        "expires_at": event["expires_at"],
+                        "revoked": False,
+                    }
+                elif event["action"] == "REVOKE":
+                    current = projection.get(identity)
+                    if (current is None or current["revoked"]
+                            or current["public_key_sha256"] != event["public_key_sha256"]
+                            or current["not_before"] != event["not_before"]
+                            or current["expires_at"] != event["expires_at"]):
+                        return False
+                    current["revoked"] = True
+                else:
+                    return False
                 previous = row[-1]
-            return True
+
+            stored_rows = self._connection.execute(
+                """SELECT specialist_id, key_id, public_key, not_before, expires_at, revoked
+                   FROM asi_ed25519_keys"""
+            ).fetchall()
+            stored = {
+                (specialist_id, key_id): {
+                    "public_key_sha256": hashlib.sha256(bytes(public_key)).hexdigest(),
+                    "not_before": not_before,
+                    "expires_at": expires_at,
+                    "revoked": bool(revoked),
+                }
+                for specialist_id, key_id, public_key, not_before, expires_at, revoked in stored_rows
+            }
+            return stored == projection
 
     def provision(
         self, specialist_id: str, key_id: str, public_key: bytes,
