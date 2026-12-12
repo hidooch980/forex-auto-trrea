@@ -134,12 +134,12 @@ class HumanApprovalGate:
             if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
                 return deny("TRUSTED_CLOCK_UNAVAILABLE")
             now = now.astimezone(timezone.utc)
-            if (expires - created).total_seconds() > self._max_ttl_seconds:
-                return deny("APPROVAL_TTL_EXCEEDS_POLICY")
             if now < created:
                 return deny("APPROVAL_REQUEST_NOT_YET_VALID")
             if now >= expires:
                 return deny("APPROVAL_REQUEST_EXPIRED")
+            if (expires - created).total_seconds() > self._max_ttl_seconds:
+                return deny("APPROVAL_TTL_EXCEEDS_POLICY")
             if not isinstance(envelope, Ed25519ProposalEnvelope):
                 return deny("INVALID_APPROVAL_ENVELOPE")
             roles = self._approver_roles.get(envelope.specialist_id)
