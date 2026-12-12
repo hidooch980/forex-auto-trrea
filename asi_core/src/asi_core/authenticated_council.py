@@ -73,7 +73,8 @@ def review_authenticated_claim(
         if not intake.accepted or intake.proposal is None:
             rejected.append(envelope.specialist_id)
             continue
-        if reviewer.position not in {"SUPPORT", "CHALLENGE", "ABSTAIN"}:
+        if (not isinstance(reviewer.position, str)
+                or reviewer.position not in {"SUPPORT", "CHALLENGE", "ABSTAIN"}):
             return AuthenticatedCouncilIntake(False, "INVALID_TRUSTED_REVIEW_POSITION")
         claim_ids.add(intake.proposal.proposal_id)
         opinions.append(ReviewOpinion(
