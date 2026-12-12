@@ -175,12 +175,23 @@ class Ed25519ProposalAuthenticator:
             public_key, key_record = key_entry
             if key_record.revoked:
                 return Ed25519Verification(False, "KEY_REVOKED")
-            issued_at = datetime.fromisoformat(envelope.issued_at)
-            now = self._clock()
-            if issued_at.tzinfo is None or now.tzinfo is None:
+            try:
+                issued_at = datetime.fromisoformat(envelope.issued_at)
+                now = self._clock()
+                not_before = datetime.fromisoformat(key_record.not_before)
+                expires_at = datetime.fromisoformat(key_record.expires_at)
+            except (TypeError, ValueError, OverflowError):
+                return Ed25519Verification(False, "INVALID_KEY_OR_ENVELOPE_TIME")
+            if (
+                not isinstance(now, datetime)
+                or issued_at.tzinfo is None or issued_at.utcoffset() is None
+                or now.tzinfo is None or now.utcoffset() is None
+                or not_before.tzinfo is None or not_before.utcoffset() is None
+                or expires_at.tzinfo is None or expires_at.utcoffset() is None
+            ):
                 return Ed25519Verification(False, "TIMEZONE_REQUIRED")
-            not_before = datetime.fromisoformat(key_record.not_before)
-            expires_at = datetime.fromisoformat(key_record.expires_at)
+            if expires_at <= not_before:
+                return Ed25519Verification(False, "INVALID_KEY_VALIDITY_WINDOW")
             if issued_at < not_before or issued_at > expires_at:
                 return Ed25519Verification(False, "SIGNATURE_OUTSIDE_KEY_VALIDITY")
             if now < not_before or now > expires_at:
