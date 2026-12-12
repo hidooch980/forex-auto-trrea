@@ -44,6 +44,7 @@ class MutualTLSJSONServer:
         max_request_bytes: int = 1_048_576,
         max_response_bytes: int = 1_048_576,
         socket_timeout_seconds: int = 10,
+        max_concurrent_requests: int = 16,
     ) -> None:
         if not isinstance(host, str) or not host.strip():
             raise ValueError("host must be non-empty text")
@@ -60,6 +61,7 @@ class MutualTLSJSONServer:
             ("max_request_bytes", max_request_bytes),
             ("max_response_bytes", max_response_bytes),
             ("socket_timeout_seconds", socket_timeout_seconds),
+            ("max_concurrent_requests", max_concurrent_requests),
         ):
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -76,10 +78,28 @@ class MutualTLSJSONServer:
         context.load_verify_locations(cafile=client_ca_certificate)
 
         outer = self
+        concurrency_limit = threading.BoundedSemaphore(max_concurrent_requests)
 
         class Server(ThreadingHTTPServer):
             allow_reuse_address = True
             daemon_threads = True
+            request_queue_size = 16
+
+            def process_request(self, request, client_address):
+                if not concurrency_limit.acquire(blocking=False):
+                    self.shutdown_request(request)
+                    return
+                try:
+                    super().process_request(request, client_address)
+                except Exception:
+                    concurrency_limit.release()
+                    raise
+
+            def process_request_thread(self, request, client_address):
+                try:
+                    super().process_request_thread(request, client_address)
+                finally:
+                    concurrency_limit.release()
 
             def get_request(self):
                 raw_socket, address = super().get_request()
@@ -127,6 +147,9 @@ class MutualTLSJSONServer:
                 raw_length = self.headers.get("Content-Length")
                 if raw_length is None or not raw_length.isdigit():
                     self._respond(411, {"ok": False, "reason": "CONTENT_LENGTH_REQUIRED"})
+                    return
+                if len(raw_length) > 10:
+                    self._respond(413, {"ok": False, "reason": "REQUEST_TOO_LARGE"})
                     return
                 length = int(raw_length)
                 if length < 1 or length > outer._max_request_bytes:
