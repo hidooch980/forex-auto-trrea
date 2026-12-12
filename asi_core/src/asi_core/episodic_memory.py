@@ -26,6 +26,9 @@ class MemoryEpisode:
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} is required")
+        limits = {"episode_id": 128, "topic": 128, "summary": 4000, "occurred_at": 64}
+        if any(len(getattr(self, name)) > limit for name, limit in limits.items()):
+            raise ValueError("episode metadata exceeds configured field bounds")
         if self.outcome not in OUTCOMES:
             raise ValueError("unsupported episode outcome")
         try:
@@ -40,6 +43,13 @@ class MemoryEpisode:
                 raise TypeError(f"{field_name} must be an immutable tuple")
             if any(not isinstance(value, str) or not value.strip() for value in values):
                 raise ValueError(f"{field_name} entries must be non-empty strings")
+            max_count, max_length = {
+                "evidence_ids": (128, 256),
+                "failure_reasons": (16, 512),
+                "tags": (32, 64),
+            }[field_name]
+            if len(values) > max_count or any(len(value) > max_length for value in values):
+                raise ValueError(f"{field_name} exceeds configured bounds")
             if len(set(values)) != len(values):
                 raise ValueError(f"{field_name} entries must be unique")
         if self.outcome == "FAILURE" and not self.failure_reasons:
@@ -60,8 +70,8 @@ class EpisodicMemory:
 
     def __init__(self, *, max_episodes: int = 10000) -> None:
         if (not isinstance(max_episodes, int) or isinstance(max_episodes, bool)
-                or max_episodes < 1):
-            raise ValueError("max_episodes must be a positive integer")
+                or max_episodes < 1 or max_episodes > 100000):
+            raise ValueError("max_episodes must be an integer from 1 to 100000")
         self._max_episodes = max_episodes
         self._episodes: list[MemoryEpisode] = []
         self._ids: set[str] = set()
