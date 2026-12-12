@@ -1,8 +1,8 @@
 """Explicit read-only pipeline from signed MGX packets into the ASI advisory council.
 
-A successful pipeline means the packet was received and council processing completed.
-It does not mean the underlying claim is true, that reviewers are real-world independent,
-or that any action/trade is authorized.
+A successful pipeline means authenticated council processing completed. When a
+journal is supplied, the exact advisory outcome is durably appended before success
+is returned. It never means the claim is true or any action/trade is authorized.
 """
 from dataclasses import dataclass
 from typing import Mapping, Sequence
@@ -13,6 +13,7 @@ from .ed25519_council import (
 )
 from .mgx_adapter import MGXAnalysisPacket
 from .mgx_gateway import ASIGatewayResponse, ASIMGXGateway
+from .council_journal import CouncilJournalRecord, SQLiteCouncilJournal
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,7 @@ class MGXReviewPipelineResult:
     reason: str
     gateway_response: ASIGatewayResponse | None = None
     council_intake: Ed25519CouncilIntake | None = None
+    journal_record: CouncilJournalRecord | None = None
     execution_authorized: bool = False
 
 
@@ -33,12 +35,13 @@ def review_mgx_packet(
     reviewer_authenticator: Ed25519ProposalAuthenticator,
     trusted_reviewers: Mapping[str, Ed25519TrustedReviewer],
     min_independent_reviewers: int = 2,
+    journal: SQLiteCouncilJournal | None = None,
 ) -> MGXReviewPipelineResult:
-    """Authenticate MGX, then independently authenticate ASI reviewer envelopes.
+    """Authenticate MGX and ASI reviewers, preserving disagreement.
 
-    Reviewers must sign the exact MGX packet_id as claim_id and cite only evidence
-    that arrived in the authenticated MGX packet. MGX itself cannot count as one
-    of the ASI reviewers. Disagreement is retained by the council result.
+    Reviewers sign the exact MGX packet_id and cite only evidence in the
+    authenticated packet. MGX cannot count as an ASI reviewer. If a journal is
+    supplied, failure to persist the outcome fails the pipeline closed.
     """
     if not isinstance(gateway, ASIMGXGateway):
         raise TypeError("gateway must be an ASIMGXGateway")
@@ -48,6 +51,8 @@ def review_mgx_packet(
         raise TypeError("trusted_reviewers must be a mapping")
     if not isinstance(reviewer_envelopes, Sequence) or isinstance(reviewer_envelopes, (str, bytes)):
         raise TypeError("reviewer_envelopes must be a sequence")
+    if journal is not None and not isinstance(journal, SQLiteCouncilJournal):
+        raise TypeError("journal must be a SQLiteCouncilJournal or None")
     if not isinstance(packet, MGXAnalysisPacket):
         return MGXReviewPipelineResult(False, "INVALID_PACKET_TYPE")
     if not isinstance(mgx_envelope, Ed25519ProposalEnvelope):
@@ -57,16 +62,14 @@ def review_mgx_packet(
 
     try:
         receipt = gateway.handle(packet, mgx_envelope)
-    except (TypeError, ValueError):
+    except Exception:
         return MGXReviewPipelineResult(False, "GATEWAY_REQUEST_REJECTED")
     if receipt.status != "RECEIVED_FOR_REVIEW" or receipt.proposal is None:
-        return MGXReviewPipelineResult(
-            False, "MGX_PACKET_NOT_ACCEPTED", gateway_response=receipt,
-        )
+        return MGXReviewPipelineResult(False, "MGX_PACKET_NOT_ACCEPTED",
+                                       gateway_response=receipt)
     if receipt.decision_state != "NOT_EVALUATED" or receipt.execution_authorized:
-        return MGXReviewPipelineResult(
-            False, "INVALID_GATEWAY_AUTHORITY_STATE", gateway_response=receipt,
-        )
+        return MGXReviewPipelineResult(False, "INVALID_GATEWAY_AUTHORITY_STATE",
+                                       gateway_response=receipt)
     if any(
         not isinstance(envelope, Ed25519ProposalEnvelope)
         or envelope.specialist_id == "MGX"
@@ -80,8 +83,7 @@ def review_mgx_packet(
 
     evidence_ids = {item.evidence_id for item in receipt.evidence}
     council = review_ed25519_claim(
-        reviewer_envelopes,
-        authenticator=reviewer_authenticator,
+        reviewer_envelopes, authenticator=reviewer_authenticator,
         trusted_reviewers=trusted_reviewers,
         available_evidence_ids=evidence_ids,
         min_independent_reviewers=min_independent_reviewers,
@@ -91,8 +93,20 @@ def review_mgx_packet(
             False, "ASI_COUNCIL_INTAKE_REJECTED:" + council.reason,
             gateway_response=receipt, council_intake=council,
         )
+
+    journal_record = None
+    if journal is not None:
+        try:
+            journal_record = journal.append(
+                packet.packet_id, council.result, recorded_at=receipt.issued_at,
+            )
+        except Exception:
+            return MGXReviewPipelineResult(
+                False, "COUNCIL_JOURNAL_WRITE_FAILED",
+                gateway_response=receipt, council_intake=council,
+            )
     return MGXReviewPipelineResult(
         True, "ASI_COUNCIL_REVIEW_RECORDED:" + council.result.status,
         gateway_response=receipt, council_intake=council,
-        execution_authorized=False,
+        journal_record=journal_record, execution_authorized=False,
     )
