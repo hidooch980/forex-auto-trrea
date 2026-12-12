@@ -147,7 +147,11 @@ class MGXReadOnlyAdapterTests(unittest.TestCase):
             frozenset({"market:forex:EURUSD", "market:crypto:BTCUSD"}),
             frozenset({"quote-1", "news-1"}),
         )
-        return MGXReadOnlyAdapter(SpecialistAccessBoundary(registry, (grant,)))
+        from datetime import datetime, timezone
+        return MGXReadOnlyAdapter(
+            SpecialistAccessBoundary(registry, (grant,)),
+            clock=lambda: datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc),
+        )
 
     def make_packet(self, **changes):
         values = {
@@ -228,6 +232,108 @@ class MGXReadOnlyAdapterTests(unittest.TestCase):
         self.assertFalse(result.accepted)
         self.assertEqual(result.reason, "INVALID_PACKET_TYPE")
         self.assertFalse(result.execution_authorized)
+
+
+
+
+    def test_signed_mgx_packet_binds_all_metadata_and_evidence_content(self):
+        from dataclasses import replace
+        from asi_core import Ed25519ProposalSigner, Ed25519ProposalAuthenticator
+        adapter = self.make_adapter()
+        packet = self.make_packet()
+        signer, public = Ed25519ProposalSigner.generate("MGX", "mgx-packet-v1")
+        envelope = signer.sign(
+            packet.packet_id, "signed-packet-nonce",
+            packet.observed_at, adapter.signing_manifest(packet),
+            tuple(item.evidence_id for item in packet.evidence),
+        )
+        verifier = Ed25519ProposalAuthenticator({("MGX", "mgx-packet-v1"): public})
+        accepted = adapter.ingest_signed(packet, envelope, authenticator=verifier)
+        self.assertTrue(accepted.accepted)
+        self.assertFalse(accepted.execution_authorized)
+
+        altered = replace(packet, summary="altered after signature")
+        signer2, public2 = Ed25519ProposalSigner.generate("MGX", "mgx-packet-v2")
+        verifier2 = Ed25519ProposalAuthenticator({("MGX", "mgx-packet-v2"): public2})
+        altered_envelope = signer2.sign(
+            packet.packet_id, "signed-packet-nonce-2",
+            packet.observed_at, adapter.signing_manifest(packet),
+            tuple(item.evidence_id for item in packet.evidence),
+        )
+        rejected = adapter.ingest_signed(altered, altered_envelope, authenticator=verifier2)
+        self.assertFalse(rejected.accepted)
+        self.assertEqual(rejected.reason, "SIGNED_PACKET_BINDING_MISMATCH")
+
+    def test_signed_mgx_packet_rejects_wrong_key_and_replay(self):
+        from asi_core import Ed25519ProposalSigner, Ed25519ProposalAuthenticator
+        packet = self.make_packet()
+        adapter = self.make_adapter()
+        signer, public = Ed25519ProposalSigner.generate("MGX", "mgx-key")
+        envelope = signer.sign(
+            packet.packet_id, "packet-replay-nonce", packet.observed_at,
+            adapter.signing_manifest(packet),
+            tuple(item.evidence_id for item in packet.evidence),
+        )
+        wrong = Ed25519ProposalAuthenticator({("OTHER", "mgx-key"): public})
+        self.assertEqual(
+            adapter.ingest_signed(packet, envelope, authenticator=wrong).reason,
+            "SIGNATURE_UNKNOWN_OR_REVOKED_KEY",
+        )
+        verifier = Ed25519ProposalAuthenticator({("MGX", "mgx-key"): public})
+        self.assertTrue(adapter.ingest_signed(packet, envelope, authenticator=verifier).accepted)
+        # New adapter shares the verifier's replay cache; duplicate nonce is rejected before ingestion.
+        replay_adapter = self.make_adapter()
+        replay = replay_adapter.ingest_signed(packet, envelope, authenticator=verifier)
+        self.assertEqual(replay.reason, "SIGNATURE_REPLAY_DETECTED")
+
+    def test_packet_and_evidence_freshness_fail_closed(self):
+        from datetime import datetime, timezone
+        now = lambda: datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc)
+        adapter = self.make_adapter()
+        stale = adapter.ingest(self.make_packet(
+            packet_id="stale-packet",
+            observed_at="2026-12-12T07:00:00Z",
+        ))
+        self.assertEqual(stale.reason, "STALE_PACKET")
+        future = adapter.ingest(self.make_packet(
+            packet_id="future-packet",
+            observed_at="2026-12-12T08:01:00Z",
+        ))
+        self.assertEqual(future.reason, "FUTURE_DATED_PACKET")
+        stale_evidence = adapter.ingest(self.make_packet(
+            packet_id="stale-evidence",
+            evidence=(MGXEvidence(
+                "quote-1", "fixture-feed", EvidenceLabel.OBSERVED,
+                "2026-12-12T07:00:00Z", "old observation",
+            ),),
+        ))
+        self.assertEqual(stale_evidence.reason, "STALE_EVIDENCE")
+
+    def test_durable_packet_replay_is_rejected_across_adapter_instances(self):
+        import tempfile
+        from pathlib import Path
+        from asi_core import SQLiteNonceStore
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "mgx-packets.sqlite3")
+            store1 = SQLiteNonceStore(database)
+            first = MGXReadOnlyAdapter(
+                self.make_adapter()._boundary,
+                clock=lambda: __import__("datetime").datetime(2026, 12, 12, 8, 0,
+                    tzinfo=__import__("datetime").timezone.utc),
+                nonce_store=store1,
+            )
+            packet = self.make_packet(packet_id="durable-packet")
+            self.assertTrue(first.ingest(packet).accepted)
+            store1.close()
+            store2 = SQLiteNonceStore(database)
+            second = MGXReadOnlyAdapter(
+                self.make_adapter()._boundary,
+                clock=lambda: __import__("datetime").datetime(2026, 12, 12, 8, 0,
+                    tzinfo=__import__("datetime").timezone.utc),
+                nonce_store=store2,
+            )
+            self.assertEqual(second.ingest(packet).reason, "DUPLICATE_PACKET_ID")
+            store2.close()
 
 
 class PolicyTests(unittest.TestCase):
