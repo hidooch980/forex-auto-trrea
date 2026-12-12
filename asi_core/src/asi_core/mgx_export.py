@@ -76,8 +76,8 @@ def sign_central_dossier(
     if not isinstance(dossier.hall_id, str) or not dossier.hall_id.strip() or len(dossier.hall_id) > 64:
         raise ValueError("dossier.hall_id must be non-empty bounded text")
     if (not isinstance(dossier.packet_count, int) or isinstance(dossier.packet_count, bool)
-            or dossier.packet_count < 0 or dossier.packet_count > 10000):
-        raise ValueError("dossier.packet_count must be a bounded non-negative integer")
+            or dossier.packet_count < 1 or dossier.packet_count > 10000):
+        raise ValueError("dossier.packet_count must be a bounded positive integer")
     if dossier.disposition not in {
         "STOP_AND_ESCALATE", "INSUFFICIENT_EVIDENCE",
         "NO_TRADE_PENDING_RESOLUTION", "RESEARCH_ONLY_HUMAN_REVIEW",
