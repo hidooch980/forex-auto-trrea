@@ -155,7 +155,11 @@ def _conflict_reason(left: SemanticAssertion, right: SemanticAssertion):
     left_value = " ".join(left.value.casefold().split())
     right_value = " ".join(right.value.casefold().split())
     if left.operator == "EQ" and right.operator == "EQ" and left.exclusive and right.exclusive:
-        if left_value != right_value:
+        if numeric_left is not None and numeric_right is not None:
+            unequal = numeric_left != numeric_right
+        else:
+            unequal = left_value != right_value
+        if unequal:
             return "CONFLICTING_EXCLUSIVE_VALUES"
     if left.operator == "EQ" and right.operator == "NE" and left_value == right_value:
         return "EQUALITY_VIOLATES_EXCLUSION"
@@ -192,6 +196,11 @@ def assess_structured_semantics(
         seen.add(assertion.assertion_id)
         usable = []
         excluded = []
+        if now < start or (end is not None and now >= end):
+            assessments.append(SemanticAssertionAssessment(
+                assertion.assertion_id, "OUTSIDE_VALIDITY_WINDOW", (), (),
+            ))
+            continue
         for evidence_id in assertion.evidence_ids:
             record = evidence.get(evidence_id)
             if not isinstance(record, EvidenceRecord) or record.evidence_id != evidence_id:
