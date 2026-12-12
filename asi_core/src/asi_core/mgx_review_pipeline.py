@@ -23,6 +23,7 @@ class MGXReviewPipelineResult:
     gateway_response: ASIGatewayResponse | None = None
     council_intake: Ed25519CouncilIntake | None = None
     journal_record: CouncilJournalRecord | None = None
+    durable: bool = False
     execution_authorized: bool = False
 
 
@@ -106,7 +107,10 @@ def review_mgx_packet(
                 gateway_response=receipt, council_intake=council,
             )
     return MGXReviewPipelineResult(
-        True, "ASI_COUNCIL_REVIEW_RECORDED:" + council.result.status,
+        True,
+        ("ASI_COUNCIL_REVIEW_DURABLY_RECORDED:" if journal_record is not None
+         else "ASI_COUNCIL_REVIEW_COMPLETED_NOT_PERSISTED:") + council.result.status,
         gateway_response=receipt, council_intake=council,
-        journal_record=journal_record, execution_authorized=False,
+        journal_record=journal_record, durable=journal_record is not None,
+        execution_authorized=False,
     )
