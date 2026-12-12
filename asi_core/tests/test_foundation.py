@@ -336,6 +336,94 @@ class MGXReadOnlyAdapterTests(unittest.TestCase):
             store2.close()
 
 
+    def test_asi_mgx_gateway_returns_signed_non_authorizing_receipt(self):
+        from datetime import datetime, timezone
+        from asi_core import (
+            ASIMGXGateway, Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
+        )
+        fixed = lambda: datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc)
+        adapter = self.make_adapter()
+        packet = self.make_packet()
+        mgx_signer, mgx_public = Ed25519ProposalSigner.generate("MGX", "mgx-gateway-key")
+        mgx_auth = Ed25519ProposalAuthenticator(
+            {("MGX", "mgx-gateway-key"): mgx_public}, clock=fixed,
+        )
+        envelope = mgx_signer.sign(
+            packet.packet_id, "gateway-request-nonce", packet.observed_at,
+            adapter.signing_manifest(packet),
+            tuple(item.evidence_id for item in packet.evidence),
+        )
+        asi_signer, asi_public = Ed25519ProposalSigner.generate("ASI_CORE", "asi-receipt-key")
+        gateway = ASIMGXGateway(
+            adapter, mgx_authenticator=mgx_auth, asi_signer=asi_signer, clock=fixed,
+        )
+        response = gateway.handle(packet, envelope)
+        self.assertEqual(response.status, "RECEIVED_FOR_REVIEW")
+        self.assertEqual(response.decision_state, "NOT_EVALUATED")
+        self.assertFalse(response.execution_authorized)
+        self.assertEqual(response.signature.specialist_id, "ASI_CORE")
+        self.assertEqual(response.signature.proposal_id, packet.packet_id)
+        self.assertEqual(
+            response.signature.summary,
+            gateway.response_manifest(
+                response.request_id, response.status, response.reason,
+                response.decision_state, False, response.issued_at,
+            ),
+        )
+        asi_verifier = Ed25519ProposalAuthenticator(
+            {("ASI_CORE", "asi-receipt-key"): asi_public}, clock=fixed,
+        )
+        verified = asi_verifier.verify(response.signature)
+        self.assertTrue(verified.accepted)
+        self.assertFalse(verified.execution_authorized)
+
+    def test_asi_mgx_gateway_signs_rejection_without_claiming_review(self):
+        from datetime import datetime, timezone
+        from asi_core import (
+            ASIMGXGateway, Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
+        )
+        fixed = lambda: datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc)
+        adapter = self.make_adapter()
+        packet = self.make_packet()
+        mgx_signer, mgx_public = Ed25519ProposalSigner.generate("MGX", "mgx-gateway-key")
+        mgx_auth = Ed25519ProposalAuthenticator(
+            {("MGX", "mgx-gateway-key"): mgx_public}, clock=fixed,
+        )
+        envelope = mgx_signer.sign(
+            packet.packet_id, "gateway-reject-nonce", packet.observed_at,
+            adapter.signing_manifest(packet),
+            tuple(item.evidence_id for item in packet.evidence),
+        )
+        asi_signer, asi_public = Ed25519ProposalSigner.generate("ASI_CORE", "asi-receipt-key")
+        gateway = ASIMGXGateway(
+            adapter, mgx_authenticator=mgx_auth, asi_signer=asi_signer, clock=fixed,
+        )
+        # Tampering after signature is rejected; the rejection receipt is still signed.
+        from dataclasses import replace
+        response = gateway.handle(
+            replace(packet, summary="tampered"), envelope,
+        )
+        self.assertEqual(response.status, "REJECTED")
+        self.assertEqual(response.reason, "SIGNED_PACKET_BINDING_MISMATCH")
+        self.assertEqual(response.decision_state, "NOT_EVALUATED")
+        verifier = Ed25519ProposalAuthenticator(
+            {("ASI_CORE", "asi-receipt-key"): asi_public}, clock=fixed,
+        )
+        self.assertTrue(verifier.verify(response.signature).accepted)
+        self.assertFalse(response.execution_authorized)
+
+    def test_asi_mgx_gateway_requires_asi_core_response_signer(self):
+        from asi_core import ASIMGXGateway, Ed25519ProposalSigner
+        adapter = self.make_adapter()
+        mgx_signer, mgx_public = Ed25519ProposalSigner.generate("MGX", "mgx-key")
+        mgx_auth = Ed25519ProposalAuthenticator({("MGX", "mgx-key"): mgx_public})
+        wrong_signer, _ = Ed25519ProposalSigner.generate("OTHER", "other-key")
+        with self.assertRaises(ValueError):
+            ASIMGXGateway(
+                adapter, mgx_authenticator=mgx_auth, asi_signer=wrong_signer,
+            )
+
+
 class PolicyTests(unittest.TestCase):
     def test_analysis_is_allowed(self):
         decision = evaluate_action(ActionClass.ANALYSIS)
