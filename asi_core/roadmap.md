@@ -45,14 +45,15 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 ## Phase 3 — Specialist integration
 - [x] Read-only MGX analysis packet contract/validator with signed canonical manifest, evidence-content hashes, freshness/future-skew validation, scoped grants, and optional SQLite replay protection (offline caller-supplied packets only; MGX producer-side signing/export and live interface remain open)
 - [x] In-process ASI↔MGX v1 authenticated request/receipt protocol with signed ASI receipt and explicit NOT_EVALUATED state (no network transport or execution authority)
+- [x] Signed MGX packet → authenticated ASI advisory council pipeline with conflict preservation, reviewer evidence-bound checks, and optional durable journal (offline only; MGX producer-side signing/export and live interface remain open)
 - [ ] MGX read-only analysis adapter connected to an actual MGX output interface
 - [x] Shared-secret HMAC proposal authentication with tamper detection and process-local nonce replay rejection (not public-key signatures or key management)
 - [x] Optional SQLite-backed atomic nonce reservation survives process restart when the caller supplies a durable local database (no retention/deletion policy or backup guarantee)
-- [x] Ed25519 asymmetric signing and verification primitive with public-key allowlisting and tamper detection (council integration and key lifecycle remain incomplete)
+- [x] Ed25519 asymmetric signing and verification primitive with public-key allowlisting and tamper detection (Ed25519 council integration implemented; operational identity governance and key custody remain incomplete)
 - [x] Static Ed25519 key records enforce timezone-aware validity windows and explicit revocation
 - [x] SQLite public-key registry with append-only hash-linked lifecycle events, caller-injected admin authorization, and durable revocation (no authenticated admin identity, key rotation ceremony, secure DB backup, or external audit anchor)
 - [x] Authenticated proposal intake binds verified specialist IDs to configured independence-group labels and checks evidence availability (does not prove real-world independence or authorize execution)
-- [ ] Authenticated specialist identities and signed proposal envelopes (requires trusted identity governance and operational key custody)
+- [ ] Authenticated real-world specialist identities and signed proposal envelopes (cryptographic key authentication exists; human/org identity governance and operational key custody remain open)
 - [ ] Security and software-engineering specialists
 - [x] Authenticated cross-specialist disagreement protocol (HMAC and Ed25519 envelope intake; quorum and distinct configured groups; advisory only, no execution authority; key lifecycle remains incomplete)
 - [x] Independent risk/compliance veto integration tests (advisory gate; unauthenticated reviewer labels; no execution authority)
