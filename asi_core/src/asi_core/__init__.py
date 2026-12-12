@@ -19,6 +19,10 @@ from .learning_controls import (
     find_repeated_errors,
 )
 from .promotion_gate import PromotionAssessment, PromotionGate
+from .specialist_boundary import (
+    SpecialistOperation, SpecialistGrant, SpecialistRequest,
+    AccessDecision, SpecialistAccessBoundary,
+)
 
 
 __all__ = [
@@ -37,4 +41,6 @@ __all__ = [
     "EpisodicMemory", "MemoryEpisode", "MemorySnapshot",
     "CauseAssessment", "LearningCorrection", "ErrorWarning", "CorrectionJournal",
     "find_repeated_errors", "PromotionAssessment", "PromotionGate",
+    "SpecialistOperation", "SpecialistGrant", "SpecialistRequest",
+    "AccessDecision", "SpecialistAccessBoundary",
 ]
