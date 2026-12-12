@@ -1,10 +1,16 @@
 """ASI Core research foundation; not a claim of AGI or ASI."""
+from .conflicts import Claim, detect_conflicts
 from .ledger import EvidenceLedger, LedgerEvent
 from .orchestrator import SpecialistProposal, combine_proposals
+from .planner import BoundedPlan, PlanStep, build_plan
 from .policy import ActionClass, PolicyDecision, evaluate_action
+from .registry import Specialist, SpecialistRegistry
 
 __all__ = [
     "ActionClass", "PolicyDecision", "evaluate_action",
     "EvidenceLedger", "LedgerEvent",
     "SpecialistProposal", "combine_proposals",
+    "Specialist", "SpecialistRegistry",
+    "PlanStep", "BoundedPlan", "build_plan",
+    "Claim", "detect_conflicts",
 ]
