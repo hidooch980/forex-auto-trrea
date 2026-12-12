@@ -7,6 +7,7 @@ to launch on platforms without the POSIX resource backend.
 from dataclasses import dataclass
 import os
 import signal
+import math
 import subprocess
 import tempfile
 import threading
@@ -145,18 +146,23 @@ class BoundedProcessRunner:
             not isinstance(arg, str) or "\x00" in arg for arg in argv
         ):
             raise ValueError("argv must be a non-empty immutable tuple of strings")
+        if not argv[0]:
+            raise ValueError("argv executable must be non-empty")
         executable = str(Path(argv[0]).resolve())
         prefixes = self._allowed.get(executable)
         if prefixes is None or not any(argv[1:1 + len(prefix)] == prefix for prefix in prefixes):
             return result("COMMAND_NOT_ALLOWLISTED")
+        if (isinstance(timeout_seconds, bool)
+                or not isinstance(timeout_seconds, (int, float))
+                or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
+            raise ValueError("timeout_seconds must be finite and positive")
         for name, value in (
-            ("timeout_seconds", timeout_seconds),
             ("max_output_bytes", max_output_bytes),
             ("cpu_seconds", cpu_seconds),
             ("memory_bytes", memory_bytes),
         ):
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-                raise ValueError(f"{name} must be positive")
+            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
         if max_output_bytes > 4 * 1024 * 1024 or memory_bytes < 16 * 1024 * 1024:
             raise ValueError("output or memory limit is outside safe configured bounds")
         if os.name != "posix" and self._require_hard_limits:
