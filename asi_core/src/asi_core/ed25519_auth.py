@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives.serialization import (
 from .proposal_auth import _validate_token
 
 
-_DOMAIN = b"ASI-CORE-PROPOSAL-ED25519-V1\\x00"
+_DOMAIN = b"ASI-CORE-PROPOSAL-ED25519-V1\x00"
 
 
 @dataclass(frozen=True)
