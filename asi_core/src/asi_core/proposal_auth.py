@@ -96,10 +96,11 @@ class HMACProposalAuthenticator:
             raise ValueError("issued_at is required and bounded")
         if not isinstance(summary, str) or not summary.strip() or len(summary) > 2000:
             raise ValueError("summary is required and bounded")
-        if not isinstance(evidence_ids, tuple) or not evidence_ids:
-            raise ValueError("evidence_ids must be a non-empty tuple")
-        if any(not isinstance(item, str) or not item.strip() for item in evidence_ids):
-            raise ValueError("evidence references must be non-empty strings")
+        if not isinstance(evidence_ids, tuple) or not evidence_ids or len(evidence_ids) > 128:
+            raise ValueError("evidence_ids must be a non-empty bounded tuple")
+        if any(not isinstance(item, str) or not item.strip() or len(item) > 256
+               for item in evidence_ids):
+            raise ValueError("evidence references must be non-empty bounded strings")
         if len(set(evidence_ids)) != len(evidence_ids):
             raise ValueError("duplicate evidence references are not allowed")
         try:
@@ -128,9 +129,11 @@ class HMACProposalAuthenticator:
                 return EnvelopeVerification(False, "INVALID_TIMESTAMP")
             if not isinstance(envelope.summary, str) or not envelope.summary.strip() or len(envelope.summary) > 2000:
                 return EnvelopeVerification(False, "INVALID_SUMMARY")
-            if not isinstance(envelope.evidence_ids, tuple) or not envelope.evidence_ids:
+            if (not isinstance(envelope.evidence_ids, tuple) or not envelope.evidence_ids
+                    or len(envelope.evidence_ids) > 128):
                 return EnvelopeVerification(False, "INVALID_EVIDENCE_REFERENCES")
-            if any(not isinstance(item, str) or not item.strip() for item in envelope.evidence_ids):
+            if any(not isinstance(item, str) or not item.strip() or len(item) > 256
+                   for item in envelope.evidence_ids):
                 return EnvelopeVerification(False, "INVALID_EVIDENCE_REFERENCES")
             if len(set(envelope.evidence_ids)) != len(envelope.evidence_ids):
                 return EnvelopeVerification(False, "DUPLICATE_EVIDENCE_REFERENCES")
@@ -155,8 +158,10 @@ class HMACProposalAuthenticator:
                     reserved = self._nonce_store.reserve(*replay_key)
                 except Exception:
                     return EnvelopeVerification(False, "REPLAY_STORE_UNAVAILABLE")
-                if not reserved:
-                    return EnvelopeVerification(False, "REPLAY_DETECTED")
+                if reserved is not True:
+                    if reserved is False:
+                        return EnvelopeVerification(False, "REPLAY_DETECTED")
+                    return EnvelopeVerification(False, "REPLAY_STORE_UNAVAILABLE")
             else:
                 with self._lock:
                     if replay_key in self._seen:
