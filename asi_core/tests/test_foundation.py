@@ -363,13 +363,20 @@ class MGXReadOnlyAdapterTests(unittest.TestCase):
         self.assertFalse(response.execution_authorized)
         self.assertEqual(response.signature.specialist_id, "ASI_CORE")
         self.assertEqual(response.signature.proposal_id, packet.packet_id)
+        self.assertIsNotNone(response.proposal)
+        self.assertEqual(response.proposal.specialist, "MGX")
+        self.assertEqual(response.proposal.disposition, "WAIT")
+        self.assertEqual(tuple(item.evidence_id for item in response.evidence), ("quote-1",))
+        self.assertTrue(response.proposal_digest)
         self.assertEqual(
             response.signature.summary,
             gateway.response_manifest(
                 response.request_id, response.status, response.reason,
                 response.decision_state, False, response.issued_at,
+                response.proposal_digest,
             ),
         )
+        self.assertEqual(response.signature.evidence_ids, ("quote-1",))
         asi_verifier = Ed25519ProposalAuthenticator(
             {("ASI_CORE", "asi-receipt-key"): asi_public}, clock=fixed,
         )
@@ -406,6 +413,8 @@ class MGXReadOnlyAdapterTests(unittest.TestCase):
         self.assertEqual(response.status, "REJECTED")
         self.assertEqual(response.reason, "SIGNED_PACKET_BINDING_MISMATCH")
         self.assertEqual(response.decision_state, "NOT_EVALUATED")
+        self.assertIsNone(response.proposal)
+        self.assertEqual(response.proposal_digest, "")
         verifier = Ed25519ProposalAuthenticator(
             {("ASI_CORE", "asi-receipt-key"): asi_public}, clock=fixed,
         )
