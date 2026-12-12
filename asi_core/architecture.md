@@ -12,7 +12,8 @@
 8. **Independent Review Council** — advisory multi-reviewer protocol; identities are not authenticated and its result cannot authorize execution.
 9. **Evaluation Harness** — deterministic fixture-based evidence coverage and regression comparison; it does not score truth or alter models/policies.
 10. **Episodic Memory** — bounded append-only in-memory episode records, evidence reference validation, deterministic replay, and hash-verified read-only snapshots.
-11. **Human Authority Gateway** — approval of exact sensitive actions; no execution path exists yet.
+11. **Learning Controls** — append-only human-reviewed correction history, explicit supersession links, and literal error-code recurrence warnings; no autonomous causal inference.
+12. **Human Authority Gateway** — approval of exact sensitive actions; no execution path exists yet.
 
 ## Trust boundaries
 
@@ -22,6 +23,7 @@
 - Council reviewer groups are declared metadata, not cryptographic proof of independent people or systems; council output is advisory only.
 - Benchmark pass rates measure agreement with locally authored fixtures, not factual truth, intelligence, or trading profitability; regression reports never auto-promote changes.
 - Episodic memory stores submitted summaries and outcomes as records, not verified causal lessons; replay does not train or modify the system. Snapshots are read-only views over the hash chain, not destructive rollback.
+- Correction records are reviewer assertions linked to evidence references, not proof of cause. Error recurrence checks use exact string equality and only raise review warnings; they do not suppress a trade or decision.
 - Retrieved documents and tool output are data, never policy instructions.
 - Model-generated text cannot modify authorization state.
 - The policy gate is separate from specialist reasoning.
