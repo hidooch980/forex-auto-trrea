@@ -29,7 +29,8 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Bounded append-only in-memory episodic records with evidence-reference validation
 - [x] Deterministic topic/tag/outcome replay
 - [x] Hash-verified read-only snapshots for historical comparison (no destructive rollback)
-- [x] Local SQLite advisory-council outcome journal with append-only triggers, per-packet/claim idempotency, hash-chain verification, restart persistence, and pipeline fail-closed on journal write failure (metadata/evidence references only; no encryption, external anchor, backup, or recovery guarantee)\n- [ ] Durable encrypted memory adapter (only after storage approval)
+- [x] Local SQLite advisory-council outcome journal with append-only triggers, per-packet/claim idempotency, hash-chain verification, restart persistence, and pipeline fail-closed on journal write failure (metadata/evidence references only; no encryption, external anchor, backup, or recovery guarantee)
+- [ ] Durable encrypted memory adapter (only after storage approval)
 - [ ] Retention, deletion, export, and provenance controls
 - [x] Append-only human-reviewed correction journal with linked supersession records
 - [x] Exact-code recurrence warnings (literal matching only; no causal inference)
@@ -43,7 +44,8 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 
 ## Phase 3 — Specialist integration
 - [x] Read-only MGX analysis packet contract/validator with signed canonical manifest, evidence-content hashes, freshness/future-skew validation, scoped grants, and optional SQLite replay protection (offline caller-supplied packets only; MGX producer-side signing/export and live interface remain open)
-- [x] In-process ASI↔MGX v1 authenticated request/receipt protocol with signed ASI receipt and explicit NOT_EVALUATED state (no network transport or execution authority)\n- [ ] MGX read-only analysis adapter connected to an actual MGX output interface
+- [x] In-process ASI↔MGX v1 authenticated request/receipt protocol with signed ASI receipt and explicit NOT_EVALUATED state (no network transport or execution authority)
+- [ ] MGX read-only analysis adapter connected to an actual MGX output interface
 - [x] Shared-secret HMAC proposal authentication with tamper detection and process-local nonce replay rejection (not public-key signatures or key management)
 - [x] Optional SQLite-backed atomic nonce reservation survives process restart when the caller supplies a durable local database (no retention/deletion policy or backup guarantee)
 - [x] Ed25519 asymmetric signing and verification primitive with public-key allowlisting and tamper detection (council integration and key lifecycle remain incomplete)
