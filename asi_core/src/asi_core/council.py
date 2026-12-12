@@ -46,6 +46,8 @@ def review_claim(
     if any(not isinstance(item, str) or not item.strip()
            for item in available_evidence_ids):
         raise ValueError("available evidence IDs must be non-empty strings")
+    if isinstance(opinions, (str, bytes)):
+        raise TypeError("opinions must be an iterable of ReviewOpinion instances")
     items = tuple(opinions)
     if any(not isinstance(item, ReviewOpinion) for item in items):
         raise TypeError("all opinions must be ReviewOpinion instances")
