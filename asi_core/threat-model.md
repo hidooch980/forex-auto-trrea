@@ -17,7 +17,7 @@
 | Ledger alteration | Hash-linked records | No external anchor or durable storage |
 | Secret leakage | No secrets in scaffold; CI secret scanning to be added | Repository-level controls not verified |
 | Fail-open behavior | Sensitive actions default to deny | Additional fault-injection tests required |
-| Conflicting specialist outputs | Authenticated advisory council preserves disagreement and rejects duplicate configured groups | HMAC uses shared secrets; real-world independence and durable replay protection remain unproven |
+| Conflicting specialist outputs and replay | Authenticated advisory council preserves disagreement; optional SQLite nonce store atomically rejects replay across restarts | HMAC uses shared secrets; real-world independence, database encryption, retention, backup, and recovery remain unproven |
 
 ## Required before any production runtime
 - Independent security review and threat-model refresh
