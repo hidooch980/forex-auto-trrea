@@ -102,6 +102,22 @@ class SpecialistAccessTests(unittest.TestCase):
         self.assertFalse(leaked.allowed)
         self.assertEqual(leaked.reason, "EVIDENCE_OUTSIDE_GRANT")
 
+    def test_grants_cannot_expand_registry_capabilities(self):
+        registry = SpecialistRegistry({"evidence:read"})
+        registry.register("MGX", {"evidence:read"})
+        overbroad = SpecialistGrant(
+            "MGX", frozenset({"evidence:read", "policy:write"}),
+            frozenset({"forex:EURUSD"}), frozenset({"quote-1"}),
+        )
+        with self.assertRaises(ValueError):
+            SpecialistAccessBoundary(registry, (overbroad,))
+        ghost = SpecialistGrant(
+            "GHOST", frozenset({"evidence:read"}),
+            frozenset({"forex:EURUSD"}), frozenset({"quote-1"}),
+        )
+        with self.assertRaises(ValueError):
+            SpecialistAccessBoundary(registry, (ghost,))
+
     def test_invalid_or_mutable_request_rejected(self):
         boundary = self.make_boundary()
         decision = boundary.authorize(SpecialistRequest(
