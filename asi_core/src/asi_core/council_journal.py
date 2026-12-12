@@ -168,14 +168,23 @@ class SQLiteCouncilJournal:
             result.limitations, recorded_at, previous_hash, event_hash,
         )
 
+    def _verified_rows(self):
+        rows = self._connection.execute("""
+            SELECT sequence, packet_id, claim_id, payload_json, recorded_at,
+                   previous_hash, event_hash
+            FROM asi_council_events ORDER BY sequence
+        """).fetchall()
+        if not self._verify_rows(rows):
+            raise sqlite3.DatabaseError("council journal integrity check failed")
+        return rows
+
     def get(self, packet_id: str, claim_id: str) -> CouncilJournalRecord | None:
         with self._lock:
-            row = self._connection.execute("""
-                SELECT sequence, packet_id, claim_id, payload_json, recorded_at,
-                       previous_hash, event_hash
-                FROM asi_council_events WHERE packet_id=? AND claim_id=?
-            """, (packet_id, claim_id)).fetchone()
-        return self._record(row) if row else None
+            rows = self._verified_rows()
+        for row in rows:
+            if row[1] == packet_id and row[2] == claim_id:
+                return self._record(row)
+        return None
 
     @staticmethod
     def _record(row) -> CouncilJournalRecord:
@@ -190,11 +199,7 @@ class SQLiteCouncilJournal:
 
     def records(self) -> tuple[CouncilJournalRecord, ...]:
         with self._lock:
-            rows = self._connection.execute("""
-                SELECT sequence, packet_id, claim_id, payload_json, recorded_at,
-                       previous_hash, event_hash
-                FROM asi_council_events ORDER BY sequence
-            """).fetchall()
+            rows = self._verified_rows()
         return tuple(self._record(row) for row in rows)
 
     def verify(self) -> bool:
