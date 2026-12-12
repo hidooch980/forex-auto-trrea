@@ -61,25 +61,32 @@ class ProcessKillSwitch:
 
 
 def _terminate_tree(process: subprocess.Popen) -> None:
-    if process.poll() is not None:
-        return
+    # On POSIX, kill the process group even if its leader has already exited:
+    # a worker may have left descendants running in the same session.
     try:
         if os.name == "posix":
             os.killpg(process.pid, signal.SIGTERM)
-        else:
+        elif process.poll() is None:
             process.terminate()
     except (ProcessLookupError, PermissionError, OSError):
         pass
     try:
         process.wait(timeout=1.0)
     except subprocess.TimeoutExpired:
-        try:
-            if os.name == "posix":
-                os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
-        except (ProcessLookupError, PermissionError, OSError):
-            pass
+        pass
+    # SIGKILL the remaining POSIX group after the grace period. Waiting only
+    # for the leader is insufficient because descendants are not its children.
+    try:
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGKILL)
+        elif process.poll() is None:
+            process.kill()
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+    try:
+        process.wait(timeout=1.0)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 class BoundedProcessRunner:
@@ -250,6 +257,8 @@ class BoundedProcessRunner:
                         break
                     time.sleep(0.01)
                 process.wait(timeout=2.0)
+                # Reap orphaned descendants from a worker that exited normally.
+                _terminate_tree(process)
             except subprocess.TimeoutExpired:
                 status = "TERMINATION_FAILED"
                 _terminate_tree(process)
