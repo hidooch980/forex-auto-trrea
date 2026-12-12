@@ -231,7 +231,7 @@ class SQLiteEd25519KeyRegistryTests(unittest.TestCase):
             "Must be rejected after revocation completes", ("after-race-ev",),
         )
         self.assertEqual(verifier.verify(after).reason, "KEY_REVOKED")
-        self.assertFalse(self.registry.verify_audit_chain() is False)
+        self.assertTrue(self.registry.verify_audit_chain())
 
     def test_registry_and_static_mapping_are_mutually_exclusive(self):
         self.assertTrue(self.provision())
