@@ -21,6 +21,7 @@ from .learning_controls import (
 from .promotion_gate import PromotionAssessment, PromotionGate
 from .mgx_adapter import MGXEvidence, MGXAnalysisPacket, MGXAdapterResult, MGXReadOnlyAdapter
 from .risk_compliance import ControlOpinion, RiskComplianceDecision, evaluate_risk_compliance
+from .proposal_auth import (SignedProposalEnvelope, EnvelopeVerification, HMACProposalAuthenticator)
 from .specialist_boundary import (
     SpecialistOperation, SpecialistGrant, SpecialistRequest,
     AccessDecision, SpecialistAccessBoundary,
@@ -47,4 +48,5 @@ __all__ = [
     "AccessDecision", "SpecialistAccessBoundary",
     "MGXEvidence", "MGXAnalysisPacket", "MGXAdapterResult", "MGXReadOnlyAdapter",
     "ControlOpinion", "RiskComplianceDecision", "evaluate_risk_compliance",
+    "SignedProposalEnvelope", "EnvelopeVerification", "HMACProposalAuthenticator",
 ]
