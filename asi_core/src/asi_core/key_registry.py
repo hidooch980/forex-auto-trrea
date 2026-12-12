@@ -16,7 +16,10 @@ from .ed25519_auth import Ed25519TrustedKey
 def _aware_timestamp(value: str) -> datetime:
     if not isinstance(value, str) or not value.strip() or len(value) > 64:
         raise ValueError("timestamp must be a bounded ISO-8601 string")
-    parsed = datetime.fromisoformat(value)
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError("timestamp must be a valid ISO-8601 string") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("timestamp must include a timezone")
     return parsed
@@ -36,6 +39,8 @@ class SQLiteEd25519KeyRegistry:
             raise ValueError("database_path must be non-empty")
         if not callable(authorize):
             raise TypeError("authorize callback is required")
+        if clock is not None and not callable(clock):
+            raise TypeError("clock must be callable")
         self._authorize = authorize
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._lock = RLock()
@@ -130,55 +135,81 @@ class SQLiteEd25519KeyRegistry:
 
     def verify_audit_chain(self) -> bool:
         with self._lock:
-            previous = "GENESIS"
-            projection = {}
-            rows = self._connection.execute(
-                """SELECT action, specialist_id, key_id, actor_id, occurred_at,
-                          public_key_sha256, not_before, expires_at, previous_hash, event_hash
-                   FROM asi_ed25519_key_events ORDER BY sequence"""
-            ).fetchall()
-            for row in rows:
-                keys = ("action", "specialist_id", "key_id", "actor_id", "occurred_at",
-                        "public_key_sha256", "not_before", "expires_at", "previous_hash")
-                event = dict(zip(keys, row[:-1]))
-                identity = (event["specialist_id"], event["key_id"])
-                if event["previous_hash"] != previous or self._event_hash(event) != row[-1]:
-                    return False
-                if event["action"] == "PROVISION":
-                    if identity in projection:
+            try:
+                previous = "GENESIS"
+                projection = {}
+                rows = self._connection.execute(
+                    """SELECT sequence, action, specialist_id, key_id, actor_id, occurred_at,
+                              public_key_sha256, not_before, expires_at, previous_hash, event_hash
+                       FROM asi_ed25519_key_events ORDER BY sequence"""
+                ).fetchall()
+                for expected_sequence, row in enumerate(rows, start=1):
+                    (sequence, action, specialist_id, key_id, actor_id, occurred_at,
+                     public_key_sha256, not_before, expires_at, previous_hash, event_hash) = row
+                    if sequence != expected_sequence:
                         return False
-                    projection[identity] = {
-                        "public_key_sha256": event["public_key_sha256"],
-                        "not_before": event["not_before"],
-                        "expires_at": event["expires_at"],
-                        "revoked": False,
+                    event = {
+                        "action": action, "specialist_id": specialist_id, "key_id": key_id,
+                        "actor_id": actor_id, "occurred_at": occurred_at,
+                        "public_key_sha256": public_key_sha256,
+                        "not_before": not_before, "expires_at": expires_at,
+                        "previous_hash": previous_hash,
                     }
-                elif event["action"] == "REVOKE":
-                    current = projection.get(identity)
-                    if (current is None or current["revoked"]
-                            or current["public_key_sha256"] != event["public_key_sha256"]
-                            or current["not_before"] != event["not_before"]
-                            or current["expires_at"] != event["expires_at"]):
+                    if any(not isinstance(value, str) or not value.strip()
+                           for value in (action, specialist_id, key_id, actor_id,
+                                         occurred_at, public_key_sha256, not_before,
+                                         expires_at, previous_hash, event_hash)):
                         return False
-                    current["revoked"] = True
-                else:
-                    return False
-                previous = row[-1]
+                    _aware_timestamp(occurred_at)
+                    _aware_timestamp(not_before)
+                    _aware_timestamp(expires_at)
+                    if _aware_timestamp(expires_at) <= _aware_timestamp(not_before):
+                        return False
+                    if previous_hash != previous or self._event_hash(event) != event_hash:
+                        return False
+                    identity = (specialist_id, key_id)
+                    if action == "PROVISION":
+                        if identity in projection:
+                            return False
+                        projection[identity] = {
+                            "public_key_sha256": public_key_sha256,
+                            "not_before": not_before,
+                            "expires_at": expires_at,
+                            "revoked": False,
+                        }
+                    elif action == "REVOKE":
+                        current = projection.get(identity)
+                        if (current is None or current["revoked"]
+                                or current["public_key_sha256"] != public_key_sha256
+                                or current["not_before"] != not_before
+                                or current["expires_at"] != expires_at):
+                            return False
+                        current["revoked"] = True
+                    else:
+                        return False
+                    previous = event_hash
 
-            stored_rows = self._connection.execute(
-                """SELECT specialist_id, key_id, public_key, not_before, expires_at, revoked
-                   FROM asi_ed25519_keys"""
-            ).fetchall()
-            stored = {
-                (specialist_id, key_id): {
-                    "public_key_sha256": hashlib.sha256(bytes(public_key)).hexdigest(),
-                    "not_before": not_before,
-                    "expires_at": expires_at,
-                    "revoked": bool(revoked),
-                }
-                for specialist_id, key_id, public_key, not_before, expires_at, revoked in stored_rows
-            }
-            return stored == projection
+                stored_rows = self._connection.execute(
+                    """SELECT specialist_id, key_id, public_key, not_before, expires_at, revoked
+                       FROM asi_ed25519_keys"""
+                ).fetchall()
+                stored = {}
+                for specialist_id, key_id, public_key, not_before, expires_at, revoked in stored_rows:
+                    if (not isinstance(specialist_id, str) or not specialist_id.strip()
+                            or not isinstance(key_id, str) or not key_id.strip()
+                            or not isinstance(public_key, (bytes, bytearray)) or len(public_key) != 32
+                            or revoked not in (0, 1)):
+                        return False
+                    stored[(specialist_id, key_id)] = {
+                        "public_key_sha256": hashlib.sha256(bytes(public_key)).hexdigest(),
+                        "not_before": not_before,
+                        "expires_at": expires_at,
+                        "revoked": bool(revoked),
+                    }
+                return stored == projection
+            except (sqlite3.Error, TypeError, ValueError, KeyError,
+                    AttributeError, OverflowError, json.JSONDecodeError):
+                return False
 
     def provision(
         self, specialist_id: str, key_id: str, public_key: bytes,
@@ -195,11 +226,11 @@ class SQLiteEd25519KeyRegistry:
         if not self._authorized("PROVISION", specialist_id, key_id, actor_id):
             return False
         with self._lock:
-            if not self.verify_audit_chain():
-                raise RuntimeError("key audit chain integrity failure")
-            now = self._now()
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                if not self.verify_audit_chain():
+                    raise RuntimeError("key audit chain integrity failure")
+                now = self._now()
                 self._connection.execute(
                     """INSERT INTO asi_ed25519_keys
                        (specialist_id, key_id, public_key, not_before, expires_at, created_at)
@@ -211,7 +242,8 @@ class SQLiteEd25519KeyRegistry:
                 self._connection.execute("COMMIT")
                 return True
             except Exception:
-                self._connection.execute("ROLLBACK")
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
                 raise
 
     def revoke(self, specialist_id: str, key_id: str, *, actor_id: str) -> bool:
@@ -221,10 +253,10 @@ class SQLiteEd25519KeyRegistry:
         if not self._authorized("REVOKE", specialist_id, key_id, actor_id):
             return False
         with self._lock:
-            if not self.verify_audit_chain():
-                raise RuntimeError("key audit chain integrity failure")
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                if not self.verify_audit_chain():
+                    raise RuntimeError("key audit chain integrity failure")
                 row = self._connection.execute(
                     """SELECT public_key, not_before, expires_at, revoked
                        FROM asi_ed25519_keys WHERE specialist_id = ? AND key_id = ?""",
@@ -244,23 +276,32 @@ class SQLiteEd25519KeyRegistry:
                 self._connection.execute("COMMIT")
                 return True
             except Exception:
-                self._connection.execute("ROLLBACK")
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
                 raise
 
     def load_trusted_keys(self) -> dict[tuple[str, str], Ed25519TrustedKey]:
         with self._lock:
-            if not self.verify_audit_chain():
-                raise RuntimeError("key audit chain integrity failure")
-            rows = self._connection.execute(
-                """SELECT specialist_id, key_id, public_key, not_before, expires_at, revoked
-                   FROM asi_ed25519_keys"""
-            ).fetchall()
-            return {
-                (specialist_id, key_id): Ed25519TrustedKey(
-                    bytes(public_key), not_before, expires_at, bool(revoked),
-                )
-                for specialist_id, key_id, public_key, not_before, expires_at, revoked in rows
-            }
+            self._connection.execute("BEGIN")
+            try:
+                if not self.verify_audit_chain():
+                    raise RuntimeError("key audit chain integrity failure")
+                rows = self._connection.execute(
+                    """SELECT specialist_id, key_id, public_key, not_before, expires_at, revoked
+                       FROM asi_ed25519_keys"""
+                ).fetchall()
+                result = {
+                    (specialist_id, key_id): Ed25519TrustedKey(
+                        bytes(public_key), not_before, expires_at, bool(revoked),
+                    )
+                    for specialist_id, key_id, public_key, not_before, expires_at, revoked in rows
+                }
+                self._connection.execute("COMMIT")
+                return result
+            except Exception:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise
 
     def close(self) -> None:
         with self._lock:
