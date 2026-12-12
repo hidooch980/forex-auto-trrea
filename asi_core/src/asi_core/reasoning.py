@@ -62,13 +62,15 @@ def assess_hypotheses(
                 usable.append(evidence_id)
         if usable and not excluded:
             status = "EVIDENCE_AVAILABLE"
-            limitations = ("Evidence availability does not prove the hypothesis.",)
+            limitations = ()
         elif usable:
             status = "PARTIAL_EVIDENCE"
             limitations = ("Some referenced evidence is missing, stale, future-dated, or non-factual.",)
         else:
             status = "INSUFFICIENT_EVIDENCE"
             limitations = ("No fresh observed or derived evidence is available.",)
+        if usable:
+            limitations += ("Evidence availability does not prove the hypothesis.",)
         if hypothesis.assumptions:
             limitations += ("Assumptions are unverified and are not counted as evidence.",)
         results.append(HypothesisAssessment(
