@@ -19,7 +19,7 @@ from .learning_controls import (
     find_repeated_errors,
 )
 from .promotion_gate import PromotionAssessment, PromotionGate
-from .mgx_adapter import MGXEvidence, MGXAnalysisPacket, MGXAdapterResult, MGXReadOnlyAdapter
+from .mgx_adapter import MGXEvidence, MGXAnalysisPacket, MGXAdapterResult, MGXReadOnlyAdapter\nfrom .mgx_gateway import ASIGatewayResponse, ASIMGXGateway
 from .risk_compliance import ControlOpinion, RiskComplianceDecision, evaluate_risk_compliance
 from .proposal_auth import (SignedProposalEnvelope, EnvelopeVerification, HMACProposalAuthenticator)
 from .durable_replay import SQLiteNonceStore
@@ -60,7 +60,7 @@ __all__ = [
     "find_repeated_errors", "PromotionAssessment", "PromotionGate",
     "SpecialistOperation", "SpecialistGrant", "SpecialistRequest",
     "AccessDecision", "SpecialistAccessBoundary",
-    "MGXEvidence", "MGXAnalysisPacket", "MGXAdapterResult", "MGXReadOnlyAdapter",
+    "MGXEvidence", "MGXAnalysisPacket", "MGXAdapterResult", "MGXReadOnlyAdapter",\n    "ASIGatewayResponse", "ASIMGXGateway",
     "ControlOpinion", "RiskComplianceDecision", "evaluate_risk_compliance",
     "SignedProposalEnvelope", "EnvelopeVerification", "HMACProposalAuthenticator", "SQLiteNonceStore",
     "Ed25519ProposalEnvelope", "Ed25519Verification", "Ed25519TrustedKey",
