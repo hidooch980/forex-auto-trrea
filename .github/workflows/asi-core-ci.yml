@@ -1,0 +1,29 @@
+name: ASI Core Foundation CI
+
+on:
+  push:
+    branches:
+      - "asi-core/**"
+    paths:
+      - "asi_core/**"
+      - ".github/workflows/asi-core-ci.yml"
+  pull_request:
+    paths:
+      - "asi_core/**"
+      - ".github/workflows/asi-core-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run standard-library tests
+        working-directory: asi_core
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
