@@ -94,8 +94,9 @@ def packet_from_wire(value: dict) -> MGXAnalysisPacket:
 def packet_to_wire(packet: MGXAnalysisPacket) -> dict:
     if not isinstance(packet, MGXAnalysisPacket):
         raise TypeError("packet must be an MGXAnalysisPacket")
-    if not isinstance(packet.evidence, tuple) or not 1 <= len(packet.evidence) <= 32:
-        raise ValueError("packet evidence must contain 1 to 32 immutable records")
+    if (not isinstance(packet.evidence, tuple) or not 1 <= len(packet.evidence) <= 32
+            or any(not isinstance(item, MGXEvidence) for item in packet.evidence)):
+        raise ValueError("packet evidence must contain 1 to 32 valid immutable records")
     return {
         "packet_id": packet.packet_id,
         "asset_class": packet.asset_class,
@@ -111,7 +112,7 @@ def packet_to_wire(packet: MGXAnalysisPacket) -> dict:
             "label": item.label.value,
             "observed_at": item.observed_at,
             "content": item.content,
-        } for item in packet.evidence if isinstance(item, MGXEvidence)],
+        } for item in packet.evidence],
     }
 
 
@@ -128,7 +129,6 @@ def envelope_to_wire(envelope: Ed25519ProposalEnvelope) -> dict:
         "evidence_ids": list(envelope.evidence_ids),
         "signature_hex": envelope.signature_hex,
     }
-
 
 
 def send_signed_mgx_packet(
@@ -151,6 +151,7 @@ def send_signed_mgx_packet(
         "reviewer_envelopes": [envelope_to_wire(item) for item in reviewer_envelopes],
     }
     return client.post_json(url, payload)
+
 
 def build_mgx_review_handler(
     *,
