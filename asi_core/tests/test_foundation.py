@@ -1609,3 +1609,107 @@ class MGXToASICouncilPipelineTests(unittest.TestCase):
         )
         self.assertFalse(result.accepted)
         self.assertFalse(result.execution_authorized)
+
+
+
+class DurableCouncilJournalTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = str(Path(self.temp.name) / "council.sqlite3")
+        from asi_core import CouncilResult, SQLiteCouncilJournal
+        self.journal = SQLiteCouncilJournal(self.path)
+        self.result = CouncilResult(
+            "packet-journal-1", "CONFLICTED", ("ASI_RISK", "ASI_TECH"),
+            ("quote-1",), (), ("Reviewers disagree.",), False,
+        )
+
+    def tearDown(self):
+        self.journal.close()
+        self.temp.cleanup()
+
+    def test_append_survives_restart_and_verifies(self):
+        first = self.journal.append(
+            "packet-journal-1", self.result,
+            recorded_at="2026-12-12T10:00:00+00:00",
+        )
+        self.assertEqual(first.sequence, 1)
+        self.assertTrue(self.journal.verify())
+        self.journal.close()
+        from asi_core import SQLiteCouncilJournal
+        self.journal = SQLiteCouncilJournal(self.path)
+        restored = self.journal.get("packet-journal-1", "packet-journal-1")
+        self.assertEqual(restored, first)
+        self.assertTrue(self.journal.verify())
+
+    def test_duplicate_packet_claim_is_rejected(self):
+        self.journal.append("packet-journal-1", self.result,
+                            recorded_at="2026-12-12T10:00:00+00:00")
+        with self.assertRaises(Exception):
+            self.journal.append("packet-journal-1", self.result,
+                                recorded_at="2026-12-12T10:01:00+00:00")
+        self.assertEqual(len(self.journal.records()), 1)
+        self.assertTrue(self.journal.verify())
+
+    def test_hash_chain_detects_payload_tampering(self):
+        self.journal.append("packet-journal-1", self.result,
+                            recorded_at="2026-12-12T10:00:00+00:00")
+        self.journal._connection.execute(
+            "DROP TRIGGER asi_council_events_no_update"
+        )
+        self.journal._connection.execute(
+            "UPDATE asi_council_events SET payload_json='{}' WHERE sequence=1"
+        )
+        self.assertFalse(self.journal.verify())
+
+    def test_append_only_trigger_blocks_update_and_delete(self):
+        self.journal.append("packet-journal-1", self.result,
+                            recorded_at="2026-12-12T10:00:00+00:00")
+        import sqlite3
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.journal._connection.execute(
+                "UPDATE asi_council_events SET status='APPROVED' WHERE sequence=1"
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.journal._connection.execute(
+                "DELETE FROM asi_council_events WHERE sequence=1"
+            )
+
+    def test_invalid_time_and_execution_authority_are_rejected(self):
+        from asi_core import CouncilResult
+        with self.assertRaises(ValueError):
+            self.journal.append("p2", self.result, recorded_at="2026-12-12T10:00:00")
+        unsafe = CouncilResult(
+            "p3", "APPROVED", ("a", "b"), ("quote-1",), (), (), True,
+        )
+        with self.assertRaises(ValueError):
+            self.journal.append("p3", unsafe,
+                                recorded_at="2026-12-12T10:00:00+00:00")
+
+    def test_pipeline_fails_closed_when_journal_write_fails(self):
+        from unittest.mock import patch
+        from asi_core import review_mgx_packet
+        with patch.object(self.journal, "append", side_effect=OSError("disk full")):
+            result = review_mgx_packet(
+                self.packet, self.mgx_envelope, self.reviewer_envelopes(),
+                gateway=self.gateway, reviewer_authenticator=self.review_auth,
+                trusted_reviewers=self.trusted, journal=self.journal,
+            )
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.reason, "COUNCIL_JOURNAL_WRITE_FAILED")
+        self.assertFalse(result.execution_authorized)
+
+    def test_pipeline_persists_exact_council_result(self):
+        from asi_core import review_mgx_packet
+        result = review_mgx_packet(
+            self.packet, self.mgx_envelope, self.reviewer_envelopes(),
+            gateway=self.gateway, reviewer_authenticator=self.review_auth,
+            trusted_reviewers=self.trusted, journal=self.journal,
+        )
+        self.assertTrue(result.accepted)
+        self.assertIsNotNone(result.journal_record)
+        self.assertEqual(result.journal_record.packet_id, self.packet.packet_id)
+        self.assertEqual(result.journal_record.status, "CONFLICTED")
+        self.assertFalse(result.execution_authorized)
+        self.assertTrue(self.journal.verify())
