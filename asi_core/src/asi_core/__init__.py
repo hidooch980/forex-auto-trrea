@@ -20,6 +20,7 @@ from .learning_controls import (
 )
 from .promotion_gate import PromotionAssessment, PromotionGate
 from .mgx_adapter import MGXEvidence, MGXAnalysisPacket, MGXAdapterResult, MGXReadOnlyAdapter
+from .risk_compliance import ControlOpinion, RiskComplianceDecision, evaluate_risk_compliance
 from .specialist_boundary import (
     SpecialistOperation, SpecialistGrant, SpecialistRequest,
     AccessDecision, SpecialistAccessBoundary,
@@ -45,4 +46,5 @@ __all__ = [
     "SpecialistOperation", "SpecialistGrant", "SpecialistRequest",
     "AccessDecision", "SpecialistAccessBoundary",
     "MGXEvidence", "MGXAnalysisPacket", "MGXAdapterResult", "MGXReadOnlyAdapter",
+    "ControlOpinion", "RiskComplianceDecision", "evaluate_risk_compliance",
 ]
