@@ -1,5 +1,6 @@
 import hashlib
 import ipaddress
+import socket
 import tempfile
 import threading
 import time
@@ -120,6 +121,52 @@ class MutualTLSJSONTransportTests(unittest.TestCase):
                 self.assertEqual(result["echo"], "packet-test")
                 self.assertEqual(result["peer"], fingerprint)
             finally:
+                server.shutdown()
+                server.close()
+                thread.join(timeout=2)
+
+    def test_incomplete_tls_handshake_does_not_block_other_clients(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            ca_key, ca_cert, ca_path = self.make_ca(directory)
+            _, server_cert_path, server_key_path = write_identity(
+                directory, "localhost", ca_key, ca_cert, server=True,
+            )
+            client_cert, client_cert_path, client_key_path = write_identity(
+                directory, "mgx-client", ca_key, ca_cert,
+            )
+            fingerprint = hashlib.sha256(
+                client_cert.public_bytes(serialization.Encoding.DER)
+            ).hexdigest()
+            server = MutualTLSJSONServer(
+                "127.0.0.1", 0,
+                server_certificate=str(server_cert_path),
+                server_private_key=str(server_key_path),
+                client_ca_certificate=str(ca_path),
+                allowed_client_sha256=frozenset({fingerprint}),
+                handler=lambda payload, peer: {"echo": payload["packet_id"]},
+                socket_timeout_seconds=3,
+            )
+            thread = self.start_server(server)
+            slow_peer = None
+            try:
+                _, port = server.address
+                # Complete TCP connect but deliberately never start TLS.
+                slow_peer = socket.create_connection(("127.0.0.1", port), timeout=1)
+                client = MutualTLSJSONClient(
+                    server_ca_certificate=str(ca_path),
+                    client_certificate=str(client_cert_path),
+                    client_private_key=str(client_key_path),
+                    timeout_seconds=2,
+                )
+                result = client.post_json(
+                    f"https://localhost:{port}/v1/mgx/analysis",
+                    {"packet_id": "fast-client"},
+                )
+                self.assertEqual(result["echo"], "fast-client")
+            finally:
+                if slow_peer is not None:
+                    slow_peer.close()
                 server.shutdown()
                 server.close()
                 thread.join(timeout=2)
