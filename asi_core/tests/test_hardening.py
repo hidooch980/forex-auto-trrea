@@ -8,7 +8,8 @@ from pathlib import Path
 
 from asi_core import (
     ActionClass, BenchmarkCase, CauseAssessment, Claim, ControlOpinion,
-    CouncilResult, CorrectionJournal, Ed25519ProposalSigner, EvidenceLabel,
+    CouncilResult, CorrectionJournal, Ed25519ProposalAuthenticator,
+    Ed25519ProposalSigner, EvidenceLabel,
     EvidenceLedger, EvidenceRecord, EpisodicMemory, KnowledgeEdge,
     KnowledgeGraph, KnowledgeNode, LearningCorrection, MemoryEpisode,
     PlanStep, PromotionGate, ReviewOpinion, SQLiteCouncilJournal,
@@ -96,6 +97,24 @@ class InputHardeningTests(unittest.TestCase):
                                as_of=now, max_age_seconds=60)
         with self.assertRaises(ValueError):
             compare_reports(report, replace(report, passed_count=0))
+
+
+    def test_ed25519_verifier_rejects_future_envelope_and_clock_failure(self):
+        signer, public = Ed25519ProposalSigner.generate("MGX", "key-future")
+        future = signer.sign(
+            "proposal-future", "nonce-future",
+            "2026-12-12T10:01:00+00:00", "signed proposal", ("e1",),
+        )
+        now = datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc)
+        valid_key = {("MGX", "key-future"): public}
+        verifier = Ed25519ProposalAuthenticator(valid_key, clock=lambda: now)
+        self.assertEqual(verifier.verify(future).reason, "FUTURE_DATED_ENVELOPE")
+
+        def broken_clock():
+            raise RuntimeError("clock unavailable")
+
+        clock_failure = Ed25519ProposalAuthenticator(valid_key, clock=broken_clock)
+        self.assertEqual(clock_failure.verify(future).reason, "TRUSTED_CLOCK_UNAVAILABLE")
 
     def test_promotion_gate_blocks_malformed_report_instead_of_crashing(self):
         from dataclasses import replace
