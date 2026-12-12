@@ -1,0 +1,200 @@
+"""Durable append-only journal for authenticated advisory council outcomes.
+
+Stores decision metadata and evidence references, never private keys or evidence bodies.
+The caller supplies a local SQLite path and is responsible for filesystem protection,
+backup, retention, and recovery. A local hash chain detects accidental/tamper edits but
+is not an external trust anchor against full database replacement.
+"""
+from dataclasses import dataclass
+from datetime import datetime
+import hashlib
+import json
+import sqlite3
+from threading import Lock
+
+from .council import CouncilResult
+
+_DOMAIN = b"ASI-COUNCIL-JOURNAL-V1\\x00"
+_ZERO_HASH = "0" * 64
+
+
+@dataclass(frozen=True)
+class CouncilJournalRecord:
+    sequence: int
+    packet_id: str
+    claim_id: str
+    status: str
+    reviewers: tuple[str, ...]
+    accepted_evidence_ids: tuple[str, ...]
+    excluded_evidence_ids: tuple[str, ...]
+    limitations: tuple[str, ...]
+    recorded_at: str
+    previous_hash: str
+    event_hash: str
+
+
+class SQLiteCouncilJournal:
+    """Persist one immutable council outcome per packet/claim in local SQLite."""
+
+    def __init__(self, database_path: str) -> None:
+        if not isinstance(database_path, str) or not database_path.strip():
+            raise ValueError("database_path must be a non-empty path")
+        self._lock = Lock()
+        self._connection = sqlite3.connect(
+            database_path, timeout=10.0, isolation_level=None,
+            check_same_thread=False,
+        )
+        self._connection.execute("PRAGMA busy_timeout = 10000")
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        self._connection.execute("""
+            CREATE TABLE IF NOT EXISTS asi_council_events (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                packet_id TEXT NOT NULL,
+                claim_id TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                recorded_at TEXT NOT NULL,
+                previous_hash TEXT NOT NULL,
+                event_hash TEXT NOT NULL UNIQUE,
+                UNIQUE(packet_id, claim_id)
+            )
+        """)
+        for operation in ("UPDATE", "DELETE"):
+            self._connection.execute(f"""
+                CREATE TRIGGER IF NOT EXISTS asi_council_events_no_{operation.lower()}
+                BEFORE {operation} ON asi_council_events
+                BEGIN SELECT RAISE(ABORT, 'ASI council journal is append-only'); END
+            """)
+
+    @staticmethod
+    def _canonical(payload: dict) -> str:
+        return json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":"), allow_nan=False)
+
+    @classmethod
+    def _hash(cls, sequence: int, packet_id: str, claim_id: str,
+              payload_json: str, recorded_at: str, previous_hash: str) -> str:
+        body = cls._canonical({
+            "sequence": sequence, "packet_id": packet_id, "claim_id": claim_id,
+            "payload_json": payload_json, "recorded_at": recorded_at,
+            "previous_hash": previous_hash,
+        }).encode("utf-8")
+        return hashlib.sha256(_DOMAIN + body).hexdigest()
+
+    @staticmethod
+    def _payload(result: CouncilResult) -> dict:
+        if not isinstance(result, CouncilResult):
+            raise TypeError("result must be a CouncilResult")
+        if result.execution_authorized is not False:
+            raise ValueError("council journal refuses any execution-authorized result")
+        return {
+            "status": result.status,
+            "reviewers": list(result.reviewers),
+            "accepted_evidence_ids": list(result.accepted_evidence_ids),
+            "excluded_evidence_ids": list(result.excluded_evidence_ids),
+            "limitations": list(result.limitations),
+            "execution_authorized": False,
+        }
+
+    def append(self, packet_id: str, result: CouncilResult, *, recorded_at: str) -> CouncilJournalRecord:
+        if not isinstance(packet_id, str) or not packet_id.strip():
+            raise ValueError("packet_id is required")
+        if not isinstance(recorded_at, str) or not recorded_at.strip():
+            raise ValueError("recorded_at is required")
+        parsed = datetime.fromisoformat(recorded_at.replace("Z", "+00:00"))
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("recorded_at must include a timezone")
+        payload_json = self._canonical(self._payload(result))
+        with self._lock:
+            cursor = self._connection.cursor()
+            try:
+                cursor.execute("BEGIN IMMEDIATE")
+                previous = cursor.execute(
+                    "SELECT sequence, event_hash FROM asi_council_events ORDER BY sequence DESC LIMIT 1"
+                ).fetchone()
+                sequence = (previous[0] + 1) if previous else 1
+                previous_hash = previous[1] if previous else _ZERO_HASH
+                event_hash = self._hash(sequence, packet_id, result.claim_id,
+                                        payload_json, recorded_at, previous_hash)
+                cursor.execute("""
+                    INSERT INTO asi_council_events
+                    (sequence, packet_id, claim_id, payload_json, recorded_at, previous_hash, event_hash)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (sequence, packet_id, result.claim_id, payload_json,
+                      recorded_at, previous_hash, event_hash))
+                cursor.execute("COMMIT")
+            except Exception:
+                if self._connection.in_transaction:
+                    cursor.execute("ROLLBACK")
+                raise
+        return CouncilJournalRecord(
+            sequence, packet_id, result.claim_id, result.status, result.reviewers,
+            result.accepted_evidence_ids, result.excluded_evidence_ids,
+            result.limitations, recorded_at, previous_hash, event_hash,
+        )
+
+    def get(self, packet_id: str, claim_id: str) -> CouncilJournalRecord | None:
+        with self._lock:
+            row = self._connection.execute("""
+                SELECT sequence, packet_id, claim_id, payload_json, recorded_at,
+                       previous_hash, event_hash
+                FROM asi_council_events WHERE packet_id=? AND claim_id=?
+            """, (packet_id, claim_id)).fetchone()
+        return self._record(row) if row else None
+
+    @staticmethod
+    def _record(row) -> CouncilJournalRecord:
+        sequence, packet_id, claim_id, payload_json, recorded_at, previous_hash, event_hash = row
+        payload = json.loads(payload_json)
+        return CouncilJournalRecord(
+            sequence, packet_id, claim_id, payload["status"],
+            tuple(payload["reviewers"]), tuple(payload["accepted_evidence_ids"]),
+            tuple(payload["excluded_evidence_ids"]), tuple(payload["limitations"]),
+            recorded_at, previous_hash, event_hash,
+        )
+
+    def records(self) -> tuple[CouncilJournalRecord, ...]:
+        with self._lock:
+            rows = self._connection.execute("""
+                SELECT sequence, packet_id, claim_id, payload_json, recorded_at,
+                       previous_hash, event_hash
+                FROM asi_council_events ORDER BY sequence
+            """).fetchall()
+        return tuple(self._record(row) for row in rows)
+
+    def verify(self) -> bool:
+        try:
+            with self._lock:
+                rows = self._connection.execute("""
+                    SELECT sequence, packet_id, claim_id, payload_json, recorded_at,
+                           previous_hash, event_hash
+                    FROM asi_council_events ORDER BY sequence
+                """).fetchall()
+            previous_hash = _ZERO_HASH
+            seen = set()
+            for expected_sequence, row in enumerate(rows, start=1):
+                sequence, packet_id, claim_id, payload_json, recorded_at, prev, digest = row
+                if sequence != expected_sequence or prev != previous_hash:
+                    return False
+                if (packet_id, claim_id) in seen:
+                    return False
+                seen.add((packet_id, claim_id))
+                payload = json.loads(payload_json)
+                if payload.get("execution_authorized") is not False:
+                    return False
+                if self._canonical(payload) != payload_json:
+                    return False
+                calculated = self._hash(sequence, packet_id, claim_id,
+                                        payload_json, recorded_at, prev)
+                if calculated != digest:
+                    return False
+                parsed = datetime.fromisoformat(recorded_at.replace("Z", "+00:00"))
+                if parsed.tzinfo is None or parsed.utcoffset() is None:
+                    return False
+                previous_hash = digest
+            return True
+        except (sqlite3.Error, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            return False
+
+    def close(self) -> None:
+        with self._lock:
+            self._connection.close()
