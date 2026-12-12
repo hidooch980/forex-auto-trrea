@@ -1489,3 +1489,123 @@ class Ed25519KeyLifecycleTests(unittest.TestCase):
             clock=lambda: datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc),
         )
         self.assertEqual(outside.verify(envelope).reason, "KEY_NOT_CURRENTLY_VALID")
+
+
+class MGXToASICouncilPipelineTests(unittest.TestCase):
+    def setUp(self):
+        from datetime import datetime, timezone
+        from asi_core import (
+            ASIMGXGateway, Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
+            MGXAnalysisPacket, MGXEvidence, MGXReadOnlyAdapter,
+            EvidenceLabel, SpecialistRegistry, SpecialistGrant,
+            SpecialistAccessBoundary, MGXReviewPipelineResult,
+        )
+        self.now = lambda: datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc)
+        registry = SpecialistRegistry({"evidence:read", "analysis:propose"})
+        registry.register("MGX", {"evidence:read", "analysis:propose"})
+        grant = SpecialistGrant(
+            "MGX", frozenset({"evidence:read", "analysis:propose"}),
+            frozenset({"market:forex:EURUSD"}), frozenset({"quote-1"}),
+        )
+        self.adapter = MGXReadOnlyAdapter(
+            SpecialistAccessBoundary(registry, (grant,)), clock=self.now,
+        )
+        self.packet = MGXAnalysisPacket(
+            "asi-pipeline-001", "FOREX", "EURUSD",
+            "2026-12-12T08:00:00+00:00", "MGX-offline-export",
+            "WAIT: insufficient confirmation", "medium", "WAIT",
+            (MGXEvidence(
+                "quote-1", "fixture-feed", EvidenceLabel.OBSERVED,
+                "2026-12-12T07:59:30+00:00", "fixture evidence only",
+            ),),
+        )
+        self.mgx_signer, mgx_public = Ed25519ProposalSigner.generate("MGX", "mgx-pipeline-v1")
+        self.mgx_auth = Ed25519ProposalAuthenticator(
+            {("MGX", "mgx-pipeline-v1"): mgx_public}, clock=self.now,
+        )
+        self.mgx_envelope = self.mgx_signer.sign(
+            self.packet.packet_id, "mgx-pipeline-nonce",
+            self.packet.observed_at, self.adapter.signing_manifest(self.packet),
+            ("quote-1",),
+        )
+        self.asi_signer, _ = Ed25519ProposalSigner.generate("ASI_CORE", "asi-pipeline-receipt")
+        self.gateway = ASIMGXGateway(
+            self.adapter, mgx_authenticator=self.mgx_auth,
+            asi_signer=self.asi_signer, clock=self.now,
+        )
+        self.review_signer_a, pub_a = Ed25519ProposalSigner.generate("ASI_TECH", "tech-v1")
+        self.review_signer_b, pub_b = Ed25519ProposalSigner.generate("ASI_RISK", "risk-v1")
+        self.review_auth = Ed25519ProposalAuthenticator(
+            {("ASI_TECH", "tech-v1"): pub_a, ("ASI_RISK", "risk-v1"): pub_b},
+            clock=self.now,
+        )
+        self.trusted = {
+            "ASI_TECH": __import__("asi_core").Ed25519TrustedReviewer("technical-review", "SUPPORT"),
+            "ASI_RISK": __import__("asi_core").Ed25519TrustedReviewer("risk-review", "CHALLENGE"),
+        }
+
+    def reviewer_envelopes(self, evidence_ids=("quote-1",)):
+        issued = "2026-12-12T08:00:00+00:00"
+        return (
+            self.review_signer_a.sign(
+                self.packet.packet_id, "tech-review-nonce", issued,
+                "Technical review: retain WAIT pending confirmation", tuple(evidence_ids),
+            ),
+            self.review_signer_b.sign(
+                self.packet.packet_id, "risk-review-nonce", issued,
+                "Risk review: challenge due to insufficient independent data", tuple(evidence_ids),
+            ),
+        )
+
+    def test_signed_mgx_packet_reaches_council_and_preserves_conflict(self):
+        from asi_core import review_mgx_packet
+        result = review_mgx_packet(
+            self.packet, self.mgx_envelope, self.reviewer_envelopes(),
+            gateway=self.gateway, reviewer_authenticator=self.review_auth,
+            trusted_reviewers=self.trusted,
+        )
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.council_intake.result.status, "CONFLICTED")
+        self.assertEqual(result.gateway_response.status, "RECEIVED_FOR_REVIEW")
+        self.assertEqual(result.gateway_response.decision_state, "NOT_EVALUATED")
+        self.assertFalse(result.execution_authorized)
+        self.assertFalse(result.council_intake.execution_authorized)
+        self.assertFalse(result.council_intake.result.execution_authorized)
+
+    def test_council_cannot_cite_evidence_outside_authenticated_mgx_packet(self):
+        from asi_core import review_mgx_packet
+        result = review_mgx_packet(
+            self.packet, self.mgx_envelope,
+            self.reviewer_envelopes(("invented-evidence",)),
+            gateway=self.gateway, reviewer_authenticator=self.review_auth,
+            trusted_reviewers=self.trusted,
+        )
+        self.assertFalse(result.accepted)
+        self.assertTrue(result.reason.startswith("ASI_COUNCIL_INTAKE_REJECTED"))
+        self.assertFalse(result.execution_authorized)
+
+    def test_mgx_cannot_count_itself_as_an_asi_independent_reviewer(self):
+        from asi_core import review_mgx_packet
+        mgx_as_reviewer = self.mgx_signer.sign(
+            self.packet.packet_id, "mgx-reviewer-forbidden",
+            self.packet.observed_at, "MGX cannot review itself", ("quote-1",),
+        )
+        result = review_mgx_packet(
+            self.packet, self.mgx_envelope, (mgx_as_reviewer,),
+            gateway=self.gateway, reviewer_authenticator=self.review_auth,
+            trusted_reviewers=self.trusted,
+        )
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.reason, "INVALID_OR_NON_INDEPENDENT_REVIEWER_ENVELOPE")
+        self.assertFalse(result.execution_authorized)
+
+    def test_untrusted_or_invalid_reviewer_fails_closed(self):
+        from asi_core import review_mgx_packet
+        envelopes = self.reviewer_envelopes()
+        result = review_mgx_packet(
+            self.packet, self.mgx_envelope, envelopes,
+            gateway=self.gateway, reviewer_authenticator=self.review_auth,
+            trusted_reviewers={"ASI_TECH": self.trusted["ASI_TECH"]},
+        )
+        self.assertFalse(result.accepted)
+        self.assertFalse(result.execution_authorized)
