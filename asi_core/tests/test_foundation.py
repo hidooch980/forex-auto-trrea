@@ -1053,3 +1053,58 @@ class AuthenticatedCouncilTests(unittest.TestCase):
             available_evidence_ids=set(),
         )
         self.assertFalse(missing.accepted)
+
+
+class DurableReplayStoreTests(unittest.TestCase):
+    def test_nonce_replay_is_rejected_after_store_reopen(self):
+        import tempfile
+        from pathlib import Path
+        from asi_core import HMACProposalAuthenticator, SQLiteNonceStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "asi-replay.sqlite3")
+            first_store = SQLiteNonceStore(database)
+            first_auth = HMACProposalAuthenticator(
+                {"MGX": ("mgx-key-1", b"m" * 32)}, nonce_store=first_store,
+            )
+            envelope = first_auth.sign(
+                "MGX", "claim-1", "nonce-persist-1",
+                "2026-12-12T10:00:00+00:00", "Read-only proposal", ("ev-1",),
+            )
+            self.assertTrue(first_auth.verify(envelope).accepted)
+            first_store.close()
+
+            reopened_store = SQLiteNonceStore(database)
+            second_auth = HMACProposalAuthenticator(
+                {"MGX": ("mgx-key-1", b"m" * 32)}, nonce_store=reopened_store,
+            )
+            replay = second_auth.verify(envelope)
+            self.assertFalse(replay.accepted)
+            self.assertEqual(replay.reason, "REPLAY_DETECTED")
+            reopened_store.close()
+
+    def test_nonce_reservation_is_atomic_and_storage_failure_fails_closed(self):
+        import tempfile
+        from pathlib import Path
+        from concurrent.futures import ThreadPoolExecutor
+        from asi_core import HMACProposalAuthenticator, SQLiteNonceStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteNonceStore(str(Path(directory) / "atomic.sqlite3"))
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(
+                    lambda _: store.reserve("MGX", "key-1", "same-nonce"),
+                    range(16),
+                ))
+            self.assertEqual(sum(results), 1)
+            auth = HMACProposalAuthenticator(
+                {"MGX": ("key-1", b"k" * 32)}, nonce_store=store,
+            )
+            envelope = auth.sign(
+                "MGX", "claim-2", "nonce-store-failure",
+                "2026-12-12T10:00:00+00:00", "Proposal", ("ev-2",),
+            )
+            store.close()
+            result = auth.verify(envelope)
+            self.assertFalse(result.accepted)
+            self.assertEqual(result.reason, "REPLAY_STORE_UNAVAILABLE")
