@@ -1,4 +1,5 @@
-"""In-memory hash-linked evidence ledger; persistence/anchoring are not implemented."""
+"""In-memory hash-linked ledger with defensive copies; no durable storage."""
+from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -19,47 +20,48 @@ class EvidenceLedger:
 
     @staticmethod
     def _canonical(value: dict) -> bytes:
-        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        return json.dumps(
+            value, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")
 
     def append(self, event_type: str, payload: dict) -> LedgerEvent:
         if not isinstance(event_type, str) or not event_type.strip():
             raise ValueError("event_type must be a non-empty string")
         if not isinstance(payload, dict):
             raise TypeError("payload must be a dictionary")
+        safe_payload = deepcopy(payload)
         previous = self._events[-1].event_hash if self._events else "0" * 64
         body = {
             "sequence": len(self._events) + 1,
             "event_type": event_type,
-            "payload": payload,
+            "payload": safe_payload,
             "previous_hash": previous,
         }
         digest = sha256(self._canonical(body)).hexdigest()
-        event = LedgerEvent(
-            sequence=body["sequence"],
-            event_type=event_type,
-            payload=dict(payload),
-            previous_hash=previous,
-            event_hash=digest,
-        )
-        self._events.append(event)
-        return event
+        stored = LedgerEvent(body["sequence"], event_type, safe_payload, previous, digest)
+        self._events.append(stored)
+        return deepcopy(stored)
 
     def verify(self) -> bool:
         previous = "0" * 64
-        for expected_sequence, event in enumerate(self._events, start=1):
-            body = {
-                "sequence": expected_sequence,
-                "event_type": event.event_type,
-                "payload": event.payload,
-                "previous_hash": previous,
-            }
-            if event.sequence != expected_sequence or event.previous_hash != previous:
-                return False
-            if sha256(self._canonical(body)).hexdigest() != event.event_hash:
-                return False
-            previous = event.event_hash
+        try:
+            for expected_sequence, event in enumerate(self._events, start=1):
+                body = {
+                    "sequence": expected_sequence,
+                    "event_type": event.event_type,
+                    "payload": event.payload,
+                    "previous_hash": previous,
+                }
+                if event.sequence != expected_sequence or event.previous_hash != previous:
+                    return False
+                if sha256(self._canonical(body)).hexdigest() != event.event_hash:
+                    return False
+                previous = event.event_hash
+        except (TypeError, ValueError):
+            return False
         return True
 
     @property
     def events(self) -> tuple[LedgerEvent, ...]:
-        return tuple(self._events)
+        return tuple(deepcopy(self._events))
