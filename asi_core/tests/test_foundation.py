@@ -11,7 +11,6 @@ from asi_core import (
     EpisodicMemory, MemoryEpisode, MemorySnapshot,
     CauseAssessment, LearningCorrection, CorrectionJournal, find_repeated_errors,
     PromotionGate, SpecialistOperation, SpecialistGrant, SpecialistRequest,
-    SpecialistProposal,
     SpecialistAccessBoundary,
 )
 
