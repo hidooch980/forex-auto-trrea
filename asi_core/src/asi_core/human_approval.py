@@ -6,12 +6,12 @@ possession of an allowlisted key, not the real-world identity of its holder.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import hashlib
 import json
 import re
 from typing import Mapping
 
 from .ed25519_auth import Ed25519ProposalAuthenticator, Ed25519ProposalEnvelope
+from .proposal_auth import _validate_token
 
 
 _HEX_256 = re.compile(r"^[0-9a-f]{64}$")
@@ -52,13 +52,17 @@ def approval_manifest(request: HumanApprovalRequest) -> str:
     """Canonical representation signed by the human approver."""
     if not isinstance(request, HumanApprovalRequest):
         raise TypeError("request must be a HumanApprovalRequest")
+    _validate_token("request_id", request.request_id)
     for field, limit in (
-        ("request_id", 128), ("action_type", 64),
-        ("target", 256), ("required_role", 64),
+        ("action_type", 64), ("target", 256), ("required_role", 64),
     ):
         value = getattr(request, field)
         if not isinstance(value, str) or not value.strip() or len(value) > limit:
             raise ValueError(f"{field} must be non-empty bounded text")
+    if request.action_type not in {
+        "SENSITIVE", "IRREVERSIBLE", "FINANCIAL_EXECUTION", "POLICY_CHANGE",
+    }:
+        raise ValueError("approval is restricted to sensitive action classes")
     if not isinstance(request.payload_sha256, str) or not _HEX_256.fullmatch(request.payload_sha256):
         raise ValueError("payload_sha256 must be a lowercase SHA-256 digest")
     created = _parse_aware(request.created_at, "created_at")
