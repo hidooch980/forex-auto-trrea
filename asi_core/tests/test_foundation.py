@@ -9,6 +9,7 @@ from asi_core import (
     ReviewOpinion, review_claim,
     BenchmarkCase, run_benchmark, compare_reports,
     EpisodicMemory, MemoryEpisode, MemorySnapshot,
+    CauseAssessment, LearningCorrection, CorrectionJournal, find_repeated_errors,
 )
 
 
@@ -325,6 +326,83 @@ class EpisodicMemoryTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             MemoryEpisode("ep", "2026-12-12T00:00:00Z", "EURUSD",
                           "summary", "SUCCESS", ["e1"], (), ())
+
+
+class LearningControlTests(unittest.TestCase):
+    def make_memory(self):
+        memory = EpisodicMemory()
+        memory.append(
+            MemoryEpisode("failed-1", "2026-12-12T00:00:00Z", "EURUSD",
+                          "invalid entry", "FAILURE", ("e1",),
+                          ("RISK_LIMIT_BREACH",), ("forex",)),
+            available_evidence_ids={"e1"},
+        )
+        memory.append(
+            MemoryEpisode("failed-2", "2026-12-12T01:00:00Z", "GBPUSD",
+                          "invalid entry", "FAILURE", ("e2",),
+                          ("RISK_LIMIT_BREACH",), ("forex",)),
+            available_evidence_ids={"e2"},
+        )
+        return memory
+
+    def test_exact_error_match_returns_warning_not_causal_claim(self):
+        memory = self.make_memory()
+        warning = find_repeated_errors(memory, "RISK_LIMIT_BREACH")
+        self.assertEqual(warning.occurrence_count, 2)
+        self.assertEqual(warning.matching_episode_ids, ("failed-1", "failed-2"))
+        self.assertIn("review context", warning.message)
+        self.assertEqual(find_repeated_errors(memory, "risk_limit_breach").occurrence_count, 0)
+
+    def test_correction_is_append_only_and_supersession_is_linked(self):
+        memory = self.make_memory()
+        journal = CorrectionJournal()
+        first = LearningCorrection(
+            "corr-1", "failed-1", "human-reviewer",
+            CauseAssessment.PLAUSIBLE, "Possible stale quote at decision time.", ("e1",),
+        )
+        journal.append(first, memory=memory, available_evidence_ids={"e1"})
+        second = LearningCorrection(
+            "corr-2", "failed-1", "human-reviewer",
+            CauseAssessment.CONFLICTED, "A second review found contradictory context.",
+            ("e1",), "corr-1",
+        )
+        journal.append(second, memory=memory, available_evidence_ids={"e1"})
+        self.assertEqual(journal.history("failed-1"), (first, second))
+        self.assertTrue(journal.verify())
+        self.assertEqual(memory.replay(outcome="FAILURE")[0].episode_id, "failed-1")
+
+    def test_unknown_evidence_and_unreviewed_episode_rejected(self):
+        memory = self.make_memory()
+        journal = CorrectionJournal()
+        correction = LearningCorrection(
+            "corr-1", "failed-1", "reviewer", CauseAssessment.REVIEWED_SUPPORTED,
+            "reviewed rationale", ("missing",),
+        )
+        with self.assertRaises(ValueError):
+            journal.append(correction, memory=memory, available_evidence_ids={"e1"})
+        unknown_episode = LearningCorrection(
+            "corr-2", "missing-episode", "reviewer", CauseAssessment.UNKNOWN,
+            "no conclusion", (),
+        )
+        with self.assertRaises(ValueError):
+            journal.append(unknown_episode, memory=memory, available_evidence_ids=set())
+        self.assertTrue(journal.verify())
+
+    def test_duplicate_and_invalid_supersession_rejected(self):
+        memory = self.make_memory()
+        journal = CorrectionJournal()
+        first = LearningCorrection(
+            "corr-1", "failed-1", "reviewer", CauseAssessment.UNKNOWN, "not known", (),
+        )
+        journal.append(first, memory=memory, available_evidence_ids=set())
+        with self.assertRaises(ValueError):
+            journal.append(first, memory=memory, available_evidence_ids=set())
+        invalid = LearningCorrection(
+            "corr-2", "failed-2", "reviewer", CauseAssessment.PLAUSIBLE,
+            "cannot supersede a correction for another episode", (), "corr-1",
+        )
+        with self.assertRaises(ValueError):
+            journal.append(invalid, memory=memory, available_evidence_ids=set())
 
 
 class RegistryTests(unittest.TestCase):
