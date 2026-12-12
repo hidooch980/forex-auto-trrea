@@ -10,6 +10,7 @@ from asi_core import (
     BenchmarkCase, run_benchmark, compare_reports,
     EpisodicMemory, MemoryEpisode, MemorySnapshot,
     CauseAssessment, LearningCorrection, CorrectionJournal, find_repeated_errors,
+    PromotionGate,
 )
 
 
@@ -403,6 +404,82 @@ class LearningControlTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             journal.append(invalid, memory=memory, available_evidence_ids=set())
+
+
+class PromotionGateTests(unittest.TestCase):
+    def reports(self, candidate_expected="EVIDENCE_AVAILABLE"):
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+        evidence = {
+            "e1": EvidenceRecord("e1", "fixture-source", EvidenceLabel.OBSERVED,
+                                "2026-12-11T23:59:30Z", "fixture observation"),
+        }
+        baseline_case = BenchmarkCase(
+            "case-1", Hypothesis("h1", "fixture hypothesis", ("e1",)),
+            "EVIDENCE_AVAILABLE", ("e1",),
+        )
+        candidate_case = BenchmarkCase(
+            "case-1", Hypothesis("h1", "fixture hypothesis", ("e1",)),
+            candidate_expected, ("e1",) if candidate_expected == "EVIDENCE_AVAILABLE" else (),
+        )
+        baseline = run_benchmark("baseline", [baseline_case], evidence,
+                                 as_of=now, max_age_seconds=120)
+        candidate = run_benchmark("candidate", [candidate_case], evidence,
+                                  as_of=now, max_age_seconds=120)
+        return baseline, candidate
+
+    def test_clean_candidate_only_requests_human_review(self):
+        baseline, candidate = self.reports()
+        gate = PromotionGate()
+        result = gate.assess(
+            "proposal-1", baseline, candidate, reviewer_id="reviewer",
+            required_evidence_ids=("audit-1",), available_evidence_ids={"audit-1"},
+        )
+        self.assertEqual(result.status, "HUMAN_REVIEW_REQUIRED")
+        self.assertFalse(result.promotion_performed)
+        self.assertFalse(result.execution_authorized)
+        self.assertTrue(gate.verify())
+
+    def test_regression_and_missing_evidence_block_proposal(self):
+        baseline, candidate = self.reports("INSUFFICIENT_EVIDENCE")
+        gate = PromotionGate()
+        result = gate.assess(
+            "proposal-1", baseline, candidate, reviewer_id="reviewer",
+            required_evidence_ids=("audit-1",), available_evidence_ids=set(),
+        )
+        self.assertEqual(result.status, "BLOCKED")
+        self.assertIn("NEW_REGRESSIONS", result.blockers)
+        self.assertIn("MISSING_REQUIRED_EVIDENCE", result.blockers)
+
+    def test_empty_or_tampered_benchmark_report_blocked(self):
+        from dataclasses import replace
+        baseline, candidate = self.reports()
+        gate = PromotionGate()
+        tampered = replace(candidate, passed_count=0)
+        result = gate.assess(
+            "proposal-1", baseline, tampered, reviewer_id="reviewer",
+            required_evidence_ids=("audit-1",), available_evidence_ids={"audit-1"},
+        )
+        self.assertIn("INVALID_CANDIDATE_REPORT", result.blockers)
+        self.assertEqual(result.status, "BLOCKED")
+
+    def test_duplicate_proposal_and_missing_reviewer_rejected(self):
+        baseline, candidate = self.reports()
+        gate = PromotionGate()
+        with self.assertRaises(ValueError):
+            gate.assess(
+                "proposal-1", baseline, candidate, reviewer_id="",
+                required_evidence_ids=("audit-1",), available_evidence_ids={"audit-1"},
+            )
+        gate.assess(
+            "proposal-1", baseline, candidate, reviewer_id="reviewer",
+            required_evidence_ids=("audit-1",), available_evidence_ids={"audit-1"},
+        )
+        with self.assertRaises(ValueError):
+            gate.assess(
+                "proposal-1", baseline, candidate, reviewer_id="reviewer",
+                required_evidence_ids=("audit-1",), available_evidence_ids={"audit-1"},
+            )
 
 
 class RegistryTests(unittest.TestCase):
