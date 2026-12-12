@@ -17,15 +17,24 @@ class BoundedPlan:
 
 
 def build_plan(steps: Iterable[PlanStep], *, max_steps: int = 12, max_depth: int = 4) -> BoundedPlan:
+    if (not isinstance(max_steps, int) or isinstance(max_steps, bool) or max_steps < 1
+            or not isinstance(max_depth, int) or isinstance(max_depth, bool) or max_depth < 1):
+        raise ValueError("plan bounds must be positive integers")
     items = tuple(steps)
-    if max_steps < 1 or max_depth < 1:
-        raise ValueError("plan bounds must be positive")
+    if any(not isinstance(step, PlanStep) for step in items):
+        raise TypeError("all plan entries must be PlanStep instances")
     if len(items) > max_steps:
         raise ValueError("plan exceeds max_steps")
     by_id: dict[str, PlanStep] = {}
     for step in items:
-        if not step.step_id or not step.description.strip():
-            raise ValueError("each step requires an id and description")
+        if not isinstance(step.step_id, str) or not step.step_id.strip():
+            raise ValueError("each step requires a non-empty id")
+        if not isinstance(step.description, str) or not step.description.strip():
+            raise ValueError("each step requires a non-empty description")
+        if not isinstance(step.depends_on, tuple):
+            raise TypeError("step dependencies must be an immutable tuple")
+        if any(not isinstance(dep, str) or not dep.strip() for dep in step.depends_on):
+            raise ValueError("dependencies must be non-empty step IDs")
         if step.step_id in by_id:
             raise ValueError("duplicate step id")
         by_id[step.step_id] = step
