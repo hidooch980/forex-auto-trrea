@@ -1,5 +1,6 @@
 """ASI Core research foundation; not a claim of AGI or ASI."""
 from .conflicts import Claim, detect_conflicts
+from .evidence import EvidenceLabel, EvidenceRecord
 from .ledger import EvidenceLedger, LedgerEvent
 from .orchestrator import SpecialistProposal, combine_proposals
 from .planner import BoundedPlan, PlanStep, build_plan
@@ -13,4 +14,5 @@ __all__ = [
     "Specialist", "SpecialistRegistry",
     "PlanStep", "BoundedPlan", "build_plan",
     "Claim", "detect_conflicts",
+    "EvidenceLabel", "EvidenceRecord",
 ]
