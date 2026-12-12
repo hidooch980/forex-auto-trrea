@@ -91,6 +91,8 @@ class HumanApprovalGate:
     ) -> None:
         if not isinstance(authenticator, Ed25519ProposalAuthenticator):
             raise TypeError("authenticator must be an Ed25519ProposalAuthenticator")
+        if not authenticator.has_durable_replay_store:
+            raise ValueError("human approval requires a durable replay store")
         if not isinstance(approver_roles, Mapping) or not approver_roles:
             raise ValueError("approver_roles must be a non-empty mapping")
         if (not isinstance(max_ttl_seconds, int) or isinstance(max_ttl_seconds, bool)
