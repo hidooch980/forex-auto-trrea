@@ -32,6 +32,8 @@ from .ed25519_auth import (
     Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
 )
 from .key_registry import SQLiteEd25519KeyRegistry
+from .human_approval import HumanApprovalRequest, HumanApprovalDecision, HumanApprovalGate, approval_manifest
+from .sqlite_backup import create_encrypted_backup, restore_encrypted_backup
 from .ed25519_intake import (
     AuthenticatedEd25519Proposal, Ed25519IntakeResult,
     authenticate_ed25519_intake,
@@ -75,6 +77,8 @@ __all__ = [
     "Ed25519ProposalEnvelope", "Ed25519Verification", "Ed25519TrustedKey",
     "Ed25519ProposalSigner", "Ed25519ProposalAuthenticator", "SQLiteEd25519KeyRegistry",
     "AuthenticatedEd25519Proposal", "Ed25519IntakeResult", "authenticate_ed25519_intake",
+    "HumanApprovalRequest", "HumanApprovalDecision", "HumanApprovalGate", "approval_manifest",
+    "create_encrypted_backup", "restore_encrypted_backup",
     "Ed25519TrustedReviewer", "Ed25519CouncilIntake", "review_ed25519_claim",
     "AuthenticatedProposal", "ProposalIntakeResult", "authenticate_proposal_intake",
     "TrustedReviewer", "AuthenticatedCouncilIntake", "review_authenticated_claim",
