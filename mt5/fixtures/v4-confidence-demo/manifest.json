@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "scenario_id": "synthetic-overconfidence",
+  "input_provenance": "synthetic",
+  "window_start_utc": "2025-02-01T00:00:00Z",
+  "window_end_utc": "2025-02-22T00:00:00Z",
+  "starting_equity": 10000,
+  "currency": "USD",
+  "strategy_ids": [
+    "synthetic_model"
+  ],
+  "source_commit": "SYNTHETIC_FIXTURE",
+  "cost_basis": "NET_BASELINE_PLUS_INCREMENTAL_STRESS_ONLY",
+  "cost_evidence_ref": "Synthetic arithmetic only; incremental cost 2 USD per closed trade.",
+  "min_sample": 8
+}

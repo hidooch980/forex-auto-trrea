@@ -114,3 +114,33 @@ It does not generate strategies, calibrate model confidence, estimate failure
 probabilities, implement independent governance, run MetaTrader, or merge
 risk gates into execution. Compare the separate block-bootstrap result and
 request an independent audit before relying on any research result.
+
+## V4.2 additions: offline confidence calibration
+
+```bash
+f=mt5/fixtures/v4-confidence-demo
+python mt5/confidence_lab.py --manifest "$f/manifest.json" --trades "$f/trades.csv" \
+  --costs "$f/costs.csv" --forecasts "$f/forecasts.csv" --policy "$f/policy.json"
+```
+
+This input selects one declared immutable model version. Every closed trade
+in that strategy needs a single forecast, timestamped strictly before the
+declared entry. The binary outcome is **positive closed net PnL after supplied
+incremental stress cost**; exact zero is nonpositive. Labels from fit must
+resolve before the cutoff. Evaluation forecasts must originate in the later
+window; crossing the split or embargo causes rejection, not reassignment.
+
+Fixed probability bins are smoothed toward the fit-period base rate with two
+prior observations. Evaluation does not learn or change any bin. Lack of
+coverage, all-one-class windows, or a sparse fit bin used in evaluation
+causes abstention. Compare mean Brier loss against both the raw predictions
+and the frozen constant prior; report binned calibration error diagnostically.
+See [Murphy and Winkler, diagnostic verification of probability forecasts](https://doi.org/10.1016/0169-2070(92)90028-8).
+
+The sample is deliberately constructed to gain on both baselines. This is a
+reproducible descriptive check, not evidence of a good trading model,
+prospective gains, or a validated probability of failure. It does not evaluate
+skipped signals, verify the timing of feature production, or attest that the
+operator froze the proposed policy. Independent timing and run provenance
+review remains necessary. The calibration module does not feed execution,
+orders, the tournament ranking, or strategy promotion.

@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "strategy_id": "synthetic_model",
+  "model_sha256": "cffd004f683d6bfbf4a85f9cbacfe15d8a7f5bfe4c5f9fe044d05bce434a5c7a",
+  "fit_end_utc": "2025-02-09T00:00:00Z",
+  "evaluation_start_utc": "2025-02-13T00:00:00Z",
+  "bins": 4,
+  "min_window_trades": 8,
+  "min_window_days": 4,
+  "min_fit_bin": 4,
+  "min_brier_gain": 0.01
+}
