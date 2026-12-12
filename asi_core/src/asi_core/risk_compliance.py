@@ -51,6 +51,8 @@ def evaluate_risk_compliance(
     if any(not isinstance(value, str) or not value.strip()
            for value in available_evidence_ids):
         raise ValueError("available evidence IDs must be non-empty strings")
+    if isinstance(opinions, (str, bytes)):
+        raise TypeError("opinions must be an iterable of ControlOpinion instances")
     items = tuple(opinions)
     if any(not isinstance(item, ControlOpinion) for item in items):
         raise TypeError("all opinions must be ControlOpinion instances")
