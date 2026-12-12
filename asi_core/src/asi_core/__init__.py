@@ -19,6 +19,7 @@ from .learning_controls import (
     find_repeated_errors,
 )
 from .promotion_gate import PromotionAssessment, PromotionGate
+from .mgx_adapter import MGXEvidence, MGXAnalysisPacket, MGXAdapterResult, MGXReadOnlyAdapter
 from .specialist_boundary import (
     SpecialistOperation, SpecialistGrant, SpecialistRequest,
     AccessDecision, SpecialistAccessBoundary,
@@ -43,4 +44,5 @@ __all__ = [
     "find_repeated_errors", "PromotionAssessment", "PromotionGate",
     "SpecialistOperation", "SpecialistGrant", "SpecialistRequest",
     "AccessDecision", "SpecialistAccessBoundary",
+    "MGXEvidence", "MGXAnalysisPacket", "MGXAdapterResult", "MGXReadOnlyAdapter",
 ]
