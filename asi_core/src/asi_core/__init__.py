@@ -8,6 +8,7 @@ from .policy import ActionClass, PolicyDecision, evaluate_action
 from .registry import Specialist, SpecialistRegistry
 from .reasoning import Hypothesis, HypothesisAssessment, assess_hypotheses
 from .knowledge_graph import KnowledgeEdge, KnowledgeGraph, KnowledgeNode
+from .council import CouncilResult, ReviewOpinion, review_claim
 
 __all__ = [
     "ActionClass", "PolicyDecision", "evaluate_action",
@@ -19,4 +20,5 @@ __all__ = [
     "EvidenceLabel", "EvidenceRecord",
     "Hypothesis", "HypothesisAssessment", "assess_hypotheses",
     "KnowledgeNode", "KnowledgeEdge", "KnowledgeGraph",
+    "ReviewOpinion", "CouncilResult", "review_claim",
 ]
