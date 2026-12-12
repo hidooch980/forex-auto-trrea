@@ -11,7 +11,9 @@ import re
 import ssl
 import threading
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import (
+    HTTPRedirectHandler, HTTPSHandler, Request, build_opener,
+)
 
 
 _ROUTE = "/v1/mgx/analysis"
@@ -39,6 +41,11 @@ def _json_bytes(value) -> bytes:
         ).encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise ValueError("payload must be finite JSON data") from exc
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 class MutualTLSJSONServer:
@@ -276,7 +283,8 @@ class MutualTLSJSONClient:
             headers={"Content-Type": "application/json", "Accept": "application/json"},
             method="POST",
         )
-        with urlopen(request, context=self._context, timeout=self._timeout) as response:
+        opener = build_opener(_NoRedirect, HTTPSHandler(context=self._context))
+        with opener.open(request, timeout=self._timeout) as response:
             if response.headers.get_content_type() != "application/json":
                 raise ValueError("server returned a non-JSON response")
             raw = response.read(self._max_response_bytes + 1)
