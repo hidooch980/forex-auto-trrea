@@ -79,6 +79,8 @@ class CorrectionJournal:
             raise TypeError("memory must be an EpisodicMemory")
         if not memory.verify():
             raise ValueError("source episodic memory failed integrity verification")
+        if isinstance(available_evidence_ids, (str, bytes)):
+            raise TypeError("available_evidence_ids must be an iterable of IDs, not text")
         try:
             available = set(available_evidence_ids)
         except (TypeError, ValueError) as exc:
