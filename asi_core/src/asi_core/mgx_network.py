@@ -123,12 +123,16 @@ def build_mgx_review_handler(
         raise TypeError("gateway must be an ASIMGXGateway")
     if not isinstance(reviewer_authenticator, Ed25519ProposalAuthenticator):
         raise TypeError("reviewer_authenticator must be an Ed25519ProposalAuthenticator")
+    if (not gateway.has_durable_mgx_replay_store
+            or not reviewer_authenticator.has_durable_replay_store):
+        raise ValueError("network MGX review requires durable replay stores for MGX and ASI reviewers")
     if not isinstance(trusted_reviewers, Mapping) or not trusted_reviewers:
         raise ValueError("trusted_reviewers must be a non-empty mapping")
     if not isinstance(peer_specialists, Mapping) or not peer_specialists:
         raise ValueError("peer_specialists must be a non-empty mapping")
-    if any(not isinstance(fp, str) or len(fp) != 64 or specialist != "MGX"
-           for fp, specialist in peer_specialists.items()):
+    if any(not isinstance(fp, str) or len(fp) != 64
+           or any(char not in "0123456789abcdef" for char in fp)
+           or specialist != "MGX" for fp, specialist in peer_specialists.items()):
         raise ValueError("peer fingerprint map may authorize only MGX identities")
     if not isinstance(journal, SQLiteCouncilJournal):
         raise TypeError("journal must be a SQLiteCouncilJournal")
