@@ -4,7 +4,7 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from cryptography import x509
@@ -18,7 +18,7 @@ from asi_core.mtls_transport import MutualTLSJSONClient, MutualTLSJSONServer
 def write_identity(directory: Path, name: str, ca_key, ca_cert, *, server=False):
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
-    now = datetime.now(timezone.utc)
+    now = datetime.utcnow()
     builder = (
         x509.CertificateBuilder()
         .subject_name(subject)
@@ -57,7 +57,7 @@ class MutualTLSJSONTransportTests(unittest.TestCase):
     def make_ca(self, directory: Path):
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "ASI test CA")])
-        now = datetime.now(timezone.utc)
+        now = datetime.utcnow()
         cert = (
             x509.CertificateBuilder()
             .subject_name(name).issuer_name(name).public_key(key.public_key())
