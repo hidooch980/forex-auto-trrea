@@ -7,6 +7,7 @@ trading authorization service.
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import hashlib
 
 from .ed25519_auth import (
     Ed25519ProposalAuthenticator,
@@ -93,7 +94,7 @@ class ASIMGXGateway:
         )
         signed = self._asi_signer.sign(
             envelope.proposal_id,
-            f"asi-receipt-{envelope.nonce}",
+            hashlib.sha256(f"{envelope.proposal_id}:{envelope.nonce}".encode("utf-8")).hexdigest(),
             issued_at,
             manifest,
             (self.RESPONSE_EVIDENCE_REF,),
