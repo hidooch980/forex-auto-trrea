@@ -59,7 +59,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] SQLite public-key registry with append-only hash-linked lifecycle events, transactional integrity checks, timestamp projection verification, caller-injected admin authorization, and live durable revocation (no authenticated admin identity, key rotation ceremony, secure DB backup, or external audit anchor)
 - [x] Authenticated proposal intake binds verified specialist IDs to configured independence-group labels and checks evidence availability (does not prove real-world independence or authorize execution)
 - [ ] Authenticated real-world specialist identities and signed proposal envelopes (cryptographic key authentication exists; human/org identity governance and operational key custody remain open)
-- [ ] Network transport with mutually authenticated TLS, bounded framing, reconnect/backoff, and operational service supervision
+- [x] Mutual-TLS JSON transport with CA validation, client-certificate fingerprint pinning, bounded payloads/concurrency, and MGX signed-review wire handler (no reconnect policy, persistent service supervisor, or production endpoint)
 - [ ] Security and software-engineering specialists
 - [x] Authenticated cross-specialist disagreement protocol (HMAC and Ed25519 envelope intake; quorum and distinct configured groups; advisory only, no execution authority; key lifecycle remains incomplete)
 - [x] Independent risk/compliance veto integration tests and malformed-input validation (advisory gate; unauthenticated reviewer labels; no execution authority)
@@ -67,6 +67,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 
 ## Phase 4 — Controlled runtime
 - [ ] Runtime threat model and sandboxing
+- [ ] OS-enforced worker isolation and per-process CPU/memory/filesystem/network quotas (not implemented; current capability registry is metadata-level only)
 - [ ] Resource budgets, monitoring, and kill switch
 - [ ] Human approval gateway
 - [ ] Recovery and audit-anchor drills (backup/restore primitive exists; no scheduled, off-device backup or tested operational recovery yet)
