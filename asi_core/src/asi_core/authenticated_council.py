@@ -52,6 +52,8 @@ def review_authenticated_claim(
         raise TypeError("envelopes must be a sequence")
     if not envelopes:
         return AuthenticatedCouncilIntake(False, "INSUFFICIENT_REVIEW")
+    if len(envelopes) > 32:
+        return AuthenticatedCouncilIntake(False, "REVIEWER_LIMIT_EXCEEDED")
     opinions: list[ReviewOpinion] = []
     rejected: list[str] = []
     claim_ids: set[str] = set()
