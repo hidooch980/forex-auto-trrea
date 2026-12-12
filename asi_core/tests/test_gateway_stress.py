@@ -9,6 +9,7 @@ from asi_core import (
     ASIMGXGateway,
     Ed25519ProposalAuthenticator,
     Ed25519ProposalSigner,
+    Ed25519TrustedKey,
     EvidenceLabel,
     MGXAnalysisPacket,
     MGXEvidence,
