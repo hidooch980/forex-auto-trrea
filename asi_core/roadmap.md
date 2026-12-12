@@ -48,7 +48,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Authenticated proposal intake binds verified specialist IDs to configured independence-group labels and checks evidence availability (does not prove real-world independence or authorize execution)
 - [ ] Authenticated specialist identities and signed proposal envelopes (requires asymmetric identity/signature infrastructure and durable key lifecycle)
 - [ ] Security and software-engineering specialists
-- [ ] Cross-specialist disagreement protocol
+- [x] Authenticated cross-specialist disagreement protocol (HMAC envelope intake; quorum and distinct configured groups; advisory only, no execution authority)
 - [x] Independent risk/compliance veto integration tests (advisory gate; unauthenticated reviewer labels; no execution authority)
 
 ## Phase 4 — Controlled runtime
