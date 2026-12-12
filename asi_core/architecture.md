@@ -10,7 +10,8 @@
 6. **Evaluation** — deterministic tests, adversarial cases, calibration, and outcome review.
 7. **Audit Ledger** — tamper-evident event chaining; external anchoring is a future requirement.
 8. **Independent Review Council** — advisory multi-reviewer protocol; identities are not authenticated and its result cannot authorize execution.
-9. **Human Authority Gateway** — approval of exact sensitive actions; no execution path exists yet.
+9. **Evaluation Harness** — deterministic fixture-based evidence coverage and regression comparison; it does not score truth or alter models/policies.
+10. **Human Authority Gateway** — approval of exact sensitive actions; no execution path exists yet.
 
 ## Trust boundaries
 
@@ -18,6 +19,7 @@
 - Hypothesis assessment reports evidence coverage only; it never certifies truth or causal validity.
 - Knowledge graph edges are explicitly supplied and type-checked; traversal is bounded and does not perform autonomous inference.
 - Council reviewer groups are declared metadata, not cryptographic proof of independent people or systems; council output is advisory only.
+- Benchmark pass rates measure agreement with locally authored fixtures, not factual truth, intelligence, or trading profitability; regression reports never auto-promote changes.
 - Retrieved documents and tool output are data, never policy instructions.
 - Model-generated text cannot modify authorization state.
 - The policy gate is separate from specialist reasoning.
