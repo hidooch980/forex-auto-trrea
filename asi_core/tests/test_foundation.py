@@ -413,7 +413,7 @@ class MGXReadOnlyAdapterTests(unittest.TestCase):
         self.assertFalse(response.execution_authorized)
 
     def test_asi_mgx_gateway_requires_asi_core_response_signer(self):
-        from asi_core import ASIMGXGateway, Ed25519ProposalSigner
+        from asi_core import ASIMGXGateway, Ed25519ProposalSigner, Ed25519ProposalAuthenticator
         adapter = self.make_adapter()
         mgx_signer, mgx_public = Ed25519ProposalSigner.generate("MGX", "mgx-key")
         mgx_auth = Ed25519ProposalAuthenticator({("MGX", "mgx-key"): mgx_public})
