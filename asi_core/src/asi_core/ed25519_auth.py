@@ -1,0 +1,173 @@
+"""Ed25519 public-key proposal signatures.
+
+Private keys are injected by the caller and never persisted here. Verification
+uses a separately configured public-key allowlist and optional durable nonce
+store. This authenticates a key, not a human or organization.
+"""
+from dataclasses import dataclass
+import json
+import re
+from threading import Lock
+from typing import Mapping
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey, Ed25519PublicKey,
+)
+from cryptography.hazmat.primitives.serialization import (
+    Encoding, PrivateFormat, PublicFormat, NoEncryption,
+)
+
+from .proposal_auth import _validate_token
+
+
+_DOMAIN = b"ASI-CORE-PROPOSAL-ED25519-V1\\x00"
+
+
+@dataclass(frozen=True)
+class Ed25519ProposalEnvelope:
+    specialist_id: str
+    key_id: str
+    proposal_id: str
+    nonce: str
+    issued_at: str
+    summary: str
+    evidence_ids: tuple[str, ...]
+    signature_hex: str
+
+
+@dataclass(frozen=True)
+class Ed25519Verification:
+    accepted: bool
+    reason: str
+    specialist_id: str = ""
+    key_id: str = ""
+    proposal_id: str = ""
+    evidence_ids: tuple[str, ...] = ()
+    authenticated: bool = False
+    execution_authorized: bool = False
+
+
+def _payload(envelope_fields: tuple) -> bytes:
+    specialist_id, key_id, proposal_id, nonce, issued_at, summary, evidence_ids = envelope_fields
+    body = {
+        "evidence_ids": list(evidence_ids),
+        "issued_at": issued_at,
+        "key_id": key_id,
+        "nonce": nonce,
+        "proposal_id": proposal_id,
+        "specialist_id": specialist_id,
+        "summary": summary,
+        "version": 1,
+    }
+    return _DOMAIN + json.dumps(
+        body, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def _validate_fields(specialist_id, key_id, proposal_id, nonce, issued_at, summary, evidence_ids):
+    for name, value in (("specialist_id", specialist_id), ("key_id", key_id),
+                        ("proposal_id", proposal_id), ("nonce", nonce)):
+        _validate_token(name, value)
+    if not isinstance(issued_at, str) or not issued_at.strip() or len(issued_at) > 64:
+        raise ValueError("issued_at is required and bounded")
+    if not isinstance(summary, str) or not summary.strip() or len(summary) > 2000:
+        raise ValueError("summary is required and bounded")
+    if not isinstance(evidence_ids, tuple) or not evidence_ids or len(evidence_ids) > 128:
+        raise ValueError("evidence_ids must be a non-empty bounded tuple")
+    if any(not isinstance(item, str) or not item.strip() or len(item) > 256 for item in evidence_ids):
+        raise ValueError("evidence references must be non-empty bounded strings")
+    if len(set(evidence_ids)) != len(evidence_ids):
+        raise ValueError("duplicate evidence references are not allowed")
+
+
+class Ed25519ProposalSigner:
+    """Signing side; private key bytes are caller-managed and never stored."""
+
+    def __init__(self, specialist_id: str, key_id: str, private_key_bytes: bytes) -> None:
+        _validate_token("specialist_id", specialist_id)
+        _validate_token("key_id", key_id)
+        if not isinstance(private_key_bytes, bytes) or len(private_key_bytes) != 32:
+            raise ValueError("Ed25519 private key must be 32 raw bytes")
+        self.specialist_id = specialist_id
+        self.key_id = key_id
+        self._private_key = Ed25519PrivateKey.from_private_bytes(private_key_bytes)
+
+    @classmethod
+    def generate(cls, specialist_id: str, key_id: str):
+        key = Ed25519PrivateKey.generate()
+        raw = key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+        return cls(specialist_id, key_id, raw), key.public_key().public_bytes(
+            Encoding.Raw, PublicFormat.Raw,
+        )
+
+    def sign(self, proposal_id: str, nonce: str, issued_at: str,
+             summary: str, evidence_ids: tuple[str, ...]) -> Ed25519ProposalEnvelope:
+        _validate_fields(self.specialist_id, self.key_id, proposal_id, nonce,
+                         issued_at, summary, evidence_ids)
+        fields = (self.specialist_id, self.key_id, proposal_id, nonce, issued_at,
+                  summary, evidence_ids)
+        signature = self._private_key.sign(_payload(fields))
+        return Ed25519ProposalEnvelope(*fields, signature.hex())
+
+
+class Ed25519ProposalAuthenticator:
+    """Verification side; public keys are allowlisted by specialist and key ID."""
+
+    def __init__(self, trusted_public_keys: Mapping[tuple[str, str], bytes], *, nonce_store=None):
+        if not isinstance(trusted_public_keys, Mapping) or not trusted_public_keys:
+            raise ValueError("trusted public key mapping is required")
+        self._keys = {}
+        for identity, raw in trusted_public_keys.items():
+            if not isinstance(identity, tuple) or len(identity) != 2:
+                raise TypeError("key identity must be (specialist_id, key_id)")
+            specialist_id, key_id = identity
+            _validate_token("specialist_id", specialist_id)
+            _validate_token("key_id", key_id)
+            if not isinstance(raw, bytes) or len(raw) != 32:
+                raise ValueError("Ed25519 public key must be 32 raw bytes")
+            self._keys[(specialist_id, key_id)] = Ed25519PublicKey.from_public_bytes(raw)
+        if nonce_store is not None and not callable(getattr(nonce_store, "reserve", None)):
+            raise TypeError("nonce_store must provide reserve(specialist_id, key_id, nonce)")
+        self._nonce_store = nonce_store
+        self._seen = set()
+        self._lock = Lock()
+
+    def verify(self, envelope: Ed25519ProposalEnvelope) -> Ed25519Verification:
+        if not isinstance(envelope, Ed25519ProposalEnvelope):
+            return Ed25519Verification(False, "INVALID_ENVELOPE_TYPE")
+        try:
+            _validate_fields(envelope.specialist_id, envelope.key_id, envelope.proposal_id,
+                             envelope.nonce, envelope.issued_at, envelope.summary,
+                             envelope.evidence_ids)
+            if not isinstance(envelope.signature_hex, str) or not re.fullmatch(r"[0-9a-f]{128}", envelope.signature_hex):
+                return Ed25519Verification(False, "INVALID_SIGNATURE_FORMAT")
+            public_key = self._keys.get((envelope.specialist_id, envelope.key_id))
+            if public_key is None:
+                return Ed25519Verification(False, "UNKNOWN_OR_REVOKED_KEY")
+            fields = (envelope.specialist_id, envelope.key_id, envelope.proposal_id,
+                      envelope.nonce, envelope.issued_at, envelope.summary, envelope.evidence_ids)
+            try:
+                public_key.verify(bytes.fromhex(envelope.signature_hex), _payload(fields))
+            except (InvalidSignature, ValueError):
+                return Ed25519Verification(False, "SIGNATURE_VERIFICATION_FAILED")
+            replay_key = (envelope.specialist_id, envelope.key_id, envelope.nonce)
+            if self._nonce_store is not None:
+                try:
+                    reserved = self._nonce_store.reserve(*replay_key)
+                except Exception:
+                    return Ed25519Verification(False, "REPLAY_STORE_UNAVAILABLE")
+                if not reserved:
+                    return Ed25519Verification(False, "REPLAY_DETECTED")
+            else:
+                with self._lock:
+                    if replay_key in self._seen:
+                        return Ed25519Verification(False, "REPLAY_DETECTED")
+                    self._seen.add(replay_key)
+            return Ed25519Verification(
+                True, "AUTHENTICATED_ED25519", envelope.specialist_id,
+                envelope.key_id, envelope.proposal_id,
+                tuple(sorted(envelope.evidence_ids)), True, False,
+            )
+        except (TypeError, ValueError):
+            return Ed25519Verification(False, "INVALID_ENVELOPE_FIELDS")
