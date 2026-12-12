@@ -46,23 +46,35 @@ def evaluate_risk_compliance(
     """
     if not isinstance(proposal_id, str) or not proposal_id.strip():
         raise ValueError("proposal_id is required")
+    if not isinstance(available_evidence_ids, (set, frozenset)):
+        raise TypeError("available_evidence_ids must be a set or frozenset")
+    if any(not isinstance(value, str) or not value.strip()
+           for value in available_evidence_ids):
+        raise ValueError("available evidence IDs must be non-empty strings")
     items = tuple(opinions)
     if any(not isinstance(item, ControlOpinion) for item in items):
         raise TypeError("all opinions must be ControlOpinion instances")
+    for item in items:
+        if not isinstance(item.domain, str) or not item.domain.strip():
+            raise ValueError("opinion domain is required")
+        for field in ("reviewer_id", "independence_group", "disposition"):
+            value = getattr(item, field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field} is required")
+        if item.disposition not in _DISPOSITIONS:
+            raise ValueError("unsupported control disposition")
+        if not isinstance(item.evidence_ids, tuple):
+            raise TypeError("evidence_ids must be an immutable tuple")
+        if any(not isinstance(value, str) or not value.strip()
+               for value in item.evidence_ids):
+            raise ValueError("evidence references must be non-empty strings")
+        if len(set(item.evidence_ids)) != len(item.evidence_ids):
+            raise ValueError("evidence references must be unique")
     if len(items) != 2 or {item.domain for item in items} != _REQUIRED_DOMAINS:
         return RiskComplianceDecision(
             proposal_id, "BLOCKED_MISSING_OR_DUPLICATE_DOMAIN", "", "",
             (), (), ("Exactly one RISK and one COMPLIANCE opinion are required.",),
         )
-    for item in items:
-        if (not isinstance(item.reviewer_id, str) or not item.reviewer_id.strip()
-                or not isinstance(item.independence_group, str)
-                or not item.independence_group.strip()):
-            raise ValueError("reviewer identity and independence group are required")
-        if item.disposition not in _DISPOSITIONS:
-            raise ValueError("unsupported control disposition")
-        if not isinstance(item.evidence_ids, tuple):
-            raise TypeError("evidence_ids must be an immutable tuple")
     if len({item.reviewer_id for item in items}) != 2:
         return RiskComplianceDecision(
             proposal_id, "BLOCKED_NON_INDEPENDENT_REVIEW",
@@ -93,10 +105,7 @@ def evaluate_risk_compliance(
         blockers.append("ABSTENTION")
     if not risk.evidence_ids or not compliance.evidence_ids:
         blockers.append("MISSING_DOMAIN_EVIDENCE")
-    if blockers:
-        status = "BLOCKED"
-    else:
-        status = "HUMAN_REVIEW_REQUIRED"
+    status = "BLOCKED" if blockers else "HUMAN_REVIEW_REQUIRED"
     return RiskComplianceDecision(
         proposal_id, status, risk.reviewer_id, compliance.reviewer_id,
         accepted, excluded, tuple(blockers), True, False,
