@@ -24,8 +24,12 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [ ] Independent external evaluation and benchmark governance
 
 ## Phase 2 — Memory and learning controls
+- [x] Bounded append-only in-memory episodic records with evidence-reference validation
+- [x] Deterministic topic/tag/outcome replay
+- [x] Hash-verified read-only snapshots for historical comparison (no destructive rollback)
 - [ ] Durable encrypted memory adapter (only after storage approval)
 - [ ] Retention, deletion, export, and provenance controls
+- [ ] Explicit memory correction/supersession protocol and retention policy
 - [x] Offline benchmark comparison primitives; no automatic model or prompt updates
 - [ ] Human-reviewed promotion of any model or prompt update
 - [ ] Regression and catastrophic-forgetting checks
