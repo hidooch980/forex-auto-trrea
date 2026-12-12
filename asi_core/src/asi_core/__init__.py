@@ -24,7 +24,7 @@ from .risk_compliance import ControlOpinion, RiskComplianceDecision, evaluate_ri
 from .proposal_auth import (SignedProposalEnvelope, EnvelopeVerification, HMACProposalAuthenticator)
 from .durable_replay import SQLiteNonceStore
 from .ed25519_auth import (
-    Ed25519ProposalEnvelope, Ed25519Verification,
+    Ed25519ProposalEnvelope, Ed25519Verification, Ed25519TrustedKey,
     Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
 )
 from .ed25519_intake import (
@@ -63,7 +63,7 @@ __all__ = [
     "MGXEvidence", "MGXAnalysisPacket", "MGXAdapterResult", "MGXReadOnlyAdapter",
     "ControlOpinion", "RiskComplianceDecision", "evaluate_risk_compliance",
     "SignedProposalEnvelope", "EnvelopeVerification", "HMACProposalAuthenticator", "SQLiteNonceStore",
-    "Ed25519ProposalEnvelope", "Ed25519Verification",
+    "Ed25519ProposalEnvelope", "Ed25519Verification", "Ed25519TrustedKey",
     "Ed25519ProposalSigner", "Ed25519ProposalAuthenticator",
     "AuthenticatedEd25519Proposal", "Ed25519IntakeResult", "authenticate_ed25519_intake",
     "Ed25519TrustedReviewer", "Ed25519CouncilIntake", "review_ed25519_claim",
