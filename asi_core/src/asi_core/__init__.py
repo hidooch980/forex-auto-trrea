@@ -34,6 +34,8 @@ from .ed25519_auth import (
 from .key_registry import SQLiteEd25519KeyRegistry
 from .human_approval import HumanApprovalRequest, HumanApprovalDecision, HumanApprovalGate, approval_manifest
 from .sqlite_backup import create_encrypted_backup, restore_encrypted_backup
+from .mtls_transport import MutualTLSJSONClient, MutualTLSJSONServer
+from .mgx_network import build_mgx_review_handler, envelope_from_wire, packet_from_wire
 from .ed25519_intake import (
     AuthenticatedEd25519Proposal, Ed25519IntakeResult,
     authenticate_ed25519_intake,
@@ -79,6 +81,8 @@ __all__ = [
     "AuthenticatedEd25519Proposal", "Ed25519IntakeResult", "authenticate_ed25519_intake",
     "HumanApprovalRequest", "HumanApprovalDecision", "HumanApprovalGate", "approval_manifest",
     "create_encrypted_backup", "restore_encrypted_backup",
+    "MutualTLSJSONClient", "MutualTLSJSONServer",
+    "build_mgx_review_handler", "envelope_from_wire", "packet_from_wire",
     "Ed25519TrustedReviewer", "Ed25519CouncilIntake", "review_ed25519_claim",
     "AuthenticatedProposal", "ProposalIntakeResult", "authenticate_proposal_intake",
     "TrustedReviewer", "AuthenticatedCouncilIntake", "review_authenticated_claim",
