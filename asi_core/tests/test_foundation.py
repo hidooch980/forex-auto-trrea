@@ -968,3 +968,87 @@ class AuthenticatedProposalIntakeTests(unittest.TestCase):
         replay = authenticate_proposal_intake(self.envelope, **kwargs)
         self.assertFalse(replay.accepted)
         self.assertEqual(replay.reason, "REPLAY_DETECTED")
+
+
+class AuthenticatedCouncilTests(unittest.TestCase):
+    def setUp(self):
+        from asi_core import HMACProposalAuthenticator
+        self.auth = HMACProposalAuthenticator({
+            "MARKET": ("market-v1", b"a" * 32),
+            "RISK": ("risk-v1", b"b" * 32),
+            "COMPLIANCE": ("compliance-v1", b"c" * 32),
+        })
+
+    def make_envelope(self, specialist, nonce, summary="Evidence review"):
+        return self.auth.sign(
+            specialist, "claim-asi-1", nonce,
+            "2026-12-12T10:00:00+00:00", summary, ("evidence-1",),
+        )
+
+    def test_authenticated_disagreement_is_preserved_and_never_executes(self):
+        from asi_core import TrustedReviewer, review_authenticated_claim
+        envelopes = (
+            self.make_envelope("MARKET", "market-nonce"),
+            self.make_envelope("RISK", "risk-nonce"),
+        )
+        result = review_authenticated_claim(
+            envelopes, authenticator=self.auth,
+            trusted_reviewers={
+                "MARKET": TrustedReviewer("market-org", "SUPPORT"),
+                "RISK": TrustedReviewer("risk-org", "CHALLENGE"),
+            },
+            available_evidence_ids={"evidence-1"},
+        )
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.result.status, "CONFLICTED")
+        self.assertEqual(set(result.result.reviewers), {"MARKET", "RISK"})
+        self.assertFalse(result.execution_authorized)
+        self.assertFalse(result.result.execution_authorized)
+
+    def test_untrusted_or_replayed_reviewer_rejects_whole_council(self):
+        from asi_core import TrustedReviewer, review_authenticated_claim
+        envelope = self.make_envelope("MARKET", "market-replay")
+        kwargs = {
+            "authenticator": self.auth,
+            "trusted_reviewers": {"MARKET": TrustedReviewer("market-org", "SUPPORT")},
+            "available_evidence_ids": {"evidence-1"},
+        }
+        first = review_authenticated_claim((envelope,), **kwargs)
+        self.assertFalse(first.accepted)  # one reviewer cannot satisfy the default quorum
+        replay = review_authenticated_claim((envelope,), **kwargs)
+        self.assertFalse(replay.accepted)
+        self.assertEqual(replay.reason, "AUTHENTICATION_OR_TRUST_CONFIGURATION_FAILED")
+
+    def test_same_independence_group_and_missing_evidence_fail_closed(self):
+        from asi_core import TrustedReviewer, review_authenticated_claim
+        envelopes = (
+            self.make_envelope("MARKET", "market-same-group"),
+            self.make_envelope("RISK", "risk-same-group"),
+        )
+        result = review_authenticated_claim(
+            envelopes, authenticator=self.auth,
+            trusted_reviewers={
+                "MARKET": TrustedReviewer("shared-group", "SUPPORT"),
+                "RISK": TrustedReviewer("shared-group", "CHALLENGE"),
+            },
+            available_evidence_ids={"evidence-1"},
+        )
+        self.assertFalse(result.accepted)
+        self.assertIn("COUNCIL_INPUT_REJECTED", result.reason)
+        fresh = type(self.auth)({
+            "MARKET": ("market-v1", b"a" * 32),
+            "RISK": ("risk-v1", b"b" * 32),
+        })
+        missing_envelopes = (
+            fresh.sign("MARKET", "claim-asi-1", "m2", "2026-12-12T10:00:00+00:00", "Review", ("missing",)),
+            fresh.sign("RISK", "claim-asi-1", "r2", "2026-12-12T10:00:00+00:00", "Review", ("missing",)),
+        )
+        missing = review_authenticated_claim(
+            missing_envelopes, authenticator=fresh,
+            trusted_reviewers={
+                "MARKET": TrustedReviewer("market-group", "SUPPORT"),
+                "RISK": TrustedReviewer("risk-group", "CHALLENGE"),
+            },
+            available_evidence_ids=set(),
+        )
+        self.assertFalse(missing.accepted)
