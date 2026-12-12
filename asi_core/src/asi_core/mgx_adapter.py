@@ -1,6 +1,7 @@
 """Read-only MGX packet adapter. No network, broker, filesystem, or execution access."""
 from dataclasses import dataclass
 from datetime import datetime
+from threading import Lock
 import re
 
 from .evidence import EvidenceRecord, EvidenceLabel
@@ -50,6 +51,7 @@ class MGXAdapterResult:
     proposal: SpecialistProposal | None = None
     evidence: tuple[EvidenceRecord, ...] = ()
     execution_authorized: bool = False
+    packet_id: str = ""
 
 
 class MGXReadOnlyAdapter:
@@ -75,6 +77,8 @@ class MGXReadOnlyAdapter:
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
         self._boundary = boundary
+        self._seen_packet_ids: set[str] = set()
+        self._seen_lock = Lock()
         self._max_summary_chars = max_summary_chars
         self._max_evidence_count = max_evidence_count
         self._max_evidence_chars = max_evidence_chars
@@ -87,6 +91,9 @@ class MGXReadOnlyAdapter:
             return denied("INVALID_PACKET_TYPE")
         if not isinstance(packet.packet_id, str) or not packet.packet_id.strip():
             return denied("INVALID_PACKET_ID")
+        with self._seen_lock:
+            if packet.packet_id in self._seen_packet_ids:
+                return denied("DUPLICATE_PACKET_ID")
         if not isinstance(packet.asset_class, str) or packet.asset_class not in _ASSET_CLASSES:
             return denied("UNSUPPORTED_ASSET_CLASS")
         if not isinstance(packet.symbol, str) or not _SYMBOL.fullmatch(packet.symbol):
@@ -141,7 +148,11 @@ class MGXReadOnlyAdapter:
         validation = self._boundary.validate_proposal(self.SPECIALIST, proposal)
         if not validation.allowed:
             return denied(validation.reason, scope)
+        with self._seen_lock:
+            if packet.packet_id in self._seen_packet_ids:
+                return denied("DUPLICATE_PACKET_ID", scope)
+            self._seen_packet_ids.add(packet.packet_id)
         return MGXAdapterResult(
             True, "READ_ONLY_PACKET_ACCEPTED", self.SPECIALIST, scope,
-            proposal, tuple(records), False,
+            proposal, tuple(records), False, packet.packet_id,
         )
