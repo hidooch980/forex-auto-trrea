@@ -11,7 +11,7 @@ from asi_core import (
     EpisodicMemory, MemoryEpisode, MemorySnapshot,
     CauseAssessment, LearningCorrection, CorrectionJournal, find_repeated_errors,
     PromotionGate, SpecialistOperation, SpecialistGrant, SpecialistRequest,
-    SpecialistAccessBoundary,
+    SpecialistAccessBoundary, MGXEvidence, MGXAnalysisPacket, MGXReadOnlyAdapter,
 )
 
 
@@ -136,6 +136,82 @@ class SpecialistAccessTests(unittest.TestCase):
         self.assertEqual(invalid_name.reason, "INVALID_SPECIALIST_NAME")
         with self.assertRaises(TypeError):
             SpecialistGrant("MGX", {"evidence:read"}, frozenset(), frozenset())
+
+
+class MGXReadOnlyAdapterTests(unittest.TestCase):
+    def make_adapter(self):
+        registry = SpecialistRegistry({"evidence:read", "analysis:propose"})
+        registry.register("MGX", {"evidence:read", "analysis:propose"})
+        grant = SpecialistGrant(
+            "MGX", frozenset({"evidence:read", "analysis:propose"}),
+            frozenset({"market:forex:EURUSD", "market:crypto:BTCUSD"}),
+            frozenset({"quote-1", "news-1"}),
+        )
+        return MGXReadOnlyAdapter(SpecialistAccessBoundary(registry, (grant,)))
+
+    def make_packet(self, **changes):
+        values = {
+            "packet_id": "packet-001", "asset_class": "FOREX", "symbol": "EURUSD",
+            "observed_at": "2026-12-12T08:00:00Z",
+            "source": "MGX-analysis-export",
+            "summary": "WAIT: confirmation is insufficient",
+            "uncertainty": "medium", "disposition": "WAIT",
+            "evidence": (
+                MGXEvidence("quote-1", "fixture-feed", EvidenceLabel.OBSERVED,
+                            "2026-12-12T07:59:30Z", "fixture quote observation"),
+            ),
+        }
+        values.update(changes)
+        return MGXAnalysisPacket(**values)
+
+    def test_valid_packet_is_translated_without_execution_authority(self):
+        result = self.make_adapter().ingest(self.make_packet())
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.reason, "READ_ONLY_PACKET_ACCEPTED")
+        self.assertEqual(result.proposal.specialist, "MGX")
+        self.assertEqual(result.proposal.disposition, "WAIT")
+        self.assertEqual(len(result.evidence), 1)
+        self.assertFalse(result.execution_authorized)
+
+    def test_unknown_asset_or_symbol_is_rejected(self):
+        adapter = self.make_adapter()
+        self.assertEqual(adapter.ingest(self.make_packet(asset_class="STOCK")).reason,
+                         "UNSUPPORTED_ASSET_CLASS")
+        self.assertEqual(adapter.ingest(self.make_packet(symbol="EUR/USD")).reason,
+                         "INVALID_SYMBOL")
+
+    def test_packet_cannot_escape_symbol_scope_or_evidence_grant(self):
+        adapter = self.make_adapter()
+        other_symbol = adapter.ingest(self.make_packet(symbol="GBPUSD"))
+        self.assertFalse(other_symbol.accepted)
+        self.assertEqual(other_symbol.reason, "SCOPE_NOT_GRANTED")
+        leaked = adapter.ingest(self.make_packet(evidence=(
+            MGXEvidence("secret-9", "private", EvidenceLabel.OBSERVED,
+                        "2026-12-12T07:59:30Z", "not granted"),
+        )))
+        self.assertFalse(leaked.accepted)
+        self.assertEqual(leaked.reason, "EVIDENCE_OUTSIDE_GRANT")
+
+    def test_invalid_or_duplicate_evidence_is_rejected(self):
+        adapter = self.make_adapter()
+        duplicate = MGXEvidence(
+            "quote-1", "fixture-feed", EvidenceLabel.OBSERVED,
+            "2026-12-12T07:59:30Z", "duplicate",
+        )
+        result = adapter.ingest(self.make_packet(evidence=(
+            self.make_packet().evidence[0], duplicate,
+        )))
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.reason, "DUPLICATE_EVIDENCE_ID")
+        bad_time = adapter.ingest(self.make_packet(observed_at="2026-12-12T08:00:00"))
+        self.assertFalse(bad_time.accepted)
+        self.assertEqual(bad_time.reason, "PACKET_TIMESTAMP_REQUIRES_TIMEZONE")
+
+    def test_non_packet_input_is_rejected(self):
+        result = self.make_adapter().ingest({"symbol": "EURUSD"})
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.reason, "INVALID_PACKET_TYPE")
+        self.assertFalse(result.execution_authorized)
 
 
 class PolicyTests(unittest.TestCase):
