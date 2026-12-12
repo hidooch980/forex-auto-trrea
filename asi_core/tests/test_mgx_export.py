@@ -6,6 +6,7 @@ from asi_core import Ed25519ProposalAuthenticator, Ed25519ProposalSigner, Eviden
 from asi_core.mgx_adapter import MGXReadOnlyAdapter
 from asi_core.mgx_export import MGXEvidenceMaterial, sign_central_dossier
 from asi_core import SpecialistRegistry, SpecialistGrant, SpecialistAccessBoundary
+from mgx.think_tank import CentralDossier, EvidencePacket, Stance, synthesize_dossier
 
 
 class MGXCentralDossierExportTests(unittest.TestCase):
@@ -162,6 +163,65 @@ class MGXCentralDossierExportTests(unittest.TestCase):
         )
         self.assertFalse(result.accepted)
         self.assertEqual(result.reason, "SIGNED_PACKET_BINDING_MISMATCH")
+        self.assertFalse(result.execution_authorized)
+
+
+    def test_real_mgx_central_dossier_flows_into_signed_asi_intake(self):
+        packets = tuple(
+            EvidencePacket(
+                packet_id=f"packet-{department}",
+                department_id=department,
+                specialist_role_id=f"role-{department}",
+                stance=Stance.NEUTRAL,
+                evidence_ids=(f"evidence-{department}",),
+                source_ids=("operator-supplied-fixture",),
+                dataset_id="offline-fixture-v1",
+                as_of_utc=self.now,
+                quality_status="PASS",
+            )
+            for department in ("D01", "D02", "D03")
+        )
+        dossier = synthesize_dossier(
+            dossier_id="real-central-dossier-EURUSD",
+            instrument_id="EURUSD",
+            hall_id="H01",
+            as_of_utc=self.now,
+            packets=packets,
+            required_departments=("D01", "D02", "D03"),
+            minimum_evidence_packets=3,
+        )
+        self.assertIsInstance(dossier, CentralDossier)
+        self.assertEqual(dossier.status.value, "READY_FOR_HUMAN_REVIEW")
+        material = tuple(
+            MGXEvidenceMaterial(
+                evidence_id=evidence_id,
+                source="operator-supplied-fixture",
+                label=EvidenceLabel.OBSERVED,
+                observed_at=self.now,
+                content=f"Offline test fixture for {evidence_id}; not live market data.",
+            )
+            for evidence_id in dossier.evidence_ids
+        )
+        packet, envelope = sign_central_dossier(
+            dossier, material, signer=self.signer,
+            asset_class="FOREX", nonce="real-central-dossier-intake",
+        )
+        registry = SpecialistRegistry({"evidence:read", "analysis:propose"})
+        registry.register("MGX", {"evidence:read", "analysis:propose"})
+        grant = SpecialistGrant(
+            "MGX", frozenset({"evidence:read", "analysis:propose"}),
+            frozenset({"market:forex:EURUSD"}), frozenset(dossier.evidence_ids),
+        )
+        adapter = MGXReadOnlyAdapter(
+            SpecialistAccessBoundary(registry, (grant,)),
+            clock=lambda: datetime.fromisoformat(self.now),
+        )
+        result = adapter.ingest_signed(
+            packet, envelope, authenticator=self.authenticator,
+        )
+        self.assertTrue(result.accepted, result.reason)
+        self.assertEqual(result.evidence and tuple(x.evidence_id for x in result.evidence),
+                         dossier.evidence_ids)
         self.assertFalse(result.execution_authorized)
 
 if __name__ == "__main__":
