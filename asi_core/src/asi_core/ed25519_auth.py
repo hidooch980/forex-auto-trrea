@@ -5,7 +5,7 @@ uses a separately configured public-key allowlist and optional durable nonce
 store. This authenticates a key, not a human or organization.
 """
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import re
 from threading import Lock
@@ -130,6 +130,7 @@ class Ed25519ProposalAuthenticator:
         key_registry=None,
         nonce_store=None,
         clock=None,
+        max_future_skew_seconds: int = 30,
     ):
         if key_registry is not None:
             if trusted_public_keys is not None:
@@ -143,9 +144,16 @@ class Ed25519ProposalAuthenticator:
             if not isinstance(trusted_public_keys, Mapping) or not trusted_public_keys:
                 raise ValueError("trusted public key mapping or key_registry is required")
             initial_keys = trusted_public_keys
+        if (not isinstance(max_future_skew_seconds, int)
+                or isinstance(max_future_skew_seconds, bool)
+                or max_future_skew_seconds < 0):
+            raise ValueError("max_future_skew_seconds must be a non-negative integer")
+        if clock is not None and not callable(clock):
+            raise TypeError("clock must be callable")
         self._key_registry = key_registry
         self._keys = {}
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._max_future_skew_seconds = max_future_skew_seconds
         for identity, entry in initial_keys.items():
             if not isinstance(identity, tuple) or len(identity) != 2:
                 raise TypeError("key identity must be (specialist_id, key_id)")
@@ -231,6 +239,11 @@ class Ed25519ProposalAuthenticator:
                 return Ed25519Verification(False, "TIMEZONE_REQUIRED")
             if expires_at <= not_before:
                 return Ed25519Verification(False, "INVALID_KEY_VALIDITY_WINDOW")
+            if issued_at.astimezone(timezone.utc) > (
+                now.astimezone(timezone.utc)
+                + timedelta(seconds=self._max_future_skew_seconds)
+            ):
+                return Ed25519Verification(False, "FUTURE_DATED_ENVELOPE")
             if issued_at < not_before or issued_at > expires_at:
                 return Ed25519Verification(False, "SIGNATURE_OUTSIDE_KEY_VALIDITY")
             if now < not_before or now > expires_at:
