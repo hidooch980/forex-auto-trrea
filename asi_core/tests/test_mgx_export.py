@@ -1,5 +1,6 @@
 import unittest
 import sys
+import tempfile
 from pathlib import Path
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 from asi_core import Ed25519ProposalAuthenticator, Ed25519ProposalSigner, EvidenceLabel
 from asi_core.mgx_adapter import MGXReadOnlyAdapter
 from asi_core.mgx_export import MGXEvidenceMaterial, sign_central_dossier
+from asi_core import (ASIMGXGateway, Ed25519TrustedReviewer, MGXReviewPipelineResult, SQLiteCouncilJournal, review_mgx_packet)
 from asi_core import SpecialistRegistry, SpecialistGrant, SpecialistAccessBoundary
 
 # The ASI package is installed in CI; MGX remains a sibling source tree.
@@ -231,6 +233,98 @@ class MGXCentralDossierExportTests(unittest.TestCase):
         self.assertEqual(result.evidence and tuple(x.evidence_id for x in result.evidence),
                          dossier.evidence_ids)
         self.assertFalse(result.execution_authorized)
+
+
+    def test_real_mgx_dossier_reaches_conflict_preserving_council_and_durable_journal(self):
+        packets = tuple(
+            EvidencePacket(
+                packet_id=f"journal-packet-{department}",
+                department_id=department,
+                specialist_role_id=f"journal-role-{department}",
+                stance=Stance.NEUTRAL,
+                evidence_ids=(f"journal-evidence-{department}",),
+                source_ids=("offline-review-fixture",),
+                dataset_id="offline-fixture-v2",
+                as_of_utc=self.now,
+                quality_status="PASS",
+            )
+            for department in ("D01", "D02", "D03")
+        )
+        dossier = synthesize_dossier(
+            dossier_id="journal-central-dossier-EURUSD",
+            instrument_id="EURUSD",
+            hall_id="H01",
+            as_of_utc=self.now,
+            packets=packets,
+            required_departments=("D01", "D02", "D03"),
+            minimum_evidence_packets=3,
+        )
+        material = tuple(
+            MGXEvidenceMaterial(
+                evidence_id=evidence_id, source="offline-review-fixture",
+                label=EvidenceLabel.OBSERVED, observed_at=self.now,
+                content=f"Offline fixture only: {evidence_id}",
+            )
+            for evidence_id in dossier.evidence_ids
+        )
+        packet, mgx_envelope = sign_central_dossier(
+            dossier, material, signer=self.signer,
+            asset_class="FOREX", nonce="journal-mgx-nonce",
+        )
+        registry = SpecialistRegistry({"evidence:read", "analysis:propose"})
+        registry.register("MGX", {"evidence:read", "analysis:propose"})
+        grant = SpecialistGrant(
+            "MGX", frozenset({"evidence:read", "analysis:propose"}),
+            frozenset({"market:forex:EURUSD"}), frozenset(dossier.evidence_ids),
+        )
+        adapter = MGXReadOnlyAdapter(
+            SpecialistAccessBoundary(registry, (grant,)),
+            clock=lambda: datetime.fromisoformat(self.now),
+        )
+        asi_signer, _ = Ed25519ProposalSigner.generate("ASI_CORE", "asi-dossier-receipt")
+        gateway = ASIMGXGateway(
+            adapter, mgx_authenticator=self.authenticator,
+            asi_signer=asi_signer,
+            clock=lambda: datetime.fromisoformat(self.now),
+        )
+        tech_signer, tech_public = Ed25519ProposalSigner.generate("ASI_TECH", "dossier-tech-v1")
+        risk_signer, risk_public = Ed25519ProposalSigner.generate("ASI_RISK", "dossier-risk-v1")
+        reviewer_auth = Ed25519ProposalAuthenticator({
+            ("ASI_TECH", "dossier-tech-v1"): tech_public,
+            ("ASI_RISK", "dossier-risk-v1"): risk_public,
+        }, clock=lambda: datetime.fromisoformat(self.now))
+        reviewer_envelopes = (
+            tech_signer.sign(
+                packet.packet_id, "dossier-tech-nonce", self.now,
+                "Technical review supports keeping the dossier for human review",
+                tuple(dossier.evidence_ids),
+            ),
+            risk_signer.sign(
+                packet.packet_id, "dossier-risk-nonce", self.now,
+                "Risk review challenges the sufficiency of independent evidence",
+                tuple(dossier.evidence_ids),
+            ),
+        )
+        trusted = {
+            "ASI_TECH": Ed25519TrustedReviewer("technical-review", "SUPPORT"),
+            "ASI_RISK": Ed25519TrustedReviewer("risk-review", "CHALLENGE"),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            journal = SQLiteCouncilJournal(str(Path(directory) / "council.sqlite3"))
+            result = review_mgx_packet(
+                packet, mgx_envelope, reviewer_envelopes,
+                gateway=gateway, reviewer_authenticator=reviewer_auth,
+                trusted_reviewers=trusted, journal=journal,
+            )
+            self.assertTrue(result.accepted, result.reason)
+            self.assertTrue(result.durable)
+            self.assertEqual(result.council_intake.result.status, "CONFLICTED")
+            self.assertEqual(result.journal_record.packet_id, packet.packet_id)
+            self.assertEqual(journal.records()[0].status, "CONFLICTED")
+            self.assertTrue(journal.verify())
+            self.assertFalse(result.execution_authorized)
+            self.assertFalse(result.gateway_response.execution_authorized)
+            journal.close()
 
 if __name__ == "__main__":
     unittest.main()
