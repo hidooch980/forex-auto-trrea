@@ -25,6 +25,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Typed in-memory knowledge graph with node/relation allowlists and bounded deterministic traversal
 - [x] Advisory independent-review council with distinct reviewer-group labels, evidence-reference checks, conflict preservation, and no execution authority
 - [ ] Calibrated uncertainty propagation and semantic contradiction analysis
+- [ ] Independent semantic evaluation against external ground truth and blinded expert-labelled benchmark sets
 - [x] Deterministic evidence-coverage benchmark runner with case-level mismatch and regression reports (fixture agreement only)
 - [ ] Independent external evaluation and benchmark governance
 
@@ -33,6 +34,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Deterministic topic/tag/outcome replay
 - [x] Hash-verified read-only snapshots for historical comparison (no destructive rollback)
 - [x] Local SQLite advisory-council outcome journal with append-only triggers, schema validation on read/write, per-packet/claim idempotency, hash-chain verification, restart persistence, concurrency tests, and pipeline fail-closed on journal write failure (metadata/evidence references only; no encryption, external anchor, backup, or recovery guarantee)
+- [x] AES-256-GCM encrypted SQLite snapshot backup and integrity-checked atomic restore primitive (caller-injected 256-bit key; no key storage, scheduler, external copy, or recovery guarantee until operational drills)
 - [ ] Durable encrypted memory adapter (only after storage approval)
 - [ ] Retention, deletion, export, and provenance controls
 - [x] Append-only human-reviewed correction journal with linked supersession records
@@ -40,7 +42,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [ ] Retention, export, and deletion policy with user-controlled provenance
 - [x] Offline benchmark comparison primitives; no automatic model or prompt updates
 - [x] Benchmark-integrity and regression-gated promotion proposal (human review only; no promotion action)
-- [ ] Authenticated human review and signed approval workflow
+- [x] Signed, expiring, role-bound, single-use human approval verification for an exact action digest (Ed25519 key-holder authentication only; no verified natural-person identity or action executor)
 - [ ] Human-reviewed promotion of any model or prompt update
 - [ ] Regression and catastrophic-forgetting checks
 - [ ] Human-reviewed promotion of learned changes
@@ -49,7 +51,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Read-only MGX analysis packet contract/validator with signed canonical manifest, evidence-content hashes, freshness/future-skew validation, scoped grants, and optional SQLite replay protection (offline caller-supplied packets; producer-side CentralDossier export/signing helper implemented, but no automatic live MGX interface or data feed)
 - [x] In-process ASI↔MGX v1 authenticated request/receipt protocol with signed ASI receipt and explicit NOT_EVALUATED state (no network transport or execution authority)
 - [x] Signed MGX packet → authenticated ASI advisory council pipeline with conflict preservation, reviewer evidence-bound checks, and optional durable journal (offline signed export path available; live MGX interface and feed remain open)
-- [ ] MGX read-only analysis adapter connected to an actual MGX output interface
+- [ ] MGX read-only analysis adapter connected to an actual MGX output interface (requires a running MGX service/feed and authorized transport endpoint)
 - [x] Shared-secret HMAC proposal authentication with tamper detection and process-local nonce replay rejection (not public-key signatures or key management)
 - [x] Optional SQLite-backed atomic nonce reservation survives process restart when the caller supplies a durable local database (no retention/deletion policy or backup guarantee)
 - [x] Ed25519 asymmetric signing and verification primitive with public-key allowlisting and tamper detection (Ed25519 council integration implemented; operational identity governance and key custody remain incomplete)
@@ -57,6 +59,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] SQLite public-key registry with append-only hash-linked lifecycle events, transactional integrity checks, timestamp projection verification, caller-injected admin authorization, and live durable revocation (no authenticated admin identity, key rotation ceremony, secure DB backup, or external audit anchor)
 - [x] Authenticated proposal intake binds verified specialist IDs to configured independence-group labels and checks evidence availability (does not prove real-world independence or authorize execution)
 - [ ] Authenticated real-world specialist identities and signed proposal envelopes (cryptographic key authentication exists; human/org identity governance and operational key custody remain open)
+- [ ] Network transport with mutually authenticated TLS, bounded framing, reconnect/backoff, and operational service supervision
 - [ ] Security and software-engineering specialists
 - [x] Authenticated cross-specialist disagreement protocol (HMAC and Ed25519 envelope intake; quorum and distinct configured groups; advisory only, no execution authority; key lifecycle remains incomplete)
 - [x] Independent risk/compliance veto integration tests and malformed-input validation (advisory gate; unauthenticated reviewer labels; no execution authority)
@@ -66,7 +69,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [ ] Runtime threat model and sandboxing
 - [ ] Resource budgets, monitoring, and kill switch
 - [ ] Human approval gateway
-- [ ] Recovery and audit-anchor drills
+- [ ] Recovery and audit-anchor drills (backup/restore primitive exists; no scheduled, off-device backup or tested operational recovery yet)
 - [ ] Independent security and operational review
 
 ## Explicitly not authorized
