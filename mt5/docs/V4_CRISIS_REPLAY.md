@@ -64,6 +64,53 @@ days; choose and document block length and thresholds before seeing results.
 | V4.5 | Persian Copilot and dashboard | Cite recorded evidence, show confidence limits, label synthetic/live, no claims without data |
 | V5 | Supervised demo | MetaEditor build, Strategy Tester, broker demo, restart/recovery and independent review before any controlled demo pilot |
 
-Only the reproducible cost replay, block bootstrap and basic abstention on their
-reported evidence are implemented here. Other capabilities remain incomplete
-or on existing research foundations until their evidence gates are passed.
+The reproducible cost replay, block bootstrap, descriptive performance drift
+and offline tournament are implemented here. Other capabilities remain
+incomplete or on existing research foundations until their evidence gates pass.
+
+## V4.2 additions: performance drift and offline tournament
+
+```bash
+python mt5/model_tournament.py \
+  --manifest mt5/fixtures/v4-tournament-demo/manifest.json \
+  --trades mt5/fixtures/v4-tournament-demo/trades.csv \
+  --costs mt5/fixtures/v4-tournament-demo/costs.csv \
+  --policy mt5/fixtures/v4-tournament-demo/policy.json
+```
+
+The example is intentionally synthetic. It has three candidates: one is
+flagged during selection, one is a viable runner-up in selection, and the
+highest eligible selection score is vetoed in the final window. The runner-up
+is never evaluated in the final window or substituted for the vetoed
+candidate. The run emits `NO_TRADE`. Example dates, digests and limits are
+fixture settings, not recommended policies or results for V3.
+
+### Protocol
+
+- Each candidate has a declared version SHA-256. Freeze candidate versions and
+  policy, deduct only explicitly incremental costs, and define UTC cutoffs
+  before reading evaluation outcomes. Record original settings and costs
+  out-of-band. The app records hashes of the complete manifest, CSVs and policy,
+  but does not attest that any declaration is truthful or preregistered.
+- Partition by close time: reference `[start, reference_end)`, selection
+  `[reference_end, selection_end)`, and evaluation
+  `[selection_end, evaluation_end)`. This follows the chronological principle
+  in [Hyndman and Athanasopoulos, time series cross-validation](https://otexts.com/fpp3/tscv.html)
+  while using a fixed split, **not** rolling validation. Do not treat this as
+  a sealed out-of-sample experiment: an auditor needs entry/feature/label
+  timing, different frozen runs and evidence the holdout was not inspected.
+- Report mean stressed net PnL divided by declared initial risk, the fraction
+  of nonpositive trades, and the maximum realized drawdown at close timestamps.
+  Require both count and active UTC day minimum per applicable window.
+  Drift flags are deterministic limit breaches, not statistical significance.
+  Positions closed simultaneously are aggregated before measuring drawdown.
+- Rank only selection results that beat `NO_TRADE` after costs and pass drift
+  gates. An unresolved top tie or missing selection evidence for any candidate
+  abstains. The final window can veto only the one selected candidate; no reranking.
+  Passing means `RESEARCH_REVIEW_REQUIRED`, never authorization or promotion.
+
+This implements a descriptive drift gate and a tournament prototype only.
+It does not generate strategies, calibrate model confidence, estimate failure
+probabilities, implement independent governance, run MetaTrader, or merge
+risk gates into execution. Compare the separate block-bootstrap result and
+request an independent audit before relying on any research result.

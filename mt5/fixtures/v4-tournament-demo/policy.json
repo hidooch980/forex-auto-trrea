@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "candidate_version_sha256": {
+    "stable_demo": "92ee6b4ddf270792292c79e61c91103456a0ff8e02e86443069da6a42701d3cb",
+    "backup_demo": "b154408081ccb30c476f57b4dedf923586271f73e01b9c1d90de813032caf333",
+    "drifting_demo": "317c3c62f4344b0c07a43381d8d4cd70526d4a743797177b196ea344d5902be0"
+  },
+  "reference_end_utc": "2025-01-05T00:00:00Z",
+  "selection_end_utc": "2025-01-09T00:00:00Z",
+  "evaluation_end_utc": "2025-01-13T00:00:00Z",
+  "policy": {
+    "min_trades": 4,
+    "min_active_days": 3,
+    "max_expectancy_drop_r": 0.25,
+    "max_nonpositive_increase": 0.25,
+    "max_realized_drawdown": 0.05
+  }
+}

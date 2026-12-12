@@ -1,0 +1,41 @@
+name: MGX V4 Model Drift and Tournament
+on:
+  push:
+    branches: [asi-core/v4-model-tournament]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Run existing and new research tests
+        run: python -m unittest discover -s mt5/tests -v
+      - name: Generate and verify deterministic tournament fixture report
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          run_tournament() {
+            local f=mt5/fixtures/v4-tournament-demo
+            python mt5/model_tournament.py --manifest "$f/manifest.json" --trades "$f/trades.csv" --costs "$f/costs.csv" --policy "$f/policy.json"
+          }
+          run_tournament > dist/mgx-v4-synthetic-model-tournament.json
+          run_tournament > "$RUNNER_TEMP/tournament-repeat.json"
+          cmp dist/mgx-v4-synthetic-model-tournament.json "$RUNNER_TEMP/tournament-repeat.json"
+          python -c 'import json; d=json.load(open("dist/mgx-v4-synthetic-model-tournament.json")); assert d["scenario"]["input_provenance"]=="synthetic" and d["diagnostic_status"]=="NO_TRADE" and d["candidate_for_holdout"]=="stable_demo" and d["review_candidate"] is None and not d["execution_allowed"] and not d["promotion_allowed"]'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mgx-v4-model-tournament-fixture
+          path: dist/mgx-v4-synthetic-model-tournament.json
+          if-no-files-found: error
+          retention-days: 30
