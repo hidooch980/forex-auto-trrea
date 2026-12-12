@@ -32,6 +32,8 @@ class MemoryEpisode:
             raise ValueError("occurred_at must include a timezone")
         for field_name in ("evidence_ids", "failure_reasons", "tags"):
             values = getattr(self, field_name)
+            if not isinstance(values, tuple):
+                raise TypeError(f"{field_name} must be an immutable tuple")
             if any(not isinstance(value, str) or not value.strip() for value in values):
                 raise ValueError(f"{field_name} entries must be non-empty strings")
             if len(set(values)) != len(values):
