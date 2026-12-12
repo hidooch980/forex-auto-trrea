@@ -18,7 +18,8 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Bounded deterministic task planning (cycle, unknown dependency, and depth rejection)
 - [x] Specialist registry with capability allowlists (declaration only; no code execution)
 - [x] Explicit specialist grants intersected with registry capabilities; per-scope/evidence access checks and proposal-envelope validation (metadata-level only; not a runtime sandbox)
-- [ ] Runtime process isolation, adapter timeout/crash containment, and resource quotas
+- [x] Allowlisted subprocess runner with disposable working directory, bounded output, POSIX CPU/address-space/file-size/open-file limits, timeout, process-tree termination, and one-way kill switch (not a filesystem/network sandbox)
+- [ ] Windows Job Objects/AppContainer and Android-specific hard process isolation and quotas
 - [x] Basic contradiction detection that preserves conflicting proposals
 - [x] Evidence record contract with source, label, timezone-aware observation time, and freshness assessment (retrieval/authentication not implemented)
 - [x] Evidence-bounded hypothesis assessment; missing, stale, future-dated, and assumption-only references are excluded
@@ -68,7 +69,8 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 
 ## Phase 4 — Controlled runtime
 - [ ] Runtime threat model and sandboxing
-- [ ] OS-enforced worker isolation and per-process CPU/memory/filesystem/network quotas (not implemented; current capability registry is metadata-level only)
+- [x] POSIX subprocess resource quotas and kill-switch termination (source and unit tests; hosted CI only)
+- [ ] Windows Job Objects/AppContainer and Android process isolation; filesystem/network sandbox policies
 - [ ] Resource budgets, monitoring, and kill switch
 - [ ] Human approval gateway
 - [ ] Recovery and audit-anchor drills (backup/restore primitive exists; no scheduled, off-device backup or tested operational recovery yet)
