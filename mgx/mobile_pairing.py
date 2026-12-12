@@ -262,6 +262,12 @@ class PairingRegistry:
             if row is None:
                 raise PairingDenied("Invalid or expired update authorization.")
             device, installation = row
+            # A request queued by an expired grant cannot block a fresh device forever.
+            db.execute("""
+                UPDATE pairing_update_requests SET state='CANCELLED'
+                WHERE installation=? AND state='QUEUED_DEMO' AND device IN
+                    (SELECT id FROM pairing_devices WHERE expires<=?)
+            """, (installation, now))
             queued = db.execute("""
                 SELECT id,device FROM pairing_update_requests
                 WHERE installation=? AND state='QUEUED_DEMO'
