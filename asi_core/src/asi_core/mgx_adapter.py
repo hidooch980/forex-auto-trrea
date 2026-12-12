@@ -5,7 +5,9 @@ import re
 
 from .evidence import EvidenceRecord, EvidenceLabel
 from .orchestrator import SpecialistProposal
-from .specialist_boundary import SpecialistAccessBoundary
+from .specialist_boundary import (
+    SpecialistAccessBoundary, SpecialistOperation, SpecialistRequest,
+)
 
 
 _SYMBOL = re.compile(r"^[A-Z0-9._-]{3,24}$")
@@ -131,9 +133,9 @@ class MGXReadOnlyAdapter:
             self.SPECIALIST, packet.summary, evidence_ids,
             packet.uncertainty, packet.disposition,
         )
-        access = self._boundary.authorize_request_for_adapter(
-            self.SPECIALIST, scope, evidence_ids,
-        )
+        access = self._boundary.authorize(SpecialistRequest(
+            self.SPECIALIST, SpecialistOperation.SUBMIT_PROPOSAL, scope, evidence_ids,
+        ))
         if not access.allowed:
             return denied(access.reason, scope)
         validation = self._boundary.validate_proposal(self.SPECIALIST, proposal)
