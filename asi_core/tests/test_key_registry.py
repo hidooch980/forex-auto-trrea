@@ -134,5 +134,31 @@ class SQLiteEd25519KeyRegistryTests(unittest.TestCase):
             self.registry.load_trusted_keys()
 
 
+    def test_provision_and_revocation_survive_process_restart(self):
+        self.assertTrue(self.provision())
+        self.assertTrue(self.registry.revoke(
+            "MGX", "mgx-key-v1", actor_id="security-admin",
+        ))
+        self.registry.close()
+
+        reopened = SQLiteEd25519KeyRegistry(
+            self.database, authorize=lambda *_: True, clock=self.now,
+        )
+        self.registry = reopened
+        self.assertTrue(reopened.verify_audit_chain())
+        loaded = reopened.load_trusted_keys()
+        self.assertTrue(loaded[("MGX", "mgx-key-v1")].revoked)
+
+    def test_authorization_callback_exception_fails_closed(self):
+        self.registry.close()
+        self.registry = SQLiteEd25519KeyRegistry(
+            self.database,
+            authorize=lambda *_: (_ for _ in ()).throw(RuntimeError("auth unavailable")),
+            clock=self.now,
+        )
+        self.assertFalse(self.provision())
+        self.assertEqual(self.registry.load_trusted_keys(), {})
+
+
 if __name__ == "__main__":
     unittest.main()
