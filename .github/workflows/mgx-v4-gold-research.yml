@@ -1,0 +1,36 @@
+name: MGX V4 Gold Pattern Lab
+on:
+  push:
+    branches: [asi-core/v4-gold-pattern-lab]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Run existing and new research tests
+        run: |
+          python -m unittest discover -s mt5/tests -v
+          python -m pip install pytest==9.2.0
+          PYTHONPATH=modules python -m pytest -q modules/xauusd_phantom/tests
+      - name: Generate the synthetic candlestick chart and report
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python mt5/gold_research.py --fixture mt5/fixtures/v4-gold-chart/synthetic.json --html dist/MGX-ASI-XAUUSD-Pattern-Lab.html > dist/MGX-ASI-XAUUSD-Patterns.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mgx-v4-xauusd-synthetic-pattern-lab
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

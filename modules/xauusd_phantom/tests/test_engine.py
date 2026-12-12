@@ -54,7 +54,7 @@ def test_stale_future_and_bad_geometry_are_rejected():
 
 def test_oco_cancels_only_pending_siblings():
     orders = [
-        PendingOrder("buy", "breakout", "gold-1"),
+        PendingOrder("buy", "breakout", "gold-1", "FILLED"),
         PendingOrder("sell", "breakout", "gold-1"),
         PendingOrder("other", "momentum", "gold-2"),
         PendingOrder("done", "breakout", "gold-1", "FILLED"),
@@ -114,3 +114,18 @@ def test_pending_exposure_must_be_reserved_in_shared_risk_snapshot():
                             now=100, spread_points=5, equity_usd=1000)
     assert not result.approved
     assert result.blocked[0][1] == "portfolio_risk_limit"
+
+
+@pytest.mark.parametrize("state", ["PENDING", "PARTIALLY_FILLED", "CANCELLED", "UNKNOWN"])
+def test_oco_rejects_unconfirmed_execution(state):
+    orders = (PendingOrder("a", "breakout", "g", state),
+              PendingOrder("b", "breakout", "g"))
+    assert plan_oco_cancellations("a", iter(orders)) == ()
+
+
+def test_oco_checks_snapshot_uniqueness_and_engine_scope():
+    confirmed = PendingOrder("a", "breakout", "g", "FILLED")
+    sibling = PendingOrder("b", "breakout", "g")
+    other = PendingOrder("c", "momentum", "g")
+    assert plan_oco_cancellations("a", iter((confirmed, sibling, other))) == ("b",)
+    assert plan_oco_cancellations("a", (confirmed, sibling, sibling)) == ()

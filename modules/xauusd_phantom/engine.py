@@ -216,11 +216,16 @@ def evaluate_cycle(
 
 def plan_oco_cancellations(filled_order_id: str, pending: Iterable[PendingOrder]) -> tuple[str, ...]:
     """Return sibling pending IDs to cancel after one order in an OCO group fills."""
-    filled = next((p for p in pending if p.order_id == filled_order_id), None)
-    if filled is None or not filled.oco_group:
+    # Snapshot iterators once. An ambiguous ledger or unconfirmed fill cannot cancel any sibling.
+    orders = tuple(pending)
+    if len({p.order_id for p in orders}) != len(orders):
         return ()
-    return tuple(p.order_id for p in pending
+    filled = next((p for p in orders if p.order_id == filled_order_id), None)
+    if filled is None or filled.status != "FILLED" or not filled.oco_group:
+        return ()
+    return tuple(p.order_id for p in orders
                  if p.oco_group == filled.oco_group
+                 and p.engine == filled.engine
                  and p.order_id != filled_order_id
                  and p.status == "PENDING")
 
