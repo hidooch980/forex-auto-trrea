@@ -49,19 +49,32 @@ class WorkerRuntimeTests(unittest.TestCase):
     def test_kill_switch_stops_active_and_future_workers(self):
         switch = ProcessKillSwitch()
         runner = self.make_runner(switch, ("-c", "import time; time.sleep(5)"))
-        results = []
-        thread = threading.Thread(target=lambda: results.append(
-            runner.run((sys.executable, "-c", "import time; time.sleep(5)"),
-                       timeout_seconds=10)
-        ))
-        thread.start()
-        time.sleep(0.1)
-        switch.trip()
-        thread.join(timeout=3)
-        self.assertFalse(thread.is_alive())
-        self.assertEqual(results[0].status, "KILL_SWITCH_TRIPPED")
+        tripper = threading.Thread(target=lambda: (time.sleep(0.1), switch.trip()))
+        tripper.start()
+        active = runner.run(
+            (sys.executable, "-c", "import time; time.sleep(5)"),
+            timeout_seconds=10,
+        )
+        tripper.join(timeout=3)
+        self.assertFalse(tripper.is_alive())
+        self.assertEqual(active.status, "KILL_SWITCH_TRIPPED")
         blocked = runner.run((sys.executable, "-c", "import time; time.sleep(5)"))
         self.assertEqual(blocked.status, "KILL_SWITCH_TRIPPED")
+
+    def test_hard_limits_refuse_multithreaded_parent(self):
+        switch = ProcessKillSwitch()
+        runner = self.make_runner(switch, ("-c", "print('must-not-run')"))
+        results = []
+        thread = threading.Thread(target=lambda: results.append(
+            runner.run((sys.executable, "-c", "print('must-not-run')"))
+        ))
+        thread.start()
+        thread.join(timeout=3)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(
+            results[0].status,
+            "HARD_LIMIT_BACKEND_UNSAFE_IN_THREADED_PARENT",
+        )
 
     def test_invalid_resource_budgets_are_rejected(self):
         switch = ProcessKillSwitch()
