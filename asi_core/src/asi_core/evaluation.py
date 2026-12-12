@@ -71,7 +71,9 @@ def validate_evaluation_report(report: EvaluationReport) -> None:
         seen.add(item.case_id)
         if not isinstance(item.passed, bool):
             raise ValueError("case passed state must be boolean")
-        if item.actual_status not in EXPECTED_STATUSES or item.expected_status not in EXPECTED_STATUSES:
+        if (not isinstance(item.actual_status, str) or item.actual_status not in EXPECTED_STATUSES
+                or not isinstance(item.expected_status, str)
+                or item.expected_status not in EXPECTED_STATUSES):
             raise ValueError("case status is unsupported")
         for values in (item.actual_usable_evidence_ids, item.expected_usable_evidence_ids, item.mismatches):
             if not isinstance(values, tuple):
