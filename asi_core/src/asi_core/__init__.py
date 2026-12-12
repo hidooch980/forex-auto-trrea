@@ -13,6 +13,7 @@ from .evaluation import (
     BenchmarkCase, CaseEvaluation, EvaluationReport, RegressionReport,
     run_benchmark, compare_reports,
 )
+from .episodic_memory import EpisodicMemory, MemoryEpisode, MemorySnapshot
 
 __all__ = [
     "ActionClass", "PolicyDecision", "evaluate_action",
@@ -27,4 +28,5 @@ __all__ = [
     "ReviewOpinion", "CouncilResult", "review_claim",
     "BenchmarkCase", "CaseEvaluation", "EvaluationReport", "RegressionReport",
     "run_benchmark", "compare_reports",
+    "EpisodicMemory", "MemoryEpisode", "MemorySnapshot",
 ]
