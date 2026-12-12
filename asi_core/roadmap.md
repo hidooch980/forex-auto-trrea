@@ -35,7 +35,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Bounded append-only in-memory episodic records with evidence-reference validation
 - [x] Deterministic topic/tag/outcome replay
 - [x] Hash-verified read-only snapshots for historical comparison (no destructive rollback)
-- [x] Local SQLite advisory-council outcome journal with append-only triggers, schema validation on read/write, per-packet/claim idempotency, hash-chain verification, restart persistence, concurrency tests, and pipeline fail-closed on journal write failure (metadata/evidence references only; no encryption, external anchor, backup, or recovery guarantee)
+- [x] Local SQLite advisory-council outcome journal with append-only triggers, schema validation on read/write, per-packet/claim idempotency, hash-chain verification, restart persistence, concurrency tests, and pipeline fail-closed on journal write failure (metadata/evidence references only; no encryption at rest, external anchor, automatic backup schedule, or operational recovery guarantee)
 - [x] AES-256-GCM encrypted SQLite snapshot backup and integrity-checked atomic restore primitive (caller-injected 256-bit key; no key storage, scheduler, external copy, or recovery guarantee until operational drills)
 - [ ] Durable encrypted memory adapter (only after storage approval)
 - [ ] Retention, deletion, export, and provenance controls
@@ -51,8 +51,8 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 
 ## Phase 3 — Specialist integration
 - [x] Read-only MGX analysis packet contract/validator with signed canonical manifest, evidence-content hashes, freshness/future-skew validation, scoped grants, and optional SQLite replay protection (offline caller-supplied packets; producer-side CentralDossier export/signing helper implemented, but no automatic live MGX interface or data feed)
-- [x] In-process ASI↔MGX v1 authenticated request/receipt protocol with signed ASI receipt and explicit NOT_EVALUATED state (no network transport or execution authority)
-- [x] Signed MGX packet → authenticated ASI advisory council pipeline with conflict preservation, reviewer evidence-bound checks, and optional durable journal (offline signed export path available; live MGX interface and feed remain open)
+- [x] In-process ASI↔MGX v1 authenticated request/receipt protocol with signed ASI receipt and explicit NOT_EVALUATED state (network transport exists separately; no live feed or execution authority)
+- [x] Signed MGX packet → authenticated ASI advisory council pipeline with conflict preservation, reviewer evidence-bound checks, and durable journal; mTLS wire handler and signed packet sender implemented (no production endpoint, automatic service loop, or live market-data feed)
 - [ ] MGX read-only analysis adapter connected to an actual MGX output interface (requires a running MGX service/feed and authorized transport endpoint)
 - [x] Shared-secret HMAC proposal authentication with tamper detection and process-local nonce replay rejection (not public-key signatures or key management)
 - [x] Optional SQLite-backed atomic nonce reservation survives process restart when the caller supplies a durable local database (no retention/deletion policy or backup guarantee)
@@ -60,7 +60,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Ed25519 key records enforce timezone-aware validity windows, future-issued envelope rejection, and explicit revocation
 - [x] SQLite public-key registry with append-only hash-linked lifecycle events, transactional integrity checks, timestamp projection verification, caller-injected admin authorization, and live durable revocation (no authenticated admin identity, key rotation ceremony, secure DB backup, or external audit anchor)
 - [x] Authenticated proposal intake binds verified specialist IDs to configured independence-group labels and checks evidence availability (does not prove real-world independence or authorize execution)
-- [ ] Authenticated real-world specialist identities and signed proposal envelopes (cryptographic key authentication exists; human/org identity governance and operational key custody remain open)
+- [ ] Authenticated real-world specialist identities and signed proposal envelopes (cryptographic key authentication exists; Windows Credential Manager/Android Keystore-backed private-key providers, identity proofing, and rotation ceremony remain open)
 - [x] Mutual-TLS JSON transport with CA validation, client-certificate fingerprint pinning, bounded payloads/concurrency, and MGX signed-review wire handler (no reconnect policy, persistent service supervisor, or production endpoint)
 - [ ] Security and software-engineering specialists
 - [x] Authenticated cross-specialist disagreement protocol (HMAC and Ed25519 envelope intake; quorum and distinct configured groups; advisory only, no execution authority; key lifecycle remains incomplete)
@@ -71,8 +71,9 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [ ] Runtime threat model and sandboxing
 - [x] POSIX subprocess resource quotas and kill-switch termination (source and unit tests; hosted CI only)
 - [ ] Windows Job Objects/AppContainer and Android process isolation; filesystem/network sandbox policies
-- [ ] Resource budgets, monitoring, and kill switch
-- [ ] Human approval gateway
+- [ ] Cross-platform runtime monitoring and service-level kill switch (POSIX worker kill switch exists; no daemon/service supervisor or Windows/Android hard quotas)
+- [x] Signed approval verification primitive for exact action digests, role, expiry, and durable anti-replay
+- [ ] Production human approval gateway connected to authenticated human identity and an action executor (no action executor exists)
 - [ ] Recovery and audit-anchor drills (backup/restore primitive exists; no scheduled, off-device backup or tested operational recovery yet)
 - [ ] Independent security and operational review
 
