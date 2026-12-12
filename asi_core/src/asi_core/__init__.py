@@ -23,6 +23,7 @@ from .mgx_adapter import MGXEvidence, MGXAnalysisPacket, MGXAdapterResult, MGXRe
 from .risk_compliance import ControlOpinion, RiskComplianceDecision, evaluate_risk_compliance
 from .proposal_auth import (SignedProposalEnvelope, EnvelopeVerification, HMACProposalAuthenticator)
 from .authenticated_intake import (AuthenticatedProposal, ProposalIntakeResult, authenticate_proposal_intake)
+from .authenticated_council import (TrustedReviewer, AuthenticatedCouncilIntake, review_authenticated_claim)
 from .specialist_boundary import (
     SpecialistOperation, SpecialistGrant, SpecialistRequest,
     AccessDecision, SpecialistAccessBoundary,
@@ -51,4 +52,5 @@ __all__ = [
     "ControlOpinion", "RiskComplianceDecision", "evaluate_risk_compliance",
     "SignedProposalEnvelope", "EnvelopeVerification", "HMACProposalAuthenticator",
     "AuthenticatedProposal", "ProposalIntakeResult", "authenticate_proposal_intake",
+    "TrustedReviewer", "AuthenticatedCouncilIntake", "review_authenticated_claim",
 ]
