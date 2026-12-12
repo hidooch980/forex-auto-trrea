@@ -97,6 +97,18 @@ def sign_central_dossier(
         dossier.unresolved_limitations, "dossier.unresolved_limitations", allow_empty=True,
     )
     flags = _string_tuple(dossier.governance_flags, "dossier.governance_flags", allow_empty=True)
+    if len(source_ids) > 32 or len(departments) > 64 or len(stances) > 4:
+        raise ValueError("dossier collection fields exceed packet bounds")
+    if any(len(value) > 128 for value in (*source_ids, *departments, *stances)):
+        raise ValueError("dossier collection item exceeds packet bounds")
+    if any(value not in {"BULLISH", "BEARISH", "NEUTRAL", "NO_VIEW"} for value in stances):
+        raise ValueError("dossier contains an unsupported market stance")
+    if len(limitations) > 64 or len(flags) > 64:
+        raise ValueError("dossier limitation or governance collections exceed packet bounds")
+    if any(len(value) > 512 for value in (*limitations, *flags)):
+        raise ValueError("dossier limitation or governance item exceeds packet bounds")
+    if len(departments) > dossier.packet_count:
+        raise ValueError("dossier department coverage exceeds its packet count")
     supplied_ids = tuple(
         item.evidence_id for item in evidence_material
         if isinstance(item, MGXEvidenceMaterial)
