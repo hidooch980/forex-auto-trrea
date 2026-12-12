@@ -163,8 +163,11 @@ class BoundedProcessRunner:
         ):
             if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
-        if max_output_bytes > 4 * 1024 * 1024 or memory_bytes < 16 * 1024 * 1024:
-            raise ValueError("output or memory limit is outside safe configured bounds")
+        if (max_output_bytes > 4 * 1024 * 1024
+                or memory_bytes < 16 * 1024 * 1024
+                or memory_bytes > 8 * 1024 * 1024 * 1024
+                or cpu_seconds > 3600 or timeout_seconds > 3600):
+            raise ValueError("output, CPU, memory, or timeout limit is outside safe configured bounds")
         if os.name != "posix" and self._require_hard_limits:
             return result("HARD_LIMIT_BACKEND_UNAVAILABLE")
         if self._kill_switch.tripped:
@@ -192,7 +195,7 @@ class BoundedProcessRunner:
                         int(cpu_seconds), memory_bytes, max_output_bytes,
                     ) if hard_limits else None),
                 )
-            except (OSError, ValueError):
+            except (OSError, ValueError, subprocess.SubprocessError):
                 return result("WORKER_START_FAILED", hard=hard_limits)
             if not self._kill_switch.register(process):
                 _terminate_tree(process)
