@@ -125,7 +125,10 @@ def restore_encrypted_backup(
     maximum_backup_bytes = max_database_bytes + len(_MAGIC) + _NONCE_BYTES + 16
     if backup.stat().st_size > maximum_backup_bytes:
         raise ValueError("encrypted backup exceeds configured size limit")
-    payload = backup.read_bytes()
+    with backup.open("rb") as stream:
+        payload = stream.read(maximum_encrypted_bytes + 1)
+    if len(payload) > maximum_encrypted_bytes:
+        raise ValueError("encrypted backup exceeds configured size limit")
     minimum = len(_MAGIC) + _NONCE_BYTES + 16
     if len(payload) < minimum or not payload.startswith(_MAGIC):
         raise ValueError("invalid or unsupported ASI backup format")
