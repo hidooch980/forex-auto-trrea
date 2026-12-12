@@ -1,6 +1,11 @@
 import unittest
 
-from asi_core.mgx_network import envelope_from_wire, packet_from_wire
+from asi_core.mgx_adapter import MGXAnalysisPacket, MGXEvidence
+from asi_core.evidence import EvidenceLabel
+from asi_core.ed25519_auth import Ed25519ProposalEnvelope
+from asi_core.mgx_network import (
+    envelope_from_wire, envelope_to_wire, packet_from_wire, packet_to_wire,
+)
 
 
 class MGXNetworkCodecTests(unittest.TestCase):
@@ -47,6 +52,25 @@ class MGXNetworkCodecTests(unittest.TestCase):
         too_many = dict(base, evidence=base["evidence"] * 33)
         with self.assertRaises(ValueError):
             packet_from_wire(too_many)
+
+
+    def test_packet_and_signature_round_trip(self):
+        packet = MGXAnalysisPacket(
+            "packet-roundtrip", "FOREX", "EURUSD",
+            "2026-12-12T08:00:00+00:00", "MGX",
+            "WAIT pending confirmation", "medium", "WAIT",
+            (MGXEvidence(
+                "quote-1", "fixture", EvidenceLabel.OBSERVED,
+                "2026-12-12T07:59:00+00:00", "sample quote evidence",
+            ),),
+        )
+        self.assertEqual(packet_from_wire(packet_to_wire(packet)), packet)
+        envelope = Ed25519ProposalEnvelope(
+            "MGX", "mgx-key", "packet-roundtrip", "nonce-1",
+            "2026-12-12T08:00:00+00:00", "signed manifest",
+            ("quote-1",), "a" * 128,
+        )
+        self.assertEqual(envelope_from_wire(envelope_to_wire(envelope)), envelope)
 
     def test_signed_envelope_wire_schema_is_strict(self):
         envelope = envelope_from_wire({
