@@ -100,11 +100,8 @@ class SpecialistAccessTests(unittest.TestCase):
         self.assertEqual(spoofed.reason, "SPECIALIST_IDENTITY_MISMATCH")
         self.assertFalse(leaked.allowed)
         self.assertEqual(leaked.reason, "EVIDENCE_OUTSIDE_GRANT")
-        invalid_meta = boundary.validate_proposal(
-            "MGX", SpecialistProposal("MGX", "summary", ("quote-1",), uncertainty="x" * 129),
-        )
-        self.assertFalse(invalid_meta.allowed)
-        self.assertEqual(invalid_meta.reason, "INVALID_PROPOSAL_METADATA")
+        with self.assertRaisesRegex(ValueError, "uncertainty"):
+            SpecialistProposal("MGX", "summary", ("quote-1",), uncertainty="x" * 129)
 
     def test_grants_cannot_expand_registry_capabilities(self):
         registry = SpecialistRegistry({"evidence:read"})
