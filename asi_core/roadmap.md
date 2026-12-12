@@ -29,7 +29,9 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Hash-verified read-only snapshots for historical comparison (no destructive rollback)
 - [ ] Durable encrypted memory adapter (only after storage approval)
 - [ ] Retention, deletion, export, and provenance controls
-- [ ] Explicit memory correction/supersession protocol and retention policy
+- [x] Append-only human-reviewed correction journal with linked supersession records
+- [x] Exact-code recurrence warnings (literal matching only; no causal inference)
+- [ ] Retention, export, and deletion policy with user-controlled provenance
 - [x] Offline benchmark comparison primitives; no automatic model or prompt updates
 - [ ] Human-reviewed promotion of any model or prompt update
 - [ ] Regression and catastrophic-forgetting checks
