@@ -9,6 +9,9 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Specialist proposal contract
 - [x] Hash-linked in-memory evidence ledger
 - [x] Deterministic unit tests and CI workflow
+- [x] Defensive input validation across evidence, proposals, councils, graph, planner, and evaluation reports
+- [x] Thread-safe in-memory ledger, episodic memory, correction journal, and promotion assessment mutation
+- [x] SQLite council-journal schema validation on append/read, full-chain verification, and corruption fail-closed tests
 - [x] ASI Core CI passed on commit `e7d46e0ce5489e4e7206981d1989348d292df123`
 
 ## Phase 1 — Reliable cognition substrate
@@ -29,7 +32,7 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Bounded append-only in-memory episodic records with evidence-reference validation
 - [x] Deterministic topic/tag/outcome replay
 - [x] Hash-verified read-only snapshots for historical comparison (no destructive rollback)
-- [x] Local SQLite advisory-council outcome journal with append-only triggers, per-packet/claim idempotency, hash-chain verification, restart persistence, and pipeline fail-closed on journal write failure (metadata/evidence references only; no encryption, external anchor, backup, or recovery guarantee)
+- [x] Local SQLite advisory-council outcome journal with append-only triggers, schema validation on read/write, per-packet/claim idempotency, hash-chain verification, restart persistence, concurrency tests, and pipeline fail-closed on journal write failure (metadata/evidence references only; no encryption, external anchor, backup, or recovery guarantee)
 - [ ] Durable encrypted memory adapter (only after storage approval)
 - [ ] Retention, deletion, export, and provenance controls
 - [x] Append-only human-reviewed correction journal with linked supersession records
@@ -50,13 +53,14 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Shared-secret HMAC proposal authentication with tamper detection and process-local nonce replay rejection (not public-key signatures or key management)
 - [x] Optional SQLite-backed atomic nonce reservation survives process restart when the caller supplies a durable local database (no retention/deletion policy or backup guarantee)
 - [x] Ed25519 asymmetric signing and verification primitive with public-key allowlisting and tamper detection (Ed25519 council integration implemented; operational identity governance and key custody remain incomplete)
-- [x] Static Ed25519 key records enforce timezone-aware validity windows and explicit revocation
-- [x] SQLite public-key registry with append-only hash-linked lifecycle events, caller-injected admin authorization, and durable revocation (no authenticated admin identity, key rotation ceremony, secure DB backup, or external audit anchor)
+- [x] Ed25519 key records enforce timezone-aware validity windows, future-issued envelope rejection, and explicit revocation
+- [x] SQLite public-key registry with append-only hash-linked lifecycle events, transactional integrity checks, timestamp projection verification, caller-injected admin authorization, and live durable revocation (no authenticated admin identity, key rotation ceremony, secure DB backup, or external audit anchor)
 - [x] Authenticated proposal intake binds verified specialist IDs to configured independence-group labels and checks evidence availability (does not prove real-world independence or authorize execution)
 - [ ] Authenticated real-world specialist identities and signed proposal envelopes (cryptographic key authentication exists; human/org identity governance and operational key custody remain open)
 - [ ] Security and software-engineering specialists
 - [x] Authenticated cross-specialist disagreement protocol (HMAC and Ed25519 envelope intake; quorum and distinct configured groups; advisory only, no execution authority; key lifecycle remains incomplete)
-- [x] Independent risk/compliance veto integration tests (advisory gate; unauthenticated reviewer labels; no execution authority)
+- [x] Independent risk/compliance veto integration tests and malformed-input validation (advisory gate; unauthenticated reviewer labels; no execution authority)
+- [x] Offline MGX CentralDossier → signed ASI intake → conflict-preserving council → optional durable journal end-to-end fixture test (not a live service/feed)
 
 ## Phase 4 — Controlled runtime
 - [ ] Runtime threat model and sandboxing
