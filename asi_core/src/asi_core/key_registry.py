@@ -175,6 +175,8 @@ class SQLiteEd25519KeyRegistry:
                             "public_key_sha256": public_key_sha256,
                             "not_before": not_before,
                             "expires_at": expires_at,
+                            "created_at": occurred_at,
+                            "revoked_at": None,
                             "revoked": False,
                         }
                     elif action == "REVOKE":
@@ -185,25 +187,33 @@ class SQLiteEd25519KeyRegistry:
                                 or current["expires_at"] != expires_at):
                             return False
                         current["revoked"] = True
+                        current["revoked_at"] = occurred_at
                     else:
                         return False
                     previous = event_hash
 
                 stored_rows = self._connection.execute(
-                    """SELECT specialist_id, key_id, public_key, not_before, expires_at, revoked
+                    """SELECT specialist_id, key_id, public_key, not_before, expires_at,
+                              revoked, created_at, revoked_at
                        FROM asi_ed25519_keys"""
                 ).fetchall()
                 stored = {}
-                for specialist_id, key_id, public_key, not_before, expires_at, revoked in stored_rows:
+                for (specialist_id, key_id, public_key, not_before, expires_at,
+                     revoked, created_at, revoked_at) in stored_rows:
                     if (not isinstance(specialist_id, str) or not specialist_id.strip()
                             or not isinstance(key_id, str) or not key_id.strip()
                             or not isinstance(public_key, (bytes, bytearray)) or len(public_key) != 32
-                            or revoked not in (0, 1)):
+                            or revoked not in (0, 1)
+                            or not isinstance(created_at, str) or not created_at.strip()
+                            or (revoked_at is not None and
+                                (not isinstance(revoked_at, str) or not revoked_at.strip()))):
                         return False
                     stored[(specialist_id, key_id)] = {
                         "public_key_sha256": hashlib.sha256(bytes(public_key)).hexdigest(),
                         "not_before": not_before,
                         "expires_at": expires_at,
+                        "created_at": created_at,
+                        "revoked_at": revoked_at,
                         "revoked": bool(revoked),
                     }
                 return stored == projection
