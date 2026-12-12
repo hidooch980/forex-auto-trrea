@@ -8,6 +8,7 @@ from asi_core import (
     KnowledgeNode, KnowledgeEdge, KnowledgeGraph,
     ReviewOpinion, review_claim,
     BenchmarkCase, run_benchmark, compare_reports,
+    EpisodicMemory, MemoryEpisode, MemorySnapshot,
 )
 
 
@@ -271,6 +272,59 @@ class EvaluationTests(unittest.TestCase):
         candidate = run_benchmark("candidate", [], evidence,
                                   as_of=now, max_age_seconds=120)
         self.assertFalse(compare_reports(baseline, candidate).comparable)
+
+
+class EpisodicMemoryTests(unittest.TestCase):
+    def episode(self, episode_id="ep-1", outcome="SUCCESS", **kwargs):
+        from datetime import datetime, timezone
+        return MemoryEpisode(
+            episode_id, "2026-12-12T00:00:00Z", "EURUSD",
+            "analysis completed", outcome, ("e1",),
+            ("risk limit breached",) if outcome == "FAILURE" else (),
+            ("forex", "reviewed"),
+        )
+
+    def test_append_replay_and_snapshot_are_deterministic(self):
+        memory = EpisodicMemory()
+        first = self.episode()
+        memory.append(first, available_evidence_ids={"e1"})
+        snapshot = memory.snapshot()
+        memory.append(
+            MemoryEpisode("ep-2", "2026-12-12T01:00:00Z", "GBPUSD",
+                          "wait for confirmation", "WAIT", (), (), ("forex",)),
+            available_evidence_ids=set(),
+        )
+        self.assertEqual(memory.read_snapshot(snapshot), (first,))
+        self.assertEqual(memory.replay(topic="EURUSD"), (first,))
+        self.assertEqual(memory.replay(tag="forex", limit=1)[0].episode_id, "ep-2")
+        self.assertTrue(memory.verify())
+
+    def test_failures_require_reason_and_missing_evidence_is_rejected(self):
+        with self.assertRaises(ValueError):
+            MemoryEpisode("bad", "2026-12-12T00:00:00Z", "EURUSD",
+                          "failed", "FAILURE", ("e1",))
+        memory = EpisodicMemory()
+        with self.assertRaises(ValueError):
+            memory.append(self.episode(), available_evidence_ids=set())
+        self.assertEqual(memory.episode_count, 0)
+
+    def test_duplicate_ids_capacity_and_bad_snapshot_fail_closed(self):
+        memory = EpisodicMemory(max_episodes=1)
+        item = self.episode()
+        memory.append(item, available_evidence_ids={"e1"})
+        with self.assertRaises(ValueError):
+            memory.append(item, available_evidence_ids={"e1"})
+        with self.assertRaises(ValueError):
+            memory.append(self.episode("ep-2"), available_evidence_ids={"e1"})
+        with self.assertRaises(ValueError):
+            memory.read_snapshot(MemorySnapshot(1, 1, "0" * 64))
+        with self.assertRaises(ValueError):
+            memory.replay(limit=2)
+
+    def test_episode_collections_must_be_immutable(self):
+        with self.assertRaises(TypeError):
+            MemoryEpisode("ep", "2026-12-12T00:00:00Z", "EURUSD",
+                          "summary", "SUCCESS", ["e1"], (), ())
 
 
 class RegistryTests(unittest.TestCase):
