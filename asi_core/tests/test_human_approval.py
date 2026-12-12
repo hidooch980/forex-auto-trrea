@@ -13,6 +13,7 @@ class HumanApprovalGateTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc)
         self.signer, public = Ed25519ProposalSigner.generate("human.admin", "admin-key-v1")
+        self.public_key = public
         self.temporary = tempfile.TemporaryDirectory()
         self.nonce_store = SQLiteNonceStore(str(Path(self.temporary.name) / "approval-nonces.db"))
         self.authenticator = Ed25519ProposalAuthenticator(
@@ -94,10 +95,7 @@ class HumanApprovalGateTests(unittest.TestCase):
 
     def test_gate_refuses_process_local_replay_protection(self):
         ephemeral = Ed25519ProposalAuthenticator(
-            {("human.admin", "admin-key-v1"): self.signer._private_key.public_key().public_bytes(
-                __import__("cryptography.hazmat.primitives.serialization", fromlist=["Encoding"]).Encoding.Raw,
-                __import__("cryptography.hazmat.primitives.serialization", fromlist=["PublicFormat"]).PublicFormat.Raw,
-            )},
+            {("human.admin", "admin-key-v1"): self.public_key},
             clock=lambda: self.now,
         )
         with self.assertRaisesRegex(ValueError, "durable replay store"):
