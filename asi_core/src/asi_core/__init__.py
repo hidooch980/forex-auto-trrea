@@ -6,6 +6,7 @@ from .orchestrator import SpecialistProposal, combine_proposals
 from .planner import BoundedPlan, PlanStep, build_plan
 from .policy import ActionClass, PolicyDecision, evaluate_action
 from .registry import Specialist, SpecialistRegistry
+from .reasoning import Hypothesis, HypothesisAssessment, assess_hypotheses
 
 __all__ = [
     "ActionClass", "PolicyDecision", "evaluate_action",
@@ -15,4 +16,5 @@ __all__ = [
     "PlanStep", "BoundedPlan", "build_plan",
     "Claim", "detect_conflicts",
     "EvidenceLabel", "EvidenceRecord",
+    "Hypothesis", "HypothesisAssessment", "assess_hypotheses",
 ]
