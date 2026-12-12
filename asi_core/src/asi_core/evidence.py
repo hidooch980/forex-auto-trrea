@@ -27,6 +27,9 @@ class EvidenceRecord:
                 raise TypeError(f"{name} must be text")
         if not self.evidence_id.strip() or not self.source.strip():
             raise ValueError("evidence_id and source are required")
+        if (len(self.evidence_id) > 256 or len(self.source) > 256
+                or len(self.observed_at) > 64 or len(self.content) > 100000):
+            raise ValueError("evidence record exceeds configured field bounds")
         if not isinstance(self.label, EvidenceLabel):
             raise ValueError("label must be an EvidenceLabel")
         try:
