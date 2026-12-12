@@ -821,3 +821,87 @@ class RiskComplianceIntegrationTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             evaluate_risk_compliance("proposal-7", (object(),),
                                       available_evidence_ids=set())
+
+
+class ProposalAuthenticationTests(unittest.TestCase):
+    def setUp(self):
+        from asi_core import HMACProposalAuthenticator
+        self.auth = HMACProposalAuthenticator({
+            "MGX": ("mgx-key-v1", b"m" * 32),
+            "RISK": ("risk-key-v1", b"r" * 32),
+        })
+
+    def envelope(self, **changes):
+        from asi_core import SignedProposalEnvelope
+        values = {
+            "specialist_id": "MGX", "key_id": "mgx-key-v1",
+            "proposal_id": "proposal-100", "nonce": "nonce-100",
+            "issued_at": "2026-12-12T08:00:00+00:00",
+            "summary": "Read-only proposal", "evidence_ids": ("evidence-1",),
+        }
+        values.update(changes)
+        # sign() provides canonical bytes/MAC; changes to a signed field after
+        # construction intentionally simulate tampering.
+        return self.auth.sign(**{
+            "specialist_id": values["specialist_id"],
+            "proposal_id": values["proposal_id"],
+            "nonce": values["nonce"], "issued_at": values["issued_at"],
+            "summary": values["summary"], "evidence_ids": values["evidence_ids"],
+        }) if values == {
+            **values, "key_id": "mgx-key-v1"
+        } else SignedProposalEnvelope(
+            values["specialist_id"], values["key_id"], values["proposal_id"],
+            values["nonce"], values["issued_at"], values["summary"],
+            values["evidence_ids"], "0" * 64,
+        )
+
+    def test_valid_envelope_authenticates_but_never_authorizes_execution(self):
+        envelope = self.auth.sign(
+            "MGX", "proposal-101", "nonce-101",
+            "2026-12-12T08:00:00+00:00", "Analysis only", ("e1",),
+        )
+        result = self.auth.verify(envelope)
+        self.assertTrue(result.accepted)
+        self.assertTrue(result.authenticated)
+        self.assertFalse(result.execution_authorized)
+
+    def test_tampering_and_wrong_key_identity_are_rejected(self):
+        from dataclasses import replace
+        envelope = self.auth.sign(
+            "MGX", "proposal-102", "nonce-102",
+            "2026-12-12T08:00:00+00:00", "Analysis only", ("e1",),
+        )
+        tampered = replace(envelope, summary="tampered")
+        self.assertEqual(self.auth.verify(tampered).reason, "AUTHENTICATION_FAILED")
+        wrong_key = replace(envelope, key_id="risk-key-v1")
+        self.assertEqual(self.auth.verify(wrong_key).reason, "KEY_ID_MISMATCH")
+
+    def test_replay_nonce_is_rejected(self):
+        envelope = self.auth.sign(
+            "MGX", "proposal-103", "nonce-103",
+            "2026-12-12T08:00:00+00:00", "Analysis only", ("e1",),
+        )
+        self.assertTrue(self.auth.verify(envelope).accepted)
+        self.assertEqual(self.auth.verify(envelope).reason, "REPLAY_DETECTED")
+
+    def test_unknown_identity_and_weak_keys_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.auth.sign(
+                "UNKNOWN", "proposal-104", "nonce-104",
+                "2026-12-12T08:00:00+00:00", "Analysis only", ("e1",),
+            )
+        from asi_core import HMACProposalAuthenticator
+        with self.assertRaises(ValueError):
+            HMACProposalAuthenticator({"MGX": ("weak", b"short")})
+
+    def test_duplicate_or_empty_evidence_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.auth.sign(
+                "MGX", "proposal-105", "nonce-105",
+                "2026-12-12T08:00:00+00:00", "Analysis only", (),
+            )
+        with self.assertRaises(ValueError):
+            self.auth.sign(
+                "MGX", "proposal-106", "nonce-106",
+                "2026-12-12T08:00:00+00:00", "Analysis only", ("e1", "e1"),
+            )
