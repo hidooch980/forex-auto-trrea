@@ -54,11 +54,22 @@ class SpecialistAccessBoundary:
     """Checks declared grants and scopes; it does not isolate Python process execution."""
 
     def __init__(self, registry: SpecialistRegistry, grants: tuple[SpecialistGrant, ...]) -> None:
+        if not isinstance(registry, SpecialistRegistry):
+            raise TypeError("registry must be a SpecialistRegistry")
         if not isinstance(grants, tuple):
             raise TypeError("grants must be an immutable tuple")
+        if any(not isinstance(grant, SpecialistGrant) for grant in grants):
+            raise TypeError("every grant must be a SpecialistGrant")
         names = [grant.specialist_name for grant in grants]
         if len(set(names)) != len(names):
             raise ValueError("duplicate specialist grant")
+        for grant in grants:
+            try:
+                specialist = registry.get(grant.specialist_name)
+            except KeyError as exc:
+                raise ValueError("grant references an unregistered specialist") from exc
+            if not grant.capabilities.issubset(specialist.capabilities):
+                raise ValueError("grant cannot exceed registered specialist capabilities")
         self._registry = registry
         self._grants = {grant.specialist_name: grant for grant in grants}
 
@@ -121,12 +132,18 @@ class SpecialistAccessBoundary:
             return AccessDecision(False, "NO_EXPLICIT_GRANT")
         if not isinstance(proposal.summary, str) or not proposal.summary.strip():
             return AccessDecision(False, "EMPTY_PROPOSAL_SUMMARY")
+        if not isinstance(max_summary_chars, int) or max_summary_chars < 1:
+            return AccessDecision(False, "INVALID_SUMMARY_LIMIT")
+        if not isinstance(max_evidence_refs, int) or max_evidence_refs < 1:
+            return AccessDecision(False, "INVALID_EVIDENCE_LIMIT")
         if len(proposal.summary) > max_summary_chars:
             return AccessDecision(False, "PROPOSAL_SUMMARY_TOO_LARGE")
         if not isinstance(proposal.evidence_ids, tuple):
             return AccessDecision(False, "EVIDENCE_IDS_MUST_BE_IMMUTABLE")
         if len(proposal.evidence_ids) > max_evidence_refs:
             return AccessDecision(False, "TOO_MANY_EVIDENCE_REFERENCES")
+        if any(not isinstance(item, str) or not item.strip() for item in proposal.evidence_ids):
+            return AccessDecision(False, "INVALID_EVIDENCE_REFERENCE")
         if len(set(proposal.evidence_ids)) != len(proposal.evidence_ids):
             return AccessDecision(False, "DUPLICATE_EVIDENCE_REFERENCE")
         if not set(proposal.evidence_ids).issubset(grant.allowed_evidence_ids):
