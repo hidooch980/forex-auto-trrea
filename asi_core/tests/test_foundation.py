@@ -191,6 +191,10 @@ class MGXReadOnlyAdapterTests(unittest.TestCase):
                          "UNSUPPORTED_ASSET_CLASS")
         self.assertEqual(adapter.ingest(self.make_packet(symbol="EUR/USD")).reason,
                          "INVALID_SYMBOL")
+        self.assertEqual(adapter.ingest(self.make_packet(asset_class=[])).reason,
+                         "UNSUPPORTED_ASSET_CLASS")
+        self.assertEqual(adapter.ingest(self.make_packet(symbol=[])).reason,
+                         "INVALID_SYMBOL")
 
     def test_packet_cannot_escape_symbol_scope_or_evidence_grant(self):
         adapter = self.make_adapter()
