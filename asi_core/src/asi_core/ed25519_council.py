@@ -30,6 +30,18 @@ def review_ed25519_claim(
     available_evidence_ids: set[str],
     min_independent_reviewers: int = 2,
 ) -> Ed25519CouncilIntake:
+    if not isinstance(authenticator, Ed25519ProposalAuthenticator):
+        raise TypeError("authenticator must be an Ed25519ProposalAuthenticator")
+    if not isinstance(trusted_reviewers, Mapping):
+        raise TypeError("trusted_reviewers must be a mapping")
+    if not isinstance(available_evidence_ids, (set, frozenset)):
+        raise TypeError("available_evidence_ids must be a set or frozenset")
+    if any(not isinstance(value, str) or not value.strip() for value in available_evidence_ids):
+        raise ValueError("available evidence IDs must be non-empty strings")
+    if (not isinstance(min_independent_reviewers, int)
+            or isinstance(min_independent_reviewers, bool)
+            or min_independent_reviewers < 2):
+        raise ValueError("min_independent_reviewers must be an integer of at least two")
     if not isinstance(envelopes, Sequence) or isinstance(envelopes, (str, bytes)):
         raise TypeError("envelopes must be a sequence")
     if not envelopes:
