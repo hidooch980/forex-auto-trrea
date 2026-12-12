@@ -105,6 +105,31 @@ class HumanApprovalGateTests(unittest.TestCase):
                 clock=lambda: self.now,
             )
 
+    def test_gate_requires_a_file_backed_replay_store(self):
+        class LocalReplayStore:
+            def reserve(self, specialist_id, key_id, nonce):
+                return True
+
+        sqlite_memory = SQLiteNonceStore(":memory:")
+        self.addCleanup(sqlite_memory.close)
+        self.assertTrue(self.nonce_store.is_file_backed)
+        self.assertFalse(sqlite_memory.is_file_backed)
+        self.assertTrue(self.authenticator.has_durable_replay_store)
+        for store in (sqlite_memory, LocalReplayStore()):
+            with self.subTest(store=type(store).__name__):
+                authenticator = Ed25519ProposalAuthenticator(
+                    {("human.admin", "admin-key-v1"): self.public_key},
+                    nonce_store=store,
+                    clock=lambda: self.now,
+                )
+                self.assertFalse(authenticator.has_durable_replay_store)
+                with self.assertRaisesRegex(ValueError, "durable replay store"):
+                    HumanApprovalGate(
+                        authenticator,
+                        approver_roles={"human.admin": frozenset({"security-admin"})},
+                        clock=lambda: self.now,
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.serialization import (
     Encoding, PrivateFormat, PublicFormat, NoEncryption,
 )
 
+from .durable_replay import SQLiteNonceStore
 from .proposal_auth import _validate_token
 
 
@@ -188,8 +189,14 @@ class Ed25519ProposalAuthenticator:
 
     @property
     def has_durable_replay_store(self) -> bool:
-        """Whether replay reservations survive verifier/process restarts."""
-        return self._nonce_store is not None
+        """Whether the verifier uses the supported file-backed replay store.
+
+        A duck-typed store can still be used for local verification, but its
+        persistence cannot be assumed at a boundary that requires durability.
+        File-backed storage does not imply power-loss or off-device recovery.
+        """
+        return (isinstance(self._nonce_store, SQLiteNonceStore)
+                and self._nonce_store.is_file_backed)
 
     def verify(self, envelope: Ed25519ProposalEnvelope) -> Ed25519Verification:
         if not isinstance(envelope, Ed25519ProposalEnvelope):

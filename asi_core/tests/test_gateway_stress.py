@@ -9,16 +9,20 @@ from asi_core import (
     ASIMGXGateway,
     Ed25519ProposalAuthenticator,
     Ed25519ProposalSigner,
+    Ed25519TrustedReviewer,
     Ed25519TrustedKey,
     EvidenceLabel,
     MGXAnalysisPacket,
     MGXEvidence,
     MGXReadOnlyAdapter,
+    SQLiteCouncilJournal,
     SQLiteNonceStore,
     SpecialistAccessBoundary,
     SpecialistGrant,
     SpecialistRegistry,
 )
+
+from asi_core.mgx_network import build_mgx_review_handler
 
 
 class GatewayStressTests(unittest.TestCase):
@@ -43,6 +47,45 @@ class GatewayStressTests(unittest.TestCase):
                 "2026-12-12T07:59:30Z", "synthetic test evidence",
             ),),
         )
+
+    def test_network_handler_requires_file_backed_replay_at_both_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            file_store = SQLiteNonceStore(str(root / "network-nonces.db"))
+            memory_store = SQLiteNonceStore(":memory:")
+            journal = SQLiteCouncilJournal(str(root / "council.db"))
+            try:
+                _, public = Ed25519ProposalSigner.generate("MGX", "network-key")
+                asi_signer, _ = Ed25519ProposalSigner.generate("ASI_CORE", "receipt-key")
+
+                def make_auth(store):
+                    return Ed25519ProposalAuthenticator(
+                        {("MGX", "network-key"): public}, nonce_store=store, clock=self.now,
+                    )
+
+                adapter = MGXReadOnlyAdapter(self.boundary, clock=self.now)
+                reviewer_scopes = {"test-reviewer": Ed25519TrustedReviewer("test-group", "support")}
+                peer_specialists = {"a" * 64: "MGX"}
+
+                def configure(mgx_store, reviewer_store):
+                    return build_mgx_review_handler(
+                        gateway=ASIMGXGateway(
+                            adapter, mgx_authenticator=make_auth(mgx_store),
+                            asi_signer=asi_signer, clock=self.now,
+                        ),
+                        reviewer_authenticator=make_auth(reviewer_store),
+                        trusted_reviewers=reviewer_scopes,
+                        peer_specialists=peer_specialists, journal=journal,
+                    )
+
+                for a, b in ((memory_store, file_store), (file_store, memory_store)):
+                    with self.assertRaisesRegex(ValueError, "durable replay stores"):
+                        configure(a, b)
+                self.assertTrue(callable(configure(file_store, file_store)))
+            finally:
+                journal.close()
+                memory_store.close()
+                file_store.close()
 
     def test_sqlite_nonce_store_1000_parallel_reservations_are_unique(self):
         with tempfile.TemporaryDirectory() as directory:

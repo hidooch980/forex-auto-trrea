@@ -18,6 +18,12 @@ class SQLiteNonceStore:
             database_path, timeout=5.0, isolation_level=None,
             check_same_thread=False,
         )
+        # SQLite reports an empty main filename for memory/temporary stores.
+        # Inspect the open database, not the caller's spelling of its path.
+        self._is_file_backed = any(
+            name == "main" and bool(filename)
+            for _, name, filename in self._connection.execute("PRAGMA database_list")
+        )
         self._connection.execute("PRAGMA busy_timeout = 5000")
         self._connection.execute(
             """CREATE TABLE IF NOT EXISTS asi_nonce_reservations (
@@ -28,6 +34,11 @@ class SQLiteNonceStore:
                 PRIMARY KEY (specialist_id, key_id, nonce)
             )"""
         )
+
+    @property
+    def is_file_backed(self) -> bool:
+        """Whether the main database is file-backed, not an in-memory store."""
+        return self._is_file_backed
 
     def reserve(self, specialist_id: str, key_id: str, nonce: str) -> bool:
         """Return False for replay; raise sqlite3.Error if durability is unavailable."""
