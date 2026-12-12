@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from asi_core import Ed25519ProposalAuthenticator, Ed25519ProposalSigner, EvidenceLabel
 from asi_core.mgx_adapter import MGXReadOnlyAdapter
 from asi_core.mgx_export import MGXEvidenceMaterial, sign_central_dossier
+from asi_core import SpecialistRegistry, SpecialistGrant, SpecialistAccessBoundary
 
 
 class MGXCentralDossierExportTests(unittest.TestCase):
@@ -123,6 +124,45 @@ class MGXCentralDossierExportTests(unittest.TestCase):
                 invalid, self.material, signer=self.signer,
                 asset_class="FOREX", nonce="export-nonce-10",
             )
+
+
+    def _adapter(self):
+        registry = SpecialistRegistry({"evidence:read", "analysis:propose"})
+        registry.register("MGX", {"evidence:read", "analysis:propose"})
+        grant = SpecialistGrant(
+            "MGX", frozenset({"evidence:read", "analysis:propose"}),
+            frozenset({"market:forex:EURUSD"}), frozenset({"quote-1"}),
+        )
+        return MGXReadOnlyAdapter(
+            SpecialistAccessBoundary(registry, (grant,)),
+            clock=lambda: datetime.fromisoformat(self.now),
+        )
+
+    def test_signed_dossier_packet_is_accepted_by_read_only_asi_adapter(self):
+        packet, envelope = sign_central_dossier(
+            self.dossier, self.material, signer=self.signer,
+            asset_class="FOREX", nonce="export-intake-1",
+        )
+        result = self._adapter().ingest_signed(
+            packet, envelope, authenticator=self.authenticator,
+        )
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.packet_id, self.dossier.dossier_id)
+        self.assertFalse(result.execution_authorized)
+
+    def test_signed_dossier_packet_rejects_post_signature_mutation(self):
+        from dataclasses import replace
+        packet, envelope = sign_central_dossier(
+            self.dossier, self.material, signer=self.signer,
+            asset_class="FOREX", nonce="export-intake-2",
+        )
+        changed = replace(packet, disposition="BUY_NOW")
+        result = self._adapter().ingest_signed(
+            changed, envelope, authenticator=self.authenticator,
+        )
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.reason, "SIGNED_PACKET_BINDING_MISMATCH")
+        self.assertFalse(result.execution_authorized)
 
 if __name__ == "__main__":
     unittest.main()
