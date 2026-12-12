@@ -1,5 +1,6 @@
 """Human-gated proposal evaluation. This module never promotes models or policies."""
 from dataclasses import dataclass
+from math import isfinite
 from typing import Iterable
 
 from .evaluation import EvaluationReport, compare_reports
@@ -53,6 +54,20 @@ class PromotionGate:
         blockers = []
         if not regression.comparable:
             blockers.append("INCOMPARABLE_CASE_SET")
+        for label, report in (("BASELINE", baseline), ("CANDIDATE", candidate)):
+            actual_passed = sum(1 for item in report.case_results if item.passed)
+            actual_failed = len(report.case_results) - actual_passed
+            expected_rate = actual_passed / len(report.case_results) if report.case_results else 0.0
+            if (
+                report.passed_count != actual_passed
+                or report.failed_count != actual_failed
+                or not isfinite(report.pass_rate)
+                or not 0.0 <= report.pass_rate <= 1.0
+                or abs(report.pass_rate - expected_rate) > 1e-12
+            ):
+                blockers.append(f"INVALID_{label}_REPORT")
+            if not report.case_results:
+                blockers.append(f"EMPTY_{label}_SUITE")
         if regression.newly_failed_case_ids:
             blockers.append("NEW_REGRESSIONS")
         if candidate.failed_count:
