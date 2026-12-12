@@ -1,4 +1,6 @@
 import unittest
+import sys
+from pathlib import Path
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -6,6 +8,12 @@ from asi_core import Ed25519ProposalAuthenticator, Ed25519ProposalSigner, Eviden
 from asi_core.mgx_adapter import MGXReadOnlyAdapter
 from asi_core.mgx_export import MGXEvidenceMaterial, sign_central_dossier
 from asi_core import SpecialistRegistry, SpecialistGrant, SpecialistAccessBoundary
+
+# The ASI package is installed in CI; MGX remains a sibling source tree.
+MGX_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(MGX_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(MGX_REPO_ROOT))
+
 from mgx.think_tank import CentralDossier, EvidencePacket, Stance, synthesize_dossier
 
 
