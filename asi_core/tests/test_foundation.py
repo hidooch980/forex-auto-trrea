@@ -155,7 +155,6 @@ class KnowledgeGraphTests(unittest.TestCase):
         graph.add_node(KnowledgeNode("hypothesis:h1", "HYPOTHESIS", "Bullish structure"))
         graph.add_node(KnowledgeNode("evidence:e1", "EVIDENCE", "Fresh observed quote", ("e1",)))
         graph.add_edge(KnowledgeEdge("asset:EURUSD", "ABOUT", "hypothesis:h1"))
-        graph.add_edge(KnowledgeEdge("hypothesis:h1", "SUPPORTED_BY", "evidence:e1")) if False else None
         return graph
 
     def test_graph_rejects_unknown_edges_and_duplicate_nodes(self):
