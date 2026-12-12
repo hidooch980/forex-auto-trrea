@@ -29,7 +29,11 @@ class MGXCentralDossierExportTests(unittest.TestCase):
         self.dossier = SimpleNamespace(
             dossier_id="dossier-EURUSD-001",
             instrument_id="EURUSD",
+            hall_id="H01",
             as_of_utc=self.now,
+            packet_count=3,
+            departments_covered=("D01", "D02", "D03"),
+            stances=("NEUTRAL",),
             disposition="RESEARCH_ONLY_HUMAN_REVIEW",
             status="READY_FOR_HUMAN_REVIEW",
             evidence_ids=("quote-1",),
