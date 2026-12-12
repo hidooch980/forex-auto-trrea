@@ -1,0 +1,28 @@
+# ASI Core Architecture — v0.1
+
+## Logical layers
+
+1. **Constitution & Policy** — immutable-at-runtime rules and authorization boundaries.
+2. **Coordinator** — decomposes requests, selects specialist capabilities, and combines proposals.
+3. **Reasoning & Research** — evidence-based analysis; model providers are pluggable and are not bundled.
+4. **Knowledge & Memory** — provenance-aware records, retention rules, and later durable storage.
+5. **Specialist Registry** — capability declarations for domains such as finance (MGX), security, operations, science, and software engineering.
+6. **Evaluation** — deterministic tests, adversarial cases, calibration, and outcome review.
+7. **Audit Ledger** — tamper-evident event chaining; external anchoring is a future requirement.
+8. **Human Authority Gateway** — approval of exact sensitive actions; no execution path exists yet.
+
+## Trust boundaries
+
+- Specialist outputs are untrusted proposals, not commands.
+- Retrieved documents and tool output are data, never policy instructions.
+- Model-generated text cannot modify authorization state.
+- The policy gate is separate from specialist reasoning.
+- A future execution adapter must independently verify authorization at the point of action.
+
+## MGX integration contract
+
+MGX is a specialist domain engine. It may return structured analysis, evidence references, uncertainty, and a proposed disposition such as WAIT or NO_TRADE. It must not receive general ASI authority. Existing MGX risk/compliance vetoes and execution locks remain independent and authoritative.
+
+## Runtime target
+
+The first target is a deterministic Python library and CI validation. A persistent service, database, model runtime, mobile client, or external connector is explicitly out of scope until separately reviewed and approved.
