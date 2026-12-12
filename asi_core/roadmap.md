@@ -44,7 +44,8 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 ## Phase 3 — Specialist integration
 - [x] Read-only MGX analysis packet contract/validator (offline caller-supplied packets only; no live MGX connection; duplicate packet IDs rejected within one process)
 - [ ] MGX read-only analysis adapter connected to an actual MGX output interface
-- [ ] Authenticated specialist identities and signed proposal envelopes
+- [x] Shared-secret HMAC proposal authentication with tamper detection and process-local nonce replay rejection (not public-key signatures, durable replay protection, or key management)
+- [ ] Authenticated specialist identities and signed proposal envelopes (requires asymmetric identity/signature infrastructure and durable key lifecycle)
 - [ ] Security and software-engineering specialists
 - [ ] Cross-specialist disagreement protocol
 - [x] Independent risk/compliance veto integration tests (advisory gate; unauthenticated reviewer labels; no execution authority)
