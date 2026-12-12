@@ -171,7 +171,19 @@ class MGXReadOnlyAdapterTests(unittest.TestCase):
         self.assertEqual(result.proposal.specialist, "MGX")
         self.assertEqual(result.proposal.disposition, "WAIT")
         self.assertEqual(len(result.evidence), 1)
+        self.assertEqual(result.packet_id, "packet-001")
         self.assertFalse(result.execution_authorized)
+        replay = self.make_adapter().ingest(self.make_packet())
+        self.assertTrue(replay.accepted)
+        self.assertEqual(replay.packet_id, "packet-001")
+
+    def test_replay_is_rejected_by_same_adapter_instance(self):
+        adapter = self.make_adapter()
+        packet = self.make_packet()
+        self.assertTrue(adapter.ingest(packet).accepted)
+        replay = adapter.ingest(packet)
+        self.assertFalse(replay.accepted)
+        self.assertEqual(replay.reason, "DUPLICATE_PACKET_ID")
 
     def test_unknown_asset_or_symbol_is_rejected(self):
         adapter = self.make_adapter()
