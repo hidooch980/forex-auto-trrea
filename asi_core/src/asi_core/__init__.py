@@ -14,6 +14,10 @@ from .evaluation import (
     run_benchmark, compare_reports,
 )
 from .episodic_memory import EpisodicMemory, MemoryEpisode, MemorySnapshot
+from .learning_controls import (
+    CauseAssessment, LearningCorrection, ErrorWarning, CorrectionJournal,
+    find_repeated_errors,
+)
 
 __all__ = [
     "ActionClass", "PolicyDecision", "evaluate_action",
@@ -29,4 +33,6 @@ __all__ = [
     "BenchmarkCase", "CaseEvaluation", "EvaluationReport", "RegressionReport",
     "run_benchmark", "compare_reports",
     "EpisodicMemory", "MemoryEpisode", "MemorySnapshot",
+    "CauseAssessment", "LearningCorrection", "ErrorWarning", "CorrectionJournal",
+    "find_repeated_errors",
 ]
