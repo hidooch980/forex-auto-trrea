@@ -18,6 +18,19 @@ _ROUTE = "/v1/mgx/analysis"
 _FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
 
 
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value):
+    raise ValueError("non-finite JSON number is not permitted")
+
+
 def _json_bytes(value) -> bytes:
     try:
         return json.dumps(
@@ -160,11 +173,14 @@ class MutualTLSJSONServer:
                     self._respond(400, {"ok": False, "reason": "INCOMPLETE_REQUEST"})
                     return
                 try:
-                    payload = json.loads(body)
+                    payload = json.loads(
+                        body, object_pairs_hook=_unique_object,
+                        parse_constant=_reject_constant,
+                    )
                     if not isinstance(payload, dict):
                         self._respond(400, {"ok": False, "reason": "JSON_OBJECT_REQUIRED"})
                         return
-                except (json.JSONDecodeError, UnicodeDecodeError):
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError, RecursionError):
                     self._respond(400, {"ok": False, "reason": "INVALID_JSON_REQUEST"})
                     return
                 try:
@@ -266,7 +282,10 @@ class MutualTLSJSONClient:
             raw = response.read(self._max_response_bytes + 1)
         if len(raw) > self._max_response_bytes:
             raise ValueError("response exceeds configured transport size limit")
-        decoded = json.loads(raw)
+        decoded = json.loads(
+            raw, object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+        )
         if not isinstance(decoded, dict) or decoded.get("ok") is not True:
             raise RuntimeError("remote ASI endpoint rejected the request")
         result = decoded.get("result")
