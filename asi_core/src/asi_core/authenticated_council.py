@@ -44,8 +44,10 @@ def review_authenticated_claim(
         raise TypeError("authenticator must be an HMACProposalAuthenticator")
     if not isinstance(trusted_reviewers, Mapping):
         raise TypeError("trusted_reviewers must be a mapping")
-    if not isinstance(available_evidence_ids, set):
-        raise TypeError("available_evidence_ids must be a set")
+    if not isinstance(available_evidence_ids, (set, frozenset)):
+        raise TypeError("available_evidence_ids must be a set or frozenset")
+    if any(not isinstance(value, str) or not value.strip() for value in available_evidence_ids):
+        raise ValueError("available evidence IDs must be non-empty strings")
     if not isinstance(envelopes, Sequence) or isinstance(envelopes, (str, bytes)):
         raise TypeError("envelopes must be a sequence")
     if not envelopes:
