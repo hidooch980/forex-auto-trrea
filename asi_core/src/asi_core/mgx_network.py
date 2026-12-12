@@ -91,7 +91,33 @@ def packet_from_wire(value: dict) -> MGXAnalysisPacket:
     )
 
 
-def _envelope_to_wire(envelope: Ed25519ProposalEnvelope) -> dict:
+def packet_to_wire(packet: MGXAnalysisPacket) -> dict:
+    if not isinstance(packet, MGXAnalysisPacket):
+        raise TypeError("packet must be an MGXAnalysisPacket")
+    if not isinstance(packet.evidence, tuple) or not 1 <= len(packet.evidence) <= 32:
+        raise ValueError("packet evidence must contain 1 to 32 immutable records")
+    return {
+        "packet_id": packet.packet_id,
+        "asset_class": packet.asset_class,
+        "symbol": packet.symbol,
+        "observed_at": packet.observed_at,
+        "source": packet.source,
+        "summary": packet.summary,
+        "uncertainty": packet.uncertainty,
+        "disposition": packet.disposition,
+        "evidence": [{
+            "evidence_id": item.evidence_id,
+            "source": item.source,
+            "label": item.label.value,
+            "observed_at": item.observed_at,
+            "content": item.content,
+        } for item in packet.evidence if isinstance(item, MGXEvidence)],
+    }
+
+
+def envelope_to_wire(envelope: Ed25519ProposalEnvelope) -> dict:
+    if not isinstance(envelope, Ed25519ProposalEnvelope):
+        raise TypeError("envelope must be an Ed25519ProposalEnvelope")
     return {
         "specialist_id": envelope.specialist_id,
         "key_id": envelope.key_id,
@@ -103,6 +129,28 @@ def _envelope_to_wire(envelope: Ed25519ProposalEnvelope) -> dict:
         "signature_hex": envelope.signature_hex,
     }
 
+
+
+def send_signed_mgx_packet(
+    client,
+    url: str,
+    packet: MGXAnalysisPacket,
+    mgx_envelope: Ed25519ProposalEnvelope,
+    reviewer_envelopes: tuple[Ed25519ProposalEnvelope, ...],
+) -> dict:
+    """Send one signed MGX packet and its independent signed reviews over mTLS."""
+    from .mtls_transport import MutualTLSJSONClient
+
+    if not isinstance(client, MutualTLSJSONClient):
+        raise TypeError("client must be a MutualTLSJSONClient")
+    if not isinstance(reviewer_envelopes, tuple) or not 2 <= len(reviewer_envelopes) <= 32:
+        raise ValueError("reviewer_envelopes must contain 2 to 32 immutable signatures")
+    payload = {
+        "packet": packet_to_wire(packet),
+        "mgx_envelope": envelope_to_wire(mgx_envelope),
+        "reviewer_envelopes": [envelope_to_wire(item) for item in reviewer_envelopes],
+    }
+    return client.post_json(url, payload)
 
 def build_mgx_review_handler(
     *,
@@ -175,7 +223,7 @@ def build_mgx_review_handler(
                 "issued_at": receipt.issued_at,
                 "evidence_ids": list(receipt.evidence_ids),
                 "proposal_digest": receipt.proposal_digest,
-                "signature": _envelope_to_wire(receipt.signature),
+                "signature": envelope_to_wire(receipt.signature),
             }
         if result.council_intake is not None:
             council = result.council_intake
