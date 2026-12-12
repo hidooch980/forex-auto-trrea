@@ -1,6 +1,6 @@
 # ASI Core Roadmap
 
-Progress is not expressed as a percentage until work items have objective acceptance evidence.
+Progress is tracked by acceptance evidence, not by an invented percentage.
 
 ## Phase 0 — Foundation
 - [x] Isolated branch and source tree
@@ -9,13 +9,14 @@ Progress is not expressed as a percentage until work items have objective accept
 - [x] Specialist proposal contract
 - [x] Hash-linked in-memory evidence ledger
 - [x] Deterministic unit tests and CI workflow
-- [ ] CI results verified on the branch
+- [x] ASI Core CI passed on commit `e7d46e0ce5489e4e7206981d1989348d292df123`
 
 ## Phase 1 — Reliable cognition substrate
-- [ ] Typed task decomposition and bounded planning
+- [x] Bounded deterministic task planning (cycle, unknown dependency, and depth rejection)
+- [x] Specialist registry with capability allowlists (declaration only; no code execution)
+- [x] Basic contradiction detection that preserves conflicting proposals
 - [ ] Evidence retrieval interface with provenance and freshness
-- [ ] Contradiction detection and uncertainty propagation
-- [ ] Specialist registry with capability allowlists
+- [ ] Uncertainty propagation and semantic contradiction analysis
 - [ ] Independent evaluation harness and benchmark fixtures
 
 ## Phase 2 — Memory and learning controls
