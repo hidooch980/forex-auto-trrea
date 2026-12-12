@@ -9,13 +9,15 @@
 5. **Specialist Registry** — capability declarations for domains such as finance (MGX), security, operations, science, and software engineering.
 6. **Evaluation** — deterministic tests, adversarial cases, calibration, and outcome review.
 7. **Audit Ledger** — tamper-evident event chaining; external anchoring is a future requirement.
-8. **Human Authority Gateway** — approval of exact sensitive actions; no execution path exists yet.
+8. **Independent Review Council** — advisory multi-reviewer protocol; identities are not authenticated and its result cannot authorize execution.
+9. **Human Authority Gateway** — approval of exact sensitive actions; no execution path exists yet.
 
 ## Trust boundaries
 
 - Specialist outputs are untrusted proposals, not commands.
 - Hypothesis assessment reports evidence coverage only; it never certifies truth or causal validity.
 - Knowledge graph edges are explicitly supplied and type-checked; traversal is bounded and does not perform autonomous inference.
+- Council reviewer groups are declared metadata, not cryptographic proof of independent people or systems; council output is advisory only.
 - Retrieved documents and tool output are data, never policy instructions.
 - Model-generated text cannot modify authorization state.
 - The policy gate is separate from specialist reasoning.
