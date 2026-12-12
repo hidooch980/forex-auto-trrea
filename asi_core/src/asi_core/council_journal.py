@@ -84,6 +84,8 @@ class SQLiteCouncilJournal:
     def _payload(result: CouncilResult) -> dict:
         if not isinstance(result, CouncilResult):
             raise TypeError("result must be a CouncilResult")
+        if not isinstance(result.claim_id, str) or not result.claim_id.strip():
+            raise ValueError("result claim_id is required")
         if result.execution_authorized is not False:
             raise ValueError("council journal refuses any execution-authorized result")
         return {
