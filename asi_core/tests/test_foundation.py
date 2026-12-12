@@ -6,6 +6,7 @@ from asi_core import (
     evaluate_action, EvidenceLabel, EvidenceRecord,
     Hypothesis, assess_hypotheses,
     KnowledgeNode, KnowledgeEdge, KnowledgeGraph,
+    ReviewOpinion, review_claim,
 )
 
 
@@ -183,6 +184,37 @@ class KnowledgeGraphTests(unittest.TestCase):
             graph.add_edge(KnowledgeEdge("asset:EURUSD", "ABOUT", "asset:EURUSD"))
         with self.assertRaises(ValueError):
             graph.add_edge(edge)
+
+
+class CouncilTests(unittest.TestCase):
+    def opinions(self, second_position="SUPPORT"):
+        return [
+            ReviewOpinion("reviewer-A", "group-A", "claim-1", "SUPPORT", ("e1",)),
+            ReviewOpinion("reviewer-B", "group-B", "claim-1", second_position, ("e2",)),
+        ]
+
+    def test_unanimous_support_never_authorizes_execution(self):
+        result = review_claim(self.opinions(), available_evidence_ids={"e1", "e2"})
+        self.assertEqual(result.status, "UNANIMOUS_SUPPORT_REQUIRES_EXTERNAL_REVIEW")
+        self.assertFalse(result.execution_authorized)
+
+    def test_disagreement_is_preserved_without_majority_override(self):
+        result = review_claim(self.opinions("CHALLENGE"), available_evidence_ids={"e1", "e2"})
+        self.assertEqual(result.status, "CONFLICTED")
+        self.assertFalse(result.execution_authorized)
+
+    def test_missing_evidence_and_duplicate_independence_fail_closed(self):
+        result = review_claim(self.opinions(), available_evidence_ids={"e1"})
+        self.assertEqual(result.status, "INSUFFICIENT_EVIDENCE")
+        duplicate_group = self.opinions()
+        duplicate_group[1] = ReviewOpinion("reviewer-B", "group-A", "claim-1", "SUPPORT", ("e2",))
+        with self.assertRaises(ValueError):
+            review_claim(duplicate_group, available_evidence_ids={"e1", "e2"})
+
+    def test_single_reviewer_is_not_independent_review(self):
+        result = review_claim(self.opinions()[:1], available_evidence_ids={"e1"})
+        self.assertEqual(result.status, "INSUFFICIENT_REVIEW")
+        self.assertFalse(result.execution_authorized)
 
 
 class RegistryTests(unittest.TestCase):
