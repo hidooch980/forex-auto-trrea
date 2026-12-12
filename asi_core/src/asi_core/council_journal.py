@@ -86,8 +86,30 @@ class SQLiteCouncilJournal:
             raise TypeError("result must be a CouncilResult")
         if not isinstance(result.claim_id, str) or not result.claim_id.strip():
             raise ValueError("result claim_id is required")
+        if result.status not in {
+            "INSUFFICIENT_REVIEW", "INSUFFICIENT_EVIDENCE", "CONFLICTED",
+            "CHALLENGED", "UNANIMOUS_SUPPORT_REQUIRES_EXTERNAL_REVIEW",
+        }:
+            raise ValueError("unsupported council result status")
         if result.execution_authorized is not False:
             raise ValueError("council journal refuses any execution-authorized result")
+        fields = (
+            ("reviewers", result.reviewers),
+            ("accepted_evidence_ids", result.accepted_evidence_ids),
+            ("excluded_evidence_ids", result.excluded_evidence_ids),
+            ("limitations", result.limitations),
+        )
+        for name, values in fields:
+            if not isinstance(values, tuple):
+                raise TypeError(f"{name} must be an immutable tuple")
+            if any(not isinstance(value, str) or not value.strip() for value in values):
+                raise ValueError(f"{name} must contain non-empty strings")
+            if len(set(values)) != len(values):
+                raise ValueError(f"{name} must not contain duplicates")
+        if not result.reviewers:
+            raise ValueError("a persisted council result requires reviewer identities")
+        if set(result.accepted_evidence_ids) & set(result.excluded_evidence_ids):
+            raise ValueError("accepted and excluded evidence references must be disjoint")
         return {
             "status": result.status,
             "reviewers": list(result.reviewers),
@@ -101,16 +123,44 @@ class SQLiteCouncilJournal:
     def _verify_rows(cls, rows) -> bool:
         previous_hash = _ZERO_HASH
         seen = set()
+        valid_statuses = {
+            "INSUFFICIENT_REVIEW", "INSUFFICIENT_EVIDENCE", "CONFLICTED",
+            "CHALLENGED", "UNANIMOUS_SUPPORT_REQUIRES_EXTERNAL_REVIEW",
+        }
         try:
             for expected_sequence, row in enumerate(rows, start=1):
                 sequence, packet_id, claim_id, payload_json, recorded_at, prev, digest = row
-                if sequence != expected_sequence or prev != previous_hash:
+                if (
+                    sequence != expected_sequence
+                    or not isinstance(packet_id, str) or not packet_id.strip()
+                    or not isinstance(claim_id, str) or not claim_id.strip()
+                    or not isinstance(payload_json, str)
+                    or not isinstance(recorded_at, str) or not recorded_at.strip()
+                    or not isinstance(prev, str) or not isinstance(digest, str)
+                    or prev != previous_hash
+                ):
                     return False
                 if (packet_id, claim_id) in seen:
                     return False
                 seen.add((packet_id, claim_id))
                 payload = json.loads(payload_json)
-                if payload.get("execution_authorized") is not False:
+                if not isinstance(payload, dict) or set(payload) != {
+                    "status", "reviewers", "accepted_evidence_ids",
+                    "excluded_evidence_ids", "limitations", "execution_authorized",
+                }:
+                    return False
+                if payload["status"] not in valid_statuses or payload["execution_authorized"] is not False:
+                    return False
+                for field in ("reviewers", "accepted_evidence_ids",
+                              "excluded_evidence_ids", "limitations"):
+                    values = payload[field]
+                    if (not isinstance(values, list)
+                            or any(not isinstance(value, str) or not value.strip() for value in values)
+                            or len(set(values)) != len(values)):
+                        return False
+                if not payload["reviewers"]:
+                    return False
+                if set(payload["accepted_evidence_ids"]) & set(payload["excluded_evidence_ids"]):
                     return False
                 if cls._canonical(payload) != payload_json:
                     return False
@@ -121,7 +171,8 @@ class SQLiteCouncilJournal:
                     return False
                 previous_hash = digest
             return True
-        except (sqlite3.Error, ValueError, TypeError, KeyError, json.JSONDecodeError):
+        except (sqlite3.Error, ValueError, TypeError, KeyError,
+                json.JSONDecodeError, AttributeError, OverflowError):
             return False
 
     def append(self, packet_id: str, result: CouncilResult, *, recorded_at: str) -> CouncilJournalRecord:
