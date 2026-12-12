@@ -117,12 +117,6 @@ class MutualTLSJSONServer:
                     concurrency_limit.release()
                     raise
 
-            def process_request_thread(self, request, client_address):
-                try:
-                    super().process_request_thread(request, client_address)
-                finally:
-                    concurrency_limit.release()
-
             def get_request(self):
                 # Never perform the TLS handshake in the accept loop. A peer
                 # that opens TCP and withholds its TLS handshake must not block
