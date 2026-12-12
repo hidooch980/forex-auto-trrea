@@ -120,6 +120,22 @@ class MGXCentralDossierExportTests(unittest.TestCase):
                 asset_class="FOREX", nonce="export-nonce-8",
             )
 
+    def test_export_rejects_unknown_dossier_status_and_disposition(self):
+        invalid = SimpleNamespace(**vars(self.dossier))
+        invalid.status = "APPROVED_FOR_LIVE_TRADING"
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                invalid, self.material, signer=self.signer,
+                asset_class="FOREX", nonce="export-invalid-status",
+            )
+        invalid = SimpleNamespace(**vars(self.dossier))
+        invalid.disposition = "BUY_NOW"
+        with self.assertRaises(ValueError):
+            sign_central_dossier(
+                invalid, self.material, signer=self.signer,
+                asset_class="FOREX", nonce="export-invalid-disposition",
+            )
+
     def test_export_rejects_malformed_dossier_metadata(self):
         invalid = SimpleNamespace(**vars(self.dossier))
         invalid.governance_flags = ("",)
