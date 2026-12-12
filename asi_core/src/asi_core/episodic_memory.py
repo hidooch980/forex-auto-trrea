@@ -71,6 +71,8 @@ class EpisodicMemory:
     def append(self, episode: MemoryEpisode, *, available_evidence_ids: Iterable[str]) -> MemoryEpisode:
         if not isinstance(episode, MemoryEpisode):
             raise TypeError("episode must be a MemoryEpisode")
+        if isinstance(available_evidence_ids, (str, bytes)):
+            raise TypeError("available_evidence_ids must be an iterable of IDs, not text")
         try:
             available = set(available_evidence_ids)
         except (TypeError, ValueError) as exc:
@@ -137,6 +139,9 @@ class EpisodicMemory:
         if (not isinstance(limit, int) or isinstance(limit, bool)
                 or limit < 1 or limit > self._max_episodes):
             raise ValueError("replay limit is outside configured bounds")
+        for name, value in (("topic", topic), ("tag", tag), ("outcome", outcome)):
+            if value is not None and not isinstance(value, str):
+                raise TypeError(f"{name} filter must be text")
         if outcome is not None and outcome not in OUTCOMES:
             raise ValueError("unsupported outcome filter")
         with self._lock:
