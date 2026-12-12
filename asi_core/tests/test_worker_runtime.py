@@ -81,6 +81,16 @@ class WorkerRuntimeTests(unittest.TestCase):
             "HARD_LIMIT_BACKEND_UNSAFE_IN_THREADED_PARENT",
         )
 
+    def test_failed_process_start_does_not_claim_hard_limits(self):
+        from unittest.mock import patch
+        switch = ProcessKillSwitch()
+        runner = self.make_runner(switch, ("-c", "print('safe-worker')"))
+        with patch("asi_core.worker_runtime.subprocess.Popen",
+                   side_effect=__import__("subprocess").SubprocessError("preexec failed")):
+            result = runner.run((sys.executable, "-c", "print('safe-worker')"))
+        self.assertEqual(result.status, "WORKER_START_FAILED")
+        self.assertFalse(result.hard_limits_enforced)
+
     def test_invalid_resource_budgets_are_rejected(self):
         switch = ProcessKillSwitch()
         runner = self.make_runner(switch, ("-c", "print('safe-worker')"))
