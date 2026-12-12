@@ -97,6 +97,33 @@ class SQLiteCouncilJournal:
             "execution_authorized": False,
         }
 
+    @classmethod
+    def _verify_rows(cls, rows) -> bool:
+        previous_hash = _ZERO_HASH
+        seen = set()
+        try:
+            for expected_sequence, row in enumerate(rows, start=1):
+                sequence, packet_id, claim_id, payload_json, recorded_at, prev, digest = row
+                if sequence != expected_sequence or prev != previous_hash:
+                    return False
+                if (packet_id, claim_id) in seen:
+                    return False
+                seen.add((packet_id, claim_id))
+                payload = json.loads(payload_json)
+                if payload.get("execution_authorized") is not False:
+                    return False
+                if cls._canonical(payload) != payload_json:
+                    return False
+                if cls._hash(sequence, packet_id, claim_id, payload_json, recorded_at, prev) != digest:
+                    return False
+                parsed = datetime.fromisoformat(recorded_at.replace("Z", "+00:00"))
+                if parsed.tzinfo is None or parsed.utcoffset() is None:
+                    return False
+                previous_hash = digest
+            return True
+        except (sqlite3.Error, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            return False
+
     def append(self, packet_id: str, result: CouncilResult, *, recorded_at: str) -> CouncilJournalRecord:
         if not isinstance(packet_id, str) or not packet_id.strip():
             raise ValueError("packet_id is required")
@@ -110,6 +137,13 @@ class SQLiteCouncilJournal:
             cursor = self._connection.cursor()
             try:
                 cursor.execute("BEGIN IMMEDIATE")
+                existing_rows = cursor.execute("""
+                    SELECT sequence, packet_id, claim_id, payload_json, recorded_at,
+                           previous_hash, event_hash
+                    FROM asi_council_events ORDER BY sequence
+                """).fetchall()
+                if not self._verify_rows(existing_rows):
+                    raise sqlite3.DatabaseError("existing council journal integrity check failed")
                 previous = cursor.execute(
                     "SELECT sequence, event_hash FROM asi_council_events ORDER BY sequence DESC LIMIT 1"
                 ).fetchone()
@@ -171,29 +205,7 @@ class SQLiteCouncilJournal:
                            previous_hash, event_hash
                     FROM asi_council_events ORDER BY sequence
                 """).fetchall()
-            previous_hash = _ZERO_HASH
-            seen = set()
-            for expected_sequence, row in enumerate(rows, start=1):
-                sequence, packet_id, claim_id, payload_json, recorded_at, prev, digest = row
-                if sequence != expected_sequence or prev != previous_hash:
-                    return False
-                if (packet_id, claim_id) in seen:
-                    return False
-                seen.add((packet_id, claim_id))
-                payload = json.loads(payload_json)
-                if payload.get("execution_authorized") is not False:
-                    return False
-                if self._canonical(payload) != payload_json:
-                    return False
-                calculated = self._hash(sequence, packet_id, claim_id,
-                                        payload_json, recorded_at, prev)
-                if calculated != digest:
-                    return False
-                parsed = datetime.fromisoformat(recorded_at.replace("Z", "+00:00"))
-                if parsed.tzinfo is None or parsed.utcoffset() is None:
-                    return False
-                previous_hash = digest
-            return True
+            return self._verify_rows(rows)
         except (sqlite3.Error, ValueError, TypeError, KeyError, json.JSONDecodeError):
             return False
 
