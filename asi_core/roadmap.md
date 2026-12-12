@@ -47,9 +47,10 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [x] Shared-secret HMAC proposal authentication with tamper detection and process-local nonce replay rejection (not public-key signatures or key management)
 - [x] Optional SQLite-backed atomic nonce reservation survives process restart when the caller supplies a durable local database (no retention/deletion policy or backup guarantee)
 - [x] Ed25519 asymmetric signing and verification primitive with public-key allowlisting and tamper detection (council integration and key lifecycle remain incomplete)
-- [x] Static Ed25519 key records enforce timezone-aware validity windows and explicit revocation (registry persistence, authenticated updates, and rotation remain open)
+- [x] Static Ed25519 key records enforce timezone-aware validity windows and explicit revocation
+- [x] SQLite public-key registry with append-only hash-linked lifecycle events, caller-injected admin authorization, and durable revocation (no authenticated admin identity, key rotation ceremony, secure DB backup, or external audit anchor)
 - [x] Authenticated proposal intake binds verified specialist IDs to configured independence-group labels and checks evidence availability (does not prove real-world independence or authorize execution)
-- [ ] Authenticated specialist identities and signed proposal envelopes (requires asymmetric identity/signature infrastructure and durable key lifecycle)
+- [ ] Authenticated specialist identities and signed proposal envelopes (requires trusted identity governance and operational key custody)
 - [ ] Security and software-engineering specialists
 - [x] Authenticated cross-specialist disagreement protocol (HMAC and Ed25519 envelope intake; quorum and distinct configured groups; advisory only, no execution authority; key lifecycle remains incomplete)
 - [x] Independent risk/compliance veto integration tests (advisory gate; unauthenticated reviewer labels; no execution authority)
