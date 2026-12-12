@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from .registry import SpecialistRegistry
+from .orchestrator import SpecialistProposal
 
 
 class SpecialistOperation(str, Enum):
@@ -100,6 +101,41 @@ class SpecialistAccessBoundary:
         return AccessDecision(
             True, "AUTHORIZED_WITHIN_DECLARED_SCOPE",
             tuple(sorted(request.evidence_ids)), False,
+        )
+
+    def validate_proposal(
+        self,
+        specialist_name: str,
+        proposal: SpecialistProposal,
+        *,
+        max_summary_chars: int = 2000,
+        max_evidence_refs: int = 32,
+    ) -> AccessDecision:
+        """Validate an untrusted proposal envelope; never execute its contents."""
+        if not isinstance(proposal, SpecialistProposal):
+            return AccessDecision(False, "INVALID_PROPOSAL_TYPE")
+        if proposal.specialist != specialist_name:
+            return AccessDecision(False, "SPECIALIST_IDENTITY_MISMATCH")
+        grant = self._grants.get(specialist_name)
+        if grant is None:
+            return AccessDecision(False, "NO_EXPLICIT_GRANT")
+        if not isinstance(proposal.summary, str) or not proposal.summary.strip():
+            return AccessDecision(False, "EMPTY_PROPOSAL_SUMMARY")
+        if len(proposal.summary) > max_summary_chars:
+            return AccessDecision(False, "PROPOSAL_SUMMARY_TOO_LARGE")
+        if not isinstance(proposal.evidence_ids, tuple):
+            return AccessDecision(False, "EVIDENCE_IDS_MUST_BE_IMMUTABLE")
+        if len(proposal.evidence_ids) > max_evidence_refs:
+            return AccessDecision(False, "TOO_MANY_EVIDENCE_REFERENCES")
+        if len(set(proposal.evidence_ids)) != len(proposal.evidence_ids):
+            return AccessDecision(False, "DUPLICATE_EVIDENCE_REFERENCE")
+        if not set(proposal.evidence_ids).issubset(grant.allowed_evidence_ids):
+            return AccessDecision(False, "EVIDENCE_OUTSIDE_GRANT")
+        if not proposal.evidence_ids:
+            return AccessDecision(False, "PROPOSAL_REQUIRES_EVIDENCE_REFERENCES")
+        return AccessDecision(
+            True, "PROPOSAL_ENVELOPE_VALIDATED",
+            tuple(sorted(proposal.evidence_ids)), False,
         )
 
     def grant_names(self) -> tuple[str, ...]:
