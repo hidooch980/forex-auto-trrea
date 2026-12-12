@@ -74,5 +74,32 @@ class WorkerRuntimeTests(unittest.TestCase):
                        timeout_seconds=float("nan"))
 
 
+    @unittest.skipUnless(__import__("os").name == "posix", "POSIX process groups required")
+    def test_normal_worker_exit_does_not_leave_orphan_descendants(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            marker = str(Path(directory) / "orphan-survived.txt")
+            child_code = (
+                "import signal,time,pathlib; "
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                "time.sleep(1.5); "
+                f"pathlib.Path({marker!r}).write_text('survived')"
+            )
+            parent_code = (
+                "import subprocess,sys; "
+                f"subprocess.Popen([sys.executable, '-c', {child_code!r}]); "
+                "print('parent-exited')"
+            )
+            switch = ProcessKillSwitch()
+            runner = self.make_runner(switch, ("-c", parent_code))
+            result = runner.run((sys.executable, "-c", parent_code), timeout_seconds=3)
+            self.assertEqual(result.status, "COMPLETED")
+            self.assertIn("parent-exited", result.stdout)
+            time.sleep(1.7)
+            self.assertFalse(Path(marker).exists())
+
+
 if __name__ == "__main__":
     unittest.main()
