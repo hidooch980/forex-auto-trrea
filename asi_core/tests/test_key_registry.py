@@ -123,5 +123,16 @@ class SQLiteEd25519KeyRegistryTests(unittest.TestCase):
             self.registry.load_trusted_keys()
 
 
+    def test_key_projection_tampering_is_detected_even_when_event_chain_is_intact(self):
+        self.assertTrue(self.provision())
+        self.registry._connection.execute(
+            "UPDATE asi_ed25519_keys SET public_key=? WHERE specialist_id='MGX'",
+            (b"z" * 32,),
+        )
+        self.assertFalse(self.registry.verify_audit_chain())
+        with self.assertRaises(RuntimeError):
+            self.registry.load_trusted_keys()
+
+
 if __name__ == "__main__":
     unittest.main()
