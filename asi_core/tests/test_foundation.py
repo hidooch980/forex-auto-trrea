@@ -1738,3 +1738,17 @@ class DurableCouncilJournalTests(MGXToASICouncilPipelineTests):
         finally:
             for journal in journals:
                 journal.close()
+
+
+    def test_pipeline_without_journal_is_explicitly_non_durable(self):
+        from asi_core import review_mgx_packet
+        result = review_mgx_packet(
+            self.packet, self.mgx_envelope, self.reviewer_envelopes(),
+            gateway=self.gateway, reviewer_authenticator=self.review_auth,
+            trusted_reviewers=self.trusted,
+        )
+        self.assertTrue(result.accepted)
+        self.assertFalse(result.durable)
+        self.assertIsNone(result.journal_record)
+        self.assertTrue(result.reason.startswith("ASI_COUNCIL_REVIEW_COMPLETED_NOT_PERSISTED"))
+        self.assertFalse(result.execution_authorized)
