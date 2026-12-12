@@ -10,8 +10,88 @@ from asi_core import (
     BenchmarkCase, run_benchmark, compare_reports,
     EpisodicMemory, MemoryEpisode, MemorySnapshot,
     CauseAssessment, LearningCorrection, CorrectionJournal, find_repeated_errors,
-    PromotionGate,
+    PromotionGate, SpecialistOperation, SpecialistGrant, SpecialistRequest,
+    SpecialistAccessBoundary,
 )
+
+
+class SpecialistAccessTests(unittest.TestCase):
+    def make_boundary(self):
+        registry = SpecialistRegistry({
+            "evidence:read", "analysis:propose", "tool:news", "policy:write",
+        })
+        registry.register("MGX", {"evidence:read", "analysis:propose", "tool:news"})
+        grant = SpecialistGrant(
+            "MGX", frozenset({"evidence:read", "analysis:propose", "tool:news"}),
+            frozenset({"forex:EURUSD"}), frozenset({"quote-1", "news-1"}),
+        )
+        return SpecialistAccessBoundary(registry, (grant,))
+
+    def test_allowed_read_and_proposal_are_scoped_and_non_executing(self):
+        boundary = self.make_boundary()
+        read = boundary.authorize(SpecialistRequest(
+            "MGX", SpecialistOperation.READ_EVIDENCE, "forex:EURUSD", ("quote-1",),
+        ))
+        proposal = boundary.authorize(SpecialistRequest(
+            "MGX", SpecialistOperation.SUBMIT_PROPOSAL, "forex:EURUSD", ("quote-1",),
+        ))
+        self.assertTrue(read.allowed)
+        self.assertTrue(proposal.allowed)
+        self.assertFalse(proposal.execution_authorized)
+        self.assertEqual(proposal.permitted_evidence_ids, ("quote-1",))
+
+    def test_cross_scope_and_ungranted_evidence_are_denied(self):
+        boundary = self.make_boundary()
+        scope = boundary.authorize(SpecialistRequest(
+            "MGX", SpecialistOperation.READ_EVIDENCE, "crypto:BTCUSD", ("quote-1",),
+        ))
+        evidence = boundary.authorize(SpecialistRequest(
+            "MGX", SpecialistOperation.READ_EVIDENCE, "forex:EURUSD", ("secret-2",),
+        ))
+        self.assertFalse(scope.allowed)
+        self.assertEqual(scope.reason, "SCOPE_NOT_GRANTED")
+        self.assertFalse(evidence.allowed)
+        self.assertEqual(evidence.reason, "EVIDENCE_OUTSIDE_GRANT")
+
+    def test_tool_policy_mutation_and_execution_are_denied(self):
+        boundary = self.make_boundary()
+        for operation in (
+            SpecialistOperation.CALL_TOOL,
+            SpecialistOperation.MUTATE_POLICY,
+            SpecialistOperation.EXECUTE_ACTION,
+        ):
+            decision = boundary.authorize(SpecialistRequest(
+                "MGX", operation, "forex:EURUSD",
+            ))
+            self.assertFalse(decision.allowed)
+            self.assertFalse(decision.execution_authorized)
+            self.assertEqual(decision.reason, "OPERATION_NOT_IMPLEMENTED_OR_DENIED")
+
+    def test_unknown_specialist_and_missing_grant_fail_closed(self):
+        boundary = self.make_boundary()
+        unknown = boundary.authorize(SpecialistRequest(
+            "UNKNOWN", SpecialistOperation.READ_EVIDENCE, "forex:EURUSD", ("quote-1",),
+        ))
+        self.assertFalse(unknown.allowed)
+        self.assertEqual(unknown.reason, "SPECIALIST_NOT_REGISTERED")
+        registry = SpecialistRegistry({"evidence:read"})
+        registry.register("NO-GRANT", {"evidence:read"})
+        ungranted = SpecialistAccessBoundary(registry, ())
+        decision = ungranted.authorize(SpecialistRequest(
+            "NO-GRANT", SpecialistOperation.READ_EVIDENCE, "forex:EURUSD", ("quote-1",),
+        ))
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "NO_EXPLICIT_GRANT")
+
+    def test_invalid_or_mutable_request_rejected(self):
+        boundary = self.make_boundary()
+        decision = boundary.authorize(SpecialistRequest(
+            "MGX", SpecialistOperation.READ_EVIDENCE, "forex:EURUSD", ["quote-1"],
+        ))
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "EVIDENCE_IDS_MUST_BE_IMMUTABLE")
+        with self.assertRaises(TypeError):
+            SpecialistGrant("MGX", {"evidence:read"}, frozenset(), frozenset())
 
 
 class PolicyTests(unittest.TestCase):
