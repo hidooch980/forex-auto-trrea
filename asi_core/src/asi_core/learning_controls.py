@@ -33,12 +33,20 @@ class LearningCorrection:
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} is required")
+        limits = {
+            "correction_id": 128, "episode_id": 128,
+            "reviewer_id": 128, "rationale": 2000,
+        }
+        if any(len(getattr(self, name)) > limit for name, limit in limits.items()):
+            raise ValueError("correction metadata exceeds configured bounds")
         if not isinstance(self.assessment, CauseAssessment):
             raise ValueError("assessment must be a CauseAssessment")
         if not isinstance(self.evidence_ids, tuple):
             raise TypeError("evidence_ids must be an immutable tuple")
-        if any(not isinstance(item, str) or not item.strip() for item in self.evidence_ids):
-            raise ValueError("evidence_ids must contain non-empty strings")
+        if (len(self.evidence_ids) > 128
+                or any(not isinstance(item, str) or not item.strip() or len(item) > 256
+                       for item in self.evidence_ids)):
+            raise ValueError("evidence_ids must contain non-empty bounded strings")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("evidence_ids must be unique")
         if (self.supersedes_correction_id is not None
