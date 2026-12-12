@@ -66,7 +66,7 @@ def _canonical_payload(
 class HMACProposalAuthenticator:
     """Authenticates shared-key envelopes; keys must come from a secure caller."""
 
-    def __init__(self, keys_by_specialist: dict[str, tuple[str, bytes]]) -> None:
+    def __init__(self, keys_by_specialist: dict[str, tuple[str, bytes]], *, nonce_store=None) -> None:
         if not isinstance(keys_by_specialist, dict) or not keys_by_specialist:
             raise ValueError("at least one specialist key mapping is required")
         self._keys: dict[str, tuple[str, bytes]] = {}
@@ -79,6 +79,9 @@ class HMACProposalAuthenticator:
             if not isinstance(secret, bytes) or len(secret) < 32:
                 raise ValueError("HMAC secrets must contain at least 32 bytes")
             self._keys[specialist_id] = (key_id, secret)
+        if nonce_store is not None and not callable(getattr(nonce_store, "reserve", None)):
+            raise TypeError("nonce_store must provide reserve(specialist_id, key_id, nonce)")
+        self._nonce_store = nonce_store
         self._seen: set[tuple[str, str, str]] = set()
         self._lock = Lock()
 
@@ -147,10 +150,18 @@ class HMACProposalAuthenticator:
             if not hmac.compare_digest(expected, envelope.mac_hex):
                 return EnvelopeVerification(False, "AUTHENTICATION_FAILED")
             replay_key = (envelope.specialist_id, envelope.key_id, envelope.nonce)
-            with self._lock:
-                if replay_key in self._seen:
+            if self._nonce_store is not None:
+                try:
+                    reserved = self._nonce_store.reserve(*replay_key)
+                except Exception:
+                    return EnvelopeVerification(False, "REPLAY_STORE_UNAVAILABLE")
+                if not reserved:
                     return EnvelopeVerification(False, "REPLAY_DETECTED")
-                self._seen.add(replay_key)
+            else:
+                with self._lock:
+                    if replay_key in self._seen:
+                        return EnvelopeVerification(False, "REPLAY_DETECTED")
+                    self._seen.add(replay_key)
             return EnvelopeVerification(
                 True, "AUTHENTICATED_SHARED_SECRET", envelope.specialist_id,
                 envelope.proposal_id, tuple(sorted(envelope.evidence_ids)), True, False,
