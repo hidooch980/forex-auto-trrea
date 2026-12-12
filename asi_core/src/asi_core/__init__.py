@@ -35,7 +35,10 @@ from .key_registry import SQLiteEd25519KeyRegistry
 from .human_approval import HumanApprovalRequest, HumanApprovalDecision, HumanApprovalGate, approval_manifest
 from .sqlite_backup import create_encrypted_backup, restore_encrypted_backup
 from .mtls_transport import MutualTLSJSONClient, MutualTLSJSONServer
-from .mgx_network import build_mgx_review_handler, envelope_from_wire, packet_from_wire
+from .mgx_network import (
+    build_mgx_review_handler, envelope_from_wire, packet_from_wire,
+    envelope_to_wire, packet_to_wire, send_signed_mgx_packet,
+)
 from .worker_runtime import BoundedProcessRunner, ProcessKillSwitch, WorkerResult
 from .structured_semantics import (
     SemanticAssertion, SemanticConflict, SemanticAssertionAssessment,
@@ -88,6 +91,7 @@ __all__ = [
     "create_encrypted_backup", "restore_encrypted_backup",
     "MutualTLSJSONClient", "MutualTLSJSONServer",
     "build_mgx_review_handler", "envelope_from_wire", "packet_from_wire",
+    "envelope_to_wire", "packet_to_wire", "send_signed_mgx_packet",
     "SemanticAssertion", "SemanticConflict", "SemanticAssertionAssessment",
     "SemanticAssessmentReport", "assess_structured_semantics",
     "BoundedProcessRunner", "ProcessKillSwitch", "WorkerResult",
