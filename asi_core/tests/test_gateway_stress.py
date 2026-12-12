@@ -120,5 +120,45 @@ class GatewayStressTests(unittest.TestCase):
             store.close()
 
 
+    def test_verifier_rejects_non_datetime_clock_without_crashing(self):
+        signer, public = Ed25519ProposalSigner.generate("CLOCK", "clock-key")
+        envelope = signer.sign(
+            "clock-proposal", "clock-nonce", "2026-12-12T08:00:00+00:00",
+            "clock test", ("clock-evidence",),
+        )
+        verifier = Ed25519ProposalAuthenticator(
+            {("CLOCK", "clock-key"): public},
+            clock=lambda: "not-a-datetime",
+        )
+        result = verifier.verify(envelope)
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.reason, "TIMEZONE_REQUIRED")
+        self.assertFalse(result.execution_authorized)
+
+    def test_verifier_rejects_naive_clock_without_crashing(self):
+        signer, public = Ed25519ProposalSigner.generate("CLOCK2", "clock-key2")
+        envelope = signer.sign(
+            "clock-proposal-2", "clock-nonce-2",
+            "2026-12-12T08:00:00+00:00", "clock test", ("clock-evidence-2",),
+        )
+        verifier = Ed25519ProposalAuthenticator(
+            {("CLOCK2", "clock-key2"): public},
+            clock=lambda: datetime(2026, 12, 12, 8, 0),
+        )
+        result = verifier.verify(envelope)
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.reason, "TIMEZONE_REQUIRED")
+
+    def test_invalid_key_window_is_rejected_during_configuration(self):
+        signer, public = Ed25519ProposalSigner.generate("CLOCK3", "clock-key3")
+        with self.assertRaises(ValueError):
+            Ed25519ProposalAuthenticator({
+                ("CLOCK3", "clock-key3"): Ed25519TrustedKey(
+                    public, "2026-12-31T00:00:00+00:00",
+                    "2026-12-01T00:00:00+00:00", False,
+                ),
+            })
+
+
 if __name__ == "__main__":
     unittest.main()
