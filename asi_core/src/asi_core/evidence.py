@@ -21,21 +21,27 @@ class EvidenceRecord:
     content: str
 
     def __post_init__(self) -> None:
+        for name in ("evidence_id", "source", "observed_at", "content"):
+            value = getattr(self, name)
+            if not isinstance(value, str):
+                raise TypeError(f"{name} must be text")
         if not self.evidence_id.strip() or not self.source.strip():
             raise ValueError("evidence_id and source are required")
         if not isinstance(self.label, EvidenceLabel):
             raise ValueError("label must be an EvidenceLabel")
-        if not isinstance(self.content, str):
-            raise TypeError("content must be text")
-        parsed = datetime.fromisoformat(self.observed_at.replace("Z", "+00:00"))
+        try:
+            parsed = datetime.fromisoformat(self.observed_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("observed_at must be a valid ISO-8601 timestamp") from exc
         if parsed.tzinfo is None or parsed.utcoffset() is None:
             raise ValueError("observed_at must include a timezone")
 
     def freshness(self, *, as_of: datetime, max_age_seconds: int) -> str:
-        if as_of.tzinfo is None or as_of.utcoffset() is None:
-            raise ValueError("as_of must include a timezone")
-        if max_age_seconds < 0:
-            raise ValueError("max_age_seconds cannot be negative")
+        if not isinstance(as_of, datetime) or as_of.tzinfo is None or as_of.utcoffset() is None:
+            raise ValueError("as_of must be a timezone-aware datetime")
+        if (not isinstance(max_age_seconds, int) or isinstance(max_age_seconds, bool)
+                or max_age_seconds < 0):
+            raise ValueError("max_age_seconds must be a non-negative integer")
         observed = datetime.fromisoformat(self.observed_at.replace("Z", "+00:00"))
         age = (as_of.astimezone(timezone.utc) - observed.astimezone(timezone.utc)).total_seconds()
         if age < 0:
