@@ -346,5 +346,14 @@ class AndroidReleaseWorkflowSecurityTests(unittest.TestCase):
         self.assertIn("sessionId = null", updater)
 
 
+    def test_updater_disconnects_http_connections_on_all_rejected_response_paths(self):
+        updater = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "forexai" / "hybrid" / "UpdateManager.kt").read_text(encoding="utf-8")
+        open_https = updater.split("private fun openHttps(", 1)[1].split("private fun validateHttps(", 1)[0]
+        self.assertIn("catch (error: Exception) {\n                connection.disconnect()\n                throw error\n            }", open_https)
+        self.assertIn("if (code != 200) {\n                    connection.disconnect()\n                    throw IllegalStateException", open_https)
+        self.assertIn("catch (error: Exception) {\n                    connection.disconnect()\n                    throw error\n                }", open_https)
+        self.assertIn("connection.disconnect()\n                require(attempt < 3", open_https)
+
+
 if __name__ == "__main__":
     unittest.main()
