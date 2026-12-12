@@ -1714,3 +1714,27 @@ class DurableCouncilJournalTests(MGXToASICouncilPipelineTests):
         self.assertEqual(result.journal_record.status, "CONFLICTED")
         self.assertFalse(result.execution_authorized)
         self.assertTrue(self.journal.verify())
+
+
+    def test_concurrent_duplicate_append_has_exactly_one_winner(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from asi_core import SQLiteCouncilJournal
+        journals = [SQLiteCouncilJournal(self.path) for _ in range(8)]
+        try:
+            def attempt(journal):
+                try:
+                    journal.append(
+                        "packet-race", self.result,
+                        recorded_at="2026-12-12T10:00:00+00:00",
+                    )
+                    return True
+                except Exception:
+                    return False
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                outcomes = list(pool.map(attempt, journals))
+            self.assertEqual(sum(outcomes), 1)
+            self.assertTrue(self.journal.verify())
+            self.assertEqual(len(self.journal.records()), 1)
+        finally:
+            for journal in journals:
+                journal.close()
