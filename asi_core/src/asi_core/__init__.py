@@ -27,6 +27,13 @@ from .ed25519_auth import (
     Ed25519ProposalEnvelope, Ed25519Verification,
     Ed25519ProposalSigner, Ed25519ProposalAuthenticator,
 )
+from .ed25519_intake import (
+    AuthenticatedEd25519Proposal, Ed25519IntakeResult,
+    authenticate_ed25519_intake,
+)
+from .ed25519_council import (
+    Ed25519TrustedReviewer, Ed25519CouncilIntake, review_ed25519_claim,
+)
 from .authenticated_intake import (AuthenticatedProposal, ProposalIntakeResult, authenticate_proposal_intake)
 from .authenticated_council import (TrustedReviewer, AuthenticatedCouncilIntake, review_authenticated_claim)
 from .specialist_boundary import (
@@ -58,6 +65,8 @@ __all__ = [
     "SignedProposalEnvelope", "EnvelopeVerification", "HMACProposalAuthenticator", "SQLiteNonceStore",
     "Ed25519ProposalEnvelope", "Ed25519Verification",
     "Ed25519ProposalSigner", "Ed25519ProposalAuthenticator",
+    "AuthenticatedEd25519Proposal", "Ed25519IntakeResult", "authenticate_ed25519_intake",
+    "Ed25519TrustedReviewer", "Ed25519CouncilIntake", "review_ed25519_claim",
     "AuthenticatedProposal", "ProposalIntakeResult", "authenticate_proposal_intake",
     "TrustedReviewer", "AuthenticatedCouncilIntake", "review_authenticated_claim",
 ]
