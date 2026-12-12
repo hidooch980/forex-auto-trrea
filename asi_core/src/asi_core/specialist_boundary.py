@@ -76,6 +76,8 @@ class SpecialistAccessBoundary:
     def authorize(self, request: SpecialistRequest) -> AccessDecision:
         if not isinstance(request, SpecialistRequest):
             raise TypeError("request must be a SpecialistRequest")
+        if not isinstance(request.specialist_name, str) or not request.specialist_name.strip():
+            return AccessDecision(False, "INVALID_SPECIALIST_NAME")
         try:
             specialist = self._registry.get(request.specialist_name)
         except KeyError:
@@ -125,6 +127,8 @@ class SpecialistAccessBoundary:
         """Validate an untrusted proposal envelope; never execute its contents."""
         if not isinstance(proposal, SpecialistProposal):
             return AccessDecision(False, "INVALID_PROPOSAL_TYPE")
+        if not isinstance(specialist_name, str) or not specialist_name.strip():
+            return AccessDecision(False, "INVALID_SPECIALIST_NAME")
         if proposal.specialist != specialist_name:
             return AccessDecision(False, "SPECIALIST_IDENTITY_MISMATCH")
         grant = self._grants.get(specialist_name)
@@ -132,6 +136,11 @@ class SpecialistAccessBoundary:
             return AccessDecision(False, "NO_EXPLICIT_GRANT")
         if not isinstance(proposal.summary, str) or not proposal.summary.strip():
             return AccessDecision(False, "EMPTY_PROPOSAL_SUMMARY")
+        if (
+            not isinstance(proposal.uncertainty, str) or len(proposal.uncertainty) > 128
+            or not isinstance(proposal.disposition, str) or len(proposal.disposition) > 128
+        ):
+            return AccessDecision(False, "INVALID_PROPOSAL_METADATA")
         if not isinstance(max_summary_chars, int) or max_summary_chars < 1:
             return AccessDecision(False, "INVALID_SUMMARY_LIMIT")
         if not isinstance(max_evidence_refs, int) or max_evidence_refs < 1:
