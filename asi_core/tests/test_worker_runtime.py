@@ -1,3 +1,4 @@
+import signal
 import sys
 import threading
 import time
@@ -46,17 +47,21 @@ class WorkerRuntimeTests(unittest.TestCase):
         self.assertEqual(noisy.status, "OUTPUT_LIMIT_EXCEEDED")
         self.assertLessEqual(len(noisy.stdout.encode()), 100)
 
+    @unittest.skipUnless(__import__("os").name == "posix", "POSIX signal timer required")
     def test_kill_switch_stops_active_and_future_workers(self):
         switch = ProcessKillSwitch()
         runner = self.make_runner(switch, ("-c", "import time; time.sleep(5)"))
-        tripper = threading.Thread(target=lambda: (time.sleep(0.1), switch.trip()))
-        tripper.start()
-        active = runner.run(
-            (sys.executable, "-c", "import time; time.sleep(5)"),
-            timeout_seconds=10,
-        )
-        tripper.join(timeout=3)
-        self.assertFalse(tripper.is_alive())
+        previous_handler = signal.getsignal(signal.SIGALRM)
+        signal.signal(signal.SIGALRM, lambda signum, frame: switch.trip())
+        try:
+            signal.setitimer(signal.ITIMER_REAL, 0.1)
+            active = runner.run(
+                (sys.executable, "-c", "import time; time.sleep(5)"),
+                timeout_seconds=10,
+            )
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous_handler)
         self.assertEqual(active.status, "KILL_SWITCH_TRIPPED")
         blocked = runner.run((sys.executable, "-c", "import time; time.sleep(5)"))
         self.assertEqual(blocked.status, "KILL_SWITCH_TRIPPED")
