@@ -1,0 +1,254 @@
+"""Fail-closed subprocess containment with POSIX resource limits and a kill switch.
+
+This is not a filesystem/network sandbox. Windows Job Objects/AppContainer and
+Android-specific process isolation are not implemented; hard-limit mode refuses
+to launch on platforms without the POSIX resource backend.
+"""
+from dataclasses import dataclass
+import os
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+from collections.abc import Mapping
+
+
+@dataclass(frozen=True)
+class WorkerResult:
+    status: str
+    return_code: int | None
+    stdout: str
+    stderr: str
+    elapsed_seconds: float
+    hard_limits_enforced: bool
+
+
+class ProcessKillSwitch:
+    """One-way, thread-safe stop latch that terminates all registered workers."""
+
+    def __init__(self) -> None:
+        self._event = threading.Event()
+        self._lock = threading.RLock()
+        self._active: set[subprocess.Popen] = set()
+
+    @property
+    def tripped(self) -> bool:
+        return self._event.is_set()
+
+    def register(self, process: subprocess.Popen) -> bool:
+        with self._lock:
+            if self._event.is_set():
+                return False
+            self._active.add(process)
+            return True
+
+    def unregister(self, process: subprocess.Popen) -> None:
+        with self._lock:
+            self._active.discard(process)
+
+    def trip(self) -> None:
+        self._event.set()
+        with self._lock:
+            active = tuple(self._active)
+        for process in active:
+            _terminate_tree(process)
+
+    def wait(self, timeout: float | None = None) -> bool:
+        return self._event.wait(timeout)
+
+
+def _terminate_tree(process: subprocess.Popen) -> None:
+    if process.poll() is not None:
+        return
+    try:
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGTERM)
+        else:
+            process.terminate()
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+    try:
+        process.wait(timeout=1.0)
+    except subprocess.TimeoutExpired:
+        try:
+            if os.name == "posix":
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+
+
+class BoundedProcessRunner:
+    """Run only explicitly allowlisted argv prefixes in a disposable work directory."""
+
+    def __init__(
+        self,
+        allowed_commands: Mapping[str, tuple[tuple[str, ...], ...]],
+        *,
+        kill_switch: ProcessKillSwitch,
+        require_hard_limits: bool = True,
+    ) -> None:
+        if not isinstance(allowed_commands, Mapping) or not allowed_commands:
+            raise ValueError("allowed_commands must be a non-empty mapping")
+        if not isinstance(kill_switch, ProcessKillSwitch):
+            raise TypeError("kill_switch must be a ProcessKillSwitch")
+        normalized = {}
+        for executable, prefixes in allowed_commands.items():
+            resolved = str(Path(executable).resolve())
+            if not Path(resolved).is_file():
+                raise ValueError("allowlisted executable must be an existing file")
+            if not isinstance(prefixes, tuple) or not prefixes:
+                raise ValueError("each executable needs immutable argv-prefix allowlists")
+            for prefix in prefixes:
+                if (not isinstance(prefix, tuple)
+                        or any(not isinstance(arg, str) or "\x00" in arg for arg in prefix)):
+                    raise ValueError("argv prefixes must be immutable text tuples")
+            normalized[resolved] = prefixes
+        if not isinstance(require_hard_limits, bool):
+            raise TypeError("require_hard_limits must be boolean")
+        self._allowed = normalized
+        self._kill_switch = kill_switch
+        self._require_hard_limits = require_hard_limits
+
+    @staticmethod
+    def _resource_limiter(cpu_seconds: int, memory_bytes: int, output_bytes: int):
+        def apply_limits():
+            import resource
+            resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))
+            resource.setrlimit(resource.RLIMIT_AS, (memory_bytes, memory_bytes))
+            resource.setrlimit(resource.RLIMIT_FSIZE, (output_bytes, output_bytes))
+            resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        return apply_limits
+
+    def run(
+        self,
+        argv: tuple[str, ...],
+        *,
+        timeout_seconds: float = 30.0,
+        max_output_bytes: int = 65536,
+        cpu_seconds: int = 30,
+        memory_bytes: int = 512 * 1024 * 1024,
+        environment: Mapping[str, str] | None = None,
+    ) -> WorkerResult:
+        started = time.monotonic()
+        def result(status, code=None, stdout=b"", stderr=b"", hard=False):
+            return WorkerResult(
+                status, code, stdout.decode("utf-8", "replace"),
+                stderr.decode("utf-8", "replace"),
+                max(0.0, time.monotonic() - started), hard,
+            )
+        if not isinstance(argv, tuple) or not argv or any(
+            not isinstance(arg, str) or "\x00" in arg for arg in argv
+        ):
+            raise ValueError("argv must be a non-empty immutable tuple of strings")
+        executable = str(Path(argv[0]).resolve())
+        prefixes = self._allowed.get(executable)
+        if prefixes is None or not any(argv[1:1 + len(prefix)] == prefix for prefix in prefixes):
+            return result("COMMAND_NOT_ALLOWLISTED")
+        for name, value in (
+            ("timeout_seconds", timeout_seconds),
+            ("max_output_bytes", max_output_bytes),
+            ("cpu_seconds", cpu_seconds),
+            ("memory_bytes", memory_bytes),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+                raise ValueError(f"{name} must be positive")
+        if max_output_bytes > 4 * 1024 * 1024 or memory_bytes < 16 * 1024 * 1024:
+            raise ValueError("output or memory limit is outside safe configured bounds")
+        if os.name != "posix" and self._require_hard_limits:
+            return result("HARD_LIMIT_BACKEND_UNAVAILABLE")
+        if self._kill_switch.tripped:
+            return result("KILL_SWITCH_TRIPPED")
+
+        env = {"PATH": os.defpath, "LANG": "C.UTF-8"}
+        if environment is not None:
+            if not isinstance(environment, Mapping):
+                raise TypeError("environment must be a mapping")
+            for key, value in environment.items():
+                if (not isinstance(key, str) or not key or "=" in key or "\x00" in key
+                        or not isinstance(value, str) or "\x00" in value):
+                    raise ValueError("environment contains invalid entries")
+                env[key] = value
+
+        hard_limits = os.name == "posix"
+        with tempfile.TemporaryDirectory(prefix="asi-worker-") as workdir:
+            try:
+                process = subprocess.Popen(
+                    argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, cwd=workdir, env=env, shell=False,
+                    close_fds=True, start_new_session=(os.name == "posix"),
+                    creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0),
+                    preexec_fn=(self._resource_limiter(
+                        int(cpu_seconds), memory_bytes, max_output_bytes,
+                    ) if hard_limits else None),
+                )
+            except (OSError, ValueError):
+                return result("WORKER_START_FAILED", hard=hard_limits)
+            if not self._kill_switch.register(process):
+                _terminate_tree(process)
+                return result("KILL_SWITCH_TRIPPED", process.poll(), hard=hard_limits)
+
+            output_lock = threading.Lock()
+            output_total = [0]
+            overflow = threading.Event()
+            stdout_buffer = bytearray()
+            stderr_buffer = bytearray()
+
+            def drain(pipe, buffer):
+                while True:
+                    chunk = pipe.read(4096)
+                    if not chunk:
+                        return
+                    with output_lock:
+                        remaining = max_output_bytes - output_total[0]
+                        if len(chunk) > remaining:
+                            overflow.set()
+                        if remaining > 0:
+                            kept = chunk[:remaining]
+                            buffer.extend(kept)
+                            output_total[0] += len(kept)
+
+            readers = [
+                threading.Thread(target=drain, args=(process.stdout, stdout_buffer), daemon=True),
+                threading.Thread(target=drain, args=(process.stderr, stderr_buffer), daemon=True),
+            ]
+            for reader in readers:
+                reader.start()
+            status = "COMPLETED"
+            deadline = started + float(timeout_seconds)
+            try:
+                while process.poll() is None:
+                    if self._kill_switch.tripped:
+                        status = "KILL_SWITCH_TRIPPED"
+                        _terminate_tree(process)
+                        break
+                    if overflow.is_set():
+                        status = "OUTPUT_LIMIT_EXCEEDED"
+                        _terminate_tree(process)
+                        break
+                    if time.monotonic() >= deadline:
+                        status = "TIMED_OUT"
+                        _terminate_tree(process)
+                        break
+                    time.sleep(0.01)
+                process.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                status = "TERMINATION_FAILED"
+                _terminate_tree(process)
+            finally:
+                for reader in readers:
+                    reader.join(timeout=2.0)
+                self._kill_switch.unregister(process)
+                for pipe in (process.stdout, process.stderr):
+                    if pipe:
+                        pipe.close()
+            if overflow.is_set() and status == "COMPLETED":
+                status = "OUTPUT_LIMIT_EXCEEDED"
+            return result(
+                status, process.returncode, bytes(stdout_buffer),
+                bytes(stderr_buffer), hard_limits,
+            )
