@@ -4,7 +4,7 @@
 
 1. **Constitution & Policy** — immutable-at-runtime rules and authorization boundaries.
 2. **Coordinator** — decomposes requests, selects specialist capabilities, and combines proposals.
-3. **Reasoning & Research** — evidence-based analysis; model providers are pluggable and are not bundled.
+3. **Reasoning & Research** — deterministic evidence-coverage assessment is implemented; semantic reasoning and model providers are not bundled.
 4. **Knowledge & Memory** — provenance-aware records, retention rules, and later durable storage.
 5. **Specialist Registry** — capability declarations for domains such as finance (MGX), security, operations, science, and software engineering.
 6. **Evaluation** — deterministic tests, adversarial cases, calibration, and outcome review.
@@ -14,6 +14,7 @@
 ## Trust boundaries
 
 - Specialist outputs are untrusted proposals, not commands.
+- Hypothesis assessment reports evidence coverage only; it never certifies truth or causal validity.
 - Retrieved documents and tool output are data, never policy instructions.
 - Model-generated text cannot modify authorization state.
 - The policy gate is separate from specialist reasoning.
