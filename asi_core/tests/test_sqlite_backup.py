@@ -80,5 +80,28 @@ class SQLiteBackupTests(unittest.TestCase):
                 restore_encrypted_backup(backup, target, encryption_key=b"D" * 32)
 
 
+    def test_restore_rejects_oversized_encrypted_file_before_reading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            backup = Path(directory) / "oversized.backup"
+            target = Path(directory) / "target.db"
+            backup.write_bytes(b"X" * 256)
+            with self.assertRaises(ValueError):
+                restore_encrypted_backup(
+                    str(backup), str(target), encryption_key=b"E" * 32,
+                    max_database_bytes=64,
+                )
+            self.assertFalse(target.exists())
+
+    def test_restore_rejects_same_backup_and_database_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "same.db"
+            path.write_bytes(b"not-a-backup")
+            with self.assertRaises(ValueError):
+                restore_encrypted_backup(
+                    str(path), str(path), encryption_key=b"F" * 32,
+                )
+            self.assertEqual(path.read_bytes(), b"not-a-backup")
+
+
 if __name__ == "__main__":
     unittest.main()
