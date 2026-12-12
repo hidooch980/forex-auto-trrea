@@ -1108,3 +1108,56 @@ class DurableReplayStoreTests(unittest.TestCase):
             result = auth.verify(envelope)
             self.assertFalse(result.accepted)
             self.assertEqual(result.reason, "REPLAY_STORE_UNAVAILABLE")
+
+
+class Ed25519ProposalAuthenticationTests(unittest.TestCase):
+    def test_public_key_signature_verifies_and_tampering_fails(self):
+        from dataclasses import replace
+        from asi_core import Ed25519ProposalSigner, Ed25519ProposalAuthenticator
+        signer, public = Ed25519ProposalSigner.generate("MGX", "mgx-ed25519-v1")
+        verifier = Ed25519ProposalAuthenticator({("MGX", "mgx-ed25519-v1"): public})
+        envelope = signer.sign("claim-ed-1", "ed-nonce-1",
+                               "2026-12-12T10:00:00+00:00", "Read-only proposal", ("ev-1",))
+        result = verifier.verify(envelope)
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.reason, "AUTHENTICATED_ED25519")
+        self.assertFalse(result.execution_authorized)
+        tampered = replace(envelope, summary="tampered proposal")
+        rejected = verifier.verify(tampered)
+        self.assertFalse(rejected.accepted)
+        self.assertEqual(rejected.reason, "SIGNATURE_VERIFICATION_FAILED")
+
+    def test_unknown_key_wrong_signer_and_replay_are_rejected(self):
+        from asi_core import Ed25519ProposalSigner, Ed25519ProposalAuthenticator
+        signer, public = Ed25519ProposalSigner.generate("MGX", "mgx-v1")
+        verifier = Ed25519ProposalAuthenticator({("MGX", "mgx-v1"): public})
+        envelope = signer.sign("claim-ed-2", "ed-nonce-2",
+                               "2026-12-12T10:00:00+00:00", "Review", ("ev-2",))
+        self.assertTrue(verifier.verify(envelope).accepted)
+        self.assertEqual(verifier.verify(envelope).reason, "REPLAY_DETECTED")
+        unknown = Ed25519ProposalAuthenticator({("OTHER", "other-v1"): public})
+        fresh = signer.sign("claim-ed-3", "ed-nonce-3",
+                            "2026-12-12T10:00:00+00:00", "Review", ("ev-3",))
+        self.assertEqual(unknown.verify(fresh).reason, "UNKNOWN_OR_REVOKED_KEY")
+
+    def test_ed25519_verification_uses_durable_nonce_store(self):
+        import tempfile
+        from pathlib import Path
+        from asi_core import Ed25519ProposalSigner, Ed25519ProposalAuthenticator, SQLiteNonceStore
+        signer, public = Ed25519ProposalSigner.generate("RISK", "risk-ed-v1")
+        envelope = signer.sign("claim-ed-4", "ed-nonce-persist",
+                               "2026-12-12T10:00:00+00:00", "Risk review", ("ev-4",))
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "ed25519-replay.sqlite3")
+            store1 = SQLiteNonceStore(database)
+            verifier1 = Ed25519ProposalAuthenticator(
+                {("RISK", "risk-ed-v1"): public}, nonce_store=store1,
+            )
+            self.assertTrue(verifier1.verify(envelope).accepted)
+            store1.close()
+            store2 = SQLiteNonceStore(database)
+            verifier2 = Ed25519ProposalAuthenticator(
+                {("RISK", "risk-ed-v1"): public}, nonce_store=store2,
+            )
+            self.assertEqual(verifier2.verify(envelope).reason, "REPLAY_DETECTED")
+            store2.close()
