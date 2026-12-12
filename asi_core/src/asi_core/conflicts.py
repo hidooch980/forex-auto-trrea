@@ -14,8 +14,18 @@ class Claim:
 def detect_conflicts(claims: Iterable[Claim]) -> tuple[dict, ...]:
     grouped: dict[str, list[Claim]] = {}
     for claim in claims:
-        if not claim.claim_id.strip() or not claim.specialist.strip():
-            raise ValueError("claim_id and specialist are required")
+        if not isinstance(claim, Claim):
+            raise TypeError("all claims must be Claim instances")
+        for name in ("claim_id", "specialist", "value"):
+            value = getattr(claim, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} is required")
+        if not isinstance(claim.evidence_ids, tuple):
+            raise TypeError("evidence_ids must be an immutable tuple")
+        if any(not isinstance(value, str) or not value.strip() for value in claim.evidence_ids):
+            raise ValueError("evidence references must be non-empty strings")
+        if len(set(claim.evidence_ids)) != len(claim.evidence_ids):
+            raise ValueError("duplicate evidence references")
         grouped.setdefault(claim.claim_id, []).append(claim)
     results = []
     for claim_id in sorted(grouped):
