@@ -11,6 +11,7 @@ from threading import RLock
 from typing import Callable, Mapping
 
 from .ed25519_auth import Ed25519TrustedKey
+from .proposal_auth import _validate_token
 
 
 def _aware_timestamp(value: str) -> datetime:
@@ -225,9 +226,10 @@ class SQLiteEd25519KeyRegistry:
         self, specialist_id: str, key_id: str, public_key: bytes,
         not_before: str, expires_at: str, *, actor_id: str,
     ) -> bool:
-        if any(not isinstance(v, str) or not v.strip()
-               for v in (specialist_id, key_id, actor_id)):
-            raise ValueError("specialist_id, key_id, and actor_id are required")
+        _validate_token("specialist_id", specialist_id)
+        _validate_token("key_id", key_id)
+        if not isinstance(actor_id, str) or not actor_id.strip() or len(actor_id) > 128:
+            raise ValueError("actor_id must be non-empty text of at most 128 characters")
         if not isinstance(public_key, bytes) or len(public_key) != 32:
             raise ValueError("Ed25519 public key must be 32 raw bytes")
         start, end = _aware_timestamp(not_before), _aware_timestamp(expires_at)
@@ -257,9 +259,10 @@ class SQLiteEd25519KeyRegistry:
                 raise
 
     def revoke(self, specialist_id: str, key_id: str, *, actor_id: str) -> bool:
-        if any(not isinstance(v, str) or not v.strip()
-               for v in (specialist_id, key_id, actor_id)):
-            raise ValueError("specialist_id, key_id, and actor_id are required")
+        _validate_token("specialist_id", specialist_id)
+        _validate_token("key_id", key_id)
+        if not isinstance(actor_id, str) or not actor_id.strip() or len(actor_id) > 128:
+            raise ValueError("actor_id must be non-empty text of at most 128 characters")
         if not self._authorized("REVOKE", specialist_id, key_id, actor_id):
             return False
         with self._lock:
