@@ -42,7 +42,8 @@ Progress is tracked by acceptance evidence, not by an invented percentage.
 - [ ] Human-reviewed promotion of learned changes
 
 ## Phase 3 — Specialist integration
-- [ ] MGX read-only analysis adapter
+- [x] Read-only MGX analysis packet contract/validator (offline caller-supplied packets only; no live MGX connection)
+- [ ] MGX read-only analysis adapter connected to an actual MGX output interface
 - [ ] Authenticated specialist identities and signed proposal envelopes
 - [ ] Security and software-engineering specialists
 - [ ] Cross-specialist disagreement protocol
