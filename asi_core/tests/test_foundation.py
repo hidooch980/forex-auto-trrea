@@ -1,10 +1,8 @@
 import unittest
 
 from asi_core import (
-    ActionClass,
-    EvidenceLedger,
-    SpecialistProposal,
-    combine_proposals,
+    ActionClass, Claim, EvidenceLedger, PlanStep, SpecialistProposal,
+    SpecialistRegistry, build_plan, combine_proposals, detect_conflicts,
     evaluate_action,
 )
 
@@ -49,10 +47,78 @@ class LedgerTests(unittest.TestCase):
         self.assertTrue(ledger.verify())
         self.assertEqual(len(ledger.events), 2)
 
-    def test_invalid_event_rejected(self):
+    def test_nested_input_and_returned_event_cannot_mutate_stored_record(self):
         ledger = EvidenceLedger()
+        source = {"nested": {"value": 1}}
+        returned = ledger.append("observation", source)
+        source["nested"]["value"] = 2
+        returned.payload["nested"]["value"] = 3
+        exposed = ledger.events
+        exposed[0].payload["nested"]["value"] = 4
+        self.assertTrue(ledger.verify())
+        self.assertEqual(ledger.events[0].payload["nested"]["value"], 1)
+
+    def test_non_json_and_nan_payloads_are_rejected(self):
+        ledger = EvidenceLedger()
+        with self.assertRaises((TypeError, ValueError)):
+            ledger.append("bad", {"value": object()})
         with self.assertRaises(ValueError):
-            ledger.append(" ", {})
+            ledger.append("bad", {"value": float("nan")})
+        self.assertEqual(len(ledger.events), 0)
+
+    def test_invalid_event_rejected(self):
+        with self.assertRaises(ValueError):
+            EvidenceLedger().append(" ", {})
+
+
+class RegistryTests(unittest.TestCase):
+    def test_only_allowlisted_capabilities_register(self):
+        registry = SpecialistRegistry({"market.read", "research.read"})
+        item = registry.register("MGX", {"market.read"})
+        self.assertEqual(item.trust_level, "untrusted_proposal")
+        with self.assertRaises(ValueError):
+            registry.register("rogue", {"money.transfer"})
+
+    def test_duplicate_specialist_rejected(self):
+        registry = SpecialistRegistry({"research.read"})
+        registry.register("research", {"research.read"})
+        with self.assertRaises(ValueError):
+            registry.register("research", {"research.read"})
+
+
+class PlannerTests(unittest.TestCase):
+    def test_deterministic_topological_order(self):
+        plan = build_plan([
+            PlanStep("report", "Write report", ("analyze",)),
+            PlanStep("analyze", "Analyze evidence"),
+        ])
+        self.assertEqual([x.step_id for x in plan.ordered_steps], ["analyze", "report"])
+
+    def test_cycle_and_depth_limit_rejected(self):
+        with self.assertRaises(ValueError):
+            build_plan([PlanStep("a", "A", ("b",)), PlanStep("b", "B", ("a",))])
+        with self.assertRaises(ValueError):
+            build_plan([
+                PlanStep("a", "A"),
+                PlanStep("b", "B", ("a",)),
+                PlanStep("c", "C", ("b",)),
+            ], max_depth=2)
+
+
+class ConflictTests(unittest.TestCase):
+    def test_disagreement_is_preserved_as_conflicted(self):
+        result = detect_conflicts([
+            Claim("MGX", "trend", "bullish", ("e1",)),
+            Claim("reviewer", "trend", "bearish", ("e2",)),
+        ])
+        self.assertEqual(result[0]["status"], "CONFLICTED")
+        self.assertEqual(len(result[0]["claims"]), 2)
+
+    def test_agreement_is_not_labeled_conflict(self):
+        self.assertEqual(detect_conflicts([
+            Claim("A", "trend", "bullish"),
+            Claim("B", "trend", "BULLISH"),
+        ]), ())
 
 
 if __name__ == "__main__":
