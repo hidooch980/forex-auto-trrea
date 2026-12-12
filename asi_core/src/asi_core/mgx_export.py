@@ -61,9 +61,9 @@ def sign_central_dossier(
     if not isinstance(asset_class, str) or asset_class not in {"FOREX", "CRYPTO"}:
         raise ValueError("asset_class must be FOREX or CRYPTO")
     required = (
-        "dossier_id", "instrument_id", "as_of_utc", "disposition",
-        "evidence_ids", "source_ids", "unresolved_limitations", "governance_flags",
-        "status",
+        "dossier_id", "instrument_id", "hall_id", "as_of_utc", "disposition",
+        "packet_count", "departments_covered", "stances", "evidence_ids",
+        "source_ids", "unresolved_limitations", "governance_flags", "status",
     )
     if any(not hasattr(dossier, field) for field in required):
         raise TypeError("dossier is missing required MGX CentralDossier fields")
@@ -73,6 +73,11 @@ def sign_central_dossier(
             raise ValueError(f"dossier.{field} must be a non-empty string")
     if len(dossier.dossier_id) > 128 or len(dossier.instrument_id) > 24:
         raise ValueError("dossier identity fields exceed packet bounds")
+    if not isinstance(dossier.hall_id, str) or not dossier.hall_id.strip() or len(dossier.hall_id) > 64:
+        raise ValueError("dossier.hall_id must be non-empty bounded text")
+    if (not isinstance(dossier.packet_count, int) or isinstance(dossier.packet_count, bool)
+            or dossier.packet_count < 0 or dossier.packet_count > 10000):
+        raise ValueError("dossier.packet_count must be a bounded non-negative integer")
     if dossier.disposition not in {
         "STOP_AND_ESCALATE", "INSUFFICIENT_EVIDENCE",
         "NO_TRADE_PENDING_RESOLUTION", "RESEARCH_ONLY_HUMAN_REVIEW",
@@ -86,6 +91,8 @@ def sign_central_dossier(
     as_of = _aware(dossier.as_of_utc, "dossier.as_of_utc")
     expected_ids = _string_tuple(dossier.evidence_ids, "dossier.evidence_ids")
     source_ids = _string_tuple(dossier.source_ids, "dossier.source_ids")
+    departments = _string_tuple(dossier.departments_covered, "dossier.departments_covered", allow_empty=True)
+    stances = _string_tuple(dossier.stances, "dossier.stances", allow_empty=True)
     limitations = _string_tuple(
         dossier.unresolved_limitations, "dossier.unresolved_limitations", allow_empty=True,
     )
@@ -131,6 +138,10 @@ def sign_central_dossier(
     summary = json.dumps({
         "dossier_id": dossier.dossier_id,
         "instrument_id": dossier.instrument_id,
+        "hall_id": dossier.hall_id,
+        "packet_count": dossier.packet_count,
+        "departments_covered": list(departments),
+        "stances": list(stances),
         "status": status,
         "evidence_ids": list(expected_ids),
         "source_ids": list(source_ids),
