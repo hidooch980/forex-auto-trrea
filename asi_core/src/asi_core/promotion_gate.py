@@ -48,6 +48,8 @@ class PromotionGate:
                 raise ValueError(f"{name} is required")
         if not isinstance(baseline, EvaluationReport) or not isinstance(candidate, EvaluationReport):
             raise TypeError("baseline and candidate must be EvaluationReport instances")
+        if isinstance(required_evidence_ids, (str, bytes)) or isinstance(available_evidence_ids, (str, bytes)):
+            raise TypeError("evidence ID collections must not be text strings")
         required = tuple(required_evidence_ids)
         available = set(available_evidence_ids)
         if any(not isinstance(item, str) or not item.strip() for item in required):
