@@ -4,6 +4,7 @@ from asi_core import (
     ActionClass, Claim, EvidenceLedger, PlanStep, SpecialistProposal,
     SpecialistRegistry, build_plan, combine_proposals, detect_conflicts,
     evaluate_action, EvidenceLabel, EvidenceRecord,
+    Hypothesis, assess_hypotheses,
 )
 
 
@@ -105,6 +106,45 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             EvidenceRecord("e-3", "source", EvidenceLabel.OBSERVED,
                            "2026-12-12T00:00:00", "bad timestamp")
+
+
+class ReasoningTests(unittest.TestCase):
+    def test_assessment_counts_only_fresh_observed_or_derived_evidence(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+        evidence = {
+            "fresh": EvidenceRecord("fresh", "source-A", EvidenceLabel.OBSERVED,
+                                    "2026-12-11T23:59:00Z", "fact"),
+            "assumption": EvidenceRecord("assumption", "source-B", EvidenceLabel.ASSUMPTION,
+                                         "2026-12-11T23:59:00Z", "untested"),
+            "stale": EvidenceRecord("stale", "source-C", EvidenceLabel.DERIVED,
+                                    "2026-12-11T00:00:00Z", "old"),
+        }
+        result = assess_hypotheses([
+            Hypothesis("h1", "testable statement",
+                       ("fresh", "assumption", "stale", "missing"),
+                       ("unverified premise",))
+        ], evidence, as_of=now, max_age_seconds=3600)[0]
+        self.assertEqual(result.status, "PARTIAL_EVIDENCE")
+        self.assertEqual(result.usable_evidence_ids, ("fresh",))
+        self.assertIn(("assumption", "ASSUMPTION"), result.excluded_evidence)
+        self.assertIn(("stale", "STALE"), result.excluded_evidence)
+        self.assertIn(("missing", "MISSING"), result.excluded_evidence)
+        self.assertTrue(any("does not prove" in item for item in result.limitations))
+
+    def test_no_evidence_is_insufficient_and_naive_time_rejected(self):
+        from datetime import datetime
+        with self.assertRaises(ValueError):
+            assess_hypotheses([Hypothesis("h", "claim", ())], {},
+                              as_of=datetime(2026, 12, 12), max_age_seconds=60)
+        from datetime import timezone
+        result = assess_hypotheses(
+            [Hypothesis("h", "claim", ("missing",))], {},
+            as_of=datetime(2026, 12, 12, tzinfo=timezone.utc),
+            max_age_seconds=60,
+        )[0]
+        self.assertEqual(result.status, "INSUFFICIENT_EVIDENCE")
+        self.assertFalse(result.usable_evidence_ids)
 
 
 class RegistryTests(unittest.TestCase):
