@@ -22,6 +22,7 @@ from .promotion_gate import PromotionAssessment, PromotionGate
 from .mgx_adapter import MGXEvidence, MGXAnalysisPacket, MGXAdapterResult, MGXReadOnlyAdapter
 from .mgx_gateway import ASIGatewayResponse, ASIMGXGateway
 from .mgx_review_pipeline import MGXReviewPipelineResult, review_mgx_packet
+from .council_journal import CouncilJournalRecord, SQLiteCouncilJournal
 from .risk_compliance import ControlOpinion, RiskComplianceDecision, evaluate_risk_compliance
 from .proposal_auth import (SignedProposalEnvelope, EnvelopeVerification, HMACProposalAuthenticator)
 from .durable_replay import SQLiteNonceStore
@@ -66,6 +67,7 @@ __all__ = [
     "MGXEvidence", "MGXAnalysisPacket", "MGXAdapterResult", "MGXReadOnlyAdapter",
     "ASIGatewayResponse", "ASIMGXGateway",
     "MGXReviewPipelineResult", "review_mgx_packet",
+    "CouncilJournalRecord", "SQLiteCouncilJournal",
     "ControlOpinion", "RiskComplianceDecision", "evaluate_risk_compliance",
     "SignedProposalEnvelope", "EnvelopeVerification", "HMACProposalAuthenticator", "SQLiteNonceStore",
     "Ed25519ProposalEnvelope", "Ed25519Verification", "Ed25519TrustedKey",
