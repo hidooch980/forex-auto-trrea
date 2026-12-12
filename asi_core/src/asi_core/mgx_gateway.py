@@ -1,20 +1,21 @@
 """Authenticated, in-process ASI↔MGX protocol boundary (v1).
 
-This module validates signed MGX packets and returns a signed ASI receipt.
-It is deliberately not a network server, semantic decision engine, or
-trading authorization service.
+Validates signed MGX packets, hands accepted proposals/evidence to the caller,
+and returns a signed ASI receipt. No network, semantic decision, or execution.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import json
 import hashlib
+import json
 
 from .ed25519_auth import (
     Ed25519ProposalAuthenticator,
     Ed25519ProposalEnvelope,
     Ed25519ProposalSigner,
 )
+from .evidence import EvidenceRecord
 from .mgx_adapter import MGXAnalysisPacket, MGXReadOnlyAdapter
+from .orchestrator import SpecialistProposal
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,9 @@ class ASIGatewayResponse:
     execution_authorized: bool
     issued_at: str
     evidence_ids: tuple[str, ...]
+    proposal_digest: str
+    proposal: SpecialistProposal | None
+    evidence: tuple[EvidenceRecord, ...]
     signature: Ed25519ProposalEnvelope
 
 
@@ -57,14 +61,43 @@ class ASIMGXGateway:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     @staticmethod
+    def _accepted_payload_digest(
+        proposal: SpecialistProposal, evidence: tuple[EvidenceRecord, ...],
+    ) -> str:
+        body = {
+            "proposal": {
+                "specialist": proposal.specialist,
+                "summary": proposal.summary,
+                "evidence_ids": list(proposal.evidence_ids),
+                "uncertainty": proposal.uncertainty,
+                "disposition": proposal.disposition,
+            },
+            "evidence": [
+                {
+                    "evidence_id": item.evidence_id,
+                    "source": item.source,
+                    "label": item.label.value,
+                    "observed_at": item.observed_at,
+                    "content_sha256": hashlib.sha256(item.content.encode("utf-8")).hexdigest(),
+                }
+                for item in evidence
+            ],
+        }
+        canonical = json.dumps(
+            body, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(canonical).hexdigest()
+
+    @staticmethod
     def response_manifest(
         request_id: str, status: str, reason: str, decision_state: str,
-        execution_authorized: bool, issued_at: str,
+        execution_authorized: bool, issued_at: str, proposal_digest: str,
     ) -> str:
         return json.dumps({
             "decision_state": decision_state,
             "execution_authorized": execution_authorized,
             "issued_at": issued_at,
+            "proposal_digest": proposal_digest,
             "reason": reason,
             "request_id": request_id,
             "status": status,
@@ -87,19 +120,33 @@ class ASIMGXGateway:
         )
         status = "RECEIVED_FOR_REVIEW" if result.accepted else "REJECTED"
         reason = result.reason
-        # Receipt is not an ASI semantic verdict and never grants execution.
+        # A receipt is not a semantic ASI verdict and never grants execution.
         decision_state = "NOT_EVALUATED"
+        proposal = result.proposal if result.accepted else None
+        evidence = result.evidence if result.accepted else ()
+        proposal_digest = (
+            self._accepted_payload_digest(proposal, evidence)
+            if proposal is not None else ""
+        )
+        response_evidence_ids = (
+            tuple(item.evidence_id for item in evidence)
+            if evidence else (self.RESPONSE_EVIDENCE_REF,)
+        )
         manifest = self.response_manifest(
-            envelope.proposal_id, status, reason, decision_state, False, issued_at,
+            envelope.proposal_id, status, reason, decision_state, False,
+            issued_at, proposal_digest,
         )
         signed = self._asi_signer.sign(
             envelope.proposal_id,
-            hashlib.sha256(f"{envelope.proposal_id}:{envelope.nonce}".encode("utf-8")).hexdigest(),
+            hashlib.sha256(
+                f"{envelope.proposal_id}:{envelope.nonce}".encode("utf-8")
+            ).hexdigest(),
             issued_at,
             manifest,
-            (self.RESPONSE_EVIDENCE_REF,),
+            response_evidence_ids,
         )
         return ASIGatewayResponse(
             envelope.proposal_id, status, reason, decision_state, False,
-            issued_at, (self.RESPONSE_EVIDENCE_REF,), signed,
+            issued_at, response_evidence_ids, proposal_digest,
+            proposal, evidence, signed,
         )
