@@ -20,6 +20,7 @@ from .learning_controls import (
 )
 from .promotion_gate import PromotionAssessment, PromotionGate
 from .mgx_adapter import MGXEvidence, MGXAnalysisPacket, MGXAdapterResult, MGXReadOnlyAdapter
+from .mgx_export import MGXEvidenceMaterial, sign_central_dossier
 from .mgx_gateway import ASIGatewayResponse, ASIMGXGateway
 from .mgx_review_pipeline import MGXReviewPipelineResult, review_mgx_packet
 from .council_journal import CouncilJournalRecord, SQLiteCouncilJournal
@@ -65,6 +66,7 @@ __all__ = [
     "SpecialistOperation", "SpecialistGrant", "SpecialistRequest",
     "AccessDecision", "SpecialistAccessBoundary",
     "MGXEvidence", "MGXAnalysisPacket", "MGXAdapterResult", "MGXReadOnlyAdapter",
+    "MGXEvidenceMaterial", "sign_central_dossier",
     "ASIGatewayResponse", "ASIMGXGateway",
     "MGXReviewPipelineResult", "review_mgx_packet",
     "CouncilJournalRecord", "SQLiteCouncilJournal",
