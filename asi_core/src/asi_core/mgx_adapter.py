@@ -87,6 +87,8 @@ class MGXReadOnlyAdapter:
             raise ValueError("max_age_seconds must be a positive integer")
         if not isinstance(max_future_skew_seconds, int) or isinstance(max_future_skew_seconds, bool) or max_future_skew_seconds < 0:
             raise ValueError("max_future_skew_seconds must be a non-negative integer")
+        if clock is not None and not callable(clock):
+            raise TypeError("clock must be callable")
         if nonce_store is not None and not callable(getattr(nonce_store, "reserve", None)):
             raise TypeError("nonce_store must provide reserve(specialist_id, key_id, nonce)")
         self._boundary = boundary
@@ -168,7 +170,8 @@ class MGXReadOnlyAdapter:
         )
         if not isinstance(packet, MGXAnalysisPacket):
             return denied("INVALID_PACKET_TYPE")
-        if not isinstance(packet.packet_id, str) or not packet.packet_id.strip():
+        if (not isinstance(packet.packet_id, str) or not packet.packet_id.strip()
+                or len(packet.packet_id) > 128):
             return denied("INVALID_PACKET_ID")
         with self._seen_lock:
             if packet.packet_id in self._seen_packet_ids:
@@ -178,15 +181,15 @@ class MGXReadOnlyAdapter:
         if not isinstance(packet.symbol, str) or not _SYMBOL.fullmatch(packet.symbol):
             return denied("INVALID_SYMBOL")
         scope = f"market:{packet.asset_class.lower()}:{packet.symbol}"
-        if not isinstance(packet.source, str) or not packet.source.strip():
-            return denied("MISSING_PACKET_SOURCE", scope)
+        if not isinstance(packet.source, str) or not packet.source.strip() or len(packet.source) > 256:
+            return denied("MISSING_OR_INVALID_PACKET_SOURCE", scope)
         if not isinstance(packet.summary, str) or not packet.summary.strip():
             return denied("EMPTY_SUMMARY", scope)
         if len(packet.summary) > self._max_summary_chars:
             return denied("SUMMARY_TOO_LARGE", scope)
         if not isinstance(packet.uncertainty, str) or len(packet.uncertainty) > 128:
             return denied("INVALID_UNCERTAINTY", scope)
-        if not isinstance(packet.disposition, str) or len(packet.disposition) > 128:
+        if not isinstance(packet.disposition, str) or not packet.disposition.strip() or len(packet.disposition) > 128:
             return denied("INVALID_DISPOSITION", scope)
         if not isinstance(packet.evidence, tuple):
             return denied("EVIDENCE_MUST_BE_IMMUTABLE", scope)
@@ -251,8 +254,10 @@ class MGXReadOnlyAdapter:
                 )
             except Exception:
                 return denied("DURABLE_REPLAY_STORE_UNAVAILABLE", scope)
-            if not reserved:
-                return denied("DUPLICATE_PACKET_ID", scope)
+            if reserved is not True:
+                if reserved is False:
+                    return denied("DUPLICATE_PACKET_ID", scope)
+                return denied("DURABLE_REPLAY_STORE_UNAVAILABLE", scope)
         with self._seen_lock:
             if packet.packet_id in self._seen_packet_ids:
                 return denied("DUPLICATE_PACKET_ID", scope)
