@@ -64,7 +64,10 @@ class SpecialistAccessBoundary:
     def authorize(self, request: SpecialistRequest) -> AccessDecision:
         if not isinstance(request, SpecialistRequest):
             raise TypeError("request must be a SpecialistRequest")
-        specialist = self._registry.get(request.specialist_name)
+        try:
+            specialist = self._registry.get(request.specialist_name)
+        except KeyError:
+            return AccessDecision(False, "SPECIALIST_NOT_REGISTERED")
         grant = self._grants.get(request.specialist_name)
         if grant is None:
             return AccessDecision(False, "NO_EXPLICIT_GRANT")
