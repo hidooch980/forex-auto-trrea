@@ -58,7 +58,7 @@ def sign_central_dossier(
     """
     if not isinstance(signer, Ed25519ProposalSigner):
         raise TypeError("signer must be an Ed25519ProposalSigner")
-    if asset_class not in {"FOREX", "CRYPTO"}:
+    if not isinstance(asset_class, str) or asset_class not in {"FOREX", "CRYPTO"}:
         raise ValueError("asset_class must be FOREX or CRYPTO")
     required = (
         "dossier_id", "instrument_id", "as_of_utc", "disposition",
@@ -71,6 +71,13 @@ def sign_central_dossier(
         value = getattr(dossier, field)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"dossier.{field} must be a non-empty string")
+    if len(dossier.dossier_id) > 128 or len(dossier.instrument_id) > 24:
+        raise ValueError("dossier identity fields exceed packet bounds")
+    if dossier.disposition not in {
+        "STOP_AND_ESCALATE", "INSUFFICIENT_EVIDENCE",
+        "NO_TRADE_PENDING_RESOLUTION", "RESEARCH_ONLY_HUMAN_REVIEW",
+    }:
+        raise ValueError("dossier disposition is not a recognized MGX research state")
     if not isinstance(evidence_material, tuple) or not evidence_material:
         raise ValueError("evidence_material must be a non-empty immutable tuple")
     if len(evidence_material) > 32:
@@ -116,8 +123,11 @@ def sign_central_dossier(
     if len(uncertainty) > 128:
         raise ValueError("dossier uncertainty metadata exceeds packet bounds")
     status = getattr(dossier.status, "value", dossier.status)
-    if not isinstance(status, str) or not status.strip():
-        raise ValueError("dossier.status must resolve to a non-empty string")
+    if status not in {
+        "READY_FOR_HUMAN_REVIEW", "INSUFFICIENT_EVIDENCE",
+        "CONFLICTED_NO_TRADE", "BLOCKED_BY_RISK_OR_AUDIT",
+    }:
+        raise ValueError("dossier.status is not a recognized MGX CentralDossier status")
     summary = json.dumps({
         "dossier_id": dossier.dossier_id,
         "instrument_id": dossier.instrument_id,
