@@ -18,6 +18,31 @@ def demo_snapshot(scope):
                 recent_closed=[], risk_used=0)
 
 
+def show_qr(payload):
+    """Render an invitation locally. No upload, image file or clipboard changes."""
+    import tkinter as tk
+    import qrcode
+
+    symbol = qrcode.QRCode(border=4, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    symbol.add_data(payload)
+    symbol.make(fit=True)
+    pixels = symbol.get_matrix()
+    scale = 6
+    extent = len(pixels) * scale
+    window = tk.Tk()
+    window.title("MGX • One-time pairing")
+    view = tk.Canvas(window, width=extent, height=extent, bg="white", highlightthickness=0)
+    view.pack()
+    for y, row in enumerate(pixels):
+        for x, black in enumerate(row):
+            if black:
+                view.create_rectangle(x * scale, y * scale, (x + 1) * scale, (y + 1) * scale,
+                                      fill="black", width=0)
+    tk.Label(window, text="Scan on your own phone. Expires in two minutes.").pack(pady=5)
+    window.after(115000, window.destroy)
+    window.mainloop()
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--private-ip", required=True, help="Local RFC1918 IPv4 on the trusted LAN")
@@ -34,17 +59,23 @@ def main(argv=None):
                          registry=db, read_snapshot=demo_snapshot) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         print("Synthetic preview. No broker connection, no EA installation.")
-        print("Local commands: pair, allow DEVICE_ID, disable DEVICE_ID, revoke DEVICE_ID, quit")
+        print("Local commands: qr, pair, allow DEVICE_ID, disable DEVICE_ID, revoke DEVICE_ID, quit")
         try:
             while True:
                 parts = input("mgx> ").strip().split()
                 if parts == ["quit"]:
                     break
-                if parts == ["pair"]:
+                if parts in (["pair"], ["qr"]):
                     code = db.issue_invite(owner_id=owner, installation_id=installation,
                                            endpoint=server.endpoint, tls_fingerprint_sha256=server.pin)
-                    print("One-time code (2 minutes). Use only on your own phone:")
-                    print(code.to_qr_payload())
+                    if parts == ["qr"]:
+                        try:
+                            show_qr(code.to_qr_payload())
+                        except Exception:
+                            print("QR window unavailable. Install qrcode and Tk, or use 'pair' for a code.")
+                    else:
+                        print("One-time code (2 minutes). Use only on your own phone:")
+                        print(code.to_qr_payload())
                     continue
                 try:
                     if len(parts) == 2 and parts[0] == "revoke":

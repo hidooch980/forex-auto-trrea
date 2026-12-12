@@ -1,0 +1,66 @@
+name: MGX Private Android Preview
+on:
+  push:
+    branches:
+      - "asi-core/private-mobile-android"
+    paths:
+      - "mgx_mobile/**"
+      - "mgx/mobile_lan_preview.py"
+      - ".github/workflows/mgx-private-android-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Test code parsing, certificate pin and local service
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=mgx_mobile/android/app/src/main/java/ir/molido/mgxlan
+          out="$RUNNER_TEMP/mgx-jvm"
+          mkdir -p "$out"
+          openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=MGX-Test -out "$out/cert.pem" -keyout "$out/key.pem"
+          javac -d "$out" "$src/PairCode.java" "$src/LanClient.java" mgx_mobile/tests/ProtocolSmoke.java
+          java -cp "$out" ir.molido.mgxlan.ProtocolSmoke "$out/cert.pem"
+          python -m unittest mgx.tests.test_mobile_pairing mgx.tests.test_mobile_lan -v
+      - name: Build debug APK and check permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/gradle-8.9-bin.zip"
+          curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 --retry 3 https://services.gradle.org/distributions/gradle-8.9-bin.zip --output "$zip"
+          printf '%s  %s\n' d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab "$zip" | sha256sum --check --strict -
+          unzip -q "$zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-8.9/bin/gradle" --no-daemon -p mgx_mobile/android :app:assembleDebug
+          apk=mgx_mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          analyzer=$(find "${ANDROID_HOME:?}/cmdline-tools" -type f -name apkanalyzer -print -quit)
+          test -x "$analyzer"
+          "$analyzer" manifest permissions "$apk" > "$RUNNER_TEMP/mgx-apk-permissions.txt"
+          grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/mgx-apk-permissions.txt"
+          grep -q 'android.permission.CAMERA' "$RUNNER_TEMP/mgx-apk-permissions.txt"
+          if grep -Eq 'android.permission.(REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES|READ_CONTACTS|ACCESS_FINE_LOCATION|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' "$RUNNER_TEMP/mgx-apk-permissions.txt"; then
+            echo 'Unexpected privileged permission'
+            exit 1
+          fi
+          mkdir -p mgx-private-output
+          cp "$apk" mgx-private-output/MGX_ASI_Private_LAN_Preview.apk
+          (cd mgx-private-output && sha256sum MGX_ASI_Private_LAN_Preview.apk > MGX_ASI_Private_LAN_Preview.apk.sha256)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mgx-asi-private-lan-android-preview
+          path: mgx-private-output/
+          if-no-files-found: error
+          retention-days: 30
