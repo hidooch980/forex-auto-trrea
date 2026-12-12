@@ -1664,6 +1664,23 @@ class DurableCouncilJournalTests(MGXToASICouncilPipelineTests):
         )
         self.assertFalse(self.journal.verify())
 
+    def test_tampered_journal_refuses_new_appends(self):
+        self.journal.append("packet-journal-1", self.result,
+                            recorded_at="2026-12-12T10:00:00+00:00")
+        self.journal._connection.execute(
+            "DROP TRIGGER asi_council_events_no_update"
+        )
+        self.journal._connection.execute(
+            "UPDATE asi_council_events SET payload_json='{}' WHERE sequence=1"
+        )
+        with self.assertRaises(Exception):
+            self.journal.append(
+                "packet-journal-2", self.result,
+                recorded_at="2026-12-12T10:01:00+00:00",
+            )
+        self.assertEqual(len(self.journal.records()), 1)
+        self.assertFalse(self.journal.verify())
+
     def test_append_only_trigger_blocks_update_and_delete(self):
         self.journal.append("packet-journal-1", self.result,
                             recorded_at="2026-12-12T10:00:00+00:00")
