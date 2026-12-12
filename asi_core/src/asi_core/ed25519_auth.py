@@ -5,6 +5,7 @@ uses a separately configured public-key allowlist and optional durable nonce
 store. This authenticates a key, not a human or organization.
 """
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import json
 import re
 from threading import Lock
@@ -34,6 +35,14 @@ class Ed25519ProposalEnvelope:
     summary: str
     evidence_ids: tuple[str, ...]
     signature_hex: str
+
+
+@dataclass(frozen=True)
+class Ed25519TrustedKey:
+    public_key_bytes: bytes
+    not_before: str
+    expires_at: str
+    revoked: bool = False
 
 
 @dataclass(frozen=True)
@@ -114,19 +123,37 @@ class Ed25519ProposalSigner:
 class Ed25519ProposalAuthenticator:
     """Verification side; public keys are allowlisted by specialist and key ID."""
 
-    def __init__(self, trusted_public_keys: Mapping[tuple[str, str], bytes], *, nonce_store=None):
+    def __init__(self, trusted_public_keys: Mapping[tuple[str, str], bytes | Ed25519TrustedKey], *, nonce_store=None, clock=None):
         if not isinstance(trusted_public_keys, Mapping) or not trusted_public_keys:
             raise ValueError("trusted public key mapping is required")
         self._keys = {}
-        for identity, raw in trusted_public_keys.items():
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        for identity, entry in trusted_public_keys.items():
             if not isinstance(identity, tuple) or len(identity) != 2:
                 raise TypeError("key identity must be (specialist_id, key_id)")
             specialist_id, key_id = identity
             _validate_token("specialist_id", specialist_id)
             _validate_token("key_id", key_id)
-            if not isinstance(raw, bytes) or len(raw) != 32:
+            if isinstance(entry, Ed25519TrustedKey):
+                record = entry
+            elif isinstance(entry, bytes):
+                record = Ed25519TrustedKey(
+                    entry, "1970-01-01T00:00:00+00:00",
+                    "9999-12-31T23:59:59+00:00", False,
+                )
+            else:
+                raise TypeError("key entry must be raw public bytes or Ed25519TrustedKey")
+            if not isinstance(record.public_key_bytes, bytes) or len(record.public_key_bytes) != 32:
                 raise ValueError("Ed25519 public key must be 32 raw bytes")
-            self._keys[(specialist_id, key_id)] = Ed25519PublicKey.from_public_bytes(raw)
+            if not isinstance(record.revoked, bool):
+                raise TypeError("revoked must be boolean")
+            not_before = datetime.fromisoformat(record.not_before)
+            expires_at = datetime.fromisoformat(record.expires_at)
+            if not_before.tzinfo is None or expires_at.tzinfo is None or expires_at <= not_before:
+                raise ValueError("key validity timestamps must be timezone-aware and ordered")
+            self._keys[(specialist_id, key_id)] = (
+                Ed25519PublicKey.from_public_bytes(record.public_key_bytes), record,
+            )
         if nonce_store is not None and not callable(getattr(nonce_store, "reserve", None)):
             raise TypeError("nonce_store must provide reserve(specialist_id, key_id, nonce)")
         self._nonce_store = nonce_store
@@ -142,9 +169,22 @@ class Ed25519ProposalAuthenticator:
                              envelope.evidence_ids)
             if not isinstance(envelope.signature_hex, str) or not re.fullmatch(r"[0-9a-f]{128}", envelope.signature_hex):
                 return Ed25519Verification(False, "INVALID_SIGNATURE_FORMAT")
-            public_key = self._keys.get((envelope.specialist_id, envelope.key_id))
-            if public_key is None:
+            key_entry = self._keys.get((envelope.specialist_id, envelope.key_id))
+            if key_entry is None:
                 return Ed25519Verification(False, "UNKNOWN_OR_REVOKED_KEY")
+            public_key, key_record = key_entry
+            if key_record.revoked:
+                return Ed25519Verification(False, "KEY_REVOKED")
+            issued_at = datetime.fromisoformat(envelope.issued_at)
+            now = self._clock()
+            if issued_at.tzinfo is None or now.tzinfo is None:
+                return Ed25519Verification(False, "TIMEZONE_REQUIRED")
+            not_before = datetime.fromisoformat(key_record.not_before)
+            expires_at = datetime.fromisoformat(key_record.expires_at)
+            if issued_at < not_before or issued_at > expires_at:
+                return Ed25519Verification(False, "SIGNATURE_OUTSIDE_KEY_VALIDITY")
+            if now < not_before or now > expires_at:
+                return Ed25519Verification(False, "KEY_NOT_CURRENTLY_VALID")
             fields = (envelope.specialist_id, envelope.key_id, envelope.proposal_id,
                       envelope.nonce, envelope.issued_at, envelope.summary, envelope.evidence_ids)
             try:
