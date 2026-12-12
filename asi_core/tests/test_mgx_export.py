@@ -98,7 +98,7 @@ class MGXCentralDossierExportTests(unittest.TestCase):
         reordered.evidence_ids = ("quote-2", "quote-1")
         with self.assertRaises(ValueError):
             sign_central_dossier(
-                reordered, (second, self.material[0]), signer=self.signer,
+                reordered, (self.material[0], second), signer=self.signer,
                 asset_class="FOREX", nonce="export-nonce-7",
             )
         duplicated = SimpleNamespace(**vars(self.dossier))
