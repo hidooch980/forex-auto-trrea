@@ -1,5 +1,7 @@
 """Deterministic, evidence-bounded evaluation; metrics are not truth scores."""
 from dataclasses import dataclass
+from datetime import datetime
+from math import isfinite
 from typing import Iterable, Mapping
 
 from .evidence import EvidenceRecord
@@ -50,25 +52,80 @@ class RegressionReport:
     comparable: bool
 
 
+def validate_evaluation_report(report: EvaluationReport) -> None:
+    """Validate report structure and derived metrics before downstream decisions."""
+    if not isinstance(report, EvaluationReport):
+        raise TypeError("report must be an EvaluationReport")
+    if not isinstance(report.suite_id, str) or not report.suite_id.strip():
+        raise ValueError("suite_id is required")
+    if not isinstance(report.case_results, tuple):
+        raise TypeError("case_results must be an immutable tuple")
+    seen = set()
+    for item in report.case_results:
+        if not isinstance(item, CaseEvaluation):
+            raise TypeError("case_results must contain CaseEvaluation records")
+        if not isinstance(item.case_id, str) or not item.case_id.strip():
+            raise ValueError("case IDs must be non-empty strings")
+        if item.case_id in seen:
+            raise ValueError("case IDs must be unique")
+        seen.add(item.case_id)
+        if not isinstance(item.passed, bool):
+            raise ValueError("case passed state must be boolean")
+        if item.actual_status not in EXPECTED_STATUSES or item.expected_status not in EXPECTED_STATUSES:
+            raise ValueError("case status is unsupported")
+        for values in (item.actual_usable_evidence_ids, item.expected_usable_evidence_ids, item.mismatches):
+            if not isinstance(values, tuple):
+                raise TypeError("case evidence IDs and mismatches must be immutable tuples")
+            if any(not isinstance(value, str) or not value.strip() for value in values):
+                raise ValueError("case evidence IDs and mismatches must be non-empty strings")
+            if len(set(values)) != len(values):
+                raise ValueError("case evidence IDs and mismatches must be unique")
+        if item.passed != (not item.mismatches):
+            raise ValueError("case passed state conflicts with mismatch details")
+    actual_passed = sum(1 for item in report.case_results if item.passed)
+    actual_failed = len(report.case_results) - actual_passed
+    if report.passed_count != actual_passed or report.failed_count != actual_failed:
+        raise ValueError("report counts do not match case results")
+    if (not isinstance(report.pass_rate, (int, float)) or isinstance(report.pass_rate, bool)
+            or not isfinite(report.pass_rate)):
+        raise ValueError("pass_rate must be a finite number")
+    expected_rate = actual_passed / len(report.case_results) if report.case_results else 0.0
+    if not 0.0 <= report.pass_rate <= 1.0 or abs(report.pass_rate - expected_rate) > 1e-12:
+        raise ValueError("pass_rate does not match case results")
+    if not isinstance(report.limitations, tuple) or any(
+        not isinstance(value, str) or not value.strip() for value in report.limitations
+    ):
+        raise ValueError("report limitations must be a tuple of non-empty strings")
+
+
 def run_benchmark(
     suite_id: str,
     cases: Iterable[BenchmarkCase],
     evidence: Mapping[str, EvidenceRecord],
     *,
-    as_of,
+    as_of: datetime,
     max_age_seconds: int,
 ) -> EvaluationReport:
     """Compare evidence coverage outputs against explicit fixtures, not factual truth."""
-    if not suite_id.strip():
+    if not isinstance(suite_id, str) or not suite_id.strip():
         raise ValueError("suite_id is required")
     items = tuple(cases)
+    if any(not isinstance(case, BenchmarkCase) for case in items):
+        raise TypeError("all cases must be BenchmarkCase instances")
     ids = [case.case_id for case in items]
-    if any(not item.strip() for item in ids) or len(set(ids)) != len(ids):
+    if any(not isinstance(item, str) or not item.strip() for item in ids) or len(set(ids)) != len(ids):
         raise ValueError("benchmark case IDs must be non-empty and unique")
     results = []
     for case in items:
-        if case.expected_status not in EXPECTED_STATUSES:
+        if not isinstance(case.hypothesis, Hypothesis):
+            raise TypeError("benchmark case hypothesis must be a Hypothesis")
+        if not isinstance(case.expected_status, str) or case.expected_status not in EXPECTED_STATUSES:
             raise ValueError("unsupported expected status")
+        if not isinstance(case.expected_usable_evidence_ids, tuple):
+            raise TypeError("expected evidence IDs must be an immutable tuple")
+        if any(not isinstance(value, str) or not value.strip()
+               for value in case.expected_usable_evidence_ids):
+            raise ValueError("expected evidence IDs must be non-empty strings")
         if len(set(case.expected_usable_evidence_ids)) != len(case.expected_usable_evidence_ids):
             raise ValueError("duplicate expected evidence reference")
         assessment = assess_hypotheses(
@@ -101,6 +158,8 @@ def run_benchmark(
 
 def compare_reports(baseline: EvaluationReport, candidate: EvaluationReport) -> RegressionReport:
     """Compare case-level pass/fail states; do not silently accept new regressions."""
+    validate_evaluation_report(baseline)
+    validate_evaluation_report(candidate)
     baseline_map = {item.case_id: item.passed for item in baseline.case_results}
     candidate_map = {item.case_id: item.passed for item in candidate.case_results}
     comparable = set(baseline_map) == set(candidate_map)
