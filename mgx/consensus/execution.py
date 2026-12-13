@@ -58,7 +58,8 @@ class ExecutionParams:
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0
                for v in values) or self.time_stop_bars < 1 or self.atr_period < 2:
             raise ConsensusError("execution_params_invalid")
-        if not self.breakeven_at_r < self.trail_start_r < self.reward_risk:
+        # Break-even and trail may start at the same R (v2 trails from +1R); both stay below target.
+        if not self.breakeven_at_r <= self.trail_start_r < self.reward_risk:
             raise ConsensusError("exit_ladder_must_increase_breakeven_trail_target")
 
 
