@@ -74,6 +74,9 @@ val MgxBad = Color(0xFFEF4444)
 
 val Vazirmatn = FontFamily(Font(R.font.vazirmatn_regular, FontWeight.Normal), Font(R.font.vazirmatn_bold, FontWeight.Bold))
 
+/** Keeps numbers, hosts and IDs left-to-right inside RTL text (Unicode LRI ... PDI). */
+fun ltr(value: String): String = "\u2066" + value + "\u2069"
+
 private sealed interface Screen {
     data object Home : Screen
     data object Scan : Screen
@@ -359,7 +362,7 @@ private fun StatusHeaderCard(t: (String) -> String, p: Pairing, v: StatusView?, 
             Box(Modifier.size(10.dp).background(color, CircleShape))
             Text(t("ea_state") + ": " + t(v?.terminalState ?: NA), color = Color.White, fontWeight = FontWeight.Bold)
         }
-        Text("${p.host}:${p.port} · ${p.deviceId}", color = MgxMuted, fontSize = 12.sp)
+        Text(ltr("${p.host}:${p.port} · ${p.deviceId}"), color = MgxMuted, fontSize = 12.sp)
         Text(t("last_update") + ": " + updatedAt + " · " + t("auto_refresh"), color = MgxMuted, fontSize = 12.sp)
         if (v != null) Text(t("age") + ": " + t(v.ageSeconds), color = MgxMuted, fontSize = 12.sp)
         Text(t("exec_locked"), color = MgxAccent, fontSize = 12.sp)
@@ -374,7 +377,7 @@ private fun RowsCard(title: String, rows: List<StatusRow>, t: (String) -> String
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(t(r.labelKey), color = MgxMuted, fontSize = 13.sp)
                 val color = when (r.tone) { Tone.GOOD -> MgxAccent; Tone.WARN -> MgxWarn; Tone.BAD -> MgxBad; Tone.NEUTRAL -> Color.White }
-                Text(if (L10n.has(r.value)) t(r.value) else r.value, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(if (L10n.has(r.value)) t(r.value) else ltr(r.value), color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
