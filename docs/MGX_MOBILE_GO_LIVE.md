@@ -7,7 +7,7 @@ Nothing below is enabled by default. Every step is manual and owner-approved.
 ```powershell
 cd <repo>appscontrol_center
 python -m pip install -r requirements.txt      # includes cryptography for the gateway certificate
-$env:PYTHONPATH = "."
+$env:PYTHONPATH = ".;..\.."
 python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000   # admin UI stays loopback-only
 ```
 
@@ -17,7 +17,7 @@ Open http://127.0.0.1:8000, sign in as admin, open **جفت‌سازی موبا�
 
 ```powershell
 cd <repo>appscontrol_center
-$env:PYTHONPATH = "."
+$env:PYTHONPATH = ".;..\.."
 python -m backend.mobile_gateway --host <PC Wi-Fi IP, e.g. 192.168.100.60> --port 8443
 ```
 

@@ -101,6 +101,10 @@ def main(argv: list[str] | None = None) -> None:
     config = write_gateway_config(args.host, args.port, fp)
     print(f"MGX Mobile gateway https://{args.host}:{args.port} (read-only) cert_sha256={fp}")
     print(f"QR coordinates written to {config}")
+    import sys
+    repo_root = str(Path(__file__).resolve().parents[3])
+    if repo_root not in sys.path:  # mobile_api imports the shared mgx package
+        sys.path.append(repo_root)
     import uvicorn
     from .mobile_api import build_mobile_gateway_app
     uvicorn.run(build_mobile_gateway_app(), host=args.host, port=args.port,
