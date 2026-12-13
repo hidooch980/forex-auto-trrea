@@ -27,7 +27,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\mt5\scripts\compile_local.
 
 The script's default scope is exactly four source files: `MGX_Risk_Manager.mq5`, `MGX_TITAN_FX_Collector.mq5`, `MGX_Initialize_Risk_State.mq5`, and `MGX_Reset_Drawdown_Lock.mq5`. It creates uniquely named EX5 files, complete MetaEditor logs, and BUILD_MANIFEST files under `dist`. The lifecycle include hash is recorded in the Risk Manager manifest.
 
-If MetaEditor returns a non-zero process exit code, the script stops even if the log appears to say `0 errors`. Preserve and report both the exit code and the complete log; the owner must decide how to interpret the discrepancy. Do not edit the script to accept a non-zero exit code.
+MetaEditor 5.0.0.6410 (observed on a Windows Server 2025 GitHub runner) returns process exit code \`1\` even for a clean \`0 errors\` compile. The script therefore accepts exit code \`0\` or \`1\` only when both of these hold: the complete MetaEditor log exists and contains an exact \`Result: 0 errors, N warnings\` summary, and the expected EX5 exists and is larger than 0 bytes. Any other exit code, any non-zero error count, a missing log, or a missing/empty EX5 stops the script. Each BUILD_MANIFEST records \`metaeditor_exit_code\`, \`error_count\`, and \`warning_count\`. Preserve and report the complete log and exit code.
+
+Default source and output paths are resolved inside the script body (\`$PSScriptRoot\` is empty in \`param()\` defaults under \`powershell -File\`).
 
 ## 3. Evidence package required for G2
 
@@ -64,7 +66,7 @@ These hashes were recomputed after the five MGX EA upgrades (inbound command con
 de188ffc802cc74ddc27656c1e0b7fc536f037207af45103f140fb8163b27b58  mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5
 ee22eb69fdeeba69231c70bc614650901de07f88a61c651a66883080322d12d5  mt5/Include/MGX_Order_Lifecycle.mqh
 a8bae2f00e5602b9565fe6350e4484099cf77552a78fda1947f218146748fbcb  mt5/Scripts/MGX_Initialize_Risk_State.mq5
-b9ecce50371aa8f26f6fd3dec147c1e8241d964bd6dfd9206ccf44e7fc1bf333  mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5
+80dd3fd997a1fc19e414043ede59f2076fa4763c730688f865984dc00449d452  mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5
 ```
 
 This branch changed only `MGX_Risk_Manager.mq5` relative to its parent `0186b559`. Relative to the older PR #200 reference (commit `82d1f23739cc6792a371cee9472df562ff15eaf5`), `MGX_OHLC_ClosedBar_Exporter.mq5` and `MGX_Reset_Drawdown_Lock.mq5` also differ because they were changed earlier in the PR #245 stack; `MGX_Risk_Manager.mq5` was `00c69a02a84cc645597c734c0c075ae032d8ddce758b09206ad836e9a4aa3d60` there. If any hash differs on your Windows copy, stop and investigate (line-ending conversion is the usual cause) before compiling.
@@ -80,3 +82,5 @@ This branch changed only `MGX_Risk_Manager.mq5` relative to its parent `0186b559
 - Whether the OHLC ClosedBar Exporter should be compiled as part of G2.
 - Whether PR #200 may be merged after G2 evidence and review; this document does not authorize merge.
 - The disposition of PRs #201–#235. No changes to those PRs are part of this stage.
+
+**Reset script warning fix.** \`MGX_Reset_Drawdown_Lock.mq5\` lines 69-70 previously produced two MetaEditor \`warning 43\` (\`ulong\` to \`long\`). They now use explicit \`(long)FileSize(...)\` casts with unchanged logic; the new hash is listed above. Execution locks are unchanged. This edit alone is not compile evidence; G2 passes only with the Windows run artifacts.

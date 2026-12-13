@@ -16,8 +16,20 @@ class LocalMetaEditorCompileScriptTests(unittest.TestCase):
         self.assertIn("MGX_Initialize_Risk_State.mq5", SCRIPT)
         self.assertIn("MGX_Reset_Drawdown_Lock.mq5", SCRIPT)
 
-    def test_requires_zero_exit_code_exact_zero_error_summary_and_ex5_output(self):
-        self.assertIn("$process.ExitCode -ne 0", SCRIPT)
+    def test_param_defaults_never_use_psscriptroot(self):
+        param_block = SCRIPT[SCRIPT.index("param("):SCRIPT.index("$ErrorActionPreference")]
+        self.assertNotIn("PSScriptRoot", param_block)
+        self.assertIn("Split-Path -Parent $MyInvocation.MyCommand.Path", SCRIPT)
+        self.assertIn("$SourcePaths.Count -eq 0", SCRIPT)
+
+    def test_accepts_metaeditor_exit_code_0_or_1_only_with_zero_error_log_and_nonempty_ex5(self):
+        self.assertIn("$metaEditorExitCode -ne 0 -and $metaEditorExitCode -ne 1", SCRIPT)
+        self.assertIn("(Get-Item -LiteralPath $compiledPath).Length -le 0", SCRIPT)
+        self.assertIn("metaeditor_exit_code=$metaEditorExitCode", SCRIPT)
+        self.assertIn("error_count=0", SCRIPT)
+        self.assertIn("warning_count=$warningCount", SCRIPT)
+
+    def test_requires_exact_zero_error_summary_and_ex5_output(self):
         self.assertIn("$zeroErrorSummary", SCRIPT)
         self.assertIn(r"^\s*(?:Result:\s*)?0\s+errors?\s*,\s*\d+\s+warnings?(?:\b.*)?$", SCRIPT)
         self.assertNotIn("(?i)0\\s+errors?", SCRIPT)
@@ -26,7 +38,7 @@ class LocalMetaEditorCompileScriptTests(unittest.TestCase):
 
     def test_manifest_records_lifecycle_include_sha256(self):
         self.assertIn("lifecycle_include_sha256=", SCRIPT)
-        self.assertIn("Get-FileHash -LiteralPath (Join-Path $PSScriptRoot", SCRIPT)
+        self.assertIn("Get-FileHash -LiteralPath (Join-Path $scriptDir", SCRIPT)
         self.assertIn("MGX_Order_Lifecycle.mqh", SCRIPT)
 
     def test_does_not_deploy_or_connect_to_broker(self):

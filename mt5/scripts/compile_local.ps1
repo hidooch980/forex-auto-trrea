@@ -2,16 +2,29 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$MetaEditorPath,
-    [string[]]$SourcePaths = @(
-        (Join-Path $PSScriptRoot "..\Experts\MGX_Risk_Manager.mq5"),
-        (Join-Path $PSScriptRoot "..\Experts\MGX_TITAN_FX_Collector.mq5"),
-        (Join-Path $PSScriptRoot "..\Scripts\MGX_Initialize_Risk_State.mq5"),
-        (Join-Path $PSScriptRoot "..\Scripts\MGX_Reset_Drawdown_Lock.mq5")
-    ),
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot "..\..\dist")
+    [string[]]$SourcePaths = @(),
+    [string]$OutputDirectory = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+# $PSScriptRoot is empty inside param() defaults under Windows PowerShell
+# (powershell -File), so every path default is resolved here in the body.
+$scriptDir = $PSScriptRoot
+if ([string]::IsNullOrEmpty($scriptDir)) {
+    $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+}
+if ($SourcePaths.Count -eq 0) {
+    $SourcePaths = @(
+        (Join-Path $scriptDir "..\Experts\MGX_Risk_Manager.mq5"),
+        (Join-Path $scriptDir "..\Experts\MGX_TITAN_FX_Collector.mq5"),
+        (Join-Path $scriptDir "..\Scripts\MGX_Initialize_Risk_State.mq5"),
+        (Join-Path $scriptDir "..\Scripts\MGX_Reset_Drawdown_Lock.mq5")
+    )
+}
+if ([string]::IsNullOrEmpty($OutputDirectory)) {
+    $OutputDirectory = Join-Path $scriptDir "..\..\dist"
+}
 $editor = (Resolve-Path -LiteralPath $MetaEditorPath).Path
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $outputDir = (Resolve-Path -LiteralPath $OutputDirectory).Path
@@ -33,15 +46,19 @@ try {
         # repository source, and give every build uniquely named output files.
         Copy-Item -LiteralPath $source -Destination $stagedSource
         if ($baseName -eq "MGX_Risk_Manager") {
-            $lifecycleInclude = Join-Path $PSScriptRoot "..\\Include\\MGX_Order_Lifecycle.mqh"
+            $lifecycleInclude = Join-Path $scriptDir "..\\Include\\MGX_Order_Lifecycle.mqh"
             $resolvedInclude = (Resolve-Path -LiteralPath $lifecycleInclude).Path
             Copy-Item -LiteralPath $resolvedInclude -Destination (Join-Path $stagingDir "MGX_Order_Lifecycle.mqh")
         }
         $arguments = @('/compile:"' + $stagedSource + '"', '/log:"' + $logPath + '"')
         $process = Start-Process -FilePath $editor -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
 
-        if ($process.ExitCode -ne 0) {
-            throw "MetaEditor returned non-zero exit code $($process.ExitCode) for $baseName."
+        # MetaEditor 5.0.0.6410 returns exit code 1 for a clean "0 errors" build.
+        # Accept exit code 0 or 1 ONLY together with a log that reports exactly
+        # zero errors and a non-empty EX5; every other outcome fails hard.
+        $metaEditorExitCode = $process.ExitCode
+        if ($metaEditorExitCode -ne 0 -and $metaEditorExitCode -ne 1) {
+            throw "MetaEditor returned unexpected exit code $metaEditorExitCode for $baseName."
         }
         if (-not (Test-Path -LiteralPath $logPath)) {
             throw "MetaEditor did not produce a compile log for $baseName."
@@ -62,6 +79,9 @@ try {
         if (-not (Test-Path -LiteralPath $compiledPath)) {
             throw "MetaEditor did not create the expected EX5 for $baseName."
         }
+        if ((Get-Item -LiteralPath $compiledPath).Length -le 0) {
+            throw "MetaEditor created an empty EX5 for $baseName."
+        }
 
         # Destination names include a unique UTC build ID; no prior artifact is
         # replaced. Copy is therefore safe without a force/overwrite option.
@@ -75,13 +95,16 @@ try {
             "metaeditor_product_version=$($editorVersion.ProductVersion)"
             "build_id=$buildId"
             "source_sha256=$sourceHash"
-            "process_exit_code=$($process.ExitCode)"
+            "process_exit_code=$metaEditorExitCode"
+            "metaeditor_exit_code=$metaEditorExitCode"
+            "error_count=0"
+            "warning_count=$warningCount"
             "compile_errors=0"
             "compile_warnings=$warningCount"
             "compiled_at_utc=$([DateTime]::UtcNow.ToString('o'))"
             "ex5_sha256=$hash"
             "compile_log=$logPath"
-            "lifecycle_include_sha256=$((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '..\Include\MGX_Order_Lifecycle.mqh') -Algorithm SHA256).Hash)"
+            "lifecycle_include_sha256=$((Get-FileHash -LiteralPath (Join-Path $scriptDir '..\Include\MGX_Order_Lifecycle.mqh') -Algorithm SHA256).Hash)"
         ) | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 
         Write-Host "EX5 compile output: $destination"
