@@ -31,6 +31,21 @@ enum ENUM_MGX_ACCOUNT_PROFILE
    MGX_PROFILE_PERSONAL_REAL=3
   };
 
+// Optional prop-firm rule overlays. Selecting one only adds restrictions.
+enum ENUM_MGX_PROP_RULESET
+  {
+   MGX_PROP_NONE=0,
+   MGX_PROP_SGB_PLAN_A=1,
+   MGX_PROP_SGB_PLAN_B=2
+  };
+
+enum ENUM_MGX_SGB_PHASE
+  {
+   MGX_SGB_PHASE_1=1,
+   MGX_SGB_PHASE_2=2,
+   MGX_SGB_FUNDED=3
+  };
+
 input group "01 - Trading permissions"
 input ENUM_MGX_ACCOUNT_PROFILE InpAccountProfile=MGX_PROFILE_DEMO; // Non-DEMO profiles remain blocked in this build
 input bool               InpStartEnabled=false;       // Must be explicitly enabled on chart
@@ -101,6 +116,26 @@ input bool               InpTesterAutoInitRiskState=false; // Seeds a fresh, tes
 input group "09 - Dashboard"
 input bool               InpShowDashboard=true;        // Dark on-chart dashboard (display + guarded controls). Forced off in non-visual tester and optimization.
 input ENUM_BASE_CORNER   InpDashboardCorner=CORNER_LEFT_UPPER; // Start corner; the DOCK button cycles corners
+
+input group "10 - Prop rules: Sarmayegozar Bartar (SGB), stricter-only overlay"
+input ENUM_MGX_PROP_RULESET InpPropRuleSet=MGX_PROP_NONE; // NONE, SGB Plan A or Plan B. Never unblocks PROP profiles
+input ENUM_MGX_SGB_PHASE InpSgbPhase=MGX_SGB_PHASE_1;     // Phase 1, phase 2 or SGB (simulated-real) account
+input double             InpPropInitialBalance=0.0;      // SGB account size (1000..200000); 0 = N/A (entries blocked)
+input double             InpSgbDailyStopPercent=4.0;     // Buffer below SGB 5% daily limit (of 00:00 server balance)
+input double             InpSgbTotalStopPercent=10.0;    // Buffer below SGB 12% static max drawdown (of initial balance)
+input double             InpSgbOpenRiskCapPercent=2.5;   // Buffer below SGB 3% open-risk rule (1k-50k)
+input double             InpSgbOpenRiskCapLargePercent=1.7; // Buffer below SGB 2% open-risk rule (100k/200k)
+input bool               InpSgbAbusePenaltyActive=false; // SGB cut risk to 1% (50k/100k/200k misuse rule)
+input double             InpSgbOpenRiskCapPenaltyPercent=0.8; // Buffer below the 1% penalty limit
+input datetime           InpSgbPhaseFirstTradeTime=0;    // Plan A: phase deadline starts at first trade; 0 = N/A
+input bool               InpSgbFridayWeekendWarning=true; // Audit a weekend-hold warning (execution is locked)
+input int                InpSgbFridayWarnHour=20;        // Broker server hour on Friday
+input int                InpSgbFxCloseHourFriday=22;     // Broker hour the global FX market closes (SGB example: 22)
+input int                InpSgbFxOpenHourSunday=22;      // Broker hour the global FX market reopens
+input string             InpSgbCryptoSymbolHints="BTC,ETH,LTC,XRP,BCH,SOL,ADA,DOGE,DOT,BNB,TRX,LINK,AVAX,XLM"; // Symbol prefixes treated as crypto (also SYMBOL_PATH containing "Crypto")
+
+input group "11 - Device identity"
+input string             InpExpectedDeviceId="";         // Empty = off. If set and different, new entries stay blocked (DEVICE_ID_MISMATCH)
 
 CTrade trade;
 CMGXOrderLifecycle mgxOrderLifecycle;
@@ -1655,6 +1690,12 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
       AuditEvent("EXECUTION_BUILD_LOCKED","Stage A build cannot submit new broker orders");
       return(false);
      }
+   if(mgxDeviceIdMismatch || MGXSgbBlocksEntries())
+     {
+      AuditEvent("PROP_OR_DEVICE_ENTRY_BLOCK",
+                 StringFormat("device_status=%s sgb=%s",MGXDeviceIdStatus(),MGXSgbBlockReason()));
+      return(false);
+     }
    string unknownOrderKey=UnknownOrderOutcomeKey();
    if(GlobalVariableCheck(unknownOrderKey))
      {
@@ -2504,6 +2545,400 @@ void MGX_ProcessCommandShadow()
      }
   }
 //+------------------------------------------------------------------+
+//| Device identity (non-secret, NOT a hardware ID).                  |
+//| MQL5 exposes no hardware-ID API, so this is the first 12 hex of   |
+//| SHA-256(TERMINAL_DATA_PATH|TERMINAL_COMMONDATA_PATH|COMPANY): it  |
+//| identifies this MT5 installation. InpExpectedDeviceId can only    |
+//| make the EA stricter: a mismatch keeps new entries fail-closed.   |
+//+------------------------------------------------------------------+
+string mgxDeviceId="";
+bool   mgxDeviceIdMismatch=false;
+//+------------------------------------------------------------------+
+string MGXComputeDeviceId()
+  {
+   string seed=TerminalInfoString(TERMINAL_DATA_PATH)+"|"+
+               TerminalInfoString(TERMINAL_COMMONDATA_PATH)+"|"+
+               TerminalInfoString(TERMINAL_COMPANY);
+   uchar source[];
+   uchar key[];
+   uchar digest[];
+   int length=StringToCharArray(seed,source,0,WHOLE_ARRAY,CP_UTF8);
+   if(length>0 && source[length-1]==0)
+      ArrayResize(source,length-1);
+   if(ArraySize(source)==0 || CryptEncode(CRYPT_HASH_SHA256,source,key,digest)<=0)
+      return("");
+   string hex="";
+   for(int i=0;i<6 && i<ArraySize(digest);i++)
+      hex+=StringFormat("%02x",(int)digest[i]);
+   return(hex);
+  }
+//+------------------------------------------------------------------+
+string MGXDeviceIdStatus()
+  {
+   if(StringLen(InpExpectedDeviceId)==0)
+      return("NOT SET");
+   return(mgxDeviceIdMismatch ? "MISMATCH" : "MATCH");
+  }
+//+------------------------------------------------------------------+
+void MGXDeviceIdInit()
+  {
+   mgxDeviceId=MGXComputeDeviceId();
+   string expected=InpExpectedDeviceId;
+   StringTrimLeft(expected);
+   StringTrimRight(expected);
+   StringToLower(expected);
+   mgxDeviceIdMismatch=(StringLen(expected)>0 && (mgxDeviceId=="" || expected!=mgxDeviceId));
+   AuditEvent("DEVICE_ID",StringFormat("login=%I64d server=%s device_id=%s expected=%s status=%s (terminal-installation hash, not a hardware id)",
+              (long)AccountInfoInteger(ACCOUNT_LOGIN),AccountInfoString(ACCOUNT_SERVER),
+              mgxDeviceId=="" ? "N/A" : mgxDeviceId,
+              StringLen(expected)>0 ? expected : "NOT_SET",MGXDeviceIdStatus()));
+   if(mgxDeviceIdMismatch)
+     {
+      runtimeEnabled=false;
+      AuditEvent("DEVICE_ID_MISMATCH",StringFormat("expected=%s actual=%s; new entries stay blocked",
+                 expected,mgxDeviceId=="" ? "N/A" : mgxDeviceId));
+     }
+  }
+//+------------------------------------------------------------------+
+//| Sarmayegozar Bartar (SGB) prop rules, official source:           |
+//| sarmayegozarebartar.com pages select-the-rules, rulesca, rulescb, |
+//| faq (no network use here), read 2026-12-13. Mirrored by           |
+//| mgx/prop_firm_sgb_rules.py. Everything here is stricter-only: it  |
+//| can block entries, pause (PAUSED=1) and audit, never unlock. It   |
+//| never touches accountProfileAllowsValidation, so PROP profiles    |
+//| stay blocked. SGB forbids automated-trading EAs, so with any SGB  |
+//| rule set this EA is a risk monitor and never originates entries.  |
+//+------------------------------------------------------------------+
+#define MGX_SGB_DAILY_HARD_PCT    5.0
+#define MGX_SGB_TOTAL_HARD_PCT    12.0
+#define MGX_SGB_RISK_HARD_PCT     3.0
+#define MGX_SGB_RISK_HARD_LARGE   2.0
+#define MGX_SGB_RISK_HARD_PENALTY 1.0
+
+bool     mgxSgbActive=false;
+bool     mgxSgbIsCrypto=false;
+int      mgxSgbDayKey=0;
+double   mgxSgbDayStartBalance=0.0;
+bool     mgxSgbDailyLatched=false;
+bool     mgxSgbDailyHardAudited=false;
+bool     mgxSgbTotalLatched=false;
+bool     mgxSgbTotalHardAudited=false;
+bool     mgxSgbTargetLatched=false;
+bool     mgxSgbOpenRiskHit=false;
+bool     mgxSgbDeadlineExpired=false;
+bool     mgxSgbCryptoBlocked=false;
+int      mgxSgbWeekendWarnDay=0;
+bool     mgxSgbAutomationAudited=false;
+//+------------------------------------------------------------------+
+bool MGXSgbSizeValid(const double size)
+  {
+   double sizes[8]={1000.0,2500.0,5000.0,10000.0,25000.0,50000.0,100000.0,200000.0};
+   if(!MathIsValidNumber(size))
+      return(false);
+   for(int i=0;i<8;i++)
+      if(MathAbs(size-sizes[i])<0.5)
+         return(true);
+   return(false);
+  }
+//+------------------------------------------------------------------+
+bool MGXSgbInitialKnown()
+  {
+   return(MGXSgbSizeValid(InpPropInitialBalance));
+  }
+//+------------------------------------------------------------------+
+double MGXSgbHardOpenRiskPct()
+  {
+   if(!MGXSgbInitialKnown())
+      return(MGX_SGB_RISK_HARD_LARGE);
+   double hard=InpPropInitialBalance>=100000.0 ? MGX_SGB_RISK_HARD_LARGE : MGX_SGB_RISK_HARD_PCT;
+   if(InpSgbAbusePenaltyActive && InpPropInitialBalance>=50000.0)
+      hard=MathMin(hard,MGX_SGB_RISK_HARD_PENALTY);
+   return(hard);
+  }
+//+------------------------------------------------------------------+
+double MGXSgbOpenRiskCapPct()
+  {
+   double cap=InpSgbOpenRiskCapLargePercent;
+   if(MGXSgbInitialKnown() && InpPropInitialBalance<100000.0)
+      cap=InpSgbOpenRiskCapPercent;
+   if(InpSgbAbusePenaltyActive && MGXSgbInitialKnown() && InpPropInitialBalance>=50000.0)
+      cap=MathMin(cap,InpSgbOpenRiskCapPenaltyPercent);
+   return(MathMin(cap,MGXSgbHardOpenRiskPct()));
+  }
+//+------------------------------------------------------------------+
+double MGXSgbTargetPct()
+  {
+   if(InpSgbPhase==MGX_SGB_FUNDED)
+      return(0.0);
+   if(InpPropRuleSet==MGX_PROP_SGB_PLAN_A)
+      return(InpSgbPhase==MGX_SGB_PHASE_1 ? 8.0 : 4.0);
+   if(InpPropRuleSet==MGX_PROP_SGB_PLAN_B)
+      return(InpSgbPhase==MGX_SGB_PHASE_1 ? 10.0 : 5.0);
+   return(0.0);
+  }
+//+------------------------------------------------------------------+
+int MGXSgbDeadlineDays()
+  {
+   if(InpPropRuleSet!=MGX_PROP_SGB_PLAN_A)
+      return(0);
+   if(InpSgbPhase==MGX_SGB_PHASE_1)
+      return(30);
+   if(InpSgbPhase==MGX_SGB_PHASE_2)
+      return(60);
+   return(0);
+  }
+//+------------------------------------------------------------------+
+string MGXSgbPlanText()
+  {
+   string plan=InpPropRuleSet==MGX_PROP_SGB_PLAN_A ? "PLAN A" : "PLAN B";
+   string phase=InpSgbPhase==MGX_SGB_PHASE_1 ? "PHASE 1" :
+                (InpSgbPhase==MGX_SGB_PHASE_2 ? "PHASE 2" : "SGB ACCOUNT");
+   return(plan+" / "+phase);
+  }
+//+------------------------------------------------------------------+
+datetime MGXSgbServerNow()
+  {
+   datetime now=TimeTradeServer();
+   if(now<=0)
+      now=TimeCurrent();
+   return(now);
+  }
+//+------------------------------------------------------------------+
+bool MGXSgbFxWeekendClosed(const datetime now)
+  {
+   if(now<=0)
+      return(true);
+   MqlDateTime dt;
+   TimeToStruct(now,dt);
+   if(dt.day_of_week==6)
+      return(true);
+   if(dt.day_of_week==5 && dt.hour>=InpSgbFxCloseHourFriday)
+      return(true);
+   if(dt.day_of_week==0 && dt.hour<InpSgbFxOpenHourSunday)
+      return(true);
+   return(false);
+  }
+//+------------------------------------------------------------------+
+bool MGXSgbSymbolIsCrypto()
+  {
+   string path=SymbolInfoString(_Symbol,SYMBOL_PATH);
+   StringToUpper(path);
+   if(StringFind(path,"CRYPTO")>=0)
+      return(true);
+   string symbol=_Symbol;
+   StringToUpper(symbol);
+   string hints[];
+   int count=StringSplit(InpSgbCryptoSymbolHints,',',hints);
+   for(int i=0;i<count;i++)
+     {
+      string hint=hints[i];
+      StringTrimLeft(hint);
+      StringTrimRight(hint);
+      StringToUpper(hint);
+      if(StringLen(hint)>0 && StringFind(symbol,hint)==0)
+         return(true);
+     }
+   return(false);
+  }
+//+------------------------------------------------------------------+
+// Balance at broker-server 00:00 = current balance minus every deal result
+// (profit, swap, commission, fee, balance operations) booked since 00:00.
+bool MGXSgbDayStartBalance(const datetime now,double &dayStartBalance)
+  {
+   dayStartBalance=0.0;
+   datetime midnight=(datetime)((long)now-((long)now%86400));
+   if(!HistorySelect(midnight,now+60))
+      return(false);
+   double sinceMidnight=0.0;
+   int total=HistoryDealsTotal();
+   for(int i=0;i<total;i++)
+     {
+      ulong ticket=HistoryDealGetTicket(i);
+      if(ticket==0)
+         return(false);
+      if((datetime)HistoryDealGetInteger(ticket,DEAL_TIME)<midnight)
+         continue;
+      sinceMidnight+=HistoryDealGetDouble(ticket,DEAL_PROFIT)+
+                     HistoryDealGetDouble(ticket,DEAL_SWAP)+
+                     HistoryDealGetDouble(ticket,DEAL_COMMISSION)+
+                     HistoryDealGetDouble(ticket,DEAL_FEE);
+     }
+   double balance=AccountInfoDouble(ACCOUNT_BALANCE);
+   dayStartBalance=balance-sinceMidnight;
+   return(MathIsValidNumber(dayStartBalance) && dayStartBalance>0.0);
+  }
+//+------------------------------------------------------------------+
+// Safe direction only: same effect as the PAUSE button.
+void MGXSgbRaisePause(const string eventName,const string details)
+  {
+   runtimeEnabled=false;
+   if(pauseKey!="" && GlobalVariableCheck(pauseKey))
+      GlobalVariableSet(pauseKey,1.0);
+   AuditEvent(eventName,details+"; new entries paused (PAUSED=1)");
+  }
+//+------------------------------------------------------------------+
+void MGXSgbInit()
+  {
+   mgxSgbActive=(InpPropRuleSet!=MGX_PROP_NONE);
+   if(!mgxSgbActive)
+      return;
+   mgxSgbIsCrypto=MGXSgbSymbolIsCrypto();
+   AuditEvent("SGB_RULESET_ACTIVE",
+              StringFormat("%s initial=%s daily_stop=%.2f%% total_stop=%.2f%% open_risk_cap=%.2f%% (hard %.1f%%) crypto_symbol=%s; monitor only: SGB forbids automated-trading EAs; profile gating unchanged",
+                           MGXSgbPlanText(),MGXSgbInitialKnown() ? DoubleToString(InpPropInitialBalance,0) : "N/A",
+                           InpSgbDailyStopPercent,InpSgbTotalStopPercent,MGXSgbOpenRiskCapPct(),
+                           MGXSgbHardOpenRiskPct(),mgxSgbIsCrypto ? "true" : "false"));
+   if(!MGXSgbInitialKnown())
+      AuditEvent("SGB_INITIAL_BALANCE_UNKNOWN","InpPropInitialBalance not set to an SGB account size; total floor and target are N/A; entries blocked");
+   MGXSgbEvaluate();
+  }
+//+------------------------------------------------------------------+
+void MGXSgbEvaluate()
+  {
+   if(!mgxSgbActive)
+      return;
+   datetime now=MGXSgbServerNow();
+   double balance=AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   if(!MathIsValidNumber(balance) || !MathIsValidNumber(equity) || balance<=0.0 || now<=0)
+      return;
+   double lowest=MathMin(balance,equity);
+
+   int dayKey=(int)((long)now/86400);
+   if(dayKey!=mgxSgbDayKey || mgxSgbDayStartBalance<=0.0)
+     {
+      double startBalance=0.0;
+      if(MGXSgbDayStartBalance(now,startBalance))
+        {
+         if(dayKey!=mgxSgbDayKey)
+           {
+            mgxSgbDailyLatched=false;
+            mgxSgbDailyHardAudited=false;
+           }
+         mgxSgbDayKey=dayKey;
+         mgxSgbDayStartBalance=startBalance;
+        }
+      else
+         mgxSgbDayStartBalance=0.0;
+     }
+
+   if(mgxSgbDayStartBalance>0.0)
+     {
+      double dailyBuffer=mgxSgbDayStartBalance*(1.0-InpSgbDailyStopPercent/100.0);
+      double dailyHard=mgxSgbDayStartBalance*(1.0-MGX_SGB_DAILY_HARD_PCT/100.0);
+      if(lowest<=dailyBuffer && !mgxSgbDailyLatched)
+        {
+         mgxSgbDailyLatched=true;
+         MGXSgbRaisePause("SGB_DAILY_BUFFER_HIT",StringFormat("day_start_balance=%.2f buffer_floor=%.2f (%.2f%%) lowest=%.2f",
+                          mgxSgbDayStartBalance,dailyBuffer,InpSgbDailyStopPercent,lowest));
+        }
+      if(lowest<=dailyHard && !mgxSgbDailyHardAudited)
+        {
+         mgxSgbDailyHardAudited=true;
+         AuditEvent("SGB_DAILY_HARD_LIMIT_TOUCHED",StringFormat("hard_floor=%.2f lowest=%.2f; SGB treats a touch as a violation",dailyHard,lowest));
+        }
+     }
+
+   if(MGXSgbInitialKnown())
+     {
+      double totalBuffer=InpPropInitialBalance*(1.0-InpSgbTotalStopPercent/100.0);
+      double totalHard=InpPropInitialBalance*(1.0-MGX_SGB_TOTAL_HARD_PCT/100.0);
+      if(lowest<=totalBuffer && !mgxSgbTotalLatched)
+        {
+         mgxSgbTotalLatched=true;
+         MGXSgbRaisePause("SGB_TOTAL_BUFFER_HIT",StringFormat("initial=%.2f buffer_floor=%.2f (%.2f%%) lowest=%.2f",
+                          InpPropInitialBalance,totalBuffer,InpSgbTotalStopPercent,lowest));
+        }
+      if(lowest<=totalHard && !mgxSgbTotalHardAudited)
+        {
+         mgxSgbTotalHardAudited=true;
+         AuditEvent("SGB_TOTAL_HARD_LIMIT_TOUCHED",StringFormat("hard_floor=%.2f lowest=%.2f; SGB treats a touch as a violation",totalHard,lowest));
+        }
+      double targetPct=MGXSgbTargetPct();
+      if(targetPct>0.0 && !mgxSgbTargetLatched &&
+         MathMax(balance,equity)-InpPropInitialBalance>=InpPropInitialBalance*targetPct/100.0)
+        {
+         mgxSgbTargetLatched=true;
+         MGXSgbRaisePause("SGB_TARGET_REACHED_LOCK",StringFormat("target=%.1f%% reached; SGB requires no new trades on this phase account until the next account is issued",targetPct));
+        }
+     }
+
+   double openRiskPct=(balance-equity)/balance*100.0;
+   bool riskHit=(openRiskPct>=MGXSgbOpenRiskCapPct());
+   if(riskHit && !mgxSgbOpenRiskHit)
+      AuditEvent("SGB_OPEN_RISK_CAP_HIT",StringFormat("equity_drop_vs_balance=%.2f%% cap=%.2f%% hard=%.1f%%; new entries blocked; execution locked so reduce exposure manually",
+                 openRiskPct,MGXSgbOpenRiskCapPct(),MGXSgbHardOpenRiskPct()));
+   mgxSgbOpenRiskHit=riskHit;
+
+   int deadline=MGXSgbDeadlineDays();
+   if(deadline>0 && InpSgbPhaseFirstTradeTime>0)
+     {
+      bool expired=((double)(now-InpSgbPhaseFirstTradeTime)/86400.0>(double)deadline);
+      if(expired && !mgxSgbDeadlineExpired)
+         AuditEvent("SGB_PHASE_DEADLINE_EXPIRED",StringFormat("plan A phase deadline %d calendar days passed since %s",
+                    deadline,TimeToString(InpSgbPhaseFirstTradeTime,TIME_DATE|TIME_MINUTES)));
+      mgxSgbDeadlineExpired=expired;
+     }
+
+   bool cryptoBlocked=(mgxSgbIsCrypto && MGXSgbFxWeekendClosed(now));
+   if(cryptoBlocked && !mgxSgbCryptoBlocked)
+      AuditEvent("SGB_CRYPTO_WEEKEND_BLOCK","Global market closed: SGB forbids activating any crypto order (pending, TP, SL, buy, sell) at the weekend");
+   mgxSgbCryptoBlocked=cryptoBlocked;
+
+   if(InpSgbFridayWeekendWarning)
+     {
+      MqlDateTime dt;
+      TimeToStruct(now,dt);
+      if(dt.day_of_week==5 && dt.hour>=InpSgbFridayWarnHour && dayKey!=mgxSgbWeekendWarnDay &&
+         CountAccountPositions()>0)
+        {
+         mgxSgbWeekendWarnDay=dayKey;
+         AuditEvent("SGB_WEEKEND_HOLD_WARNING","Open positions before the weekend; Monday gaps can jump stops. Execution is locked: reduce or flatten manually if desired");
+        }
+     }
+
+   if(!mgxSgbAutomationAudited)
+     {
+      mgxSgbAutomationAudited=true;
+      AuditEvent("SGB_AUTOMATED_ENTRY_PROHIBITED","SGB rules forbid automated-trading EAs; this EA never originates entries under an SGB rule set");
+     }
+  }
+//+------------------------------------------------------------------+
+// True whenever an SGB rule set is selected: SGB forbids automated-trading
+// EAs, so entries are always blocked; the other flags explain why else.
+bool MGXSgbBlocksEntries()
+  {
+   if(!mgxSgbActive)
+      return(false);
+   return(true);
+  }
+//+------------------------------------------------------------------+
+string MGXSgbBlockReason()
+  {
+   string reason="";
+   if(!mgxSgbActive)
+      return(reason);
+   MGXAppendReason(reason,"SGB_AUTOMATED_TRADING_NOT_PERMITTED");
+   if(!MGXSgbInitialKnown())
+      MGXAppendReason(reason,"INITIAL_BALANCE_UNKNOWN");
+   if(mgxSgbDayStartBalance<=0.0)
+      MGXAppendReason(reason,"DAY_START_BALANCE_UNKNOWN");
+   if(mgxSgbDailyLatched)
+      MGXAppendReason(reason,"DAILY_BUFFER");
+   if(mgxSgbTotalLatched)
+      MGXAppendReason(reason,"TOTAL_BUFFER");
+   if(mgxSgbTargetLatched)
+      MGXAppendReason(reason,"TARGET_REACHED");
+   if(mgxSgbOpenRiskHit)
+      MGXAppendReason(reason,"OPEN_RISK_CAP");
+   if(mgxSgbDeadlineExpired)
+      MGXAppendReason(reason,"DEADLINE_EXPIRED");
+   if(mgxSgbCryptoBlocked)
+      MGXAppendReason(reason,"CRYPTO_WEEKEND");
+   return(reason);
+  }
+//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 //| MGX on-chart dashboard: display plus guarded controls ONLY.      |
 //| Compiled into this single EA (no extra .ex5). It owns every      |
 //| chart object whose name starts with MGX_DB_. Order-changing      |
@@ -2762,6 +3197,8 @@ int MGXDbLayout()
    MGXDbRow(y,"ACCT","Account / server");
    MGXDbRow(y,"SPREAD","Live spread");
    MGXDbRow(y,"MARGIN","Margin level");
+   MGXDbRow(y,"DEVICE","Device ID (terminal hash)");
+   MGXDbRow(y,"DEVCHK","Expected device");
 
    MGXDbSection(y,"RISK","RISK & DRAWDOWN");
    MGXDbRow(y,"BAL","Balance");
@@ -2781,6 +3218,20 @@ int MGXDbLayout()
    MGXDbRow(y,"LK_SESS","Session filter");
    MGXDbRow(y,"LK_SPR","Spread filter");
    MGXDbRow(y,"LK_POS","Open positions (own)");
+
+   if(InpPropRuleSet!=MGX_PROP_NONE)
+     {
+      MGXDbSection(y,"SGB","PROP RULES - SGB (SARMAYEGOZAR BARTAR)");
+      MGXDbRow(y,"SGB_PLAN","Plan / phase");
+      MGXDbRow(y,"SGB_INIT","Initial balance");
+      MGXDbBarRow(y,"SGB_DAY","Daily floor 5% / buffer");
+      MGXDbBarRow(y,"SGB_TOT","Total floor 12% / buffer");
+      MGXDbRow(y,"SGB_RISK","Open risk now / cap");
+      MGXDbBarRow(y,"SGB_TGT","Profit / target");
+      MGXDbRow(y,"SGB_DAYS","Days used / left");
+      MGXDbRow(y,"SGB_WKND","Weekend / crypto");
+      MGXDbRow(y,"SGB_AUTO","Automated entries");
+     }
 
    MGXDbSection(y,"CTL","QUICK CONTROLS");
    int half=(W-2*P-6)/2;
@@ -2887,6 +3338,97 @@ string MGXDbPercentPair(const double used,const double limit)
    return(StringFormat("%.2f%% / %.2f%%",used,limit));
   }
 //+------------------------------------------------------------------+
+void MGXDashboardRefreshSgb(const double balance,const double equity)
+  {
+   bool valuesKnown=(MathIsValidNumber(balance) && MathIsValidNumber(equity) && balance>0.0 && equity>0.0);
+   double lowest=MathMin(balance,equity);
+   string currency=AccountInfoString(ACCOUNT_CURRENCY);
+   MGXDbSetText("B_V_SGB_PLAN",MGXSgbPlanText(),MGX_DB_C_CYAN);
+   bool initialKnown=MGXSgbInitialKnown();
+   MGXDbSetText("B_V_SGB_INIT",initialKnown ? DoubleToString(InpPropInitialBalance,0)+" "+currency : "N/A (set InpPropInitialBalance)",
+                initialKnown ? MGX_DB_C_TEXT : MGX_DB_C_AMBER);
+
+   if(valuesKnown && mgxSgbDayStartBalance>0.0)
+     {
+      double hardFloor=mgxSgbDayStartBalance*(1.0-MGX_SGB_DAILY_HARD_PCT/100.0);
+      double bufferFloor=mgxSgbDayStartBalance*(1.0-InpSgbDailyStopPercent/100.0);
+      double usedPct=MathMax(0.0,(mgxSgbDayStartBalance-lowest)/mgxSgbDayStartBalance*100.0);
+      double ratio=usedPct/MGX_SGB_DAILY_HARD_PCT;
+      MGXDbSetText("B_V_SGB_DAY",StringFormat("%.0f / %.0f (+%.0f)",hardFloor,bufferFloor,lowest-bufferFloor),
+                   lowest<=bufferFloor ? MGX_DB_C_RED : MGXDbRatioColor(ratio));
+      MGXDbSetBar("B_F_SGB_DAY",ratio,MGXDbRatioColor(ratio));
+     }
+   else
+     {
+      MGXDbSetText("B_V_SGB_DAY","N/A",MGX_DB_C_MUTED);
+      MGXDbSetBar("B_F_SGB_DAY",-1.0,MGX_DB_C_MUTED);
+     }
+
+   if(valuesKnown && initialKnown)
+     {
+      double hardFloor=InpPropInitialBalance*(1.0-MGX_SGB_TOTAL_HARD_PCT/100.0);
+      double bufferFloor=InpPropInitialBalance*(1.0-InpSgbTotalStopPercent/100.0);
+      double usedPct=MathMax(0.0,(InpPropInitialBalance-lowest)/InpPropInitialBalance*100.0);
+      double ratio=usedPct/MGX_SGB_TOTAL_HARD_PCT;
+      MGXDbSetText("B_V_SGB_TOT",StringFormat("%.0f / %.0f (+%.0f)",hardFloor,bufferFloor,lowest-bufferFloor),
+                   lowest<=bufferFloor ? MGX_DB_C_RED : MGXDbRatioColor(ratio));
+      MGXDbSetBar("B_F_SGB_TOT",ratio,MGXDbRatioColor(ratio));
+      double targetPct=MGXSgbTargetPct();
+      if(targetPct>0.0)
+        {
+         double targetAmount=InpPropInitialBalance*targetPct/100.0;
+         double profit=MathMax(balance,equity)-InpPropInitialBalance;
+         double progress=MathMax(0.0,profit/targetAmount);
+         MGXDbSetText("B_V_SGB_TGT",StringFormat("%.2f / %.0f (%.0f%%)",profit,targetAmount,targetPct),
+                      mgxSgbTargetLatched ? MGX_DB_C_AMBER : MGX_DB_C_TEXT);
+         MGXDbSetBar("B_F_SGB_TGT",progress,MGX_DB_C_CYAN);
+        }
+      else
+        {
+         MGXDbSetText("B_V_SGB_TGT","No target (SGB account)",MGX_DB_C_MUTED);
+         MGXDbSetBar("B_F_SGB_TGT",-1.0,MGX_DB_C_MUTED);
+        }
+     }
+   else
+     {
+      MGXDbSetText("B_V_SGB_TOT","N/A",MGX_DB_C_MUTED);
+      MGXDbSetBar("B_F_SGB_TOT",-1.0,MGX_DB_C_MUTED);
+      MGXDbSetText("B_V_SGB_TGT","N/A",MGX_DB_C_MUTED);
+      MGXDbSetBar("B_F_SGB_TGT",-1.0,MGX_DB_C_MUTED);
+     }
+
+   if(valuesKnown)
+     {
+      double openRiskPct=MathMax(0.0,(balance-equity)/balance*100.0);
+      MGXDbSetText("B_V_SGB_RISK",StringFormat("%.2f%% / %.2f%% (hard %.0f%%)",openRiskPct,
+                   MGXSgbOpenRiskCapPct(),MGXSgbHardOpenRiskPct()),
+                   mgxSgbOpenRiskHit ? MGX_DB_C_RED : MGXDbRatioColor(openRiskPct/MGXSgbOpenRiskCapPct()));
+     }
+   else
+      MGXDbSetText("B_V_SGB_RISK","N/A",MGX_DB_C_MUTED);
+
+   int deadline=MGXSgbDeadlineDays();
+   if(InpPropRuleSet==MGX_PROP_SGB_PLAN_B)
+      MGXDbSetText("B_V_SGB_DAYS","No time limit (Plan B)",MGX_DB_C_MUTED);
+   else if(deadline<=0)
+      MGXDbSetText("B_V_SGB_DAYS","No deadline (SGB account)",MGX_DB_C_MUTED);
+   else if(InpSgbPhaseFirstTradeTime<=0)
+      MGXDbSetText("B_V_SGB_DAYS",StringFormat("N/A (set first trade; %d d)",deadline),MGX_DB_C_MUTED);
+   else
+     {
+      double used=(double)(MGXSgbServerNow()-InpSgbPhaseFirstTradeTime)/86400.0;
+      MGXDbSetText("B_V_SGB_DAYS",StringFormat("%.1f / %.1f of %d",used,(double)deadline-used,deadline),
+                   mgxSgbDeadlineExpired ? MGX_DB_C_RED : MGX_DB_C_TEXT);
+     }
+
+   bool fxClosed=MGXSgbFxWeekendClosed(MGXSgbServerNow());
+   string weekend=fxClosed ? "FX CLOSED" : "FX OPEN";
+   if(mgxSgbIsCrypto)
+      weekend+=mgxSgbCryptoBlocked ? " | CRYPTO BLOCKED" : " | crypto ok";
+   MGXDbSetText("B_V_SGB_WKND",weekend,mgxSgbCryptoBlocked ? MGX_DB_C_RED : (fxClosed ? MGX_DB_C_AMBER : MGX_DB_C_TEXT));
+   MGXDbSetText("B_V_SGB_AUTO","PROHIBITED BY SGB",MGX_DB_C_RED);
+  }
+//+------------------------------------------------------------------+
 void MGXDashboardRefresh(const bool force)
   {
    if(!mgxDbActive)
@@ -2958,6 +3500,13 @@ void MGXDashboardRefresh(const bool force)
          MGXDbSetText("B_V_MARGIN",DoubleToString(marginLevel,1)+"%",MGX_DB_C_TEXT);
       else
          MGXDbSetText("B_V_MARGIN","N/A (no margin in use)",MGX_DB_C_MUTED);
+
+      MGXDbSetText("B_V_DEVICE",mgxDeviceId=="" ? "N/A" : mgxDeviceId,
+                   mgxDeviceId=="" ? MGX_DB_C_MUTED : MGX_DB_C_CYAN);
+      string deviceStatus=MGXDeviceIdStatus();
+      MGXDbSetText("B_V_DEVCHK",deviceStatus,
+                   deviceStatus=="MISMATCH" ? MGX_DB_C_RED :
+                   (deviceStatus=="MATCH" ? MGX_DB_C_GREEN : MGX_DB_C_MUTED));
 
       // --- 2. Risk & drawdown -----------------------------------
       double equity=AccountInfoDouble(ACCOUNT_EQUITY);
@@ -3040,6 +3589,10 @@ void MGXDashboardRefresh(const bool force)
       MGXDbSetText("B_V_LK_POS",StringFormat("%d / %d (account %d)",CountOwnPositions(),
                                               InpMaxPositionsPerSymbol,CountAccountPositions()),
                    MGX_DB_C_TEXT);
+
+      // --- 3b. Prop rules (SGB) ----------------------------------
+      if(InpPropRuleSet!=MGX_PROP_NONE)
+         MGXDashboardRefreshSgb(balance,equity);
 
       // --- 4. Quick controls ------------------------------------
       bool locked=MGXDashboardActionsLocked();
@@ -3337,6 +3890,25 @@ int OnInit()
       return(INIT_PARAMETERS_INCORRECT);
      }
 
+   // SGB overlay inputs: buffers must stay at or below SGB hard limits.
+   if(InpPropRuleSet!=MGX_PROP_NONE &&
+      (!MathIsValidNumber(InpSgbDailyStopPercent) || !MathIsValidNumber(InpSgbTotalStopPercent) ||
+       !MathIsValidNumber(InpSgbOpenRiskCapPercent) || !MathIsValidNumber(InpSgbOpenRiskCapLargePercent) ||
+       !MathIsValidNumber(InpSgbOpenRiskCapPenaltyPercent) || !MathIsValidNumber(InpPropInitialBalance) ||
+       InpSgbDailyStopPercent<=0.0 || InpSgbDailyStopPercent>MGX_SGB_DAILY_HARD_PCT ||
+       InpSgbTotalStopPercent<=0.0 || InpSgbTotalStopPercent>MGX_SGB_TOTAL_HARD_PCT ||
+       InpSgbOpenRiskCapPercent<=0.0 || InpSgbOpenRiskCapPercent>MGX_SGB_RISK_HARD_PCT ||
+       InpSgbOpenRiskCapLargePercent<=0.0 || InpSgbOpenRiskCapLargePercent>MGX_SGB_RISK_HARD_LARGE ||
+       InpSgbOpenRiskCapPenaltyPercent<=0.0 || InpSgbOpenRiskCapPenaltyPercent>MGX_SGB_RISK_HARD_PENALTY ||
+       (InpPropInitialBalance!=0.0 && !MGXSgbSizeValid(InpPropInitialBalance)) ||
+       InpSgbFridayWarnHour<0 || InpSgbFridayWarnHour>23 ||
+       InpSgbFxCloseHourFriday<0 || InpSgbFxCloseHourFriday>23 ||
+       InpSgbFxOpenHourSunday<0 || InpSgbFxOpenHourSunday>23))
+     {
+      Print("MGX: invalid SGB prop-rule inputs (buffers must be >0 and <= SGB hard limits; initial balance must be an SGB size or 0).");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+
    fastHandle=iMA(_Symbol,InpSignalTimeframe,InpFastEMA,0,MODE_EMA,PRICE_CLOSE);
    slowHandle=iMA(_Symbol,InpSignalTimeframe,InpSlowEMA,0,MODE_EMA,PRICE_CLOSE);
    rsiHandle=iRSI(_Symbol,InpSignalTimeframe,InpRSIPeriod,PRICE_CLOSE);
@@ -3392,6 +3964,8 @@ int OnInit()
                  "Persistent unresolved order outcome found; entries remain blocked pending evidence reconciliation");
       ReconcileUnknownOrderEvidence();
      }
+   MGXDeviceIdInit();
+   MGXSgbInit();
    mgxDbActive=MGXDashboardAllowed();
    if(mgxDbActive)
       MGXDashboardInit();
@@ -3430,6 +4004,7 @@ void OnTimer()
 void OnTick()
   {
    RefreshRiskState();
+   MGXSgbEvaluate();
    if(closeConfirmUntil>0 && TimeLocal()>closeConfirmUntil)
      {
       closeConfirmUntil=0;
@@ -3453,7 +4028,8 @@ void OnTick()
    if(!stateHealthy || !dailyStateHealthy || !accountProfileAllowsValidation ||
       !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
       !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5 ||
-      dailyLock || equityDrawdownLock)
+      dailyLock || equityDrawdownLock ||
+      mgxDeviceIdMismatch || MGXSgbBlocksEntries())
       return;
    if(!TerminalInfoInteger(TERMINAL_CONNECTED) ||
       !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||

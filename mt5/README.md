@@ -27,6 +27,10 @@ The snapshot is local terminal storage, not an independent external backup or an
 
 It is display plus guarded controls only. **PAUSE NEW ENTRIES** is the only active control and only moves toward safety. **RESUME ENTRIES** and **CLOSE ALL / WIN / LOSS** are greyed `[LOCKED]`; a click re-checks the gates, is refused, and is written to the audit CSV as `DASHBOARD_ACTION_REFUSED_LOCKED`. The dashboard never clears `PAUSED` and has no order path. It is disabled in a non-visual Strategy Tester and in optimization, refreshes at most every 750 ms (plus a 1 s timer), and removes every `MGX_DB_` object in `OnDeinit`. It has not been verified on a live MT5 chart yet.
 
+## SGB prop-rule overlay and device ID
+
+`InpPropRuleSet` (default `NONE`) adds a stricter-only Sarmayegozar Bartar (SGB) overlay: daily 5% / total 12% / open-risk 3% (2% for 100k/200k) rules with safety buffers, a profit-target lock, Plan A deadlines and the crypto weekend block. SGB forbids automated-trading EAs, so under an SGB rule set the EA never originates entries. The dashboard shows a "PROP RULES - SGB" section and a Device ID (a hash of the MT5 installation paths, not a hardware ID); `InpExpectedDeviceId` keeps entries blocked on a mismatch. Details and sources: `mt5/docs/PROP_SGB_RULES.md`.
+
 ## Risk Manager safeguards
 
 - Risk-percent sizing uses `OrderCalcProfit` in account currency; failed or invalid calculations block entry.
