@@ -1,7 +1,7 @@
 # MGX Mobile — QR Pairing Design (read-only companion)
 
 - Design ID: MGX-DESIGN-MOBILE-QR-001
-- Status: PHASE 1 IMPLEMENTED IN SOURCE (Control Center backend pairing + read-only status API). EA status export, QR display in the desktop window or on the EA chart, the LAN TLS listener and Android screens are PHASE 2 and are **not implemented**.
+- Status: PHASE 2 (partial) IMPLEMENTED IN SOURCE: Control Center Pair-mobile page, LAN TLS gateway runner (backend/mobile_gateway.py), phone self-unpair, Android scanner/pinned client/Keystore token/status screens; see docs/MGX_MOBILE_GO_LIVE.md. Still missing: EA status JSON export, proof-of-possession. Previously: PHASE 1 IMPLEMENTED IN SOURCE (Control Center backend pairing + read-only status API). EA status export, QR display in the desktop window or on the EA chart, the LAN TLS listener and Android screens are PHASE 2 and are **not implemented**.
 - Date: 2026-12-13
 - Related: `docs/MGX_MOBILE_ARCHITECTURE_DECISION.md` (M2 read-only dashboard, M4 secure gateway), `mt5/docs/MGX_EA_DATA_CONTRACT.md`
 - Owner request: «اپلیکیشن سیستم و کارایی را ببیند؛ با QR در اکسپرت و اسکن توسط اپلیکیشن همه چیز بیاید.»

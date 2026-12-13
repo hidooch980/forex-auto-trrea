@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No cleartext anywhere. The LAN gateway is reached over TLS with the
+     certificate pinned from the pairing QR (see CertPin.kt). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

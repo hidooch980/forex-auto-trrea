@@ -28,7 +28,7 @@ STATUS_SCHEMA = "MGX_STATUS_V1"
 STATUS_MAX_BYTES = 64 * 1024
 STATUS_MAX_FILES = 8
 AUDIT_TAIL_ROWS = 20
-STATUS_SECTIONS = ("account", "risk", "locks", "prop_rules", "device", "performance")
+STATUS_SECTIONS = ("account", "risk", "locks", "prop_rules", "device", "performance", "positions", "consensus")
 _STATUS_FILE_RE = re.compile(r"^MGX_Status_[0-9]{1,20}_[0-9]{1,20}.json$")
 _RISK_FILE_RE = re.compile(r"^MGX_RiskState_([0-9]{1,20})_([0-9]{1,20})_([A-Za-z0-9]{1,64}).csv$")
 _KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -215,6 +215,24 @@ def mobile_me(request: Request):
     return {"device": device, "read_only": True, "execution_allowed": False}
 
 
+def require_mobile_device_token(request: Request) -> str:
+    """Authenticate a paired phone for self-unpair only (removes access, never grants it)."""
+    token = _bearer(request)
+    if mobile_pairing.authenticate_device_token(token) is None:
+        raise HTTPException(status_code=401, detail="mobile_device_token_invalid_expired_or_revoked",
+                            headers={"WWW-Authenticate": "Bearer"})
+    return token  # type: ignore[return-value]
+
+
+def mobile_unpair_self(request: Request):
+    """The phone revokes its OWN token (unpair). It can only remove access, never grant it."""
+    token = require_mobile_device_token(request)
+    if not mobile_pairing.revoke_device_token(token):
+        raise HTTPException(status_code=401, detail="mobile_device_token_invalid_expired_or_revoked",
+                            headers={"WWW-Authenticate": "Bearer"})
+    return {"ok": True, "revoked": True, "execution_allowed": False}
+
+
 def mobile_status(request: Request):
     require_mobile_read_scope(request)
     return build_status_snapshot()
@@ -225,6 +243,7 @@ def mobile_status(request: Request):
 MOBILE_ROUTES = (
     ("/api/mobile/v1/pair/redeem", mobile_redeem_pairing_code, ["POST"]),
     ("/api/mobile/v1/me", mobile_me, ["GET"]),
+    ("/api/mobile/v1/me", mobile_unpair_self, ["DELETE"]),
     ("/api/mobile/v1/status", mobile_status, ["GET"]),
 )
 

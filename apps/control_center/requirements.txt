@@ -3,3 +3,4 @@ uvicorn[standard]>=0.27
 pydantic>=2.0
 pandas>=2.0
 numpy>=1.24
+cryptography>=42  # MGX Mobile LAN gateway self-signed certificate

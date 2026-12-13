@@ -15,3 +15,9 @@ models/*.json
 .DS_Store
 
 *.sqlite3
+
+# Android local build outputs
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties

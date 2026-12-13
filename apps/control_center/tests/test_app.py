@@ -41,7 +41,8 @@ def test_every_api_route_has_an_explicit_authentication_boundary():
             unguarded.append(route.path)
             continue
         if ("require_role(" not in source and "current_session(" not in source
-                and "require_mobile_read_scope(" not in source):
+                and "require_mobile_read_scope(" not in source
+                and "require_mobile_device_token(" not in source):
             unguarded.append(route.path)
     assert unguarded == []
 

@@ -19,6 +19,7 @@ import binascii
 import hashlib
 import hmac
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -158,20 +159,68 @@ def installation_id() -> str:
         return value
 
 
-def gateway_settings() -> dict[str, Any]:
-    """Read the LAN gateway coordinates that go into the QR. Fail closed if unset."""
-    host = os.getenv("MGX_MOBILE_GATEWAY_HOST", "").strip()
-    port_raw = os.getenv("MGX_MOBILE_GATEWAY_PORT", "").strip()
-    fingerprint = os.getenv("MGX_MOBILE_TLS_CERT_SHA256", "").strip().lower().replace(":", "")
-    if not host or not port_raw or not fingerprint:
-        raise PairingNotConfigured("mobile_gateway_not_configured")
+_OVERLAY_V4 = ipaddress.ip_network("100.64.0.0/10")  # Tailscale / CGNAT overlay range
+
+
+def overlay_hosts_allowed() -> bool:
+    """Remote overlay (WireGuard/Tailscale) hosts are OFF unless explicitly enabled."""
+    return os.getenv("MGX_MOBILE_ALLOW_OVERLAY_HOST", "").strip().lower() == "true"
+
+
+def is_lan_host(host: str, allow_overlay: bool = False) -> bool:
+    """True only for private LAN addresses (and overlay ranges when enabled).
+
+    Public internet addresses, loopback, link-local, unspecified and multicast
+    hosts are refused, so a QR can never point the phone at the internet.
+    """
+    host = (host or "").strip().lower()
     try:
         address = ipaddress.ip_address(host)
-        if address.is_unspecified or address.is_multicast:
-            raise PairingNotConfigured("mobile_gateway_host_invalid")
     except ValueError:
         if not _HOSTNAME_RE.match(host):
-            raise PairingNotConfigured("mobile_gateway_host_invalid") from None
+            return False
+        if host.endswith(".local"):
+            return True
+        return allow_overlay and host.endswith(".ts.net")
+    if address.is_unspecified or address.is_multicast or address.is_loopback or address.is_link_local:
+        return False
+    if address.version == 4 and address in _OVERLAY_V4:
+        return allow_overlay
+    return address.is_private
+
+
+def gateway_config_path() -> Path:
+    configured = os.getenv("MGX_MOBILE_GATEWAY_CONFIG", "").strip()
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return db_path().parent / "mobile_gateway.json"
+
+
+def _gateway_raw() -> tuple[str, str, str]:
+    host = os.getenv("MGX_MOBILE_GATEWAY_HOST", "").strip()
+    port_raw = os.getenv("MGX_MOBILE_GATEWAY_PORT", "").strip()
+    fingerprint = os.getenv("MGX_MOBILE_TLS_CERT_SHA256", "").strip()
+    if host or port_raw or fingerprint:
+        return host, port_raw, fingerprint
+    # Fallback: the non-secret file written by the LAN gateway runner (mobile_gateway.py).
+    path = gateway_config_path()
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        doc = {}
+    if not isinstance(doc, dict):
+        doc = {}
+    return str(doc.get("host", "")).strip(), str(doc.get("port", "")).strip(), str(doc.get("fp", "")).strip()
+
+
+def gateway_settings() -> dict[str, Any]:
+    """Read the LAN gateway coordinates that go into the QR. Fail closed if unset."""
+    host, port_raw, fingerprint = _gateway_raw()
+    fingerprint = fingerprint.lower().replace(":", "")
+    if not host or not port_raw or not fingerprint:
+        raise PairingNotConfigured("mobile_gateway_not_configured")
+    if not is_lan_host(host, allow_overlay=overlay_hosts_allowed()):
+        raise PairingNotConfigured("mobile_gateway_host_invalid")
     try:
         port = int(port_raw)
     except ValueError:
@@ -404,3 +453,16 @@ def authenticate_device_token(token: str | None, now: int | None = None) -> dict
             return None
         db.execute("UPDATE paired_devices SET last_seen_at = ? WHERE device_id = ?", (now, row["device_id"]))
         return _public_device(row, now)
+
+
+def revoke_device_token(token: str | None, now: int | None = None) -> bool:
+    """Self-unpair: a phone revokes its own token. This only removes access."""
+    if not token or not isinstance(token, str) or len(token) > 256:
+        return False
+    now = int(time.time()) if now is None else int(now)
+    with _connect() as db:
+        cur = db.execute(
+            "UPDATE paired_devices SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
+            (now, _sha256(token)),
+        )
+        return cur.rowcount == 1
