@@ -1,4 +1,4 @@
-"""Source-contract tests for the on-chart MGX dashboard in MGX_Risk_Manager.mq5.
+"""Source-contract tests for the on-chart MGX dashboard (v2, CCanvas) in MGX_Risk_Manager.mq5.
 
 The dashboard is display plus guarded controls only. These tests pin the
 safety invariants that cannot be exercised without a live MT5 chart.
@@ -10,9 +10,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 EA = (REPO / "mt5" / "Experts" / "MGX_Risk_Manager.mq5").read_text(encoding="utf-8")
 
-START_MARK = "#define MGX_DB_PREFIX"
-END_MARK = "string MGXAccountMarginModeText()"
-DB = EA[EA.index(START_MARK):EA.index(END_MARK)]
+VIEW = EA[EA.index("//@@MGX_DB_VIEW_BEGIN"):EA.index("//@@MGX_DB_VIEW_END")]
+CTRL = EA[EA.index("#define MGX_DB_PREFIX"):EA.index("string MGXAccountMarginModeText()")]
+DB = VIEW + CTRL
+EN_TABLE = EA[EA.index("string mgxDbStrEn[MGX_S_COUNT]="):EA.index("string mgxDbStrFa[MGX_S_COUNT]=")]
 
 
 def body(source: str, signature: str) -> str:
@@ -32,14 +33,23 @@ def body(source: str, signature: str) -> str:
 
 
 class EaDashboardSourceContract(unittest.TestCase):
-    def test_show_dashboard_input_exists_with_group_and_default_true(self):
+    def test_dashboard_inputs_exist_with_group_and_defaults(self):
         self.assertIn('input group "09 - Dashboard"', EA)
         self.assertRegex(EA, r"input bool\s+InpShowDashboard=true;")
         self.assertRegex(EA, r"input ENUM_BASE_CORNER\s+InpDashboardCorner=CORNER_LEFT_UPPER;")
+        self.assertRegex(EA, r"input ENUM_MGX_DB_LANG\s+InpDashboardLanguage=MGX_DB_LANG_FA;")
+        self.assertRegex(EA, r"input bool\s+InpDashboardPersianDigits=true;")
+        self.assertRegex(EA, r"input ENUM_MGX_DB_RTL\s+InpDashboardRtlMode=MGX_DB_RTL_REVERSE;")
+        self.assertRegex(EA, r'input string\s+InpDashboardFontFa="Tahoma";')
 
-    def test_dashboard_is_single_ex5_no_extra_include(self):
-        self.assertEqual(len(re.findall(r"^#include", EA, re.M)), 2)
+    def test_dashboard_is_single_ex5_only_standard_canvas_include(self):
+        includes = re.findall(r"^#include\s+(\S+)", EA, re.M)
+        self.assertEqual(includes, ["<Trade/Trade.mqh>", "<Canvas\\Canvas.mqh>", '"MGX_Order_Lifecycle.mqh"'])
         self.assertFalse((REPO / "mt5" / "Include" / "MGX_Dashboard.mqh").exists())
+
+    def test_source_stays_ascii(self):
+        # Persian UI text is stored as \xhhhh escapes so MetaEditor's source encoding cannot garble it.
+        self.assertTrue(all(ord(ch) < 128 for ch in EA))
 
     def test_disabled_in_non_visual_tester_and_optimization(self):
         allowed = body(EA, "bool MGXDashboardAllowed()")
@@ -58,16 +68,18 @@ class EaDashboardSourceContract(unittest.TestCase):
         self.assertIn("if(mgxDbActive)", update_panel)
         self.assertLess(update_panel.index("if(mgxDbActive)"), update_panel.index("Comment(pageText)"))
 
-    def test_objects_use_prefix_and_are_cleaned_in_ondeinit(self):
+    def test_single_prefixed_canvas_object_cleaned_in_ondeinit(self):
         self.assertIn('#define MGX_DB_PREFIX      "MGX_DB_"', EA)
+        self.assertIn('#define MGX_DB_CANVAS      "MGX_DB_CANVAS"', EA)
+        self.assertNotIn("ObjectCreate(", DB)
+        self.assertEqual(DB.count("CreateBitmapLabel("), 1)
+        self.assertIn("mgxDbCanvas.CreateBitmapLabel(0,0,MGX_DB_CANVAS,", body(EA, "void MGXDashboardBuild()"))
         destroy = body(EA, "void MGXDashboardDestroy()")
         self.assertIn("ObjectsDeleteAll(0,MGX_DB_PREFIX)", destroy)
+        self.assertIn("mgxDbCanvas.Destroy()", destroy)
         self.assertIn("EventKillTimer()", destroy)
+        self.assertIn("ChartSetInteger(0,CHART_EVENT_MOUSE_MOVE,mgxDbMouseMovePrev)", destroy)
         self.assertIn("MGXDashboardDestroy();", body(EA, "void OnDeinit("))
-        # Every dashboard object is created through a prefixed name.
-        self.assertEqual(DB.count("ObjectCreate("), 3)
-        for fn in ("MGXDbRect", "MGXDbLabel", "MGXDbButton"):
-            self.assertIn("MGX_DB_PREFIX+part", body(DB, "void %s(" % fn))
 
     def test_execution_locks_and_defaults_unchanged(self):
         self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
@@ -89,13 +101,18 @@ class EaDashboardSourceContract(unittest.TestCase):
             "runtimeEnabled=true", "runtimeEnabled=!", "stateHealthy=true", "dailyStateHealthy=true",
             "dailyLock=false", "equityDrawdownLock=false",
             "GlobalVariableSet(pauseKey,0", "GlobalVariableDel(pauseKey", "GlobalVariableSet(dailyLockKey",
-            "GlobalVariableSet(drawdownLockKey", "GlobalVariableDel(",
+            "GlobalVariableSet(drawdownLockKey", "GlobalVariableDel(", "GlobalVariableSetOnCondition(",
         ):
             self.assertNotIn(forbidden, DB, forbidden)
-        for call in re.findall(r"GlobalVariableSet\(([^,]+),", DB):
-            self.assertEqual(call.strip(), "pauseKey")
+        # Only the pause flag (towards PAUSED) and UI-only keys may be written.
+        for call in re.findall(r"GlobalVariableSet\(([^,]+\)?),", DB):
+            target = call.strip()
+            self.assertTrue(target == "pauseKey" or target.startswith("MGXDbUiKey("), target)
         for value in re.findall(r"GlobalVariableSet\(pauseKey,([^)]*)\)", DB):
             self.assertEqual(value, "1.0")
+        self.assertIn('#define MGX_DB_UI_PREFIX   "MGX_DBUI_"', EA)
+        self.assertIn("return(MGX_DB_UI_PREFIX+", body(EA, "string MGXDbUiKey("))
+        self.assertIn('string gvPrefix="MGX_EA_";', EA)
 
     def test_pause_is_always_allowed_and_only_moves_toward_safe(self):
         pause = body(EA, "void MGXDashboardPauseEntries()")
@@ -117,21 +134,21 @@ class EaDashboardSourceContract(unittest.TestCase):
         handler = body(EA, "bool MGXDashboardHandleChartEvent(")
         for button, action in (("B_RESUME", "RESUME_ENTRIES"), ("B_CALL", "CLOSE_ALL"),
                                ("B_CWIN", "CLOSE_WINNERS"), ("B_CLOS", "CLOSE_LOSERS")):
-            self.assertRegex(
-                handler,
-                r'MGX_DB_PREFIX\+"%s"\)\s+MGXDashboardRefuseAction\("%s"\);' % (button, action))
-        self.assertIn('MGX_DB_PREFIX+"B_PAUSE")\n      MGXDashboardPauseEntries();', handler)
+            self.assertRegex(handler, r'hit=="%s"\)\s+MGXDashboardRefuseAction\("%s"\);' % (button, action))
+        self.assertIn('hit=="B_PAUSE")\n      MGXDashboardPauseEntries();', handler)
+        # Every hit region the view registers is handled by the dispatcher above.
+        keys = set(re.findall(r'MGXDbHit\("([A-Z_]+)"', VIEW)) | set(re.findall(r'"(B_[A-Z]+)"', VIEW))
+        self.assertEqual(keys, {"H_MIN", "H_LANG", "TAB_", "B_PAUSE", "B_RESUME", "B_CALL", "B_CWIN", "B_CLOS"})
 
     def test_locked_buttons_are_visibly_greyed_with_locked_label(self):
-        refresh = body(EA, "void MGXDashboardRefresh(")
-        self.assertIn('string lockTag=locked ? "[LOCKED]" : "[NO ORDER PATH]";', refresh)
-        for part in ("B_RESUME", "B_CALL", "B_CWIN", "B_CLOS"):
-            self.assertRegex(
-                refresh,
-                r'MGXDbSetButton\("%s",.*lockTag,MGX_DB_C_BTN_OFF,MGX_DB_C_BTN_OFF_T\);' % part)
-        self.assertIn("RESUME ENTRIES [LOCKED]", DB)
-        self.assertIn("CLOSE ALL [LOCKED]", DB)
-        self.assertIn("DEMO-ONLY | EXECUTION LOCKED", DB)
+        controls = body(EA, "void MGXDbPaintControls(")
+        self.assertIn("MGX_S_LOCKED_TAG", controls)
+        self.assertEqual(controls.count("MGX_DB_C_BTN_OFF_T"), 2)
+        self.assertIn("MGXDbRound(x,y+40,cw,36,8,MGX_DB_C_BTN_OFF);", controls)
+        for token in ('"[LOCKED]"', '"RESUME ENTRIES"', '"CLOSE ALL"', '"CLOSE WIN"', '"CLOSE LOSS"',
+                      '"DEMO-ONLY | EXECUTION LOCKED"', '"PAUSE NEW ENTRIES"'):
+            self.assertIn(token, EN_TABLE, token)
+        self.assertIn("mgxDbLockedNow=MGXDashboardActionsLocked();", body(EA, "void MGXDbCollect()"))
 
     def test_no_order_path_reachable_from_dashboard(self):
         for forbidden in (
@@ -140,7 +157,6 @@ class EaDashboardSourceContract(unittest.TestCase):
             "CloseAll", "ClosePosition",
         ):
             self.assertNotIn(forbidden, DB, forbidden)
-        # The only trade-API mutations in the whole EA keep their pre-dashboard counts.
         self.assertEqual(EA.count("trade.Buy("), 1)
         self.assertEqual(EA.count("trade.Sell("), 1)
         self.assertEqual(EA.count("trade.PositionModify("), 1)
@@ -148,60 +164,95 @@ class EaDashboardSourceContract(unittest.TestCase):
         self.assertEqual(EA.count("trade.PositionClose("), 0)
         self.assertNotIn("OrderSend(", EA)
 
+    def test_view_region_has_no_account_or_order_access(self):
+        for forbidden in ("AccountInfo", "PositionGet", "PositionSelect", "PositionsTotal", "HistorySelect", "GlobalVariable", "OrderCalc",
+                          "SymbolInfo", "AuditEvent(", "runtimeEnabled"):
+            self.assertNotIn(forbidden, VIEW, forbidden)
+
     def test_refresh_is_throttled_and_has_timer(self):
-        self.assertRegex(DB, r"#define MGX_DB_REFRESH_MS\s+(\d+)")
         interval = int(re.search(r"#define MGX_DB_REFRESH_MS\s+(\d+)", DB).group(1))
-        self.assertGreaterEqual(interval, 500)
+        self.assertGreaterEqual(interval, 500)  # <= 2 Hz
         self.assertLessEqual(interval, 1000)
         refresh = body(EA, "void MGXDashboardRefresh(")
         self.assertIn("GetTickCount()", refresh)
         self.assertIn("<(uint)MGX_DB_REFRESH_MS", refresh)
-        self.assertIn("EventSetMillisecondTimer(", body(EA, "void MGXDashboardInit()"))
+        self.assertIn("EventSetMillisecondTimer(MGX_DB_REFRESH_MS)", body(EA, "void MGXDashboardInit()"))
         self.assertIn("MGXDashboardRefresh(false);", body(EA, "void OnTimer()"))
         self.assertIn("MGXDashboardRefresh(false);", body(EA, "void UpdatePanel()"))
+        perf = body(EA, "void MGXDbCollectPerformance()")
+        self.assertIn("<(uint)MGX_DB_PERF_MS", perf)
 
     def test_no_per_tick_object_recreation(self):
         refresh = body(EA, "void MGXDashboardRefresh(")
-        for forbidden in ("ObjectCreate(", "ObjectDelete(", "ObjectsDeleteAll(", "MGXDashboardBuild("):
+        for forbidden in ("ObjectCreate(", "ObjectDelete(", "ObjectsDeleteAll(", "MGXDashboardBuild(",
+                          "CreateBitmapLabel("):
             self.assertNotIn(forbidden, refresh)
-        build_callers = [m.start() for m in re.finditer(r"MGXDashboardBuild\(\);", EA)]
-        # Init, chart-resize (non-left corners only), minimize toggle, dock toggle.
-        self.assertEqual(len(build_callers), 4)
-        self.assertIn("MGXDbCacheChanged(", body(EA, "void MGXDbSetText("))
+        build_callers = re.findall(r"MGXDashboardBuild\(\);", EA)
+        # Init and minimise/expand only.
+        self.assertEqual(len(build_callers), 2)
 
     def test_never_fabricates_values(self):
-        refresh = body(EA, "void MGXDashboardRefresh(")
-        self.assertGreaterEqual(refresh.count('"N/A'), 6)
-        self.assertIn("MathIsValidNumber", DB)
-        self.assertIn("dayStartEquity>0.0", refresh)
-        self.assertIn("equityPeak>0.0", refresh)
-        self.assertIn("N/A (no margin in use)", refresh)
-        self.assertIn("N/A (no valid quote)", refresh)
+        collect = body(EA, "void MGXDbCollect()")
+        self.assertGreaterEqual(collect.count("MGX_S_NA"), 5)
+        self.assertIn("MathIsValidNumber", collect)
+        self.assertIn("dayStartEquity>0.0", collect)
+        self.assertIn("equityPeak>0.0", collect)
+        self.assertIn("MGX_S_NO_MARGIN", collect)
+        self.assertIn("MGX_S_NO_QUOTE", collect)
+        perf = body(EA, "void MGXDbCollectPerformance()")
+        self.assertIn("mgxDbPerfVal[i]=MGX_DB_DASH;", perf)
+        self.assertIn("if(count==0)\n      return;", perf)
+        self.assertIn('#define MGX_DB_DASH        "\\x2014"', EA)
 
-    def test_shows_required_sections_and_fields(self):
+    def test_signal_voters_are_shadow_placeholders_only(self):
+        voters = body(EA, "void MGXDbPaintVoters(")
+        self.assertIn("MGX_S_SHADOW", voters)
+        self.assertIn("MGX_S_V_OFF", voters)
+        self.assertNotIn("mgxDb", voters.replace("mgxDbCanvas", ""))  # no model data: nothing to fake
+        for token in ('"SHADOW / NOT ACTIVE"', '"Trend"', '"Momentum"', '"Structure"', '"DXY"', '"Volatility"',
+                      '"Session"', '"Spread"', '"News"'):
+            self.assertIn(token, EN_TABLE, token)
+
+    def test_shows_required_tabs_and_fields(self):
         for token in (
-            "ACCOUNT & PROFILE", "RISK & DRAWDOWN", "SAFETY LOCKS & FILTERS", "QUICK CONTROLS",
-            "Active profile", "Hedging account", "Account / server", "Live spread", "Margin level",
-            "Balance", "Equity", "Floating P/L", "Daily drawdown / limit", "Total drawdown / limit",
-            "Daily risk budget left", "Durable risk state",
-            "MGX_EXECUTION_BUILD_ENABLED", "InpStartEnabled", "InpAllowNewEntries",
-            "PAUSED (fail-closed)", "Session filter", "Spread filter", "Open positions (own)",
-            "UNAVAILABLE (fail-closed)", "OK (TESTER AUTO-INIT)",
-            "PAUSE NEW ENTRIES", "CLOSE WIN", "CLOSE LOSS",
+            '"Overview"', '"Risk"', '"Prop"', '"Positions"', '"Performance"', '"Events"', '"Device"',
+            '"Balance"', '"Equity"', '"Day P/L"', '"Margin level"', '"Daily drawdown"', '"Total drawdown"',
+            '"Open risk (to SL)"', '"Exposure by symbol"', '"Win rate (90d)"', '"Profit factor (90d)"',
+            '"Max drawdown (90d)"', '"Latest audit events"', '"Device ID (terminal hash)"', '"Sydney"',
+            '"Tokyo"', '"London"', '"New York"', '"Tehran"', '"UNAVAILABLE (fail-closed)"',
+            '"OK (TESTER AUTO-INIT)"',
         ):
-            self.assertIn(token, DB, token)
+            self.assertIn(token, EN_TABLE, token)
+        paint = body(EA, "void MGXDbPaint()")
+        for fn in ("MGXDbPaintRisk(", "MGXDbPaintProp(", "MGXDbPaintPositions(", "MGXDbPaintPerformance(",
+                   "MGXDbPaintEvents(", "MGXDbPaintDevice(", "MGXDbPaintOverview(", "MGXDbPaintSessions(",
+                   "MGXDbPaintVoters(", "MGXDbPaintControls("):
+            self.assertIn(fn, paint)
+        self.assertIn("mgxDbTab==MGX_DB_TAB_PROP && mgxDbPropVisible", paint)
+
+    def test_audit_events_feed_the_events_tab(self):
+        audit = body(EA, "void AuditEvent(")
+        self.assertTrue(audit.split("{", 1)[1].lstrip().startswith("MGXDbRecordEvent("))
+        self.assertLess(EA.index("void MGXDbRecordEvent("), EA.index("void AuditEvent("))
 
     def test_dark_theme_palette(self):
-        self.assertIn("MGX_DB_C_BG        C'7,11,20'", DB)
-        self.assertIn("MGX_DB_C_PANEL     C'13,19,34'", DB)
-        self.assertIn("MGX_DB_C_CYAN      C'0,229,255'", DB)
-        self.assertIn("MGX_DB_C_GREEN     C'0,230,118'", DB)
-        self.assertIn("MGX_DB_C_RED       C'255,82,82'", DB)
+        for token in ("MGX_DB_C_BG        0xFF121417", "MGX_DB_C_CARD      0xFF1A1D21",
+                      "MGX_DB_C_ACCENT    0xFF10B981", "MGX_DB_C_TEXT      0xFFF5F7FA",
+                      "MGX_DB_C_RED       0xFFEF4444", "MGX_DB_C_AMBER     0xFFF59E0B"):
+            self.assertIn(token, VIEW)
+
+    def test_drag_and_position_memory(self):
+        mouse = body(EA, "bool MGXDbHandleMouse(")
+        self.assertIn("ChartSetInteger(0,CHART_MOUSE_SCROLL,false)", mouse)
+        self.assertIn("ChartSetInteger(0,CHART_MOUSE_SCROLL,mgxDbScrollPrev)", mouse)
+        self.assertIn("MGXDbSaveUi();", mouse)
+        self.assertIn("ly<MGX_DB_HEAD_H", mouse)
+        self.assertIn('MGXDbUiKey("X")', body(EA, "bool MGXDbLoadUi()"))
 
     def test_onchartevent_dispatches_dashboard_first_and_keeps_legacy_pause(self):
         event = EA[EA.index("void OnChartEvent("):]
         self.assertTrue(event.split("{", 1)[1].lstrip().startswith(
-            "if(MGXDashboardHandleChartEvent(id,sparam))"))
+            "if(MGXDashboardHandleChartEvent(id,lparam,dparam,sparam))"))
         self.assertIn("MGX_CHART_ACTION_BLOCKED", event)
         self.assertIn("GlobalVariableSet(pauseKey,1.0)", event)
 
