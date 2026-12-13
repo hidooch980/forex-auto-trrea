@@ -21,6 +21,12 @@ The snapshot is local terminal storage, not an independent external backup or an
 - Existing CSV headers are validated before append. A legacy/incompatible header causes a safe refusal to append, preventing column shifts; rename the old file or choose a new `InpOutputFile`.
 - If a CSV write fails, collection pauses, the file handle is closed and reopening is retried on the timer. Collection resumes only after a successful reopen.
 
+## On-chart dashboard (inside the single EX5)
+
+`MGX_Risk_Manager.mq5` draws a dark, collapsible dashboard (chart objects prefixed `MGX_DB_`) controlled by `InpShowDashboard` (default `true`) and `InpDashboardCorner`; the DOCK button cycles the four chart corners and the `-` / `+` button collapses it to the status pill. It replaces the legacy `Comment()` control-center text while active; with `InpShowDashboard=false` the legacy panel is unchanged. It shows account/profile, hedging verification, live spread, margin level, balance/equity/floating P/L, daily and total drawdown bars against their limits, the remaining daily risk budget, the durable risk state, every safety lock and filter, and the open-position count. Unavailable values are shown as `N/A`.
+
+It is display plus guarded controls only. **PAUSE NEW ENTRIES** is the only active control and only moves toward safety. **RESUME ENTRIES** and **CLOSE ALL / WIN / LOSS** are greyed `[LOCKED]`; a click re-checks the gates, is refused, and is written to the audit CSV as `DASHBOARD_ACTION_REFUSED_LOCKED`. The dashboard never clears `PAUSED` and has no order path. It is disabled in a non-visual Strategy Tester and in optimization, refreshes at most every 750 ms (plus a 1 s timer), and removes every `MGX_DB_` object in `OnDeinit`. It has not been verified on a live MT5 chart yet.
+
 ## Risk Manager safeguards
 
 - Risk-percent sizing uses `OrderCalcProfit` in account currency; failed or invalid calculations block entry.

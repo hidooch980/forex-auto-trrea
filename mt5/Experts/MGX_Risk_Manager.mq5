@@ -98,6 +98,10 @@ input double             InpTrailingATRMultiplier=1.5;
 input group "08 - Strategy Tester only (opt-in; refused outside a single tester run)"
 input bool               InpTesterAutoInitRiskState=false; // Seeds a fresh, tester-isolated durable risk snapshot. Ignored, audited and fail-closed on any chart.
 
+input group "09 - Dashboard"
+input bool               InpShowDashboard=true;        // Dark on-chart dashboard (display + guarded controls). Forced off in non-visual tester and optimization.
+input ENUM_BASE_CORNER   InpDashboardCorner=CORNER_LEFT_UPPER; // Start corner; the DOCK button cycles corners
+
 CTrade trade;
 CMGXOrderLifecycle mgxOrderLifecycle;
 int fastHandle=INVALID_HANDLE;
@@ -2500,6 +2504,643 @@ void MGX_ProcessCommandShadow()
      }
   }
 //+------------------------------------------------------------------+
+//| MGX on-chart dashboard: display plus guarded controls ONLY.      |
+//| Compiled into this single EA (no extra .ex5). It owns every      |
+//| chart object whose name starts with MGX_DB_. Order-changing      |
+//| buttons are greyed "LOCKED" and their handler refuses and audits |
+//| (DASHBOARD_ACTION_REFUSED_LOCKED). Nothing in this section can   |
+//| open, close or modify a position or order, and nothing here can  |
+//| clear the shared PAUSED flag. The only state change it can make  |
+//| is the safe direction: PAUSE (runtimeEnabled=false, PAUSED=1).   |
+//| Fully off in a non-visual Strategy Tester and in optimization.   |
+//+------------------------------------------------------------------+
+#define MGX_DB_PREFIX      "MGX_DB_"
+#define MGX_DB_REFRESH_MS  750
+#define MGX_DB_W           344
+#define MGX_DB_PAD         10
+#define MGX_DB_ROW         16
+#define MGX_DB_HEAD_H      30
+#define MGX_DB_PILL_H      26
+#define MGX_DB_BAR_H       7
+#define MGX_DB_MARGIN      12
+#define MGX_DB_TOP_MARGIN  36
+#define MGX_DB_FONT_UI     "Segoe UI"
+#define MGX_DB_FONT_MONO   "Consolas"
+#define MGX_DB_C_BG        C'7,11,20'
+#define MGX_DB_C_PANEL     C'13,19,34'
+#define MGX_DB_C_LINE      C'30,41,66'
+#define MGX_DB_C_TRACK     C'22,31,53'
+#define MGX_DB_C_TEXT      C'205,214,232'
+#define MGX_DB_C_MUTED     C'110,124,150'
+#define MGX_DB_C_CYAN      C'0,229,255'
+#define MGX_DB_C_GREEN     C'0,230,118'
+#define MGX_DB_C_AMBER     C'255,193,7'
+#define MGX_DB_C_RED       C'255,82,82'
+#define MGX_DB_C_RED_BG    C'58,15,22'
+#define MGX_DB_C_AMBER_BG  C'58,44,8'
+#define MGX_DB_C_GREEN_BG  C'8,50,36'
+#define MGX_DB_C_BTN_OFF   C'24,31,48'
+#define MGX_DB_C_BTN_OFF_T C'86,98,122'
+
+bool   mgxDbActive=false;
+bool   mgxDbMinimized=false;
+bool   mgxDbDraw=true;
+bool   mgxDbRefreshedOnce=false;
+int    mgxDbCorner=0;
+int    mgxDbOriginX=MGX_DB_MARGIN;
+int    mgxDbOriginY=MGX_DB_TOP_MARGIN;
+int    mgxDbChartW=0;
+int    mgxDbChartH=0;
+int    mgxDbBodyH=0;
+uint   mgxDbLastRefreshMs=0;
+string mgxDbCacheKey[];
+string mgxDbCacheVal[];
+//+------------------------------------------------------------------+
+bool MGXDashboardAllowed()
+  {
+   if(!InpShowDashboard)
+      return(false);
+   if(MQLInfoInteger(MQL_OPTIMIZATION)!=0)
+      return(false);
+   if(MQLInfoInteger(MQL_TESTER)!=0 && MQLInfoInteger(MQL_VISUAL_MODE)==0)
+      return(false);
+   return(true);
+  }
+//+------------------------------------------------------------------+
+bool MGXDbCacheChanged(const string key,const string value)
+  {
+   int count=ArraySize(mgxDbCacheKey);
+   for(int i=0;i<count;i++)
+     {
+      if(mgxDbCacheKey[i]!=key)
+         continue;
+      if(mgxDbCacheVal[i]==value)
+         return(false);
+      mgxDbCacheVal[i]=value;
+      return(true);
+     }
+   ArrayResize(mgxDbCacheKey,count+1);
+   ArrayResize(mgxDbCacheVal,count+1);
+   mgxDbCacheKey[count]=key;
+   mgxDbCacheVal[count]=value;
+   return(true);
+  }
+//+------------------------------------------------------------------+
+void MGXDbPrepare(const string name)
+  {
+   ObjectSetInteger(0,name,OBJPROP_CORNER,CORNER_LEFT_UPPER);
+   ObjectSetInteger(0,name,OBJPROP_BACK,false);
+   ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
+   ObjectSetInteger(0,name,OBJPROP_SELECTED,false);
+   ObjectSetInteger(0,name,OBJPROP_HIDDEN,true);
+   ObjectSetInteger(0,name,OBJPROP_ZORDER,0);
+  }
+//+------------------------------------------------------------------+
+void MGXDbRect(const string part,const int x,const int y,const int w,const int h,
+               const color fill,const color edge)
+  {
+   if(!mgxDbDraw)
+      return;
+   string name=MGX_DB_PREFIX+part;
+   if(ObjectFind(0,name)>=0)
+      ObjectDelete(0,name);
+   if(!ObjectCreate(0,name,OBJ_RECTANGLE_LABEL,0,0,0))
+      return;
+   MGXDbPrepare(name);
+   ObjectSetInteger(0,name,OBJPROP_XDISTANCE,mgxDbOriginX+x);
+   ObjectSetInteger(0,name,OBJPROP_YDISTANCE,mgxDbOriginY+y);
+   ObjectSetInteger(0,name,OBJPROP_XSIZE,w);
+   ObjectSetInteger(0,name,OBJPROP_YSIZE,h);
+   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,fill);
+   ObjectSetInteger(0,name,OBJPROP_BORDER_TYPE,BORDER_FLAT);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,edge);
+  }
+//+------------------------------------------------------------------+
+void MGXDbLabel(const string part,const int x,const int y,const string text,
+                const color clr,const int fontSize,const string font,
+                const ENUM_ANCHOR_POINT anchor)
+  {
+   if(!mgxDbDraw)
+      return;
+   string name=MGX_DB_PREFIX+part;
+   if(ObjectFind(0,name)>=0)
+      ObjectDelete(0,name);
+   if(!ObjectCreate(0,name,OBJ_LABEL,0,0,0))
+      return;
+   MGXDbPrepare(name);
+   ObjectSetInteger(0,name,OBJPROP_XDISTANCE,mgxDbOriginX+x);
+   ObjectSetInteger(0,name,OBJPROP_YDISTANCE,mgxDbOriginY+y);
+   ObjectSetInteger(0,name,OBJPROP_ANCHOR,anchor);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,clr);
+   ObjectSetInteger(0,name,OBJPROP_FONTSIZE,fontSize);
+   ObjectSetString(0,name,OBJPROP_FONT,font);
+   ObjectSetString(0,name,OBJPROP_TEXT,text);
+  }
+//+------------------------------------------------------------------+
+void MGXDbButton(const string part,const int x,const int y,const int w,const int h,
+                 const string text,const color fill,const color fg,const int fontSize)
+  {
+   if(!mgxDbDraw)
+      return;
+   string name=MGX_DB_PREFIX+part;
+   if(ObjectFind(0,name)>=0)
+      ObjectDelete(0,name);
+   if(!ObjectCreate(0,name,OBJ_BUTTON,0,0,0))
+      return;
+   MGXDbPrepare(name);
+   ObjectSetInteger(0,name,OBJPROP_SELECTABLE,false);
+   ObjectSetInteger(0,name,OBJPROP_XDISTANCE,mgxDbOriginX+x);
+   ObjectSetInteger(0,name,OBJPROP_YDISTANCE,mgxDbOriginY+y);
+   ObjectSetInteger(0,name,OBJPROP_XSIZE,w);
+   ObjectSetInteger(0,name,OBJPROP_YSIZE,h);
+   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,fill);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,fg);
+   ObjectSetInteger(0,name,OBJPROP_BORDER_COLOR,MGX_DB_C_LINE);
+   ObjectSetInteger(0,name,OBJPROP_FONTSIZE,fontSize);
+   ObjectSetInteger(0,name,OBJPROP_STATE,false);
+   ObjectSetString(0,name,OBJPROP_FONT,MGX_DB_FONT_UI);
+   ObjectSetString(0,name,OBJPROP_TEXT,text);
+  }
+//+------------------------------------------------------------------+
+void MGXDbSetText(const string part,const string text,const color clr)
+  {
+   if(!MGXDbCacheChanged(part+"#t",text+"|"+IntegerToString((long)clr)))
+      return;
+   string name=MGX_DB_PREFIX+part;
+   ObjectSetString(0,name,OBJPROP_TEXT,text);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,clr);
+  }
+//+------------------------------------------------------------------+
+void MGXDbSetButton(const string part,const string text,const color fill,const color fg)
+  {
+   if(!MGXDbCacheChanged(part+"#b",text+"|"+IntegerToString((long)fill)+"|"+IntegerToString((long)fg)))
+      return;
+   string name=MGX_DB_PREFIX+part;
+   ObjectSetString(0,name,OBJPROP_TEXT,text);
+   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,fill);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,fg);
+  }
+//+------------------------------------------------------------------+
+void MGXDbSetRect(const string part,const color fill,const color edge)
+  {
+   if(!MGXDbCacheChanged(part+"#r",IntegerToString((long)fill)+"|"+IntegerToString((long)edge)))
+      return;
+   string name=MGX_DB_PREFIX+part;
+   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,fill);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,edge);
+  }
+//+------------------------------------------------------------------+
+// fraction<0 means "N/A": the fill collapses to one invisible pixel.
+void MGXDbSetBar(const string part,const double fraction,const color clr)
+  {
+   int inner=MGX_DB_W-2*MGX_DB_PAD;
+   int width=1;
+   color fill=MGX_DB_C_TRACK;
+   if(MathIsValidNumber(fraction) && fraction>=0.0)
+     {
+      width=(int)MathRound((double)inner*MathMin(fraction,1.0));
+      if(width<1)
+         width=1;
+      fill=clr;
+     }
+   if(!MGXDbCacheChanged(part+"#f",IntegerToString(width)+"|"+IntegerToString((long)fill)))
+      return;
+   string name=MGX_DB_PREFIX+part;
+   ObjectSetInteger(0,name,OBJPROP_XSIZE,width);
+   ObjectSetInteger(0,name,OBJPROP_BGCOLOR,fill);
+   ObjectSetInteger(0,name,OBJPROP_COLOR,fill);
+  }
+//+------------------------------------------------------------------+
+void MGXDbSection(int &y,const string key,const string title)
+  {
+   y+=6;
+   MGXDbLabel("B_S_"+key,MGX_DB_PAD,y,title,MGX_DB_C_CYAN,8,MGX_DB_FONT_UI,ANCHOR_LEFT_UPPER);
+   MGXDbRect("B_L_"+key,MGX_DB_PAD,y+16,MGX_DB_W-2*MGX_DB_PAD,1,MGX_DB_C_LINE,MGX_DB_C_LINE);
+   y+=21;
+  }
+//+------------------------------------------------------------------+
+void MGXDbRow(int &y,const string key,const string caption)
+  {
+   MGXDbLabel("B_K_"+key,MGX_DB_PAD,y,caption,MGX_DB_C_MUTED,8,MGX_DB_FONT_UI,ANCHOR_LEFT_UPPER);
+   MGXDbLabel("B_V_"+key,MGX_DB_W-MGX_DB_PAD,y,"N/A",MGX_DB_C_TEXT,8,MGX_DB_FONT_MONO,ANCHOR_RIGHT_UPPER);
+   y+=MGX_DB_ROW;
+  }
+//+------------------------------------------------------------------+
+void MGXDbBarRow(int &y,const string key,const string caption)
+  {
+   MGXDbRow(y,key,caption);
+   MGXDbRect("B_T_"+key,MGX_DB_PAD,y,MGX_DB_W-2*MGX_DB_PAD,MGX_DB_BAR_H,MGX_DB_C_TRACK,MGX_DB_C_LINE);
+   MGXDbRect("B_F_"+key,MGX_DB_PAD,y,1,MGX_DB_BAR_H,MGX_DB_C_TRACK,MGX_DB_C_TRACK);
+   y+=MGX_DB_BAR_H+5;
+  }
+//+------------------------------------------------------------------+
+// Lays out (or, with mgxDbDraw=false, only measures) the whole panel.
+// Returns the panel-relative bottom edge.
+int MGXDbLayout()
+  {
+   const int W=MGX_DB_W;
+   const int P=MGX_DB_PAD;
+   MGXDbRect("H_BG",0,0,W,MGX_DB_HEAD_H,MGX_DB_C_PANEL,MGX_DB_C_LINE);
+   MGXDbLabel("H_TITLE",P,7,"MGX RISK MANAGER",MGX_DB_C_CYAN,10,MGX_DB_FONT_UI,ANCHOR_LEFT_UPPER);
+   MGXDbLabel("H_VER",148,10,"v"+MGX_EA_VERSION,MGX_DB_C_MUTED,7,MGX_DB_FONT_UI,ANCHOR_LEFT_UPPER);
+   MGXDbButton("H_DOCK",W-P-26-4-40,5,40,20,"DOCK",MGX_DB_C_BTN_OFF,MGX_DB_C_TEXT,7);
+   MGXDbButton("H_MIN",W-P-26,5,26,20,mgxDbMinimized ? "+" : "-",MGX_DB_C_BTN_OFF,MGX_DB_C_CYAN,9);
+   MGXDbRect("H_PILL",0,MGX_DB_HEAD_H,W,MGX_DB_PILL_H,MGX_DB_C_RED_BG,MGX_DB_C_RED);
+   MGXDbLabel("H_PILL_T",W/2,MGX_DB_HEAD_H+MGX_DB_PILL_H/2,"DEMO-ONLY | EXECUTION LOCKED",
+              MGX_DB_C_RED,9,MGX_DB_FONT_UI,ANCHOR_CENTER);
+   int y=MGX_DB_HEAD_H+MGX_DB_PILL_H;
+   if(mgxDbMinimized)
+      return(y);
+
+   int bodyTop=y;
+   MGXDbRect("B_BG",0,bodyTop,W,mgxDbBodyH,MGX_DB_C_BG,MGX_DB_C_LINE);
+   y+=2;
+
+   MGXDbSection(y,"ACC","ACCOUNT & PROFILE");
+   MGXDbRow(y,"PROFILE","Active profile");
+   MGXDbRow(y,"HEDGE","Hedging account");
+   MGXDbRow(y,"ACCT","Account / server");
+   MGXDbRow(y,"SPREAD","Live spread");
+   MGXDbRow(y,"MARGIN","Margin level");
+
+   MGXDbSection(y,"RISK","RISK & DRAWDOWN");
+   MGXDbRow(y,"BAL","Balance");
+   MGXDbRow(y,"EQ","Equity");
+   MGXDbRow(y,"FLT","Floating P/L");
+   MGXDbBarRow(y,"DDD","Daily drawdown / limit");
+   MGXDbBarRow(y,"DDT","Total drawdown / limit");
+   MGXDbRow(y,"BUD","Daily risk budget left");
+   MGXDbRow(y,"DUR","Durable risk state");
+
+   MGXDbSection(y,"LOCK","SAFETY LOCKS & FILTERS");
+   MGXDbRow(y,"LK_BUILD","MGX_EXECUTION_BUILD_ENABLED");
+   MGXDbRow(y,"LK_START","InpStartEnabled");
+   MGXDbRow(y,"LK_ENTRY","InpAllowNewEntries");
+   MGXDbRow(y,"LK_PAUSE","PAUSED (fail-closed)");
+   MGXDbRow(y,"LK_RISK","Daily / drawdown lock");
+   MGXDbRow(y,"LK_SESS","Session filter");
+   MGXDbRow(y,"LK_SPR","Spread filter");
+   MGXDbRow(y,"LK_POS","Open positions (own)");
+
+   MGXDbSection(y,"CTL","QUICK CONTROLS");
+   int half=(W-2*P-6)/2;
+   int third=(W-2*P-12)/3;
+   MGXDbButton("B_PAUSE",P,y,half,22,"PAUSE NEW ENTRIES",MGX_DB_C_AMBER_BG,MGX_DB_C_AMBER,8);
+   MGXDbButton("B_RESUME",P+half+6,y,half,22,"RESUME ENTRIES [LOCKED]",MGX_DB_C_BTN_OFF,MGX_DB_C_BTN_OFF_T,8);
+   y+=27;
+   MGXDbButton("B_CALL",P,y,third,22,"CLOSE ALL [LOCKED]",MGX_DB_C_BTN_OFF,MGX_DB_C_BTN_OFF_T,7);
+   MGXDbButton("B_CWIN",P+third+6,y,third,22,"CLOSE WIN [LOCKED]",MGX_DB_C_BTN_OFF,MGX_DB_C_BTN_OFF_T,7);
+   MGXDbButton("B_CLOS",P+2*(third+6),y,third,22,"CLOSE LOSS [LOCKED]",MGX_DB_C_BTN_OFF,MGX_DB_C_BTN_OFF_T,7);
+   y+=27;
+   MGXDbLabel("B_NOTE1",P,y,"Order actions are refused and audited while locked.",
+              MGX_DB_C_MUTED,7,MGX_DB_FONT_UI,ANCHOR_LEFT_UPPER);
+   y+=13;
+   MGXDbLabel("B_NOTE2",P,y,"MGX CORE LINK: DISCONNECTED / NOT IMPLEMENTED",
+              MGX_DB_C_MUTED,7,MGX_DB_FONT_UI,ANCHOR_LEFT_UPPER);
+   y+=13;
+   return(y+P);
+  }
+//+------------------------------------------------------------------+
+void MGXDashboardBuild()
+  {
+   ObjectsDeleteAll(0,MGX_DB_PREFIX);
+   ArrayResize(mgxDbCacheKey,0);
+   ArrayResize(mgxDbCacheVal,0);
+   mgxDbRefreshedOnce=false;
+   mgxDbChartW=(int)ChartGetInteger(0,CHART_WIDTH_IN_PIXELS);
+   mgxDbChartH=(int)ChartGetInteger(0,CHART_HEIGHT_IN_PIXELS);
+
+   mgxDbDraw=false;
+   mgxDbBodyH=0;
+   int bottom=MGXDbLayout();
+   mgxDbBodyH=mgxDbMinimized ? 0 : bottom-(MGX_DB_HEAD_H+MGX_DB_PILL_H);
+   int totalH=bottom;
+
+   mgxDbOriginX=MGX_DB_MARGIN;
+   mgxDbOriginY=MGX_DB_TOP_MARGIN;
+   if(mgxDbCorner==1 || mgxDbCorner==3)
+      mgxDbOriginX=mgxDbChartW-MGX_DB_W-MGX_DB_MARGIN;
+   if(mgxDbCorner==2 || mgxDbCorner==3)
+      mgxDbOriginY=mgxDbChartH-totalH-MGX_DB_MARGIN;
+   if(mgxDbOriginX<0)
+      mgxDbOriginX=0;
+   if(mgxDbOriginY<0)
+      mgxDbOriginY=0;
+
+   mgxDbDraw=true;
+   MGXDbLayout();
+  }
+//+------------------------------------------------------------------+
+string MGXDashboardLockReason()
+  {
+   string reason="";
+   if(!MGX_EXECUTION_BUILD_ENABLED)
+      MGXAppendReason(reason,"EXECUTION_BUILD_LOCKED");
+   if(!InpStartEnabled)
+      MGXAppendReason(reason,"START_DISABLED");
+   if(!InpAllowNewEntries)
+      MGXAppendReason(reason,"NEW_ENTRIES_DISABLED");
+   if(!runtimeEnabled)
+      MGXAppendReason(reason,"RUNTIME_DISABLED");
+   if(!accountProfileAllowsValidation)
+      MGXAppendReason(reason,"PROFILE_BLOCKED");
+   if(!stateHealthy || !dailyStateHealthy)
+      MGXAppendReason(reason,"RISK_STATE_UNHEALTHY");
+   if(dailyLock || equityDrawdownLock)
+      MGXAppendReason(reason,"RISK_LOCK_ACTIVE");
+   if(pauseKey=="" || !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5)
+      MGXAppendReason(reason,"PAUSED");
+   if(reason=="")
+      reason="DASHBOARD_HAS_NO_ORDER_PATH";
+   return(reason);
+  }
+//+------------------------------------------------------------------+
+// True whenever any execution gate is closed (always, in this build).
+bool MGXDashboardActionsLocked()
+  {
+   return(!MGX_EXECUTION_BUILD_ENABLED || !InpStartEnabled || !InpAllowNewEntries ||
+          !runtimeEnabled || !accountProfileAllowsValidation ||
+          !stateHealthy || !dailyStateHealthy || dailyLock || equityDrawdownLock ||
+          pauseKey=="" || !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5);
+  }
+//+------------------------------------------------------------------+
+string MGXDbMoney(const double value)
+  {
+   if(!MathIsValidNumber(value))
+      return("N/A");
+   return(DoubleToString(value,2)+" "+AccountInfoString(ACCOUNT_CURRENCY));
+  }
+//+------------------------------------------------------------------+
+color MGXDbRatioColor(const double ratio)
+  {
+   if(ratio>=0.80)
+      return(MGX_DB_C_RED);
+   if(ratio>=0.50)
+      return(MGX_DB_C_AMBER);
+   return(MGX_DB_C_GREEN);
+  }
+//+------------------------------------------------------------------+
+string MGXDbPercentPair(const double used,const double limit)
+  {
+   if(!MathIsValidNumber(used) || !MathIsValidNumber(limit) || limit<=0.0)
+      return("N/A");
+   return(StringFormat("%.2f%% / %.2f%%",used,limit));
+  }
+//+------------------------------------------------------------------+
+void MGXDashboardRefresh(const bool force)
+  {
+   if(!mgxDbActive)
+      return;
+   uint nowMs=GetTickCount();
+   if(!force && mgxDbRefreshedOnce && (uint)(nowMs-mgxDbLastRefreshMs)<(uint)MGX_DB_REFRESH_MS)
+      return;
+   mgxDbLastRefreshMs=nowMs;
+   mgxDbRefreshedOnce=true;
+
+   bool sharedPaused=(pauseKey=="" || !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5);
+   bool sharedDailyUnlocked=(dailyLockKey!="" && GlobalVariableCheck(dailyLockKey) &&
+                             GlobalVariableGet(dailyLockKey)<0.5);
+   bool sharedDrawdownUnlocked=(drawdownLockKey!="" && GlobalVariableCheck(drawdownLockKey) &&
+                                GlobalVariableGet(drawdownLockKey)<0.5);
+   bool armed=MGX_EXECUTION_BUILD_ENABLED && stateHealthy && dailyStateHealthy &&
+              runtimeEnabled && InpStartEnabled && InpAllowNewEntries &&
+              !sharedPaused && sharedDailyUnlocked && sharedDrawdownUnlocked &&
+              !equityDrawdownLock;
+
+   // Status pill: always visible, also while minimized.
+   if(!MGX_EXECUTION_BUILD_ENABLED)
+     {
+      MGXDbSetRect("H_PILL",MGX_DB_C_RED_BG,MGX_DB_C_RED);
+      MGXDbSetText("H_PILL_T","DEMO-ONLY | EXECUTION LOCKED",MGX_DB_C_RED);
+     }
+   else if(!armed)
+     {
+      MGXDbSetRect("H_PILL",MGX_DB_C_AMBER_BG,MGX_DB_C_AMBER);
+      MGXDbSetText("H_PILL_T","SAFE / PAUSED",MGX_DB_C_AMBER);
+     }
+   else
+     {
+      MGXDbSetRect("H_PILL",MGX_DB_C_GREEN_BG,MGX_DB_C_GREEN);
+      MGXDbSetText("H_PILL_T","ARMED",MGX_DB_C_GREEN);
+     }
+
+   if(!mgxDbMinimized)
+     {
+      // --- 1. Account & profile ---------------------------------
+      string profile=EnumToString(InpAccountProfile);
+      StringReplace(profile,"MGX_PROFILE_","");
+      MGXDbSetText("B_V_PROFILE",profile,
+                   InpAccountProfile==MGX_PROFILE_DEMO ? MGX_DB_C_GREEN : MGX_DB_C_AMBER);
+      MGXDbSetText("B_V_HEDGE",accountMarginModelValidated ? "VERIFIED (HEDGING)" : "NOT VERIFIED",
+                   accountMarginModelValidated ? MGX_DB_C_GREEN : MGX_DB_C_RED);
+      string server=AccountInfoString(ACCOUNT_SERVER);
+      if(StringLen(server)>22)
+         server=StringSubstr(server,0,22);
+      long login=(long)AccountInfoInteger(ACCOUNT_LOGIN);
+      MGXDbSetText("B_V_ACCT",login>0 && server!="" ? StringFormat("%I64d @ %s",login,server) : "N/A",
+                   MGX_DB_C_TEXT);
+
+      bool spreadKnown=false;
+      bool spreadOk=false;
+      string spreadText="N/A (no valid quote)";
+      MqlTick tick;
+      if(SymbolInfoTick(_Symbol,tick) && tick.bid>0.0 && tick.ask>=tick.bid && _Point>0.0)
+        {
+         double spreadPoints=(tick.ask-tick.bid)/_Point;
+         spreadKnown=true;
+         spreadOk=(spreadPoints<=(double)InpMaxSpreadPoints);
+         spreadText=StringFormat("%s %.1f pts (max %d)",_Symbol,spreadPoints,InpMaxSpreadPoints);
+        }
+      MGXDbSetText("B_V_SPREAD",spreadText,
+                   !spreadKnown ? MGX_DB_C_MUTED : (spreadOk ? MGX_DB_C_TEXT : MGX_DB_C_RED));
+      double marginLevel=AccountInfoDouble(ACCOUNT_MARGIN_LEVEL);
+      if(MathIsValidNumber(marginLevel) && marginLevel>0.0)
+         MGXDbSetText("B_V_MARGIN",DoubleToString(marginLevel,1)+"%",MGX_DB_C_TEXT);
+      else
+         MGXDbSetText("B_V_MARGIN","N/A (no margin in use)",MGX_DB_C_MUTED);
+
+      // --- 2. Risk & drawdown -----------------------------------
+      double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+      double balance=AccountInfoDouble(ACCOUNT_BALANCE);
+      double floating=AccountInfoDouble(ACCOUNT_PROFIT);
+      MGXDbSetText("B_V_BAL",MGXDbMoney(balance),MGX_DB_C_TEXT);
+      MGXDbSetText("B_V_EQ",MGXDbMoney(equity),MGX_DB_C_TEXT);
+      MGXDbSetText("B_V_FLT",MGXDbMoney(floating),
+                   !MathIsValidNumber(floating) ? MGX_DB_C_MUTED :
+                   (floating>0.0 ? MGX_DB_C_GREEN : (floating<0.0 ? MGX_DB_C_RED : MGX_DB_C_TEXT)));
+
+      bool dailyKnown=(MathIsValidNumber(equity) && equity>0.0 && dayStartEquity>0.0 &&
+                       InpMaxDailyLossPercent>0.0);
+      if(dailyKnown)
+        {
+         double dailyLossPct=MathMax(0.0,(dayStartEquity-equity)/dayStartEquity*100.0);
+         double dailyRatio=dailyLossPct/InpMaxDailyLossPercent;
+         MGXDbSetText("B_V_DDD",MGXDbPercentPair(dailyLossPct,InpMaxDailyLossPercent),MGXDbRatioColor(dailyRatio));
+         MGXDbSetBar("B_F_DDD",dailyRatio,MGXDbRatioColor(dailyRatio));
+         double budget=MathMax(0.0,dayStartEquity*InpMaxDailyLossPercent/100.0-MathMax(0.0,dayStartEquity-equity));
+         MGXDbSetText("B_V_BUD",MGXDbMoney(budget),MGXDbRatioColor(dailyRatio));
+        }
+      else
+        {
+         MGXDbSetText("B_V_DDD","N/A",MGX_DB_C_MUTED);
+         MGXDbSetBar("B_F_DDD",-1.0,MGX_DB_C_MUTED);
+         MGXDbSetText("B_V_BUD","N/A",MGX_DB_C_MUTED);
+        }
+      bool totalKnown=(MathIsValidNumber(equity) && equity>0.0 && equityPeak>0.0 &&
+                       InpMaxEquityDrawdownPercent>0.0);
+      if(totalKnown)
+        {
+         double totalDdPct=MathMax(0.0,(equityPeak-equity)/equityPeak*100.0);
+         double totalRatio=totalDdPct/InpMaxEquityDrawdownPercent;
+         MGXDbSetText("B_V_DDT",MGXDbPercentPair(totalDdPct,InpMaxEquityDrawdownPercent),MGXDbRatioColor(totalRatio));
+         MGXDbSetBar("B_F_DDT",totalRatio,MGXDbRatioColor(totalRatio));
+        }
+      else
+        {
+         MGXDbSetText("B_V_DDT","N/A",MGX_DB_C_MUTED);
+         MGXDbSetBar("B_F_DDT",-1.0,MGX_DB_C_MUTED);
+        }
+      bool testerSeeded=(InpTesterAutoInitRiskState && MQLInfoInteger(MQL_TESTER)!=0 &&
+                         MQLInfoInteger(MQL_OPTIMIZATION)==0);
+      if(!dailyStateHealthy)
+         MGXDbSetText("B_V_DUR","UNAVAILABLE (fail-closed)",MGX_DB_C_RED);
+      else if(!stateHealthy)
+         MGXDbSetText("B_V_DUR","DEGRADED (entries blocked)",MGX_DB_C_AMBER);
+      else if(testerSeeded)
+         MGXDbSetText("B_V_DUR","OK (TESTER AUTO-INIT)",MGX_DB_C_CYAN);
+      else
+         MGXDbSetText("B_V_DUR","OK",MGX_DB_C_GREEN);
+
+      // --- 3. Safety locks & filters ----------------------------
+      MGXDbSetText("B_V_LK_BUILD",MGX_EXECUTION_BUILD_ENABLED ? "true" : "false (LOCKED)",
+                   MGX_EXECUTION_BUILD_ENABLED ? MGX_DB_C_AMBER : MGX_DB_C_RED);
+      MGXDbSetText("B_V_LK_START",InpStartEnabled ? "true (still gated)" : "false",
+                   InpStartEnabled ? MGX_DB_C_AMBER : MGX_DB_C_GREEN);
+      MGXDbSetText("B_V_LK_ENTRY",InpAllowNewEntries ? "true (still gated)" : "false",
+                   InpAllowNewEntries ? MGX_DB_C_AMBER : MGX_DB_C_GREEN);
+      MGXDbSetText("B_V_LK_PAUSE",sharedPaused ? "PAUSED" : "RUNNING",
+                   sharedPaused ? MGX_DB_C_GREEN : MGX_DB_C_AMBER);
+      string riskLocks="NONE";
+      if(dailyLock && equityDrawdownLock)
+         riskLocks="DAILY + DRAWDOWN";
+      else if(dailyLock)
+         riskLocks="DAILY LOCK";
+      else if(equityDrawdownLock)
+         riskLocks="DRAWDOWN LOCK";
+      MGXDbSetText("B_V_LK_RISK",riskLocks,riskLocks=="NONE" ? MGX_DB_C_GREEN : MGX_DB_C_RED);
+      if(!InpUseTradingSession)
+         MGXDbSetText("B_V_LK_SESS","OFF (no session limit)",MGX_DB_C_MUTED);
+      else
+         MGXDbSetText("B_V_LK_SESS",
+                      StringFormat("%s %02d-%02d",SessionAllowed() ? "IN" : "OUT",
+                                   InpSessionStartHour,InpSessionEndHour),
+                      SessionAllowed() ? MGX_DB_C_GREEN : MGX_DB_C_AMBER);
+      MGXDbSetText("B_V_LK_SPR",!spreadKnown ? "N/A" : (spreadOk ? "OK" : "BLOCKED"),
+                   !spreadKnown ? MGX_DB_C_MUTED : (spreadOk ? MGX_DB_C_GREEN : MGX_DB_C_RED));
+      MGXDbSetText("B_V_LK_POS",StringFormat("%d / %d (account %d)",CountOwnPositions(),
+                                              InpMaxPositionsPerSymbol,CountAccountPositions()),
+                   MGX_DB_C_TEXT);
+
+      // --- 4. Quick controls ------------------------------------
+      bool locked=MGXDashboardActionsLocked();
+      string lockTag=locked ? "[LOCKED]" : "[NO ORDER PATH]";
+      if(sharedPaused)
+         MGXDbSetButton("B_PAUSE","ENTRIES PAUSED",MGX_DB_C_GREEN_BG,MGX_DB_C_GREEN);
+      else
+         MGXDbSetButton("B_PAUSE","PAUSE NEW ENTRIES",MGX_DB_C_AMBER_BG,MGX_DB_C_AMBER);
+      MGXDbSetButton("B_RESUME","RESUME ENTRIES "+lockTag,MGX_DB_C_BTN_OFF,MGX_DB_C_BTN_OFF_T);
+      MGXDbSetButton("B_CALL","CLOSE ALL "+lockTag,MGX_DB_C_BTN_OFF,MGX_DB_C_BTN_OFF_T);
+      MGXDbSetButton("B_CWIN","CLOSE WIN "+lockTag,MGX_DB_C_BTN_OFF,MGX_DB_C_BTN_OFF_T);
+      MGXDbSetButton("B_CLOS","CLOSE LOSS "+lockTag,MGX_DB_C_BTN_OFF,MGX_DB_C_BTN_OFF_T);
+     }
+   ChartRedraw(0);
+  }
+//+------------------------------------------------------------------+
+// Every non-pause control funnels here. It never acts: it re-checks the
+// gates, writes DASHBOARD_ACTION_REFUSED_LOCKED and leaves PAUSED alone.
+void MGXDashboardRefuseAction(const string action)
+  {
+   string reason=MGXDashboardLockReason();
+   AuditEvent("DASHBOARD_ACTION_REFUSED_LOCKED",
+              StringFormat("action=%s reason=%s paused_flag_untouched=true; dashboard has no order path",
+                           action,reason));
+   PrintFormat("MGX: dashboard action %s refused (%s)",action,reason);
+  }
+//+------------------------------------------------------------------+
+// Pause only ever moves toward safety; it mirrors the legacy chart-button
+// behaviour (runtimeEnabled=false, shared PAUSED=1) and is always allowed.
+void MGXDashboardPauseEntries()
+  {
+   runtimeEnabled=false;
+   if(pauseKey!="" && GlobalVariableCheck(pauseKey))
+      GlobalVariableSet(pauseKey,1.0);
+   AuditEvent("DASHBOARD_PAUSE_ENTRIES","Dashboard pause requested; new entries paused (fail-closed direction only)");
+  }
+//+------------------------------------------------------------------+
+bool MGXDashboardHandleChartEvent(const int id,const string sparam)
+  {
+   if(!mgxDbActive)
+      return(false);
+   if(id==CHARTEVENT_CHART_CHANGE)
+     {
+      if(mgxDbCorner!=0)
+        {
+         int chartW=(int)ChartGetInteger(0,CHART_WIDTH_IN_PIXELS);
+         int chartH=(int)ChartGetInteger(0,CHART_HEIGHT_IN_PIXELS);
+         if(chartW>0 && chartH>0 && (chartW!=mgxDbChartW || chartH!=mgxDbChartH))
+           {
+            MGXDashboardBuild();
+            MGXDashboardRefresh(true);
+           }
+        }
+      return(false);
+     }
+   if(id!=CHARTEVENT_OBJECT_CLICK || StringFind(sparam,MGX_DB_PREFIX)!=0)
+      return(false);
+
+   ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
+   if(sparam==MGX_DB_PREFIX+"H_MIN")
+     {
+      mgxDbMinimized=!mgxDbMinimized;
+      MGXDashboardBuild();
+     }
+   else if(sparam==MGX_DB_PREFIX+"H_DOCK")
+     {
+      mgxDbCorner=(mgxDbCorner+1)%4;
+      MGXDashboardBuild();
+     }
+   else if(sparam==MGX_DB_PREFIX+"B_PAUSE")
+      MGXDashboardPauseEntries();
+   else if(sparam==MGX_DB_PREFIX+"B_RESUME")
+      MGXDashboardRefuseAction("RESUME_ENTRIES");
+   else if(sparam==MGX_DB_PREFIX+"B_CALL")
+      MGXDashboardRefuseAction("CLOSE_ALL");
+   else if(sparam==MGX_DB_PREFIX+"B_CWIN")
+      MGXDashboardRefuseAction("CLOSE_WINNERS");
+   else if(sparam==MGX_DB_PREFIX+"B_CLOS")
+      MGXDashboardRefuseAction("CLOSE_LOSERS");
+   MGXDashboardRefresh(true);
+   return(true);
+  }
+//+------------------------------------------------------------------+
+void MGXDashboardInit()
+  {
+   mgxDbCorner=(((int)InpDashboardCorner%4)+4)%4;
+   mgxDbMinimized=false;
+   MGXDashboardBuild();
+   MGXDashboardRefresh(true);
+   if(!EventSetMillisecondTimer(1000))
+      Print("MGX: dashboard timer unavailable; dashboard refreshes on ticks only.");
+  }
+//+------------------------------------------------------------------+
+void MGXDashboardDestroy()
+  {
+   EventKillTimer();
+   ObjectsDeleteAll(0,MGX_DB_PREFIX);
+   mgxDbActive=false;
+  }
+//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 string MGXAccountMarginModeText()
   {
    long mode=AccountInfoInteger(ACCOUNT_MARGIN_MODE);
@@ -2511,6 +3152,12 @@ string MGXAccountMarginModeText()
 //+------------------------------------------------------------------+
 void UpdatePanel()
   {
+   // The dashboard replaces the legacy Comment() panel and nav buttons while active.
+   if(mgxDbActive)
+     {
+      MGXDashboardRefresh(false);
+      return;
+     }
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    double balance=AccountInfoDouble(ACCOUNT_BALANCE);
    double dailyLoss=dayStartEquity>0.0 ? (dayStartEquity-equity)/dayStartEquity*100.0 : 0.0;
@@ -2745,10 +3392,16 @@ int OnInit()
                  "Persistent unresolved order outcome found; entries remain blocked pending evidence reconciliation");
       ReconcileUnknownOrderEvidence();
      }
-   CreateButton(buttonToggle,MGX_EXECUTION_BUILD_ENABLED ? (runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES") : "EXECUTION LOCKED",14,clrDarkSlateGray);
-   CreateButton(buttonClose,"POSITION ACTIONS LOCKED",46,clrFireBrick);
-   for(int page=0;page<8;page++)
-      CreatePanelNavButton(page);
+   mgxDbActive=MGXDashboardAllowed();
+   if(mgxDbActive)
+      MGXDashboardInit();
+   else
+     {
+      CreateButton(buttonToggle,MGX_EXECUTION_BUILD_ENABLED ? (runtimeEnabled ? "PAUSE NEW ENTRIES" : "ENABLE NEW ENTRIES") : "EXECUTION LOCKED",14,clrDarkSlateGray);
+      CreateButton(buttonClose,"POSITION ACTIONS LOCKED",46,clrFireBrick);
+      for(int page=0;page<8;page++)
+         CreatePanelNavButton(page);
+     }
    UpdatePanel();
    Print("MGX EA initialized. New entries default to disabled unless explicitly enabled.");
    return(INIT_SUCCEEDED);
@@ -2764,7 +3417,14 @@ void OnDeinit(const int reason)
    ObjectDelete(0,buttonClose);
    for(int page=0;page<8;page++)
       ObjectDelete(0,mgxPageButtons[page]);
+   MGXDashboardDestroy();
    Comment("");
+  }
+//+------------------------------------------------------------------+
+void OnTimer()
+  {
+   // Display refresh only; never touches risk state or orders.
+   MGXDashboardRefresh(false);
   }
 //+------------------------------------------------------------------+
 void OnTick()
@@ -3478,6 +4138,8 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
   {
+   if(MGXDashboardHandleChartEvent(id,sparam))
+      return;
    if(id==CHARTEVENT_OBJECT_CLICK)
      {
       for(int page=0;page<8;page++)
