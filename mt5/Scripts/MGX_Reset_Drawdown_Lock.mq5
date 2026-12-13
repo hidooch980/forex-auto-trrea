@@ -66,8 +66,8 @@ bool FilesAreByteIdentical(const string firstName,const string secondName)
       FileClose(first);
       return(false);
      }
-   long firstSize=FileSize(first);
-   long secondSize=FileSize(second);
+   long firstSize=(long)FileSize(first);
+   long secondSize=(long)FileSize(second);
    if(firstSize<=0 || firstSize>1024 || firstSize!=secondSize)
      {
       FileClose(first);
