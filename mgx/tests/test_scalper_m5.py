@@ -1,16 +1,25 @@
+import importlib.util
 import json
+import os
 import unittest
 from pathlib import Path
 
-import numpy as np
+# The stdlib-only registry suite has no numpy; ci.yml runs this module with numpy
+# installed and MGX_REQUIRE_NUMPY=1 so it can never be skipped silently there.
+HAS_NUMPY = importlib.util.find_spec("numpy") is not None
+if not HAS_NUMPY and os.environ.get("MGX_REQUIRE_NUMPY") == "1":
+    raise ImportError("numpy required for scalper_m5 tests")
+if HAS_NUMPY:
+    import numpy as np
 
-from mgx.scalper_m5 import SHADOW_ONLY
-from mgx.scalper_m5.sim import Costs, Fill, Risk, Trade, lots_for, metrics, passes, run_portfolio, tick_fill
-from mgx.scalper_m5.strategy import Bars, Signal, atr, load_prereg, orb_signals
+    from mgx.scalper_m5 import SHADOW_ONLY
+    from mgx.scalper_m5.sim import Costs, Fill, Risk, Trade, lots_for, metrics, passes, run_portfolio, tick_fill
+    from mgx.scalper_m5.strategy import Bars, Signal, atr, load_prereg, orb_signals
 
 PKG = Path(__file__).resolve().parents[1] / "scalper_m5"
 
 
+@unittest.skipUnless(HAS_NUMPY, "numpy not installed")
 class TickFillTest(unittest.TestCase):
     def setUp(self):
         self.t = np.array([0, 1000, 2000, 3000, 4000], dtype=np.int64)
@@ -40,6 +49,7 @@ class TickFillTest(unittest.TestCase):
         self.assertIsNone(tick_fill(self.t, bid, bid, 10**9, 1, 1, 1, 60, 0))
 
 
+@unittest.skipUnless(HAS_NUMPY, "numpy not installed")
 class RiskAndMetricsTest(unittest.TestCase):
     def test_commission_and_lots(self):
         self.assertAlmostEqual(Costs().commission(1.0, 4000.0), 8.0)
@@ -62,6 +72,7 @@ class RiskAndMetricsTest(unittest.TestCase):
         self.assertFalse(passes(metrics(tr[:10] + tr[20:30]), th))
 
 
+@unittest.skipUnless(HAS_NUMPY, "numpy not installed")
 class SignalAndSafetyTest(unittest.TestCase):
     def test_orb_breakout_long(self):
         n = 40
