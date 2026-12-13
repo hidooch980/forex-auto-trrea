@@ -45,7 +45,9 @@ This section supersedes the earlier "G2 NOT RUN" rows below, which are kept unch
 ### Control Center Windows test workflow
 
 - `.github/workflows/mgx-control-center-windows.yml` runs `apps/control_center/tests` with pytest on `windows-latest` / Python 3.11, including the 15 tests that are skipped on Linux (DPAPI, Named Pipe, process-token and storage-ACL APIs).
-- Linux reference on `main`: 155 collected — 140 passed, 15 skipped (Windows-only), 0 failed.
+- Linux reference on `main` (before PR #253 added one regression test): 155 collected — 140 passed, 15 skipped (Windows-only), 0 failed.
+- **Windows result (2026-12-13): PASS.** GitHub Actions run `49134028014` (`workflow_dispatch` on `main` `4fa43739b6d245c3ea2d59adee48638a17dbbb48`, conclusion `success`) — https://github.com/hidooch980/forex-auto-trrea/actions/runs/49134028014 — Microsoft Windows Server 2025 Datacenter `10.0.26100`, runner image `win25-vs2026 20261207.335.1`, Python 3.11.9, pytest 9.2.0, cryptography 46.0.7: 156 collected — **153 passed, 3 skipped, 0 failed** (42 subtests passed). The 3 skips are the non-Windows fail-closed checks (`test_windows_dpapi_key_store.py:32`, `test_windows_named_pipe_server.py:19`, `test_windows_storage_acl.py:71`). Windows-API files: DPAPI 3 passed, Named Pipe 8 passed, peer identity 7 passed, storage ACL 7 passed; `test_signed_updates.py` (cryptography) 19 passed. The `push` run `49133981428` on the same commit also succeeded.
+- The first Windows run (`49133505410`) exposed a real defect: `test_auth.py::test_missing_auth_database_after_restart_fails_without_recreation` failed with `PermissionError [WinError 32]` because `backend/auth.py` used `sqlite3.Connection` as a context manager, which never closes the handle. PR #253 fixed it (connections now close on context exit) and added `test_connection_context_closes_handle`.
 - A Windows Control Center pass is supporting evidence for the desktop/IPC layer only. It is not the G5 acceptance evidence (intent-to-broker lifecycle, broker reconciliation, account policy, fault injection), so G5 stays PARTIAL / NOT ACCEPTED.
 
 ## Broker identity and rule-update addendum
