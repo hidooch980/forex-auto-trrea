@@ -17,6 +17,9 @@ from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 FONT_REGULAR = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+# FA preview font: Vazirmatn (SIL OFL), from the official rastikerdar/vazirmatn release.
+# Pass its ttf folder with --vazirmatn DIR; DejaVu is used when it is missing.
+VAZIR_DIR = None
 
 MAIN = r'''
 static void fill_model(){
@@ -44,12 +47,21 @@ static void fill_model(){
   for(int i=0;i<4;i++){ mgxDbSessOpen[i]=(i>=2); }
   mgxDbSessTime[0]=u"06:15"; mgxDbSessTime[1]=u"04:15"; mgxDbSessTime[2]=u"19:15"; mgxDbSessTime[3]=u"14:15";
   mgxDbServerTime=u"21:15"; mgxDbTehranTime=u"22:45";
+  // SAMPLE shadow votes (layout preview only, not market data)
+  int st[8]={MGX_V_LONG,MGX_V_LONG,MGX_V_ABSTAIN,MGX_V_ABSTAIN,MGX_V_ENDORSE,MGX_V_ENDORSE,MGX_V_ENDORSE,MGX_V_BLOCK};
+  double cf[8]={0.72,0.61,0.0,0.0,0.83,1.0,0.58,1.0};
+  int kd[8]={0,0,0,0,1,1,1,1};
+  for(int i=0;i<8;i++){ mgxDbVStance[i]=st[i]; mgxDbVConf[i]=cf[i]; }
+  mgxDbQReason=MGXConsensusAggregate(mgxDbVStance,kd,mgxDbVConf,8,mgxDbQSide,mgxDbQAgree,mgxDbQDir,mgxDbQOpp,mgxDbQConf);
+  mgxDbQFinal=MGXConsensusFinal(mgxDbQReason,false); mgxDbVReady=true;
 }
 int main(int argc,char**argv){
+  mgxDbFontFa=u"Vazirmatn"; mgxDbFontEn=u"Segoe UI";
   mgxDbLang=std::atoi(argv[1]); mgxDbTab=std::atoi(argv[2]);
   fill_model();
+  mgxDbScale=std::atof(argv[5]);
   mgxDbH=MGXDbFullHeight();
-  mgxDbCanvas.Create(MGX_DB_W,mgxDbH);
+  mgxDbCanvas.Create(MGXDbS(MGX_DB_W),MGXDbS(mgxDbH));
   mgxDbCanvas.ops=std::fopen(argv[4],"w");
   MGXDbPaint();
   std::fclose(mgxDbCanvas.ops);
@@ -61,7 +73,7 @@ int main(int argc,char**argv){
 
 def render(exe, lang, tab, tmp):
     raw, ops = tmp / ("px_%d_%d.bin" % (lang, tab)), tmp / ("ops_%d_%d.txt" % (lang, tab))
-    subprocess.run([str(exe), str(lang), str(tab), str(raw), str(ops)], check=True)
+    subprocess.run([str(exe), str(lang), str(tab), str(raw), str(ops), str(SCALE)], check=True)
     data = raw.read_bytes()
     w, h = struct.unpack("<ii", data[:8])
     img = Image.new("RGBA", (w, h))
@@ -71,8 +83,12 @@ def render(exe, lang, tab, tmp):
     for line in ops.read_text().splitlines():
         _, x, y, align, size, flags, clr, _font, hexes = line.split("\t")
         text = "".join(chr(int(c, 16)) for c in hexes.split()) if hexes.strip() else ""
-        font = ImageFont.truetype(FONT_BOLD if int(flags) >= 700 else FONT_REGULAR, max(6, round(int(size) * 0.86)),
-                                  layout_engine=ImageFont.Layout.BASIC)
+        bold = int(flags) >= 700
+        if VAZIR_DIR and _font.startswith("Vazirmatn"):
+            path = str(Path(VAZIR_DIR) / ("Vazirmatn-Bold.ttf" if bold else "Vazirmatn-Regular.ttf"))
+        else:
+            path = FONT_BOLD if bold else FONT_REGULAR
+        font = ImageFont.truetype(path, max(6, round(int(size) * 0.92)), layout_engine=ImageFont.Layout.BASIC)
         x, y, align, c = int(x), int(y), int(align), int(clr, 16)
         width = draw.textlength(text, font=font)
         if align & 6 == 6:
@@ -95,12 +111,19 @@ def main(out_dir):
             sheet = Image.new("RGB", (w * 2 + 60, h + 70), (8, 9, 11))
             d = ImageDraw.Draw(sheet)
             label = ImageFont.truetype(FONT_BOLD, 18)
-            d.text((20, 18), "LAYOUT PREVIEW \u2014 SAMPLE VALUES  (MGX dashboard v2, %s, tabs: Overview / Risk)" % name.upper(),
+            d.text((20, 18), "LAYOUT PREVIEW \u2014 SAMPLE VALUES (not market data)  MGX dashboard v3, %s, tabs: Overview / Risk" % name.upper(),
                    font=label, fill=(245, 158, 11))
             for i, p in enumerate(panels):
                 sheet.paste(p, (20 + i * (w + 20), 55), p)
-            sheet.save(out / ("mgx_dashboard_v2_%s.png" % name))
+            sheet.save(out / ("mgx_dashboard_v3_%s.png" % name))
 
+
+SCALE = 1.0
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "dashboard-preview")
+    args = sys.argv[1:]
+    if "--vazirmatn" in args:
+        i = args.index("--vazirmatn")
+        VAZIR_DIR = args[i + 1]
+        del args[i:i + 2]
+    main(args[0] if args else "dashboard-preview")
