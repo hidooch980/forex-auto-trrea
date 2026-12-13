@@ -111,7 +111,7 @@ def main(out_dir):
             sheet = Image.new("RGB", (w * 2 + 60, h + 70), (8, 9, 11))
             d = ImageDraw.Draw(sheet)
             label = ImageFont.truetype(FONT_BOLD, 18)
-            d.text((20, 18), "LAYOUT PREVIEW \u2014 SAMPLE VALUES (not market data)  MGX dashboard v3, %s, tabs: Overview / Risk" % name.upper(),
+            d.text((20, 18), "LAYOUT PREVIEW \u2014 SAMPLE VALUES (not market data) | v3 %s" % name.upper(),
                    font=label, fill=(245, 158, 11))
             for i, p in enumerate(panels):
                 sheet.paste(p, (20 + i * (w + 20), 55), p)
