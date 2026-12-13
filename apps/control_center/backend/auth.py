@@ -30,15 +30,31 @@ def _parse_session_ttl(raw: str) -> int:
 SESSION_TTL_SECONDS = _parse_session_ttl(os.getenv("SESSION_TTL_SECONDS", "28800"))
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """Commit/rollback like sqlite3.Connection, then always close on context exit.
+
+    sqlite3.Connection's own context manager never closes the handle, which
+    leaks file handles and keeps the database locked on Windows.
+    """
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            return super().__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
+
+
 def _connect(*, create: bool = False) -> sqlite3.Connection:
     path = Path(DB_PATH).expanduser().resolve()
     if create:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        conn = sqlite3.connect(path, timeout=10)
+        conn = sqlite3.connect(path, timeout=10, factory=_ClosingConnection)
     else:
         if not path.is_file():
             raise RuntimeError("AUTH_DATABASE_MISSING_OR_UNAVAILABLE")
-        conn = sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=10)
+        conn = sqlite3.connect(
+            f"{path.as_uri()}?mode=rw", uri=True, timeout=10, factory=_ClosingConnection
+        )
     if os.name == "posix":
         try:
             path.parent.chmod(0o700)

@@ -1,3 +1,4 @@
+import sqlite3
 from backend import auth
 
 
@@ -143,6 +144,20 @@ def test_missing_auth_database_after_restart_fails_without_recreation(tmp_path, 
         assert False, "missing auth database must fail closed"
     except RuntimeError as exc:
         assert "AUTH_DATABASE_MISSING_OR_UNAVAILABLE" in str(exc)
+    assert not auth.DB_PATH.exists()
+
+
+def test_connection_context_closes_handle(tmp_path, monkeypatch):
+    monkeypatch.setattr(auth, "DB_PATH", tmp_path / "auth.sqlite3")
+    auth.init_auth(initialize=True)
+    with auth._connect() as db:
+        db.execute("SELECT 1").fetchone()
+    try:
+        db.execute("SELECT 1")
+        assert False, "connection must be closed after the context exits"
+    except sqlite3.ProgrammingError:
+        pass
+    auth.DB_PATH.unlink()
     assert not auth.DB_PATH.exists()
 
 
