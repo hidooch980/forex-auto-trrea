@@ -54,6 +54,7 @@ static mqlstring ShortArrayToString(const ushort *a,int start,int count){return 
 static mqlstring StringSubstr(const mqlstring &s,int start,int len=-1){if(start>=(int)s.size())return u"";return len<0?s.substr(start):s.substr(start,len);}
 static int StringFind(const mqlstring &s,const mqlstring &f){size_t p=s.find(f);return p==mqlstring::npos?-1:(int)p;}
 static mqlstring IntegerToString(long v){std::string a=std::to_string(v);return mqlstring(a.begin(),a.end());}
+static mqlstring DoubleToString(double v,int d){char b[64];std::snprintf(b,sizeof b,"%.*f",d,v);std::string a(b);return mqlstring(a.begin(),a.end());}
 static void dump_text(const mqlstring &s){for(size_t i=0;i<s.size();i++){std::printf("%s%04x",i?" ":"",(unsigned)s[i]);}}
 struct CCanvas {
   int w=0,h=0; std::vector<uint> px; mqlstring font; int size=12; uint flags=0; FILE *ops=nullptr;
@@ -63,6 +64,8 @@ struct CCanvas {
   uint PixelGet(int x,int y){if(x<0||y<0||x>=w||y>=h)return 0;return px[(size_t)y*w+x];}
   void PixelSet(int x,int y,uint c){if(x<0||y<0||x>=w||y>=h)return;px[(size_t)y*w+x]=c;}
   bool FontSet(const mqlstring &n,int s,uint f,uint a){font=n;size=s;flags=f;(void)a;return true;}
+  // Width estimate (the real terminal measures the font); used for fitting only.
+  int TextWidth(const mqlstring &t){double w=0;for(char16_t c:t){double k=0.54;if((c>=0x0600&&c<=0x06FF)||(c>=0xFB50&&c<=0xFEFF))k=0.50;else if(c==' ')k=0.28;else if(c>='0'&&c<='9')k=0.56;else if(c>='A'&&c<='Z')k=0.64;else if(c=='.'||c==','||c==':'||c=='|'||c=='/')k=0.3;w+=k*size;}if(flags>=700)w*=1.07;return (int)(w+0.5);}
   void TextOut(int x,int y,const mqlstring &t,uint c,uint align){if(!ops)return;std::string f(font.begin(),font.end());std::fprintf(ops,"T\t%d\t%d\t%u\t%d\t%u\t%08x\t%s\t",x,y,align,size,flags,c,f.c_str());for(size_t i=0;i<t.size();i++)std::fprintf(ops,"%s%04x",i?" ":"",(unsigned)t[i]);std::fprintf(ops,"\n");}
 };
 '''

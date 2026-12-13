@@ -40,7 +40,23 @@ class EaDashboardSourceContract(unittest.TestCase):
         self.assertRegex(EA, r"input ENUM_MGX_DB_LANG\s+InpDashboardLanguage=MGX_DB_LANG_FA;")
         self.assertRegex(EA, r"input bool\s+InpDashboardPersianDigits=true;")
         self.assertRegex(EA, r"input ENUM_MGX_DB_RTL\s+InpDashboardRtlMode=MGX_DB_RTL_REVERSE;")
-        self.assertRegex(EA, r'input string\s+InpDashboardFontFa="Tahoma";')
+        self.assertRegex(EA, r'input string\s+InpDashboardFontFa="Vazirmatn";')
+        self.assertRegex(EA, r"input double\s+InpDashboardScale=0\.0;")
+
+    def test_font_fallback_and_dpi_scale(self):
+        init = body(EA, "void MGXDashboardInit()")
+        self.assertIn('MGXDbResolveFont(InpDashboardFontFa,"Tahoma")', init)
+        installed = body(EA, "bool MGXDbFontInstalled(")
+        self.assertIn("TextSetFont(", installed)
+        self.assertIn("TextGetSize(", installed)
+        scale = body(EA, "double MGXDbComputeScale()")
+        self.assertIn("TERMINAL_SCREEN_DPI", scale)
+        self.assertIn("MathMax(0.75,MathMin(2.5,s))", scale)
+        handler = body(EA, "bool MGXDashboardHandleChartEvent(")
+        self.assertIn("/mgxDbScale", handler)
+        self.assertIn("CreateBitmapLabel(0,0,MGX_DB_CANVAS,mgxDbOriginX,mgxDbOriginY,mgxDbPxW,mgxDbPxH,", EA)
+        # Vazirmatn is installed on the PC, never shipped inside the EA.
+        self.assertNotIn("https://", EA)
 
     def test_dashboard_is_single_ex5_only_standard_canvas_include(self):
         includes = re.findall(r"^#include\s+(\S+)", EA, re.M)
@@ -144,7 +160,7 @@ class EaDashboardSourceContract(unittest.TestCase):
         controls = body(EA, "void MGXDbPaintControls(")
         self.assertIn("MGX_S_LOCKED_TAG", controls)
         self.assertEqual(controls.count("MGX_DB_C_BTN_OFF_T"), 2)
-        self.assertIn("MGXDbRound(x,y+40,cw,36,8,MGX_DB_C_BTN_OFF);", controls)
+        self.assertIn("MGXDbRound(x,y+46,cw,40,8,MGX_DB_C_BTN_OFF);", controls)
         for token in ('"[LOCKED]"', '"RESUME ENTRIES"', '"CLOSE ALL"', '"CLOSE WIN"', '"CLOSE LOSS"',
                       '"DEMO-ONLY | EXECUTION LOCKED"', '"PAUSE NEW ENTRIES"'):
             self.assertIn(token, EN_TABLE, token)
@@ -204,13 +220,13 @@ class EaDashboardSourceContract(unittest.TestCase):
         self.assertIn("if(count==0)\n      return;", perf)
         self.assertIn('#define MGX_DB_DASH        "\\x2014"', EA)
 
-    def test_signal_voters_are_shadow_placeholders_only(self):
+    def test_signal_voters_show_real_shadow_votes(self):
         voters = body(EA, "void MGXDbPaintVoters(")
         self.assertIn("MGX_S_SHADOW", voters)
-        self.assertIn("MGX_S_V_OFF", voters)
-        self.assertNotIn("mgxDb", voters.replace("mgxDbCanvas", ""))  # no model data: nothing to fake
-        for token in ('"SHADOW / NOT ACTIVE"', '"Trend"', '"Momentum"', '"Structure"', '"DXY"', '"Volatility"',
-                      '"Session"', '"Spread"', '"News"'):
+        self.assertIn("mgxDbVStance[i]", voters)
+        self.assertIn("MGX_S_ST_WAIT", voters)  # nothing is shown as a vote before data exists
+        for token in ('"Trend"', '"Momentum"', '"Structure"', '"DXY"', '"Volatility"',
+                      '"Session"', '"Spread"', '"News"', '"BUY"', '"SELL"', '"NEUTRAL"'):
             self.assertIn(token, EN_TABLE, token)
 
     def test_shows_required_tabs_and_fields(self):
