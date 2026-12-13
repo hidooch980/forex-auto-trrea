@@ -160,6 +160,9 @@ STRINGS = [
     ("DAILY_LOCK", "DAILY LOCK", "قفل روزانه"),
     ("DD_LOCK", "DRAWDOWN LOCK", "قفل افت"),
     ("CORE_LINK", "MGX CORE LINK: DISCONNECTED / NOT IMPLEMENTED", "اتصال MGX Core: قطع / پیاده‌سازی نشده"),
+    ("CONFIRM", "CONFIRM", "تایید"),
+    ("DEMO_ONLY", "DEMO", "دمو"),
+    ("NO_DATA", "NO DATA", "بدون داده"),
 ]
 
 

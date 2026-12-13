@@ -43,6 +43,7 @@ static double MathMin(double a,double b){return a<b?a:b;}
 static int MathMax(int a,int b){return a>b?a:b;}
 static int MathMin(int a,int b){return a<b?a:b;}
 static double MathAbs(double a){return std::fabs(a);}
+static double MathPow(double a,double b){return std::pow(a,b);}
 static double MathSqrt(double a){return std::sqrt(a);}
 static double MathRound(double a){return std::round(a);}
 static double MathFloor(double a){return std::floor(a);}
