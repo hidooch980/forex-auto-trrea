@@ -145,19 +145,25 @@ class SgbEaSourceContract(unittest.TestCase):
         self.assertIn("MGXDeviceIdInit();", body("int OnInit()"))
 
     def test_dashboard_section_gated(self):
-        layout = body("int MGXDbLayout()")
-        gate = layout.index("if(InpPropRuleSet!=MGX_PROP_NONE)")
-        self.assertLess(gate, layout.index('"PROP RULES - SGB (SARMAYEGOZAR BARTAR)"'))
-        for row in ("SGB_PLAN", "SGB_INIT", "SGB_DAY", "SGB_TOT", "SGB_RISK", "SGB_TGT", "SGB_DAYS",
-                    "SGB_WKND", "SGB_AUTO"):
-            self.assertIn('"%s"' % row, layout)
-        self.assertIn('MGXDbRow(y,"DEVICE","Device ID (terminal hash)");', layout)
-        self.assertIn('MGXDbRow(y,"DEVCHK","Expected device");', layout)
-        refresh = body("void MGXDashboardRefresh(")
-        self.assertIn("if(InpPropRuleSet!=MGX_PROP_NONE)\n         MGXDashboardRefreshSgb(balance,equity);", refresh)
+        paint = body("void MGXDbPaint()")
+        self.assertIn("mgxDbTab==MGX_DB_TAB_PROP && mgxDbPropVisible", paint)
+        tabs = body("void MGXDbPaintTabs(")
+        self.assertIn("if(t==MGX_DB_TAB_PROP && !mgxDbPropVisible)", tabs)
+        collect = body("void MGXDbCollect()")
+        self.assertIn("mgxDbPropVisible=(InpPropRuleSet!=MGX_PROP_NONE);", collect)
+        self.assertIn("if(mgxDbPropVisible)\n      MGXDashboardRefreshSgb(balance,equity);", collect)
+        prop = body("void MGXDbPaintProp(")
+        for key in ("SGB_PLAN", "SGB_INIT", "SGB_DAY", "SGB_TOT", "SGB_RISK", "SGB_TGT", "SGB_DAYS",
+                    "SGB_WKND", "SGB_AUTO", "SGB_TITLE"):
+            self.assertIn("MGX_S_%s" % key, prop)
+        self.assertIn('"PROP RULES - SGB (SARMAYEGOZAR BARTAR)"', EA)
+        device = body("void MGXDbPaintDevice(")
+        self.assertIn("MGX_S_DEVICE_ID", device)
+        self.assertIn("MGX_S_DEVICE_CHECK", device)
         sgb_refresh = body("void MGXDashboardRefreshSgb(")
-        self.assertGreaterEqual(sgb_refresh.count('"N/A'), 5)
-        self.assertIn('"PROHIBITED BY SGB"', sgb_refresh)
+        self.assertIn("mgxDbPropVal[i]=MGXDbT(MGX_S_NA);", sgb_refresh)
+        self.assertIn("mgxDbPropVal[8]=MGXDbT(MGX_S_SGB_PROHIBITED);", sgb_refresh)
+        self.assertIn('"PROHIBITED BY SGB"', EA)
 
     def test_presets_keep_locks_off(self):
         for name in ("MGX_SGB_PlanB_10k.set", "MGX_SGB_PlanA_10k.set"):
