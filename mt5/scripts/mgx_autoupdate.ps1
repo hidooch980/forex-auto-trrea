@@ -151,6 +151,16 @@ function Invoke-Update {
     $mode = if ($DryRun) { "dry-run" } else { "apply" }
     Write-Log "run start ($mode) repo=$Repo source=$(if ($SourceDir) { $SourceDir } else { 'github-release' })"
 
+    # rollback pin: while state.json says pinned, install nothing (mgx_rollback.ps1 -Unpin clears it)
+    if (-not $DryRun -and (Test-Path -LiteralPath $StatePath)) {
+        $pinState = $null
+        try { $pinState = Get-Content -LiteralPath $StatePath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $pinState = $null }
+        if ($pinState -and $pinState.pinned -eq $true) {
+            Write-Log ("pinned, skipping (rolled back to backup {0} at {1}); run mgx_rollback.ps1 -Unpin to resume auto-updates" -f $pinState.pinned_backup, $pinState.pinned_at)
+            return
+        }
+    }
+
     $script:tmpDir = Join-Path $Root ("tmp_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
     New-Item -ItemType Directory -Force -Path $script:tmpDir | Out-Null
 
@@ -241,18 +251,26 @@ function Invoke-Update {
         return
     }
 
-    # 6. backup (only files that will change and exist)
+    # 6. backup (all installed allow-listed files, so the backup can be restored as a whole)
+    #    plus backup_manifest.json recording each file's SHA-256 and the commit it holds (used by mgx_rollback.ps1)
     $stamp = (Get-Date).ToString("yyyyMMdd_HHmmss")
     $backupDir = Join-Path $BackupRoot ("autoupdate_{0}_{1}" -f $stamp, $commit.Substring(0, 8))
     New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-    foreach ($c in $changes) {
-        if (Test-Path -LiteralPath $c.Target) {
-            $rel = $c.Target.Substring((Join-Path $DataDir "MQL5").Length).TrimStart("\")
+    $backupEntries = [ordered]@{}
+    foreach ($p in $plan) {
+        if (Test-Path -LiteralPath $p.Target) {
+            $rel = $p.Target.Substring((Join-Path $DataDir "MQL5").Length).TrimStart("\")
             $bdst = Join-Path $backupDir $rel
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $bdst) | Out-Null
-            try { Copy-Item -LiteralPath $c.Target -Destination $bdst -Force } catch { Write-Log "backup of $($c.Name) failed (locked?): $($_.Exception.Message)" "WARN" }
+            try {
+                Copy-Item -LiteralPath $p.Target -Destination $bdst -Force
+                $backupEntries[$p.Name] = [ordered]@{ rel = $rel; sha256 = (Get-Sha256 $bdst) }
+            } catch { Write-Log "backup of $($p.Name) failed (locked?): $($_.Exception.Message)" "WARN" }
         }
     }
+    $heldCommit = if ($state -and $state.commit) { [string]$state.commit } else { "unknown" }
+    $bm = [ordered]@{ schema = 1; created_at = (Get-Date).ToString("o"); holds_commit = $heldCommit; replaced_by_commit = $commit; files = $backupEntries }
+    try { ($bm | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath (Join-Path $backupDir "backup_manifest.json") -Encoding UTF8 } catch { Write-Log "backup manifest not written: $($_.Exception.Message)" "WARN" }
     Write-Log "backup written to $backupDir"
 
     # 7. replace: copy next to target, verify, then rename over the old file
