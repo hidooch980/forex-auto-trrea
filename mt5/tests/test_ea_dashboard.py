@@ -40,12 +40,16 @@ class EaDashboardSourceContract(unittest.TestCase):
         self.assertRegex(EA, r"input ENUM_MGX_DB_LANG\s+InpDashboardLanguage=MGX_DB_LANG_FA;")
         self.assertRegex(EA, r"input bool\s+InpDashboardPersianDigits=true;")
         self.assertRegex(EA, r"input ENUM_MGX_DB_RTL\s+InpDashboardRtlMode=MGX_DB_RTL_REVERSE;")
-        self.assertRegex(EA, r'input string\s+InpDashboardFontFa="Vazirmatn";')
+        self.assertRegex(EA, r'input string\s+InpDashboardFontFa="Vazirmatn Medium";')
+        self.assertRegex(EA, r'input string\s+InpDashboardFontFaBold="Vazirmatn SemiBold";')
         self.assertRegex(EA, r"input double\s+InpDashboardScale=0\.0;")
 
     def test_font_fallback_and_dpi_scale(self):
-        init = body(EA, "void MGXDashboardInit()")
-        self.assertIn('MGXDbResolveFont(InpDashboardFontFa,"Tahoma")', init)
+        self.assertIn("MGXDbResolveFonts();", body(EA, "void MGXDashboardInit()"))
+        fonts = body(EA, "void MGXDbResolveFonts()")
+        self.assertIn('MGXDbResolveFont(InpDashboardFontFa,"Vazirmatn","Tahoma")', fonts)
+        self.assertIn("InpDashboardFontFaBold", fonts)
+        self.assertIn("mgxDbFaStrongFlag=true;", fonts)  # Vazirmatn Bold / Tahoma Bold fallback
         installed = body(EA, "bool MGXDbFontInstalled(")
         self.assertIn("TextSetFont(", installed)
         self.assertIn("TextGetSize(", installed)
@@ -160,7 +164,7 @@ class EaDashboardSourceContract(unittest.TestCase):
         controls = body(EA, "void MGXDbPaintControls(")
         self.assertIn("MGX_S_LOCKED_TAG", controls)
         self.assertEqual(controls.count("MGX_DB_C_BTN_OFF_T"), 2)
-        self.assertIn("MGXDbRound(x,y+46,cw,40,8,MGX_DB_C_BTN_OFF);", controls)
+        self.assertIn("MGXDbRound(x,y+48,cw,52,8,MGX_DB_C_BTN_OFF);", controls)
         for token in ('"[LOCKED]"', '"RESUME ENTRIES"', '"CLOSE ALL"', '"CLOSE WIN"', '"CLOSE LOSS"',
                       '"DEMO-ONLY | EXECUTION LOCKED"', '"PAUSE NEW ENTRIES"'):
             self.assertIn(token, EN_TABLE, token)
@@ -221,7 +225,7 @@ class EaDashboardSourceContract(unittest.TestCase):
         self.assertIn('#define MGX_DB_DASH        "\\x2014"', EA)
 
     def test_signal_voters_show_real_shadow_votes(self):
-        voters = body(EA, "void MGXDbPaintVoters(")
+        voters = body(EA, "void MGXDbPaintVoters(") + body(EA, "void MGXDbPaintVoteStrip(") + body(EA, "void MGXDbShadowBadge(")
         self.assertIn("MGX_S_SHADOW", voters)
         self.assertIn("mgxDbVStance[i]", voters)
         self.assertIn("MGX_S_ST_WAIT", voters)  # nothing is shown as a vote before data exists
@@ -231,7 +235,7 @@ class EaDashboardSourceContract(unittest.TestCase):
 
     def test_shows_required_tabs_and_fields(self):
         for token in (
-            '"Overview"', '"Risk"', '"Prop"', '"Positions"', '"Performance"', '"Events"', '"Device"',
+            '"Overview"', '"Risk"', '"Prop"', '"Trades"', '"Stats"', '"Log"', '"Device"', '"Market"', '"Votes"',
             '"Balance"', '"Equity"', '"Day P/L"', '"Margin level"', '"Daily drawdown"', '"Total drawdown"',
             '"Open risk (to SL)"', '"Exposure by symbol"', '"Win rate (90d)"', '"Profit factor (90d)"',
             '"Max drawdown (90d)"', '"Latest audit events"', '"Device ID (terminal hash)"', '"Sydney"',
@@ -253,9 +257,42 @@ class EaDashboardSourceContract(unittest.TestCase):
 
     def test_dark_theme_palette(self):
         for token in ("MGX_DB_C_BG        0xFF121417", "MGX_DB_C_CARD      0xFF1A1D21",
-                      "MGX_DB_C_ACCENT    0xFF10B981", "MGX_DB_C_TEXT      0xFFF5F7FA",
-                      "MGX_DB_C_RED       0xFFEF4444", "MGX_DB_C_AMBER     0xFFF59E0B"):
+                      "MGX_DB_C_ACCENT    0xFF10B981", "MGX_DB_C_TEXT      0xFFF2F4F5",
+                      "MGX_DB_C_RED       0xFFFF7B7B", "MGX_DB_C_AMBER     0xFFF59E0B"):
             self.assertIn(token, VIEW)
+
+    def test_text_is_sized_by_em_and_never_below_14px(self):
+        # FontSet takes the cell height, so sizes are converted from em with the font's cell ratio.
+        self.assertIn("MGXDbCellRatio(name)", body(EA, "void MGXDbSetFont("))
+        self.assertIn('StringFind(font,"Vazirmatn")>=0) return(1.709)', body(EA, "double MGXDbCellRatio("))
+        sizes = {k: int(v) for k, v in re.findall(r"#define MGX_DB_FS_(\w+)\s+(\d+)", VIEW)}
+        self.assertGreaterEqual(min(sizes.values()), 14)
+        self.assertGreaterEqual(sizes["XL"], 24)
+        self.assertGreaterEqual(sizes["TITLE"], 20)
+        # painters use the named scale, never a bare size below it
+        for call in re.findall(r"MGXDbLatin\(([^;]*)\);", VIEW):
+            self.assertGreaterEqual(int(call.split(",")[-2]) if call.split(",")[-2].strip().isdigit() else 14, 14)
+        self.assertIn("MathMax(0.85,", body(EA, "double MGXDbComputeScale()"))
+
+    def test_palette_meets_wcag_aa(self):
+        def lum(c):
+            def f(v):
+                v /= 255.0
+                return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+            return 0.2126 * f((c >> 16) & 255) + 0.7152 * f((c >> 8) & 255) + 0.0722 * f(c & 255)
+
+        def ratio(a, b):
+            la, lb = sorted((lum(a), lum(b)), reverse=True)
+            return (la + 0.05) / (lb + 0.05)
+
+        col = {k: int(v, 16) for k, v in re.findall(r"#define MGX_DB_C_(\w+)\s+0xFF([0-9A-Fa-f]{6})", VIEW)}
+        for fg in ("TEXT", "MUTED", "ACCENT", "AMBER", "RED", "BLUE", "BTN_OFF_T"):
+            for bg in ("BG", "CARD", "CARD2"):
+                self.assertGreaterEqual(ratio(col[fg], col[bg]), 4.5, (fg, bg))
+        self.assertGreaterEqual(ratio(col["TEXT"], col["CARD"]), 14.0)
+        self.assertGreaterEqual(ratio(col["MUTED"], col["CARD"]), 7.0)
+        for fg, bg in (("ACCENT", "ACCENT_BG"), ("AMBER", "AMBER_BG"), ("RED", "RED_BG"), ("BTN_OFF_T", "BTN_OFF")):
+            self.assertGreaterEqual(ratio(col[fg], col[bg]), 4.5, (fg, bg))
 
     def test_drag_and_position_memory(self):
         mouse = body(EA, "bool MGXDbHandleMouse(")

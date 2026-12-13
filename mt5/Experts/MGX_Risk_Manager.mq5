@@ -134,8 +134,9 @@ input ENUM_BASE_CORNER   InpDashboardCorner=CORNER_LEFT_UPPER; // Start corner w
 input ENUM_MGX_DB_LANG   InpDashboardLanguage=MGX_DB_LANG_FA; // FA (Persian, right-to-left) or EN; the FA/EN chip toggles
 input bool               InpDashboardPersianDigits=true; // FA: show Persian digits
 input ENUM_MGX_DB_RTL    InpDashboardRtlMode=MGX_DB_RTL_REVERSE; // Keep REVERSE unless Persian text shows mirrored
-input string             InpDashboardFontFa="Vazirmatn"; // Vazirmatn (SIL OFL); Tahoma if not installed
-input string             InpDashboardFontEn="Segoe UI";
+input string             InpDashboardFontFa="Vazirmatn Medium"; // Body font (Vazirmatn, SIL OFL); falls back to Vazirmatn, then Tahoma
+input string             InpDashboardFontFaBold="Vazirmatn SemiBold"; // Value/header font; falls back to Vazirmatn Bold, then Tahoma Bold
+input string             InpDashboardFontEn="Segoe UI Semibold";
 input double             InpDashboardScale=0.0; // 0 = auto (screen DPI, fit chart); 0.75 - 2.5
 
 input group "10 - Prop rules: Sarmayegozar Bartar (SGB), stricter-only overlay"
@@ -658,25 +659,24 @@ string PositionRiskKey(ulong identifier)
 //| Python tests/preview through a small C++ shim, so it sticks to a |
 //| C-like MQL5 subset (static arrays, no classes of its own).        |
 //+------------------------------------------------------------------+
-#define MGX_DB_W           480
+#define MGX_DB_W           620
 #define MGX_DB_PAD         16
 #define MGX_DB_GAP         8
 #define MGX_DB_RADIUS      10
-#define MGX_DB_HEAD_H      58
-#define MGX_DB_STATUS_H    54
-#define MGX_DB_TAB_H       42
-#define MGX_DB_BODY_H      300
-#define MGX_DB_SESS_H      62
-#define MGX_DB_VOTE_H      174
-#define MGX_DB_CTRL_H      88
-#define MGX_DB_FOOT_H      24
-// Type scale (logical px; scaled by mgxDbScale; FA gets +1 px).
-#define MGX_DB_FS_XS       11
-#define MGX_DB_FS_SM       12
-#define MGX_DB_FS_MD       13
-#define MGX_DB_FS_LG       15
-#define MGX_DB_FS_TITLE    17
-#define MGX_DB_FS_XL       18
+#define MGX_DB_HEAD_H      66
+#define MGX_DB_STATUS_H    66
+#define MGX_DB_TAB_H       48
+#define MGX_DB_BODY_H      308
+#define MGX_DB_VOTE_H      72
+#define MGX_DB_CTRL_H      100
+#define MGX_DB_FOOT_H      26
+// Type scale: em px at 96 dpi (minimum 14). FA uses the same ems; fonts are sized by em.
+#define MGX_DB_FS_SM       14
+#define MGX_DB_FS_MD       16
+#define MGX_DB_FS_LG       20
+#define MGX_DB_FS_TITLE    20
+#define MGX_DB_FS_XL       24
+#define MGX_DB_FS_BIG      28
 #define MGX_DB_EVENTS      10
 #define MGX_DB_SPARK_N     120
 #define MGX_DB_MAX_HITS    32
@@ -687,7 +687,9 @@ string PositionRiskKey(ulong identifier)
 #define MGX_DB_TAB_PERF     4
 #define MGX_DB_TAB_EVENTS   5
 #define MGX_DB_TAB_DEVICE   6
-#define MGX_DB_TABS         7
+#define MGX_DB_TAB_SESS     7
+#define MGX_DB_TAB_VOTE     8
+#define MGX_DB_TABS         9
 #define MGX_DB_DASH        "\x2014"
 // Theme: emerald accent on deep charcoal (ARGB).
 #define MGX_DB_C_BG        0xFF121417
@@ -696,16 +698,16 @@ string PositionRiskKey(ulong identifier)
 #define MGX_DB_C_CARD2     0xFF22262B
 #define MGX_DB_C_LINE      0xFF2A2F36
 #define MGX_DB_C_TRACK     0xFF2A2F36
-#define MGX_DB_C_TEXT      0xFFF5F7FA
-#define MGX_DB_C_MUTED     0xFFA0A9B5
+#define MGX_DB_C_TEXT      0xFFF2F4F5
+#define MGX_DB_C_MUTED     0xFFB8C0C8
 #define MGX_DB_C_ACCENT    0xFF10B981
 #define MGX_DB_C_ACCENT_BG 0xFF0D3328
 #define MGX_DB_C_AMBER     0xFFF59E0B
 #define MGX_DB_C_AMBER_BG  0xFF3A2A0A
-#define MGX_DB_C_RED       0xFFEF4444
+#define MGX_DB_C_RED       0xFFFF7B7B
 #define MGX_DB_C_RED_BG    0xFF3B1517
 #define MGX_DB_C_BTN_OFF   0xFF23272D
-#define MGX_DB_C_BTN_OFF_T 0xFF7D8691
+#define MGX_DB_C_BTN_OFF_T 0xFFA9B2BC
 #define MGX_DB_C_BLUE      0xFF60A5FA
 
 //@@MGX_DB_STRINGS_BEGIN
@@ -723,139 +725,142 @@ enum ENUM_MGX_DB_STR
    MGX_S_TAB_PERF=8,
    MGX_S_TAB_EVENTS=9,
    MGX_S_TAB_DEVICE=10,
-   MGX_S_BALANCE=11,
-   MGX_S_EQUITY=12,
-   MGX_S_DAY_PL=13,
-   MGX_S_MARGIN_LEVEL=14,
-   MGX_S_STATUS=15,
-   MGX_S_PROFILE=16,
-   MGX_S_ACCOUNT=17,
-   MGX_S_HEDGING=18,
-   MGX_S_LIVE_SPREAD=19,
-   MGX_S_EQUITY_CURVE=20,
-   MGX_S_DAILY_DD=21,
-   MGX_S_TOTAL_DD=22,
-   MGX_S_LIMIT=23,
-   MGX_S_OPEN_RISK=24,
-   MGX_S_BUDGET=25,
-   MGX_S_DURABLE=26,
-   MGX_S_EXPOSURE=27,
-   MGX_S_NO_POSITIONS=28,
-   MGX_S_SYMBOL=29,
-   MGX_S_SIDE=30,
-   MGX_S_LOTS=31,
-   MGX_S_PL=32,
-   MGX_S_SL=33,
-   MGX_S_TP=34,
-   MGX_S_BUY=35,
-   MGX_S_SELL=36,
-   MGX_S_TODAY=37,
-   MGX_S_WEEK=38,
-   MGX_S_MONTH=39,
-   MGX_S_WINRATE=40,
-   MGX_S_PF=41,
-   MGX_S_TRADES=42,
-   MGX_S_MAXDD=43,
-   MGX_S_NO_DEALS=44,
-   MGX_S_EVENTS_TITLE=45,
-   MGX_S_NO_EVENTS=46,
-   MGX_S_DEVICE_ID=47,
-   MGX_S_DEVICE_CHECK=48,
-   MGX_S_TERMINAL=49,
-   MGX_S_BROKER=50,
-   MGX_S_BUILD=51,
-   MGX_S_MOBILE=52,
-   MGX_S_MOBILE_VAL=53,
-   MGX_S_NOT_HW=54,
-   MGX_S_SESSIONS=55,
-   MGX_S_SYDNEY=56,
-   MGX_S_TOKYO=57,
-   MGX_S_LONDON=58,
-   MGX_S_NEWYORK=59,
-   MGX_S_OPEN=60,
-   MGX_S_CLOSED=61,
-   MGX_S_SERVER_TIME=62,
-   MGX_S_TEHRAN_TIME=63,
-   MGX_S_VOTERS=64,
-   MGX_S_SHADOW=65,
-   MGX_S_V_TREND=66,
-   MGX_S_V_MOM=67,
-   MGX_S_V_STRUCT=68,
-   MGX_S_V_DXY=69,
-   MGX_S_V_VOL=70,
-   MGX_S_V_SESS=71,
-   MGX_S_V_SPREAD=72,
-   MGX_S_V_NEWS=73,
-   MGX_S_ST_BUY=74,
-   MGX_S_ST_SELL=75,
-   MGX_S_ST_NEUTRAL=76,
-   MGX_S_ST_OK=77,
-   MGX_S_ST_BLOCK=78,
-   MGX_S_ST_WAIT=79,
-   MGX_S_Q_AGREE=80,
-   MGX_S_Q_DIR=81,
-   MGX_S_Q_CONF=82,
-   MGX_S_F_WAIT=83,
-   MGX_S_F_NO_TRADE=84,
-   MGX_S_F_RISK_VETO=85,
-   MGX_S_F_WOULD_BUY=86,
-   MGX_S_F_WOULD_SELL=87,
-   MGX_S_PAUSE=88,
-   MGX_S_PAUSED_BTN=89,
-   MGX_S_RESUME=90,
-   MGX_S_CLOSE_ALL=91,
-   MGX_S_CLOSE_WIN=92,
-   MGX_S_CLOSE_LOSS=93,
-   MGX_S_LOCKED_TAG=94,
-   MGX_S_NO_PATH_TAG=95,
-   MGX_S_FOOT=96,
-   MGX_S_SGB_TITLE=97,
-   MGX_S_SGB_PLAN=98,
-   MGX_S_SGB_INIT=99,
-   MGX_S_SGB_DAY=100,
-   MGX_S_SGB_TOT=101,
-   MGX_S_SGB_RISK=102,
-   MGX_S_SGB_TGT=103,
-   MGX_S_SGB_DAYS=104,
-   MGX_S_SGB_WKND=105,
-   MGX_S_SGB_AUTO=106,
-   MGX_S_SGB_PROHIBITED=107,
-   MGX_S_WARNINGS=108,
-   MGX_S_NA=109,
-   MGX_S_OK=110,
-   MGX_S_PAUSED=111,
-   MGX_S_RUNNING=112,
-   MGX_S_EXEC=113,
-   MGX_S_PROFILE_CHIP=114,
-   MGX_S_RISK_CHIP=115,
-   MGX_S_PAUSE_CHIP=116,
-   MGX_S_LOCKED=117,
-   MGX_S_BLOCKED=118,
-   MGX_S_VERIFIED=119,
-   MGX_S_NOT_VERIFIED=120,
-   MGX_S_DEGRADED=121,
-   MGX_S_UNAVAILABLE=122,
-   MGX_S_TESTER_INIT=123,
-   MGX_S_MATCH=124,
-   MGX_S_MISMATCH=125,
-   MGX_S_NOT_SET=126,
-   MGX_S_NO_SL=127,
-   MGX_S_VOTERS_NOTE=128,
-   MGX_S_NONE=129,
-   MGX_S_NO_TARGET=130,
-   MGX_S_NO_LIMIT=131,
-   MGX_S_NO_DEADLINE=132,
-   MGX_S_FX_OPEN=133,
-   MGX_S_FX_CLOSED=134,
-   MGX_S_CRYPTO_BLOCKED=135,
-   MGX_S_NO_MARGIN=136,
-   MGX_S_NO_QUOTE=137,
-   MGX_S_SET_INITIAL=138,
-   MGX_S_SET_FIRST=139,
-   MGX_S_DAILY_LOCK=140,
-   MGX_S_DD_LOCK=141,
-   MGX_S_CORE_LINK=142,
-   MGX_S_COUNT=143
+   MGX_S_TAB_SESS=11,
+   MGX_S_TAB_VOTE=12,
+   MGX_S_BALANCE=13,
+   MGX_S_EQUITY=14,
+   MGX_S_DAY_PL=15,
+   MGX_S_MARGIN_LEVEL=16,
+   MGX_S_STATUS=17,
+   MGX_S_PROFILE=18,
+   MGX_S_ACCOUNT=19,
+   MGX_S_HEDGING=20,
+   MGX_S_LIVE_SPREAD=21,
+   MGX_S_EQUITY_CURVE=22,
+   MGX_S_DAILY_DD=23,
+   MGX_S_TOTAL_DD=24,
+   MGX_S_LIMIT=25,
+   MGX_S_OPEN_RISK=26,
+   MGX_S_BUDGET=27,
+   MGX_S_DURABLE=28,
+   MGX_S_EXPOSURE=29,
+   MGX_S_NO_POSITIONS=30,
+   MGX_S_SYMBOL=31,
+   MGX_S_SIDE=32,
+   MGX_S_LOTS=33,
+   MGX_S_PL=34,
+   MGX_S_SL=35,
+   MGX_S_TP=36,
+   MGX_S_BUY=37,
+   MGX_S_SELL=38,
+   MGX_S_TODAY=39,
+   MGX_S_WEEK=40,
+   MGX_S_MONTH=41,
+   MGX_S_WINRATE=42,
+   MGX_S_PF=43,
+   MGX_S_TRADES=44,
+   MGX_S_MAXDD=45,
+   MGX_S_NO_DEALS=46,
+   MGX_S_EVENTS_TITLE=47,
+   MGX_S_NO_EVENTS=48,
+   MGX_S_DEVICE_ID=49,
+   MGX_S_DEVICE_CHECK=50,
+   MGX_S_TERMINAL=51,
+   MGX_S_BROKER=52,
+   MGX_S_BUILD=53,
+   MGX_S_MOBILE=54,
+   MGX_S_MOBILE_VAL=55,
+   MGX_S_NOT_HW=56,
+   MGX_S_SESSIONS=57,
+   MGX_S_SYDNEY=58,
+   MGX_S_TOKYO=59,
+   MGX_S_LONDON=60,
+   MGX_S_NEWYORK=61,
+   MGX_S_OPEN=62,
+   MGX_S_CLOSED=63,
+   MGX_S_SERVER_TIME=64,
+   MGX_S_TEHRAN_TIME=65,
+   MGX_S_VOTERS=66,
+   MGX_S_SHADOW=67,
+   MGX_S_V_TREND=68,
+   MGX_S_V_MOM=69,
+   MGX_S_V_STRUCT=70,
+   MGX_S_V_DXY=71,
+   MGX_S_V_VOL=72,
+   MGX_S_V_SESS=73,
+   MGX_S_V_SPREAD=74,
+   MGX_S_V_NEWS=75,
+   MGX_S_ST_BUY=76,
+   MGX_S_ST_SELL=77,
+   MGX_S_ST_NEUTRAL=78,
+   MGX_S_ST_OK=79,
+   MGX_S_ST_BLOCK=80,
+   MGX_S_ST_WAIT=81,
+   MGX_S_Q_AGREE=82,
+   MGX_S_Q_DIR=83,
+   MGX_S_Q_CONF=84,
+   MGX_S_Q_RULE=85,
+   MGX_S_F_WAIT=86,
+   MGX_S_F_NO_TRADE=87,
+   MGX_S_F_RISK_VETO=88,
+   MGX_S_F_WOULD_BUY=89,
+   MGX_S_F_WOULD_SELL=90,
+   MGX_S_PAUSE=91,
+   MGX_S_PAUSED_BTN=92,
+   MGX_S_RESUME=93,
+   MGX_S_CLOSE_ALL=94,
+   MGX_S_CLOSE_WIN=95,
+   MGX_S_CLOSE_LOSS=96,
+   MGX_S_LOCKED_TAG=97,
+   MGX_S_NO_PATH_TAG=98,
+   MGX_S_FOOT=99,
+   MGX_S_SGB_TITLE=100,
+   MGX_S_SGB_PLAN=101,
+   MGX_S_SGB_INIT=102,
+   MGX_S_SGB_DAY=103,
+   MGX_S_SGB_TOT=104,
+   MGX_S_SGB_RISK=105,
+   MGX_S_SGB_TGT=106,
+   MGX_S_SGB_DAYS=107,
+   MGX_S_SGB_WKND=108,
+   MGX_S_SGB_AUTO=109,
+   MGX_S_SGB_PROHIBITED=110,
+   MGX_S_WARNINGS=111,
+   MGX_S_NA=112,
+   MGX_S_OK=113,
+   MGX_S_PAUSED=114,
+   MGX_S_RUNNING=115,
+   MGX_S_EXEC=116,
+   MGX_S_PROFILE_CHIP=117,
+   MGX_S_RISK_CHIP=118,
+   MGX_S_PAUSE_CHIP=119,
+   MGX_S_LOCKED=120,
+   MGX_S_BLOCKED=121,
+   MGX_S_VERIFIED=122,
+   MGX_S_NOT_VERIFIED=123,
+   MGX_S_DEGRADED=124,
+   MGX_S_UNAVAILABLE=125,
+   MGX_S_TESTER_INIT=126,
+   MGX_S_MATCH=127,
+   MGX_S_MISMATCH=128,
+   MGX_S_NOT_SET=129,
+   MGX_S_NO_SL=130,
+   MGX_S_VOTERS_NOTE=131,
+   MGX_S_NONE=132,
+   MGX_S_NO_TARGET=133,
+   MGX_S_NO_LIMIT=134,
+   MGX_S_NO_DEADLINE=135,
+   MGX_S_FX_OPEN=136,
+   MGX_S_FX_CLOSED=137,
+   MGX_S_CRYPTO_BLOCKED=138,
+   MGX_S_NO_MARGIN=139,
+   MGX_S_NO_QUOTE=140,
+   MGX_S_SET_INITIAL=141,
+   MGX_S_SET_FIRST=142,
+   MGX_S_DAILY_LOCK=143,
+   MGX_S_DD_LOCK=144,
+   MGX_S_CORE_LINK=145,
+   MGX_S_COUNT=146
   };
 string mgxDbStrEn[MGX_S_COUNT]=
   {
@@ -866,10 +871,12 @@ string mgxDbStrEn[MGX_S_COUNT]=
    "Overview",
    "Risk",
    "Prop",
-   "Positions",
-   "Performance",
-   "Events",
+   "Trades",
+   "Stats",
+   "Log",
    "Device",
+   "Market",
+   "Votes",
    "Balance",
    "Equity",
    "Day P/L",
@@ -942,11 +949,12 @@ string mgxDbStrEn[MGX_S_COUNT]=
    "Agree",
    "Directional",
    "Confidence",
-   "Consensus: waiting for closed bars",
+   "Rule: 6/8 agree | 3/4 directional | conf 0.55+",
+   "Waiting for bars",
    "NO TRADE",
-   "RISK VETO (gate)",
-   "WOULD BUY (shadow)",
-   "WOULD SELL (shadow)",
+   "RISK VETO",
+   "WOULD BUY",
+   "WOULD SELL",
    "PAUSE NEW ENTRIES",
    "ENTRIES PAUSED",
    "RESUME ENTRIES",
@@ -1016,6 +1024,8 @@ string mgxDbStrFa[MGX_S_COUNT]=
    "\x0639\x0645\x0644\x06a9\x0631\x062f",
    "\x0631\x0648\x06cc\x062f\x0627\x062f\x0647\x0627",
    "\x062f\x0633\x062a\x06af\x0627\x0647",
+   "\x0633\x0634\x0646\x200c\x0647\x0627",
+   "\x0627\x062c\x0645\x0627\x0639",
    "\x0645\x0648\x062c\x0648\x062f\x06cc",
    "\x0627\x06a9\x0648\x06cc\x06cc\x062a\x06cc",
    "\x0633\x0648\x062f/\x0632\x06cc\x0627\x0646 \x0627\x0645\x0631\x0648\x0632",
@@ -1088,11 +1098,12 @@ string mgxDbStrFa[MGX_S_COUNT]=
    "\x0645\x0648\x0627\x0641\x0642",
    "\x062c\x0647\x062a\x200c\x062f\x0627\x0631",
    "\x0627\x0637\x0645\x06cc\x0646\x0627\x0646",
-   "\x0627\x062c\x0645\x0627\x0639: \x062f\x0631 \x0627\x0646\x062a\x0638\x0627\x0631 \x06a9\x0646\x062f\x0644 \x0628\x0633\x062a\x0647",
+   "\x0642\x0627\x0639\x062f\x0647: \x06f6/\x06f8 \x0645\x0648\x0627\x0641\x0642 | \x06f3/\x06f4 \x062c\x0647\x062a\x200c\x062f\x0627\x0631 | \x0627\x0637\x0645\x06cc\x0646\x0627\x0646 \x06f0\x066b\x06f5\x06f5+",
+   "\x062f\x0631 \x0627\x0646\x062a\x0638\x0627\x0631 \x06a9\x0646\x062f\x0644",
    "\x0628\x062f\x0648\x0646 \x0645\x0639\x0627\x0645\x0644\x0647",
-   "\x0648\x062a\x0648\x06cc \x0631\x06cc\x0633\x06a9 (\x06af\x06cc\x062a)",
-   "\x062e\x0631\x06cc\x062f \x0641\x0631\x0636\x06cc (\x0633\x0627\x06cc\x0647)",
-   "\x0641\x0631\x0648\x0634 \x0641\x0631\x0636\x06cc (\x0633\x0627\x06cc\x0647)",
+   "\x0648\x062a\x0648\x06cc \x0631\x06cc\x0633\x06a9",
+   "\x062e\x0631\x06cc\x062f \x0641\x0631\x0636\x06cc",
+   "\x0641\x0631\x0648\x0634 \x0641\x0631\x0636\x06cc",
    "\x062a\x0648\x0642\x0641 \x0648\x0631\x0648\x062f\x0647\x0627\x06cc \x062c\x062f\x06cc\x062f",
    "\x0648\x0631\x0648\x062f\x0647\x0627 \x0645\x062a\x0648\x0642\x0641 \x0627\x0633\x062a",
    "\x0627\x062f\x0627\x0645\x0647 \x0648\x0631\x0648\x062f\x0647\x0627",
@@ -1810,7 +1821,7 @@ int MGXVoteNews(const bool dataOk,const bool highHit,const bool mediumHit,double
 //+------------------------------------------------------------------+
 //| Scale (DPI-aware) and drawing primitives                          |
 //| All painter coordinates are logical units; the primitives scale   |
-//| them by mgxDbScale into canvas pixels.                            |
+//| them by mgxDbScale into whole canvas pixels. Text sizes are em px.|
 //+------------------------------------------------------------------+
 double mgxDbScale=1.0;
 int    mgxDbPxW=MGX_DB_W;
@@ -1827,6 +1838,12 @@ int    mgxDbQDir=0;
 int    mgxDbQOpp=0;
 double mgxDbQConf=0.0;
 int    mgxDbQFinal=0;
+string mgxDbFontFaStrong="Tahoma";
+string mgxDbFontEnStrong="Tahoma";
+bool   mgxDbFaStrongFlag=true;
+bool   mgxDbEnStrongFlag=true;
+int    mgxDbEmPx=14;
+double mgxDbCapOff=0.27;
 //+------------------------------------------------------------------+
 int MGXDbS(const double v)
   {
@@ -1957,99 +1974,6 @@ uint MGXDbLevelBg(const int level)
    if(level==1) return(MGX_DB_C_AMBER_BG);
    if(level==2) return(MGX_DB_C_RED_BG);
    return(MGX_DB_C_CARD2);
-  }
-//+------------------------------------------------------------------+
-// Persian glyphs sit smaller than Latin at the same pixel size: +1 px in FA.
-int MGXDbFontPx(const int size)
-  {
-   return(MathMax(8,MGXDbS(size+(mgxDbLang==1 ? 1 : 0))));
-  }
-//+------------------------------------------------------------------+
-void MGXDbSetFont(const int size,const bool bold,const bool latin)
-  {
-   string font=(mgxDbLang==1 && !latin) ? mgxDbFontFa : mgxDbFontEn;
-   int px=latin ? MathMax(8,MGXDbS(size)) : MGXDbFontPx(size);
-   mgxDbCanvas.FontSet(font,px,bold ? (uint)FW_BOLD : (uint)FW_NORMAL,0);
-  }
-//+------------------------------------------------------------------+
-string MGXDbVis(const string text,const bool digits)
-  {
-   if(mgxDbLang==1)
-      return(MGXFaVisual(text,digits && mgxDbPersianDigits));
-   return(text);
-  }
-//+------------------------------------------------------------------+
-// Rendered width in logical units.
-int MGXDbTextWidth(const string text,const int size,const bool bold,const bool digits)
-  {
-   MGXDbSetFont(size,bold,false);
-   int px=mgxDbCanvas.TextWidth(MGXDbVis(text,digits));
-   return((int)MathCeil((double)px/mgxDbScale));
-  }
-//+------------------------------------------------------------------+
-// Shortens text with an ellipsis so it never overflows maxw (logical).
-string MGXDbFit(const string text,const int maxw,const int size,const bool bold,const bool digits)
-  {
-   if(maxw<=0 || MGXDbTextWidth(text,size,bold,digits)<=maxw)
-      return(text);
-   int n=StringLen(text);
-   while(n>1)
-     {
-      n--;
-      string cut=StringSubstr(text,0,n)+"\x2026";
-      if(MGXDbTextWidth(cut,size,bold,digits)<=maxw)
-         return(cut);
-     }
-   return("\x2026");
-  }
-//+------------------------------------------------------------------+
-// align: 0 = left, 1 = right, 2 = centre (absolute logical units).
-void MGXDbText(const int x,const int y,const string text,const uint clr,const int size,
-               const int align,const bool bold,const bool digits)
-  {
-   MGXDbSetFont(size,bold,false);
-   uint a=TA_LEFT;
-   if(align==1)
-      a=TA_RIGHT;
-   else if(align==2)
-      a=TA_CENTER;
-   mgxDbCanvas.TextOut(MGXDbS(x),MGXDbS(y),MGXDbVis(text,digits),clr,a|TA_TOP);
-  }
-//+------------------------------------------------------------------+
-// Latin-only label (logo, language chip); never shaped.
-void MGXDbLatin(const int x,const int y,const string text,const uint clr,const int size,const bool bold)
-  {
-   MGXDbSetFont(size,bold,true);
-   mgxDbCanvas.TextOut(MGXDbS(x),MGXDbS(y),text,clr,TA_CENTER|TA_TOP);
-  }
-//+------------------------------------------------------------------+
-// Text anchored at a logical leading edge x (left in EN, right in FA); maxw>0 truncates.
-void MGXDbTextStart(const int x,const int y,const string text,const uint clr,const int size,
-                    const bool bold,const bool digits,const int maxw=0)
-  {
-   string t=MGXDbFit(text,maxw,size,bold,digits);
-   if(MGXDbRtl())
-      MGXDbText(MGX_DB_W-x,y,t,clr,size,1,bold,digits);
-   else
-      MGXDbText(x,y,t,clr,size,0,bold,digits);
-  }
-//+------------------------------------------------------------------+
-// Text anchored at a logical trailing edge x.
-void MGXDbTextEnd(const int x,const int y,const string text,const uint clr,const int size,
-                  const bool bold,const bool digits,const int maxw=0)
-  {
-   string t=MGXDbFit(text,maxw,size,bold,digits);
-   if(MGXDbRtl())
-      MGXDbText(MGX_DB_W-x,y,t,clr,size,0,bold,digits);
-   else
-      MGXDbText(x,y,t,clr,size,1,bold,digits);
-  }
-//+------------------------------------------------------------------+
-void MGXDbTextCenter(const int x,const int w,const int y,const string text,const uint clr,
-                     const int size,const bool bold,const bool digits)
-  {
-   int bx=MGXDbMx(x,w);
-   MGXDbText(bx+w/2,y,MGXDbFit(text,w-8,size,bold,digits),clr,size,2,bold,digits);
   }
 //+------------------------------------------------------------------+
 void MGXDbDot(const int x,const int cy,const int r,const uint clr)
@@ -2185,19 +2109,156 @@ void MGXDbSpark(const int x,const int y,const int w,const int h,const double &v[
      }
   }
 //+------------------------------------------------------------------+
-// Caption at the leading edge, value at the trailing edge; never overlap.
+// Font metrics: positive FontSet size is the CELL height (ascent+descent), not the em.
+// Vazirmatn has a 1.709 cell/em ratio, so a "12" cell drew only ~7 px of em.
+double MGXDbCellRatio(const string font)
+  {
+   if(StringFind(font,"Vazirmatn")>=0) return(1.709);
+   if(StringFind(font,"Segoe")>=0) return(1.331);
+   return(1.207);
+  }
+//+------------------------------------------------------------------+
+// Distance from the top of the font cell to the top of capital letters, in em.
+double MGXDbCapOffset(const string font)
+  {
+   if(StringFind(font,"Vazirmatn")>=0) return(0.274);
+   if(StringFind(font,"Segoe")>=0) return(0.379);
+   return(0.273);
+  }
+//+------------------------------------------------------------------+
+// Selects the font for an em size given in logical px (whole pixels after scaling).
+void MGXDbSetFont(const int em,const bool strong,const bool latin)
+  {
+   string name;
+   uint weight=(uint)FW_NORMAL;
+   if(mgxDbLang==1 && !latin)
+     {
+      name=strong ? mgxDbFontFaStrong : mgxDbFontFa;
+      if(strong && mgxDbFaStrongFlag)
+         weight=(uint)FW_BOLD;
+     }
+   else
+     {
+      name=strong ? mgxDbFontEnStrong : mgxDbFontEn;
+      if(strong && mgxDbEnStrongFlag)
+         weight=(uint)FW_BOLD;
+     }
+   int emPx=MathMax(8,MGXDbS(em));
+   mgxDbEmPx=emPx;
+   mgxDbCapOff=MGXDbCapOffset(name);
+   mgxDbCanvas.FontSet(name,(int)MathRound(emPx*MGXDbCellRatio(name)),weight,0);
+  }
+//+------------------------------------------------------------------+
+string MGXDbVis(const string text,const bool digits)
+  {
+   if(mgxDbLang!=1)
+      return(text);
+   bool persianDigits=(digits && mgxDbPersianDigits);
+   if(!persianDigits)
+     {
+      // Pure Latin text (audit tokens, ids) is never shaped or reordered.
+      bool arabic=false;
+      int n=StringLen(text);
+      for(int i=0;i<n && !arabic;i++)
+         if(MGXFaClass(StringGetCharacter(text,i))==1)
+            arabic=true;
+      if(!arabic)
+         return(text);
+     }
+   return(MGXFaVisual(text,persianDigits));
+  }
+//+------------------------------------------------------------------+
+// Rendered width in logical units.
+int MGXDbTextWidth(const string text,const int em,const bool strong,const bool digits)
+  {
+   MGXDbSetFont(em,strong,false);
+   int px=mgxDbCanvas.TextWidth(MGXDbVis(text,digits));
+   return((int)MathCeil((double)px/mgxDbScale));
+  }
+//+------------------------------------------------------------------+
+// Shortens text with an ellipsis so it never overflows maxw (logical).
+string MGXDbFit(const string text,const int maxw,const int em,const bool strong,const bool digits)
+  {
+   if(maxw<=0 || MGXDbTextWidth(text,em,strong,digits)<=maxw)
+      return(text);
+   int n=StringLen(text);
+   while(n>1)
+     {
+      n--;
+      string cut=StringSubstr(text,0,n)+"\x2026";
+      if(MGXDbTextWidth(cut,em,strong,digits)<=maxw)
+         return(cut);
+     }
+   return("\x2026");
+  }
+//+------------------------------------------------------------------+
+// y is the logical top of capital letters. align: 0 = left, 1 = right, 2 = centre.
+void MGXDbText(const int x,const int y,const string text,const uint clr,const int em,
+               const int align,const bool strong,const bool digits)
+  {
+   MGXDbSetFont(em,strong,false);
+   uint a=TA_LEFT;
+   if(align==1)
+      a=TA_RIGHT;
+   else if(align==2)
+      a=TA_CENTER;
+   int top=MGXDbS(y)-(int)MathRound(mgxDbCapOff*mgxDbEmPx);
+   mgxDbCanvas.TextOut(MGXDbS(x),top,MGXDbVis(text,digits),clr,a|TA_TOP);
+  }
+//+------------------------------------------------------------------+
+// Latin-only label (logo, language chip); never shaped.
+void MGXDbLatin(const int x,const int y,const string text,const uint clr,const int em,const bool strong)
+  {
+   MGXDbSetFont(em,strong,true);
+   int top=MGXDbS(y)-(int)MathRound(mgxDbCapOff*mgxDbEmPx);
+   mgxDbCanvas.TextOut(MGXDbS(x),top,text,clr,TA_CENTER|TA_TOP);
+  }
+//+------------------------------------------------------------------+
+// Text anchored at a logical leading edge x (left in EN, right in FA); maxw>0 truncates.
+void MGXDbTextStart(const int x,const int y,const string text,const uint clr,const int em,
+                    const bool strong,const bool digits,const int maxw=0)
+  {
+   string t=MGXDbFit(text,maxw,em,strong,digits);
+   if(MGXDbRtl())
+      MGXDbText(MGX_DB_W-x,y,t,clr,em,1,strong,digits);
+   else
+      MGXDbText(x,y,t,clr,em,0,strong,digits);
+  }
+//+------------------------------------------------------------------+
+// Text anchored at a logical trailing edge x.
+void MGXDbTextEnd(const int x,const int y,const string text,const uint clr,const int em,
+                  const bool strong,const bool digits,const int maxw=0)
+  {
+   string t=MGXDbFit(text,maxw,em,strong,digits);
+   if(MGXDbRtl())
+      MGXDbText(MGX_DB_W-x,y,t,clr,em,0,strong,digits);
+   else
+      MGXDbText(x,y,t,clr,em,1,strong,digits);
+  }
+//+------------------------------------------------------------------+
+void MGXDbTextCenter(const int x,const int w,const int y,const string text,const uint clr,
+                     const int em,const bool strong,const bool digits)
+  {
+   int bx=MGXDbMx(x,w);
+   MGXDbText(bx+w/2,y,MGXDbFit(text,w-8,em,strong,digits),clr,em,2,strong,digits);
+  }
+//+------------------------------------------------------------------+
+// Caption at the leading edge (muted), value at the trailing edge (strong); never overlap.
+// y is the cap-top of the value.
 void MGXDbRow(const int x,const int w,const int y,const string caption,const string value,const uint vclr,const bool digits)
   {
    int cw=MGXDbTextWidth(caption,MGX_DB_FS_SM,false,true);
-   int vmax=MathMax(40,w-MathMin(cw,w/2)-MGX_DB_GAP);
-   MGXDbTextStart(x,y+1,caption,MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,w-MathMin(vmax,MGXDbTextWidth(value,MGX_DB_FS_MD,true,digits))-MGX_DB_GAP);
+   int vw=MGXDbTextWidth(value,MGX_DB_FS_MD,true,digits);
+   int vmax=MathMax(w/2,w-cw-MGX_DB_GAP);
+   int cmax=w-MathMin(vw,vmax)-MGX_DB_GAP;
+   MGXDbTextStart(x,y+1,caption,MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,cmax);
    MGXDbTextEnd(x+w,y,value,vclr,MGX_DB_FS_MD,true,digits,vmax);
   }
 //+------------------------------------------------------------------+
 int MGXDbFullHeight()
   {
-   return(MGX_DB_HEAD_H+MGX_DB_STATUS_H+MGX_DB_TAB_H+MGX_DB_BODY_H+MGX_DB_GAP+MGX_DB_SESS_H+MGX_DB_GAP+
-          MGX_DB_VOTE_H+MGX_DB_GAP+MGX_DB_CTRL_H+MGX_DB_FOOT_H);
+   return(MGX_DB_HEAD_H+MGX_DB_STATUS_H+MGX_DB_TAB_H+MGX_DB_BODY_H+MGX_DB_GAP+MGX_DB_VOTE_H+MGX_DB_GAP+
+          MGX_DB_CTRL_H+MGX_DB_FOOT_H);
   }
 //+------------------------------------------------------------------+
 int MGXDbMiniHeight()
@@ -2205,7 +2266,7 @@ int MGXDbMiniHeight()
    return(MGX_DB_HEAD_H+MGX_DB_STATUS_H);
   }
 //+------------------------------------------------------------------+
-//| Sections                                                         |
+//| Sections (all coordinates logical; text y = top of capital letters)|
 //+------------------------------------------------------------------+
 void MGXDbPaintHeader()
   {
@@ -2233,27 +2294,26 @@ void MGXDbPaintHeader()
       double fade=MGXDbRtl() ? t : 1.0-t;
       MGXDbBlendPixel(lx0+i,hp-1,MGX_DB_C_ACCENT,0.15+0.75*fade);
      }
-   int lx=MGXDbMx(P,40);
-   MGXDbRound(lx,12,40,32,8,MGX_DB_C_ACCENT);
-   MGXDbLatin(lx+20,20,"MGX",MGX_DB_C_BG,12,true);
-   // trailing controls first, so the title can be fitted between them
-   int mx=MGXDbMx(W-P-30,30);
-   MGXDbRound(mx,14,30,28,8,MGX_DB_C_CARD2);
-   MGXDbLatin(mx+15,17,mgxDbMinimized ? "+" : "-",MGX_DB_C_ACCENT,16,true);
-   MGXDbHit("H_MIN",mx,14,30,28);
-   int gx=MGXDbMx(W-P-30-MGX_DB_GAP-68,68);
-   MGXDbRound(gx,14,68,28,14,MGX_DB_C_CARD2);
-   MGXDbRound(mgxDbLang==1 ? gx+2 : gx+34,16,32,24,12,MGX_DB_C_ACCENT_BG);
-   MGXDbLatin(gx+18,20,"FA",mgxDbLang==1 ? MGX_DB_C_ACCENT : MGX_DB_C_MUTED,12,true);
-   MGXDbLatin(gx+50,20,"EN",mgxDbLang==0 ? MGX_DB_C_ACCENT : MGX_DB_C_MUTED,12,true);
-   MGXDbHit("H_LANG",gx,14,68,28);
-   int room=W-P-30-MGX_DB_GAP-68-MGX_DB_GAP-(P+52);
-   MGXDbTextStart(P+52,8,MGXDbT(MGX_S_TITLE),MGX_DB_C_TEXT,MGX_DB_FS_TITLE,true,true,room);
-   string pill=MGXDbFit(MGXDbT(mgxDbPillStr),room-20,MGX_DB_FS_XS,true,true);
-   int pw=MGXDbTextWidth(pill,MGX_DB_FS_XS,true,true)+20;
-   int px=MGXDbMx(P+52,pw);
-   MGXDbRound(px,33,pw,19,9,MGXDbLevelBg(mgxDbPillLevel));
-   MGXDbText(px+pw/2,35,pill,MGXDbLevelColor(mgxDbPillLevel),MGX_DB_FS_XS,2,true,true);
+   int lx=MGXDbMx(P,44);
+   MGXDbRound(lx,11,44,44,10,MGX_DB_C_ACCENT);
+   MGXDbLatin(lx+22,27,"MGX",MGX_DB_C_BG,16,true);
+   int mx=MGXDbMx(W-P-40,40);
+   MGXDbRound(mx,13,40,40,10,MGX_DB_C_CARD2);
+   MGXDbLatin(mx+20,mgxDbMinimized ? 26 : 25,mgxDbMinimized ? "+" : "-",MGX_DB_C_ACCENT,22,true);
+   MGXDbHit("H_MIN",mx,13,40,40);
+   int gx=MGXDbMx(W-P-40-MGX_DB_GAP-88,88);
+   MGXDbRound(gx,13,88,40,20,MGX_DB_C_CARD2);
+   MGXDbRound(mgxDbLang==1 ? gx+3 : gx+45,16,40,34,17,MGX_DB_C_ACCENT_BG);
+   MGXDbLatin(gx+23,28,"FA",mgxDbLang==1 ? MGX_DB_C_ACCENT : MGX_DB_C_MUTED,MGX_DB_FS_SM,true);
+   MGXDbLatin(gx+65,28,"EN",mgxDbLang==0 ? MGX_DB_C_ACCENT : MGX_DB_C_MUTED,MGX_DB_FS_SM,true);
+   MGXDbHit("H_LANG",gx,13,88,40);
+   int room=W-P-40-MGX_DB_GAP-88-MGX_DB_GAP-(P+56);
+   MGXDbTextStart(P+56,11,MGXDbT(MGX_S_TITLE),MGX_DB_C_TEXT,MGX_DB_FS_TITLE,true,true,room);
+   string pill=MGXDbFit(MGXDbT(mgxDbPillStr),room-24,MGX_DB_FS_SM,true,true);
+   int pw=MGXDbTextWidth(pill,MGX_DB_FS_SM,true,true)+24;
+   int px=MGXDbMx(P+56,pw);
+   MGXDbRound(px,35,pw,24,12,MGXDbLevelBg(mgxDbPillLevel));
+   MGXDbText(px+pw/2,41,pill,MGXDbLevelColor(mgxDbPillLevel),MGX_DB_FS_SM,2,true,true);
   }
 //+------------------------------------------------------------------+
 void MGXDbPaintStatus()
@@ -2265,10 +2325,10 @@ void MGXDbPaintStatus()
    for(int i=0;i<4;i++)
      {
       int x=P+i*(w+MGX_DB_GAP);
-      MGXDbCard(x,y,w,46,MGX_DB_C_CARD);
-      MGXDbTextStart(x+10,y+6,MGXDbT(labels[i]),MGX_DB_C_MUTED,MGX_DB_FS_XS,false,true,w-20);
-      MGXDbDot(x+14,y+31,4,MGXDbLevelColor(mgxDbChipLevel[i]));
-      MGXDbTextStart(x+24,y+23,mgxDbChipVal[i],MGXDbLevelColor(mgxDbChipLevel[i]),MGX_DB_FS_MD,true,true,w-32);
+      MGXDbCard(x,y,w,58,MGX_DB_C_CARD);
+      MGXDbTextStart(x+12,y+9,MGXDbT(labels[i]),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,w-20);
+      MGXDbDot(x+17,y+39,5,MGXDbLevelColor(mgxDbChipLevel[i]));
+      MGXDbTextStart(x+30,y+32,mgxDbChipVal[i],MGXDbLevelColor(mgxDbChipLevel[i]),MGX_DB_FS_MD,true,true,w-38);
      }
   }
 //+------------------------------------------------------------------+
@@ -2277,7 +2337,7 @@ void MGXDbPaintTabs(const int y)
   {
    const int P=MGX_DB_PAD;
    int ids[MGX_DB_TABS]={MGX_S_TAB_OVERVIEW,MGX_S_TAB_RISK,MGX_S_TAB_PROP,MGX_S_TAB_POS,
-                         MGX_S_TAB_PERF,MGX_S_TAB_EVENTS,MGX_S_TAB_DEVICE};
+                         MGX_S_TAB_PERF,MGX_S_TAB_EVENTS,MGX_S_TAB_DEVICE,MGX_S_TAB_SESS,MGX_S_TAB_VOTE};
    int tw[MGX_DB_TABS];
    int total=0;
    int count=0;
@@ -2292,7 +2352,7 @@ void MGXDbPaintTabs(const int y)
      }
    int inner=MGX_DB_W-2*P-4;
    int extra=count>0 ? (inner-total)/count : 0;
-   MGXDbCard(P,y,MGX_DB_W-2*P,36,MGX_DB_C_CARD);
+   MGXDbCard(P,y,MGX_DB_W-2*P,40,MGX_DB_C_CARD);
    int x=P+2;
    for(int t=0;t<MGX_DB_TABS;t++)
      {
@@ -2303,12 +2363,12 @@ void MGXDbPaintTabs(const int y)
       bool active=(t==mgxDbTab);
       if(active)
         {
-         MGXDbRound(bx+2,y+4,w-4,28,8,MGX_DB_C_ACCENT_BG);
-         MGXDbFill(bx+10,y+30,w-20,2,MGX_DB_C_ACCENT);
+         MGXDbRound(bx+2,y+4,w-4,32,8,MGX_DB_C_ACCENT_BG);
+         MGXDbFill(bx+8,y+34,w-16,2,MGX_DB_C_ACCENT);
         }
-      MGXDbText(bx+w/2,y+9,MGXDbFit(MGXDbT(ids[t]),w-6,MGX_DB_FS_SM,true,true),
+      MGXDbText(bx+w/2,y+14,MGXDbFit(MGXDbT(ids[t]),w-4,MGX_DB_FS_SM,true,true),
                 active ? MGX_DB_C_ACCENT : MGX_DB_C_MUTED,MGX_DB_FS_SM,2,true,true);
-      MGXDbHit("TAB_"+IntegerToString(t),bx,y,w,36);
+      MGXDbHit("TAB_"+IntegerToString(t),bx,y,w,40);
       x+=w;
      }
   }
@@ -2321,9 +2381,9 @@ void MGXDbPaintOverview(const int y0)
    for(int i=0;i<4;i++)
      {
       int x=P+(i%2)*(cw+MGX_DB_GAP);
-      int y=y0+(i/2)*62;
-      MGXDbCard(x,y,cw,54,MGX_DB_C_CARD);
-      MGXDbTextStart(x+12,y+7,MGXDbT(kpiLabel[i]),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,cw-24);
+      int y=y0+(i/2)*66;
+      MGXDbCard(x,y,cw,58,MGX_DB_C_CARD);
+      MGXDbTextStart(x+14,y+8,MGXDbT(kpiLabel[i]),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,cw-28);
       string v=mgxDbBalance;
       uint c=MGX_DB_C_TEXT;
       if(i==1) v=mgxDbEquity;
@@ -2335,21 +2395,14 @@ void MGXDbPaintOverview(const int y0)
             c=MGX_DB_C_TEXT;
         }
       if(i==3) v=mgxDbMargin;
-      MGXDbTextStart(x+12,y+26,v,c,MGX_DB_FS_XL,true,true,cw-24);
+      MGXDbTextStart(x+14,y+29,v,c,MGX_DB_FS_XL,true,true,cw-28);
      }
-   int y=y0+124;
    int w=MGX_DB_W-2*P;
-   MGXDbCard(P,y,w,120,MGX_DB_C_CARD);
+   int y=y0+136;
+   MGXDbCard(P,y,w,5*27+16,MGX_DB_C_CARD);
    int caps[5]={MGX_S_PROFILE,MGX_S_ACCOUNT,MGX_S_HEDGING,MGX_S_LIVE_SPREAD,MGX_S_DURABLE};
    for(int i=0;i<5;i++)
-      MGXDbRow(P+12,w-24,y+8+i*22,MGXDbT(caps[i]),mgxDbInfoVal[i],MGXDbLevelColor(mgxDbInfoLevel[i]),i!=1);
-   y=y0+252;
-   MGXDbCard(P,y,w,MGX_DB_BODY_H-252,MGX_DB_C_CARD);
-   MGXDbTextStart(P+12,y+6,MGXDbT(MGX_S_EQUITY_CURVE),MGX_DB_C_MUTED,MGX_DB_FS_XS,false,true,w-24);
-   if(mgxDbSparkN>=2)
-      MGXDbSpark(P+12,y+24,w-24,MGX_DB_BODY_H-252-30,mgxDbSpark,mgxDbSparkN,MGX_DB_C_ACCENT);
-   else
-      MGXDbTextCenter(P,w,y+28,MGXDbT(MGX_S_NO_DEALS),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true);
+      MGXDbRow(P+14,w-28,y+11+i*27,MGXDbT(caps[i]),mgxDbInfoVal[i],MGXDbLevelColor(mgxDbInfoLevel[i]),i!=1);
   }
 //+------------------------------------------------------------------+
 void MGXDbPaintRisk(const int y0)
@@ -2365,28 +2418,29 @@ void MGXDbPaintRisk(const int y0)
       uint c=MGX_DB_C_ACCENT;
       if(f>=0.8) c=MGX_DB_C_RED;
       else if(f>=0.5) c=MGX_DB_C_AMBER;
-      MGXDbDonut(x+cw/2,y0+58,46,9,f,c,mgxDbDdMark[i]);
-      MGXDbTextCenter(x,cw,y0+44,mgxDbDdMain[i],f>=0.0 ? MGX_DB_C_TEXT : MGX_DB_C_MUTED,MGX_DB_FS_LG,true,true);
-      MGXDbTextCenter(x,cw,y0+63,mgxDbDdSub[i],MGX_DB_C_MUTED,MGX_DB_FS_XS,false,true);
-      MGXDbTextCenter(x,cw,y0+112,MGXDbT(titles[i]),MGX_DB_C_TEXT,MGX_DB_FS_MD,true,true);
+      int cy=y0+62;
+      MGXDbDonut(x+cw/2,cy,54,9,f,c,mgxDbDdMark[i]);
+      MGXDbTextCenter(x+cw/2-40,80,cy-20,mgxDbDdMain[i],f>=0.0 ? MGX_DB_C_TEXT : MGX_DB_C_MUTED,MGX_DB_FS_LG,true,true);
+      MGXDbTextCenter(x+cw/2-44,88,cy+4,mgxDbDdSub[i],MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true);
+      MGXDbTextCenter(x,cw,y0+121,MGXDbT(titles[i]),MGX_DB_C_TEXT,MGX_DB_FS_MD,true,true);
      }
    int w=MGX_DB_W-2*P;
    int y=y0+148;
-   MGXDbCard(P,y,w,66,MGX_DB_C_CARD);
-   MGXDbRow(P+12,w-24,y+8,MGXDbT(MGX_S_OPEN_RISK),mgxDbOpenRiskTxt,MGXDbLevelColor(mgxDbOpenRiskLevel),true);
-   MGXDbBar(P+12,y+30,w-24,6,mgxDbOpenRiskFrac,MGXDbLevelColor(mgxDbOpenRiskLevel));
-   MGXDbRow(P+12,w-24,y+42,MGXDbT(MGX_S_BUDGET),mgxDbBudget,MGX_DB_C_TEXT,true);
-   y=y0+222;
-   MGXDbCard(P,y,w,MGX_DB_BODY_H-222,MGX_DB_C_CARD);
-   MGXDbTextStart(P+12,y+6,MGXDbT(MGX_S_EXPOSURE),MGX_DB_C_MUTED,MGX_DB_FS_XS,false,true,w-24);
+   MGXDbCard(P,y,w,76,MGX_DB_C_CARD);
+   MGXDbRow(P+14,w-28,y+11,MGXDbT(MGX_S_OPEN_RISK),mgxDbOpenRiskTxt,MGXDbLevelColor(mgxDbOpenRiskLevel),true);
+   MGXDbBar(P+14,y+36,w-28,6,mgxDbOpenRiskFrac,MGXDbLevelColor(mgxDbOpenRiskLevel));
+   MGXDbRow(P+14,w-28,y+49,MGXDbT(MGX_S_BUDGET),mgxDbBudget,MGX_DB_C_TEXT,true);
+   y=y0+232;
+   MGXDbCard(P,y,w,MGX_DB_BODY_H-232,MGX_DB_C_CARD);
+   MGXDbTextStart(P+14,y+9,MGXDbT(MGX_S_EXPOSURE),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,w-28);
    if(mgxDbExpN==0)
-      MGXDbTextCenter(P,w,y+38,MGXDbT(MGX_S_NO_POSITIONS),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true);
-   for(int i=0;i<mgxDbExpN && i<3;i++)
+      MGXDbTextCenter(P,w,y+36,MGXDbT(MGX_S_NO_POSITIONS),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true);
+   for(int i=0;i<mgxDbExpN && i<2;i++)
      {
-      int ry=y+24+i*18;
-      MGXDbTextStart(P+12,ry,mgxDbExpSym[i],MGX_DB_C_TEXT,MGX_DB_FS_SM,true,false,80);
-      MGXDbBar(P+96,ry+6,w-280,5,mgxDbExpFrac[i],MGXDbLevelColor(mgxDbExpLevel[i]));
-      MGXDbTextEnd(P+w-12,ry,mgxDbExpTxt[i],MGXDbLevelColor(mgxDbExpLevel[i]),MGX_DB_FS_SM,false,true,160);
+      int ry=y+31+i*22;
+      MGXDbTextStart(P+14,ry,mgxDbExpSym[i],MGX_DB_C_TEXT,MGX_DB_FS_SM,true,false,90);
+      MGXDbBar(P+116,ry+3,w-330,5,mgxDbExpFrac[i],MGXDbLevelColor(mgxDbExpLevel[i]));
+      MGXDbTextEnd(P+w-14,ry,mgxDbExpTxt[i],MGXDbLevelColor(mgxDbExpLevel[i]),MGX_DB_FS_SM,false,true,200);
      }
   }
 //+------------------------------------------------------------------+
@@ -2395,21 +2449,21 @@ void MGXDbPaintProp(const int y0)
    const int P=MGX_DB_PAD;
    int w=MGX_DB_W-2*P;
    MGXDbCard(P,y0,w,MGX_DB_BODY_H,MGX_DB_C_CARD);
-   MGXDbTextStart(P+12,y0+8,MGXDbT(MGX_S_SGB_TITLE),MGX_DB_C_ACCENT,MGX_DB_FS_SM,true,true,w-24);
+   MGXDbTextStart(P+14,y0+10,MGXDbT(MGX_S_SGB_TITLE),MGX_DB_C_ACCENT,MGX_DB_FS_SM,true,true,w-28);
    int caps[9]={MGX_S_SGB_PLAN,MGX_S_SGB_INIT,MGX_S_SGB_DAY,MGX_S_SGB_TOT,MGX_S_SGB_RISK,
                 MGX_S_SGB_TGT,MGX_S_SGB_DAYS,MGX_S_SGB_WKND,MGX_S_SGB_AUTO};
-   int y=y0+30;
+   int y=y0+34;
    for(int i=0;i<9;i++)
      {
-      MGXDbRow(P+12,w-24,y,MGXDbT(caps[i]),mgxDbPropVal[i],MGXDbLevelColor(mgxDbPropLevel[i]),true);
-      y+=20;
+      MGXDbRow(P+14,w-28,y,MGXDbT(caps[i]),mgxDbPropVal[i],MGXDbLevelColor(mgxDbPropLevel[i]),true);
+      y+=24;
       if(mgxDbPropFrac[i]>=-0.5)
         {
-         MGXDbBar(P+12,y,w-24,i==5 ? 7 : 4,mgxDbPropFrac[i],i==5 ? MGX_DB_C_ACCENT : MGXDbLevelColor(mgxDbPropLevel[i]));
-         y+=i==5 ? 11 : 8;
+         MGXDbBar(P+14,y-3,w-28,i==5 ? 7 : 4,mgxDbPropFrac[i],i==5 ? MGX_DB_C_ACCENT : MGXDbLevelColor(mgxDbPropLevel[i]));
+         y+=i==5 ? 9 : 6;
         }
      }
-   MGXDbTextStart(P+12,y+4,MGXDbT(MGX_S_WARNINGS)+": "+mgxDbPropWarn,MGX_DB_C_AMBER,MGX_DB_FS_XS,false,true,w-24);
+   MGXDbTextStart(P+14,y0+MGX_DB_BODY_H-22,MGXDbT(MGX_S_WARNINGS)+": "+mgxDbPropWarn,MGX_DB_C_AMBER,MGX_DB_FS_SM,false,true,w-28);
   }
 //+------------------------------------------------------------------+
 void MGXDbPaintPositions(const int y0)
@@ -2417,24 +2471,24 @@ void MGXDbPaintPositions(const int y0)
    const int P=MGX_DB_PAD;
    int w=MGX_DB_W-2*P;
    MGXDbCard(P,y0,w,MGX_DB_BODY_H,MGX_DB_C_CARD);
-   int colX[7]={12,108,164,224,312,380,w-4};
+   int colX[7]={14,130,202,278,398,488,w-6};
    int heads[6]={MGX_S_SYMBOL,MGX_S_SIDE,MGX_S_LOTS,MGX_S_PL,MGX_S_SL,MGX_S_TP};
    for(int c=0;c<6;c++)
-      MGXDbTextStart(P+colX[c],y0+10,MGXDbT(heads[c]),MGX_DB_C_MUTED,MGX_DB_FS_XS,true,true,colX[c+1]-colX[c]-4);
-   MGXDbFill(MGXDbMx(P+10,w-20),y0+30,w-20,1,MGX_DB_C_LINE);
+      MGXDbTextStart(P+colX[c],y0+13,MGXDbT(heads[c]),MGX_DB_C_MUTED,MGX_DB_FS_SM,true,true,colX[c+1]-colX[c]-6);
+   MGXDbFill(MGXDbMx(P+12,w-24),y0+36,w-24,1,MGX_DB_C_LINE);
    if(mgxDbPosN==0)
-      MGXDbTextCenter(P,w,y0+136,MGXDbT(MGX_S_NO_POSITIONS),MGX_DB_C_MUTED,MGX_DB_FS_MD,false,true);
+      MGXDbTextCenter(P,w,y0+140,MGXDbT(MGX_S_NO_POSITIONS),MGX_DB_C_MUTED,MGX_DB_FS_MD,false,true);
    for(int r=0;r<mgxDbPosN && r<9;r++)
      {
-      int ry=y0+38+r*28;
+      int ry=y0+49+r*28;
       if(r%2==1)
-         MGXDbRound(MGXDbMx(P+6,w-12),ry-4,w-12,26,6,MGX_DB_C_CARD2);
+         MGXDbRound(MGXDbMx(P+8,w-16),ry-7,w-16,26,6,MGX_DB_C_CARD2);
       for(int c=0;c<6;c++)
         {
          uint clr=MGX_DB_C_TEXT;
          if(c==1) clr=mgxDbPosCell[r][1]==MGXDbT(MGX_S_BUY) ? MGX_DB_C_ACCENT : MGX_DB_C_RED;
          if(c==3) clr=MGXDbLevelColor(mgxDbPosLevel[r]);
-         MGXDbTextStart(P+colX[c],ry,mgxDbPosCell[r][c],clr,MGX_DB_FS_SM,c==0 || c==3,c!=0,colX[c+1]-colX[c]-4);
+         MGXDbTextStart(P+colX[c],ry,mgxDbPosCell[r][c],clr,MGX_DB_FS_MD,c==0 || c==3,c!=0,colX[c+1]-colX[c]-6);
         }
      }
   }
@@ -2447,24 +2501,25 @@ void MGXDbPaintPerformance(const int y0)
    for(int i=0;i<3;i++)
      {
       int x=P+i*(cw+MGX_DB_GAP);
-      MGXDbCard(x,y0,cw,58,MGX_DB_C_CARD);
-      MGXDbTextStart(x+12,y0+8,MGXDbT(labels[i]),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,cw-24);
+      MGXDbCard(x,y0,cw,64,MGX_DB_C_CARD);
+      MGXDbTextStart(x+12,y0+9,MGXDbT(labels[i]),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,cw-24);
       uint c=mgxDbPerfLevel[i]==3 ? MGX_DB_C_TEXT : MGXDbLevelColor(mgxDbPerfLevel[i]);
-      MGXDbTextStart(x+12,y0+28,mgxDbPerfVal[i],c,MGX_DB_FS_LG,true,true,cw-24);
+      MGXDbTextStart(x+12,y0+33,mgxDbPerfVal[i],c,MGX_DB_FS_LG,true,true,cw-24);
      }
    int w=MGX_DB_W-2*P;
-   int y=y0+66;
-   MGXDbCard(P,y,w,100,MGX_DB_C_CARD);
+   int y=y0+72;
+   MGXDbCard(P,y,w,4*28+14,MGX_DB_C_CARD);
    int caps[4]={MGX_S_WINRATE,MGX_S_PF,MGX_S_TRADES,MGX_S_MAXDD};
    for(int i=0;i<4;i++)
-      MGXDbRow(P+12,w-24,y+8+i*22,MGXDbT(caps[i]),mgxDbPerfStat[i],MGX_DB_C_TEXT,true);
-   y=y0+174;
-   MGXDbCard(P,y,w,MGX_DB_BODY_H-174,MGX_DB_C_CARD);
-   MGXDbTextStart(P+12,y+6,MGXDbT(MGX_S_EQUITY_CURVE),MGX_DB_C_MUTED,MGX_DB_FS_XS,false,true,w-24);
+      MGXDbRow(P+14,w-28,y+11+i*28,MGXDbT(caps[i]),mgxDbPerfStat[i],MGX_DB_C_TEXT,true);
+   y=y0+72+4*28+14+8;
+   int h=MGX_DB_BODY_H-(y-y0);
+   MGXDbCard(P,y,w,h,MGX_DB_C_CARD);
+   MGXDbTextStart(P+14,y+9,MGXDbT(MGX_S_EQUITY_CURVE),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,w-28);
    if(mgxDbPerfHasDeals && mgxDbPerfSparkN>=2)
-      MGXDbSpark(P+12,y+26,w-24,MGX_DB_BODY_H-174-36,mgxDbPerfSpark,mgxDbPerfSparkN,MGX_DB_C_ACCENT);
+      MGXDbSpark(P+14,y+30,w-28,h-40,mgxDbPerfSpark,mgxDbPerfSparkN,MGX_DB_C_ACCENT);
    else
-      MGXDbTextCenter(P,w,y+56,MGXDbT(MGX_S_NO_DEALS),MGX_DB_C_MUTED,MGX_DB_FS_MD,false,true);
+      MGXDbTextCenter(P,w,y+h/2,MGXDbT(MGX_S_NO_DEALS),MGX_DB_C_MUTED,MGX_DB_FS_MD,false,true);
   }
 //+------------------------------------------------------------------+
 void MGXDbPaintEvents(const int y0)
@@ -2472,21 +2527,21 @@ void MGXDbPaintEvents(const int y0)
    const int P=MGX_DB_PAD;
    int w=MGX_DB_W-2*P;
    MGXDbCard(P,y0,w,MGX_DB_BODY_H,MGX_DB_C_CARD);
-   MGXDbTextStart(P+12,y0+7,MGXDbT(MGX_S_EVENTS_TITLE),MGX_DB_C_MUTED,MGX_DB_FS_XS,false,true,w-24);
+   MGXDbTextStart(P+14,y0+10,MGXDbT(MGX_S_EVENTS_TITLE),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,w-28);
    if(mgxDbEvtCount==0)
-      MGXDbTextCenter(P,w,y0+136,MGXDbT(MGX_S_NO_EVENTS),MGX_DB_C_MUTED,MGX_DB_FS_MD,false,true);
-   for(int i=0;i<mgxDbEvtCount && i<9;i++)
+      MGXDbTextCenter(P,w,y0+140,MGXDbT(MGX_S_NO_EVENTS),MGX_DB_C_MUTED,MGX_DB_FS_MD,false,true);
+   for(int i=0;i<mgxDbEvtCount && i<6;i++)
      {
       int slot=(mgxDbEvtHead-1-i+MGX_DB_EVENTS*2)%MGX_DB_EVENTS;
-      int ry=y0+26+i*30;
+      int ry=y0+38+i*45;
       string name=mgxDbEvtName[slot];
       uint c=MGX_DB_C_TEXT;
       if(StringFind(name,"REFUSED")>=0 || StringFind(name,"FAIL")>=0 || StringFind(name,"MISMATCH")>=0 || StringFind(name,"LOCK")>=0)
          c=MGX_DB_C_AMBER;
       // Event names and details are English audit tokens; draw them LTR at the leading edge.
-      MGXDbTextStart(P+12,ry,name,c,MGX_DB_FS_SM,true,false,w-100);
-      MGXDbTextEnd(P+w-12,ry,mgxDbEvtTime[slot],MGX_DB_C_MUTED,MGX_DB_FS_XS,false,false);
-      MGXDbTextStart(P+12,ry+15,mgxDbEvtDetail[slot],MGX_DB_C_MUTED,MGX_DB_FS_XS,false,false,w-24);
+      MGXDbTextStart(P+14,ry,name,c,MGX_DB_FS_SM,true,false,w-120);
+      MGXDbTextEnd(P+w-14,ry,mgxDbEvtTime[slot],MGX_DB_C_MUTED,MGX_DB_FS_SM,false,false);
+      MGXDbTextStart(P+14,ry+21,mgxDbEvtDetail[slot],MGX_DB_C_MUTED,MGX_DB_FS_SM,false,false,w-28);
      }
   }
 //+------------------------------------------------------------------+
@@ -2499,37 +2554,38 @@ void MGXDbPaintDevice(const int y0)
                 MGX_S_BUILD,MGX_S_ACCOUNT,MGX_S_MOBILE};
    for(int i=0;i<8;i++)
      {
-      int ry=y0+10+i*32;
+      int ry=y0+14+i*31;
       if(i==1)
-         MGXDbDot(P+w-16,ry+9,5,MGXDbLevelColor(mgxDbDevLevel[i]));
-      MGXDbRow(P+12,i==1 ? w-40 : w-24,ry,MGXDbT(caps[i]),mgxDbDevVal[i],
+         MGXDbDot(P+w-20,ry+6,6,MGXDbLevelColor(mgxDbDevLevel[i]));
+      MGXDbRow(P+14,i==1 ? w-46 : w-28,ry,MGXDbT(caps[i]),mgxDbDevVal[i],
                mgxDbDevLevel[i]==3 ? MGX_DB_C_TEXT : MGXDbLevelColor(mgxDbDevLevel[i]),i==1 || i==7);
       if(i<7)
-         MGXDbFill(MGXDbMx(P+12,w-24),ry+25,w-24,1,MGX_DB_C_LINE);
+         MGXDbFill(MGXDbMx(P+14,w-28),ry+24,w-28,1,MGX_DB_C_LINE);
      }
-   MGXDbTextCenter(P,w,y0+MGX_DB_BODY_H-24,MGXDbT(MGX_S_NOT_HW),MGX_DB_C_MUTED,MGX_DB_FS_XS,false,true);
+   MGXDbTextCenter(P,w,y0+MGX_DB_BODY_H-24,MGXDbT(MGX_S_NOT_HW),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true);
   }
 //+------------------------------------------------------------------+
-void MGXDbPaintSessions(const int y)
+void MGXDbPaintSessions(const int y0)
   {
    const int P=MGX_DB_PAD;
    int w=MGX_DB_W-2*P;
-   MGXDbCard(P,y,w,MGX_DB_SESS_H,MGX_DB_C_CARD);
+   int cw=(w-MGX_DB_GAP)/2;
    int names[4]={MGX_S_SYDNEY,MGX_S_TOKYO,MGX_S_LONDON,MGX_S_NEWYORK};
-   int cw=(w-16)/5;
    for(int i=0;i<4;i++)
      {
-      int x=P+8+i*cw;
+      int x=P+(i%2)*(cw+MGX_DB_GAP);
+      int y=y0+(i/2)*90;
       uint c=mgxDbSessOpen[i]==1 ? MGX_DB_C_ACCENT : MGX_DB_C_MUTED;
-      MGXDbDot(x+9,y+14,4,c);
-      MGXDbTextStart(x+18,y+6,MGXDbT(names[i]),MGX_DB_C_MUTED,MGX_DB_FS_XS,false,true,cw-20);
-      MGXDbTextStart(x+6,y+22,mgxDbSessTime[i],MGX_DB_C_TEXT,MGX_DB_FS_LG,true,true,cw-8);
-      MGXDbTextStart(x+6,y+42,MGXDbT(mgxDbSessOpen[i]==1 ? MGX_S_OPEN : MGX_S_CLOSED),c,MGX_DB_FS_XS,true,true,cw-8);
+      MGXDbCard(x,y,cw,82,MGX_DB_C_CARD);
+      MGXDbDot(x+20,y+16,5,c);
+      MGXDbTextStart(x+32,y+11,MGXDbT(names[i]),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,cw-44);
+      MGXDbTextStart(x+14,y+34,mgxDbSessTime[i],MGX_DB_C_TEXT,MGX_DB_FS_XL,true,true,cw-28);
+      MGXDbTextStart(x+14,y+62,MGXDbT(mgxDbSessOpen[i]==1 ? MGX_S_OPEN : MGX_S_CLOSED),c,MGX_DB_FS_SM,true,true,cw-28);
      }
-   int x=P+8+4*cw;
-   MGXDbFill(MGXDbMx(x-4,1),y+10,1,MGX_DB_SESS_H-20,MGX_DB_C_LINE);
-   MGXDbTextStart(x+4,y+10,MGXDbT(MGX_S_SERVER_TIME)+" "+mgxDbServerTime,MGX_DB_C_TEXT,MGX_DB_FS_SM,false,true,cw);
-   MGXDbTextStart(x+4,y+32,MGXDbT(MGX_S_TEHRAN_TIME)+" "+mgxDbTehranTime,MGX_DB_C_ACCENT,MGX_DB_FS_SM,true,true,cw);
+   int y=y0+184;
+   MGXDbCard(P,y,w,76,MGX_DB_C_CARD);
+   MGXDbRow(P+14,w-28,y+14,MGXDbT(MGX_S_SERVER_TIME),mgxDbServerTime,MGX_DB_C_TEXT,true);
+   MGXDbRow(P+14,w-28,y+44,MGXDbT(MGX_S_TEHRAN_TIME),mgxDbTehranTime,MGX_DB_C_ACCENT,true);
   }
 //+------------------------------------------------------------------+
 uint MGXDbStanceColor(const int stance)
@@ -2550,30 +2606,50 @@ int MGXDbStanceStr(const int stance)
    return(MGX_S_ST_NEUTRAL);
   }
 //+------------------------------------------------------------------+
-// SHADOW consensus strip: real votes from closed bars, signal only.
-void MGXDbPaintVoters(const int y)
+int MGXDbFinalStr()
+  {
+   if(!mgxDbVReady) return(MGX_S_F_WAIT);
+   if(mgxDbQFinal==MGX_F_RISK_VETO) return(MGX_S_F_RISK_VETO);
+   if(mgxDbQFinal==MGX_F_WOULD_ENTER) return(mgxDbQSide==MGX_V_LONG ? MGX_S_F_WOULD_BUY : MGX_S_F_WOULD_SELL);
+   return(MGX_S_F_NO_TRADE);
+  }
+//+------------------------------------------------------------------+
+uint MGXDbFinalColor()
+  {
+   if(!mgxDbVReady) return(MGX_DB_C_MUTED);
+   if(mgxDbQFinal==MGX_F_RISK_VETO) return(MGX_DB_C_AMBER);
+   if(mgxDbQFinal==MGX_F_WOULD_ENTER) return(mgxDbQSide==MGX_V_LONG ? MGX_DB_C_ACCENT : MGX_DB_C_RED);
+   return(MGX_DB_C_TEXT);
+  }
+//+------------------------------------------------------------------+
+void MGXDbShadowBadge(const int xEdge,const int y)
+  {
+   string badge=MGXDbT(MGX_S_SHADOW);
+   int bw=MGXDbTextWidth(badge,MGX_DB_FS_SM,true,true)+24;
+   int bx=MGXDbMx(xEdge-bw,bw);
+   MGXDbRound(bx,y,bw,26,13,MGX_DB_C_AMBER_BG);
+   MGXDbText(bx+bw/2,y+8,badge,MGX_DB_C_AMBER,MGX_DB_FS_SM,2,true,true);
+  }
+//+------------------------------------------------------------------+
+// Consensus tab: all 8 voters with stance and confidence, plus the quorum.
+void MGXDbPaintVoters(const int y0)
   {
    const int P=MGX_DB_PAD;
    int w=MGX_DB_W-2*P;
-   MGXDbCard(P,y,w,MGX_DB_VOTE_H,MGX_DB_C_CARD);
-   string badge=MGXDbT(MGX_S_SHADOW);
-   int bw=MGXDbTextWidth(badge,MGX_DB_FS_XS,true,true)+20;
-   int bx=MGXDbMx(P+w-12-bw,bw);
-   MGXDbRound(bx,y+8,bw,20,10,MGX_DB_C_AMBER_BG);
-   MGXDbText(bx+bw/2,y+10,badge,MGX_DB_C_AMBER,MGX_DB_FS_XS,2,true,true);
-   MGXDbTextStart(P+12,y+9,MGXDbT(MGX_S_VOTERS),MGX_DB_C_TEXT,MGX_DB_FS_MD,true,true,w-bw-36);
+   MGXDbShadowBadge(P+w,y0);
+   MGXDbTextStart(P+2,y0+6,MGXDbT(MGX_S_VOTERS),MGX_DB_C_TEXT,MGX_DB_FS_MD,true,true,w-250);
    int voters[8]={MGX_S_V_TREND,MGX_S_V_MOM,MGX_S_V_STRUCT,MGX_S_V_DXY,
                   MGX_S_V_VOL,MGX_S_V_SESS,MGX_S_V_SPREAD,MGX_S_V_NEWS};
-   int cw=(w-24-3*6)/4;
+   int cw=(w-3*MGX_DB_GAP)/4;
    for(int i=0;i<8;i++)
      {
-      int x=P+12+(i%4)*(cw+6);
-      int vy=y+36+(i/4)*46;
-      MGXDbCard(x,vy,cw,40,MGX_DB_C_CARD2);
+      int x=P+(i%4)*(cw+MGX_DB_GAP);
+      int vy=y0+38+(i/4)*76;
+      MGXDbCard(x,vy,cw,68,MGX_DB_C_CARD);
       int st=mgxDbVReady ? mgxDbVStance[i] : MGX_V_ABSTAIN;
-      uint sc=mgxDbVReady ? MGXDbStanceColor(st) : MGX_DB_C_BTN_OFF_T;
-      MGXDbDot(x+11,vy+12,4,sc);
-      MGXDbTextStart(x+20,vy+5,MGXDbT(voters[i]),MGX_DB_C_MUTED,MGX_DB_FS_XS,false,true,cw-26);
+      uint sc=mgxDbVReady ? MGXDbStanceColor(st) : MGX_DB_C_MUTED;
+      MGXDbDot(x+16,vy+17,5,sc);
+      MGXDbTextStart(x+28,vy+11,MGXDbT(voters[i]),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,cw-36);
       string vote=MGXDbT(MGX_S_ST_WAIT);
       if(mgxDbVReady)
         {
@@ -2581,37 +2657,45 @@ void MGXDbPaintVoters(const int y)
          if(st!=MGX_V_ABSTAIN)
             vote=vote+" "+DoubleToString(mgxDbVConf[i],2);
         }
-      MGXDbTextStart(x+10,vy+21,vote,sc,MGX_DB_FS_SM,true,true,cw-16);
+      MGXDbTextStart(x+12,vy+39,vote,sc,MGX_DB_FS_MD,true,true,cw-20);
      }
-   int qy=y+130;
-   MGXDbRound(MGXDbMx(P+12,w-24),qy,w-24,MGX_DB_VOTE_H-138,8,MGX_DB_C_BG);
-   int fin=MGX_S_F_WAIT;
-   uint fc=MGX_DB_C_MUTED;
-   if(mgxDbVReady)
-     {
-      fin=MGX_S_F_NO_TRADE;
-      if(mgxDbQFinal==MGX_F_RISK_VETO)
-        {
-         fin=MGX_S_F_RISK_VETO;
-         fc=MGX_DB_C_AMBER;
-        }
-      else if(mgxDbQFinal==MGX_F_WOULD_ENTER)
-        {
-         fin=mgxDbQSide==MGX_V_LONG ? MGX_S_F_WOULD_BUY : MGX_S_F_WOULD_SELL;
-         fc=mgxDbQSide==MGX_V_LONG ? MGX_DB_C_ACCENT : MGX_DB_C_RED;
-        }
-     }
+   int qy=y0+38+2*76;
+   int qh=MGX_DB_BODY_H-(qy-y0);
+   MGXDbCard(P,qy,w,qh,MGX_DB_C_CARD);
    string reason=MGXConsensusReasonName(mgxDbQReason);
-   int rw=MGXDbTextWidth(reason,MGX_DB_FS_XS,false,false);
-   MGXDbTextStart(P+22,qy+5,MGXDbT(fin),fc,MGX_DB_FS_SM,true,true,w-44-MathMin(rw,200)-MGX_DB_GAP);
-   MGXDbTextEnd(P+w-22,qy+6,reason,MGX_DB_C_MUTED,MGX_DB_FS_XS,false,false,200);
+   int rw=MGXDbTextWidth(reason,MGX_DB_FS_SM,false,false);
+   MGXDbTextStart(P+14,qy+11,MGXDbT(MGXDbFinalStr()),MGXDbFinalColor(),MGX_DB_FS_LG,true,true,w-28-MathMin(rw,230)-MGX_DB_GAP);
+   if(mgxDbVReady)
+      MGXDbTextEnd(P+w-14,qy+16,reason,MGX_DB_C_MUTED,MGX_DB_FS_SM,false,false,230);
+   MGXDbFill(MGXDbMx(P+14,w-28),qy+42,w-28,1,MGX_DB_C_LINE);
    if(mgxDbVReady)
      {
-      int sw=(w-44)/3;
-      MGXDbTextStart(P+22,qy+23,MGXDbT(MGX_S_Q_AGREE)+" "+IntegerToString(mgxDbQAgree)+"/8",MGX_DB_C_TEXT,MGX_DB_FS_XS,false,true,sw-4);
-      MGXDbTextStart(P+22+sw,qy+23,MGXDbT(MGX_S_Q_DIR)+" "+IntegerToString(mgxDbQDir)+"/4",MGX_DB_C_TEXT,MGX_DB_FS_XS,false,true,sw-4);
-      MGXDbTextStart(P+22+2*sw,qy+23,MGXDbT(MGX_S_Q_CONF)+" "+DoubleToString(mgxDbQConf,2),MGX_DB_C_TEXT,MGX_DB_FS_XS,false,true,sw-4);
+      int sw=(w-28)/3;
+      MGXDbTextStart(P+14,qy+54,MGXDbT(MGX_S_Q_AGREE)+" "+IntegerToString(mgxDbQAgree)+"/8",MGX_DB_C_TEXT,MGX_DB_FS_SM,true,true,sw-6);
+      MGXDbTextStart(P+14+sw,qy+54,MGXDbT(MGX_S_Q_DIR)+" "+IntegerToString(mgxDbQDir)+"/4",MGX_DB_C_TEXT,MGX_DB_FS_SM,true,true,sw-6);
+      MGXDbTextStart(P+14+2*sw,qy+54,MGXDbT(MGX_S_Q_CONF)+" "+DoubleToString(mgxDbQConf,2),MGX_DB_C_TEXT,MGX_DB_FS_SM,true,true,sw-6);
      }
+   MGXDbTextStart(P+14,qy+78,MGXDbT(MGX_S_Q_RULE),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,w-28);
+  }
+//+------------------------------------------------------------------+
+// Always-visible consensus summary: result, 8 stance dots, shadow label. Click opens the tab.
+void MGXDbPaintVoteStrip(const int y)
+  {
+   const int P=MGX_DB_PAD;
+   int w=MGX_DB_W-2*P;
+   MGXDbCard(P,y,w,MGX_DB_VOTE_H,MGX_DB_C_CARD);
+   MGXDbShadowBadge(P+w-12,y+8);
+   MGXDbTextStart(P+14,y+13,MGXDbT(MGXDbFinalStr()),MGXDbFinalColor(),MGX_DB_FS_MD,true,true,w-24-12-220);
+   for(int i=0;i<8;i++)
+     {
+      uint sc=mgxDbVReady ? MGXDbStanceColor(mgxDbVStance[i]) : MGX_DB_C_BTN_OFF_T;
+      MGXDbDot(P+22+i*24,y+53,7,sc);
+     }
+   string stat="";
+   if(mgxDbVReady)
+      stat=MGXDbT(MGX_S_Q_AGREE)+" "+IntegerToString(mgxDbQAgree)+"/8  "+DoubleToString(mgxDbQConf,2);
+   MGXDbTextEnd(P+w-14,y+46,stat,MGX_DB_C_TEXT,MGX_DB_FS_SM,true,true,w-14-210);
+   MGXDbHit("TAB_"+IntegerToString(MGX_DB_TAB_VOTE),MGXDbMx(P,w),y,w,MGX_DB_VOTE_H);
   }
 //+------------------------------------------------------------------+
 void MGXDbPaintControls(const int y)
@@ -2621,17 +2705,17 @@ void MGXDbPaintControls(const int y)
    int bx=MGXDbMx(P,w);
    if(mgxDbPausedNow)
      {
-      MGXDbRound(bx,y,w,38,10,MGX_DB_C_ACCENT);
-      MGXDbRound(bx+1,y+1,w-2,36,9,MGX_DB_C_ACCENT_BG);
-      MGXDbText(bx+w/2,y+9,MGXDbT(MGX_S_PAUSED_BTN),MGX_DB_C_ACCENT,MGX_DB_FS_MD,2,true,true);
+      MGXDbRound(bx,y,w,40,10,MGX_DB_C_ACCENT);
+      MGXDbRound(bx+1,y+1,w-2,38,9,MGX_DB_C_ACCENT_BG);
+      MGXDbText(bx+w/2,y+14,MGXDbT(MGX_S_PAUSED_BTN),MGX_DB_C_ACCENT,MGX_DB_FS_MD,2,true,true);
      }
    else
      {
-      MGXDbRound(bx,y,w,38,10,MGX_DB_C_AMBER);
-      MGXDbRound(bx+1,y+1,w-2,36,9,MGX_DB_C_AMBER_BG);
-      MGXDbText(bx+w/2,y+9,MGXDbT(MGX_S_PAUSE),MGX_DB_C_AMBER,MGX_DB_FS_MD,2,true,true);
+      MGXDbRound(bx,y,w,40,10,MGX_DB_C_AMBER);
+      MGXDbRound(bx+1,y+1,w-2,38,9,MGX_DB_C_AMBER_BG);
+      MGXDbText(bx+w/2,y+14,MGXDbT(MGX_S_PAUSE),MGX_DB_C_AMBER,MGX_DB_FS_MD,2,true,true);
      }
-   MGXDbHit("B_PAUSE",bx,y,w,38);
+   MGXDbHit("B_PAUSE",bx,y,w,40);
    string keys[4]={"B_RESUME","B_CALL","B_CWIN","B_CLOS"};
    int labels[4]={MGX_S_RESUME,MGX_S_CLOSE_ALL,MGX_S_CLOSE_WIN,MGX_S_CLOSE_LOSS};
    string tag=MGXDbT(mgxDbLockedNow ? MGX_S_LOCKED_TAG : MGX_S_NO_PATH_TAG);
@@ -2639,10 +2723,10 @@ void MGXDbPaintControls(const int y)
    for(int i=0;i<4;i++)
      {
       int x=MGXDbMx(P+i*(cw+6),cw);
-      MGXDbRound(x,y+46,cw,40,8,MGX_DB_C_BTN_OFF);
-      MGXDbText(x+cw/2,y+49,MGXDbFit(MGXDbT(labels[i]),cw-8,MGX_DB_FS_XS,true,true),MGX_DB_C_BTN_OFF_T,MGX_DB_FS_XS,2,true,true);
-      MGXDbText(x+cw/2,y+66,tag,MGX_DB_C_BTN_OFF_T,MGX_DB_FS_XS,2,false,true);
-      MGXDbHit(keys[i],x,y+46,cw,40);
+      MGXDbRound(x,y+48,cw,52,8,MGX_DB_C_BTN_OFF);
+      MGXDbText(x+cw/2,y+58,MGXDbFit(MGXDbT(labels[i]),cw-6,MGX_DB_FS_SM,true,true),MGX_DB_C_BTN_OFF_T,MGX_DB_FS_SM,2,true,true);
+      MGXDbText(x+cw/2,y+79,MGXDbFit(tag,cw-6,MGX_DB_FS_SM,false,true),MGX_DB_C_BTN_OFF_T,MGX_DB_FS_SM,2,false,true);
+      MGXDbHit(keys[i],x,y+48,cw,52);
      }
   }
 //+------------------------------------------------------------------+
@@ -2674,19 +2758,21 @@ void MGXDbPaint()
       MGXDbPaintEvents(y);
    else if(mgxDbTab==MGX_DB_TAB_DEVICE)
       MGXDbPaintDevice(y);
+   else if(mgxDbTab==MGX_DB_TAB_SESS)
+      MGXDbPaintSessions(y);
+   else if(mgxDbTab==MGX_DB_TAB_VOTE)
+      MGXDbPaintVoters(y);
    else
       MGXDbPaintOverview(y);
    y+=MGX_DB_BODY_H+MGX_DB_GAP;
-   MGXDbPaintSessions(y);
-   y+=MGX_DB_SESS_H+MGX_DB_GAP;
-   MGXDbPaintVoters(y);
+   MGXDbPaintVoteStrip(y);
    y+=MGX_DB_VOTE_H+MGX_DB_GAP;
    MGXDbPaintControls(y);
    y+=MGX_DB_CTRL_H;
    string ver="v"+mgxDbVersion;
-   int vw=MGXDbTextWidth(ver,MGX_DB_FS_XS,false,false);
-   MGXDbTextStart(MGX_DB_PAD,y+4,MGXDbT(MGX_S_FOOT),MGX_DB_C_MUTED,MGX_DB_FS_XS,false,true,MGX_DB_W-2*MGX_DB_PAD-vw-MGX_DB_GAP);
-   MGXDbTextEnd(MGX_DB_W-MGX_DB_PAD,y+4,ver,MGX_DB_C_MUTED,MGX_DB_FS_XS,false,false);
+   int vw=MGXDbTextWidth(ver,MGX_DB_FS_SM,false,false);
+   MGXDbTextStart(MGX_DB_PAD,y+7,MGXDbT(MGX_S_FOOT),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,MGX_DB_W-2*MGX_DB_PAD-vw-MGX_DB_GAP);
+   MGXDbTextEnd(MGX_DB_W-MGX_DB_PAD,y+7,ver,MGX_DB_C_MUTED,MGX_DB_FS_SM,false,false);
   }
 //@@MGX_DB_VIEW_END
 //+------------------------------------------------------------------+
@@ -5143,9 +5229,10 @@ double MGXDbComputeScale()
       int dpi=(int)TerminalInfoInteger(TERMINAL_SCREEN_DPI);
       if(dpi>0)
          s=(double)dpi/96.0;
+      // Fit the chart height, but never below 0.85 so text stays well above the old size.
       int chartH=(int)ChartGetInteger(0,CHART_HEIGHT_IN_PIXELS);
       if(chartH>200 && s*MGXDbFullHeight()>chartH-16)
-         s=(double)(chartH-16)/(double)MGXDbFullHeight();
+         s=MathMax(0.85,(double)(chartH-16)/(double)MGXDbFullHeight());
      }
    return(MathMax(0.75,MathMin(2.5,s)));
   }
@@ -5164,12 +5251,35 @@ bool MGXDbFontInstalled(const string name)
    return(w1!=w2 || h1!=h2);
   }
 //+------------------------------------------------------------------+
-string MGXDbResolveFont(const string wanted,const string fallback)
+string MGXDbResolveFont(const string wanted,const string second,const string fallback)
   {
-   if(wanted==fallback || MGXDbFontInstalled(wanted))
+   if(MGXDbFontInstalled(wanted))
       return(wanted);
+   if(second!="" && MGXDbFontInstalled(second))
+     {
+      PrintFormat("MGX: dashboard font '%s' is not installed; using '%s'",wanted,second);
+      return(second);
+     }
    PrintFormat("MGX: dashboard font '%s' is not installed; using '%s'",wanted,fallback);
    return(fallback);
+  }
+//+------------------------------------------------------------------+
+// Body and strong (value/header) fonts. When the dedicated strong face is missing the
+// regular family is drawn with FW_BOLD instead.
+void MGXDbResolveFonts()
+  {
+   mgxDbFontFa=MGXDbResolveFont(InpDashboardFontFa,"Vazirmatn","Tahoma");
+   mgxDbFaStrongFlag=false;
+   if(MGXDbFontInstalled(InpDashboardFontFaBold))
+      mgxDbFontFaStrong=InpDashboardFontFaBold;
+   else
+     {
+      mgxDbFontFaStrong=(StringFind(mgxDbFontFa,"Vazirmatn")>=0) ? "Vazirmatn" : "Tahoma";
+      mgxDbFaStrongFlag=true;
+     }
+   mgxDbFontEn=MGXDbResolveFont(InpDashboardFontEn,"Segoe UI","Tahoma");
+   mgxDbFontEnStrong=MGXDbFontInstalled("Segoe UI") ? "Segoe UI" : "Tahoma";
+   mgxDbEnStrongFlag=true;
   }
 //+------------------------------------------------------------------+
 string MGXDashboardLockReason()
@@ -6287,8 +6397,7 @@ void MGXDashboardInit()
    mgxDbLang=InpDashboardLanguage==MGX_DB_LANG_FA ? 1 : 0;
    mgxDbPersianDigits=InpDashboardPersianDigits;
    mgxDbRtlReorder=(InpDashboardRtlMode==MGX_DB_RTL_REVERSE);
-   mgxDbFontFa=MGXDbResolveFont(InpDashboardFontFa,"Tahoma");
-   mgxDbFontEn=MGXDbResolveFont(InpDashboardFontEn,"Tahoma");
+   MGXDbResolveFonts();
    mgxDbVersion=MGX_EA_VERSION;
    mgxDbSymbol=_Symbol;
    mgxDbMinimized=false;
