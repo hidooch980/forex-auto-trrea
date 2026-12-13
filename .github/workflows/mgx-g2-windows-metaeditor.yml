@@ -2,6 +2,16 @@ name: MGX G2 Windows MetaEditor Compile
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "mt5/Experts/**"
+      - "mt5/Include/**"
+      - "mt5/Scripts/**"
+      - "mt5/scripts/compile_local.ps1"
+      - "scripts/mgx_publish_manifest.py"
+      - ".github/workflows/mgx-g2-windows-metaeditor.yml"
 
 permissions:
   contents: read
@@ -152,3 +162,67 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 30
+
+  publish-main-release:
+    # Publishes the official EX5 files and a SHA-256 manifest as GitHub Releases,
+    # only from main and only after the G2 compile job above passed with 0 errors.
+    needs: g2-windows-metaeditor
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: mgx-main-release
+      cancel-in-progress: false
+    steps:
+      - name: Checkout source (read-only, for safety-lock check)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download G2 evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mgx-g2-windows-evidence
+          path: evidence
+
+      - name: Build manifest and verified payload
+        run: |
+          set -euo pipefail
+          python3 scripts/mgx_publish_manifest.py \
+            --evidence evidence \
+            --commit "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --out payload \
+            --source-root .
+          cat payload/SHA256SUMS.txt
+
+      - name: Publish per-commit and rolling releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          short="${GITHUB_SHA:0:12}"
+          tag="mgx-main-$short"
+          notes="Official MGX EX5 build from main commit $GITHUB_SHA (G2 run $GITHUB_RUN_ID, 0 compile errors). Verify with SHA256SUMS.txt or mgx_manifest.json. Execution stays disabled in this build."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it unchanged."
+          else
+            gh release create "$tag" payload/* --draft --prerelease --target "$GITHUB_SHA" --title "MGX main $short" --notes "$notes"
+            gh release edit "$tag" --draft=false --prerelease
+          fi
+          head_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$head_sha" != "$GITHUB_SHA" ]; then
+            echo "main moved on to $head_sha; not updating mgx-main-latest from this older run."
+            exit 0
+          fi
+          if gh release view mgx-main-latest >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/mgx-main-latest" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload mgx-main-latest payload/*.ex5 payload/SHA256SUMS.txt --clobber
+            gh release upload mgx-main-latest payload/mgx_manifest.json --clobber
+            gh release edit mgx-main-latest --notes "$notes" --prerelease
+          else
+            gh release create mgx-main-latest payload/* --prerelease --target "$GITHUB_SHA" --title "MGX main (latest official build)" --notes "$notes"
+          fi
