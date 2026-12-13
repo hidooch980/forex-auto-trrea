@@ -17,6 +17,8 @@ from mgx.mieds import (
 )
 from mgx.source_health import ObservationOutcome
 from mgx.strategy_validation import StrategyValidationReport, ValidationDisposition
+from mgx.provider_adapter import ProviderBatch, ProviderRequest
+from mgx.gfimac import DataRecord, DataStatus, FreshnessPolicy
 from mgx.integrated_store import (
     IntegratedStoreError,
     MGXIntegratedStore,
@@ -705,6 +707,101 @@ class IntegratedStoreTests(unittest.TestCase):
         with self.assertRaises(IntegratedStoreError):
             restore_verified_integrated_backup(backup, target)
         self.assertFalse(target.exists())
+
+
+    def test_provider_batch_sqlite_replay_is_point_in_time_and_fails_closed(self):
+        def request(request_id, as_of):
+            return ProviderRequest(
+                request_id=request_id, symbol="EURUSD", asset_class="FX",
+                category="spot_quote", market_scope="SPOT",
+                as_of_utc=as_of, max_age_seconds=60,
+            )
+
+        def record(record_id, event_time, receive_time, processing_time):
+            return DataRecord(
+                record_id=record_id, source_id="feed-a", source_version="rev1",
+                symbol="EURUSD", asset_class="FX", category="spot_quote",
+                event_time_utc=event_time, receive_time_utc=receive_time,
+                processing_time_utc=processing_time, timezone_name="UTC",
+                value=1.08, unit="quote", quality_status=DataStatus.VALID,
+                confidence_metadata={"fixture": "offline"},
+                version="1", market_scope="SPOT", rights_basis="LICENSED",
+            )
+
+        early_request = request("request-early", "2026-12-05T00:00:30Z")
+        early_batch = ProviderBatch(
+            request_id="request-early", source_id="feed-a", source_revision=1,
+            adapter_id="fixture-adapter", adapter_version="1",
+            source_version="rev1", rights_basis="LICENSED",
+            received_at_utc="2026-12-05T00:00:13Z", complete=True,
+            records=(record(
+                "record-early", "2026-12-05T00:00:10Z",
+                "2026-12-05T00:00:11Z", "2026-12-05T00:00:12Z",
+            ),),
+        )
+        ingested = self.store.ingest_provider_batch(
+            early_batch, request=early_request, actor_ref="offline-test",
+            recorded_at_utc="2026-12-05T00:00:14Z",
+        )
+        self.assertTrue(ingested.persisted)
+        self.assertTrue(ingested.validation.promotion_eligible)
+        self.assertTrue(self.store.verify())
+
+        # A later valid batch must not leak into an earlier historical replay.
+        late_request = request("request-late", "2026-12-05T00:01:30Z")
+        late_batch = ProviderBatch(
+            request_id="request-late", source_id="feed-a", source_revision=1,
+            adapter_id="fixture-adapter", adapter_version="1",
+            source_version="rev1", rights_basis="LICENSED",
+            received_at_utc="2026-12-05T00:01:13Z", complete=True,
+            records=(record(
+                "record-late", "2026-12-05T00:01:10Z",
+                "2026-12-05T00:01:11Z", "2026-12-05T00:01:12Z",
+            ),),
+        )
+        late_ingested = self.store.ingest_provider_batch(
+            late_batch, request=late_request, actor_ref="offline-test",
+            recorded_at_utc="2026-12-05T00:01:14Z",
+        )
+        self.assertTrue(late_ingested.persisted)
+
+        # Reopen the persisted SQLite file before replay: this exercises durable
+        # state recovery rather than only the original in-memory store handle.
+        reopened = MGXIntegratedStore(self.live)
+        replayed = reopened.load_provider_records(
+            as_of_utc="2026-12-05T00:00:30Z", page_size=1,
+        )
+        self.assertEqual(tuple(row.record_id for row in replayed), ("record-early",))
+        fused = reopened.fuse_persisted_gfimac_evidence(
+            policies={"spot_quote": FreshnessPolicy("spot_quote", 60)},
+            as_of_utc="2026-12-05T00:00:30Z",
+        )
+        self.assertEqual(fused.accepted_record_ids, ("record-early",))
+        self.assertEqual(fused.rejected_record_ids, ())
+        self.assertTrue(reopened.verify())
+
+        duplicate_request = request("request-duplicate", "2026-12-05T00:00:30Z")
+        duplicate = record(
+            "duplicate-id", "2026-12-05T00:00:10Z",
+            "2026-12-05T00:00:11Z", "2026-12-05T00:00:12Z",
+        )
+        duplicate_batch = ProviderBatch(
+            request_id="request-duplicate", source_id="feed-a", source_revision=1,
+            adapter_id="fixture-adapter", adapter_version="1",
+            source_version="rev1", rights_basis="LICENSED",
+            received_at_utc="2026-12-05T00:00:13Z", complete=True,
+            records=(duplicate, duplicate),
+        )
+        before = self.store.phase3.count
+        rejected = self.store.ingest_provider_batch(
+            duplicate_batch, request=duplicate_request, actor_ref="offline-test",
+            recorded_at_utc="2026-12-05T00:00:14Z",
+        )
+        self.assertFalse(rejected.persisted)
+        self.assertFalse(rejected.validation.promotion_eligible)
+        self.assertEqual(rejected.validation.disposition, "REJECTED")
+        self.assertEqual(self.store.phase3.count, before)
+        self.assertTrue(self.store.verify())
 
 
 if __name__ == "__main__":
