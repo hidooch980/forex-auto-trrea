@@ -177,6 +177,16 @@ gate = "PYTHON_CI; research only"
 execution_path_enabled = false
 
 [[component]]
+name = "consensus-voting-engine"
+path = "mgx/consensus/"
+language = "Python"
+role = "Shadow-only reference model: eight closed-bar voters, quorum aggregator, Risk Gate interface and execution planner"
+dependencies = ["Python","mgx.market_structure","mgx.session_calendar","mgx.prop_firm_sgb_rules"]
+tests = ["mgx/tests/test_consensus_aggregator.py","mgx/tests/test_consensus_voters.py","mgx/tests/test_consensus_engine.py","mgx/tests/test_consensus_shadow.py"]
+gate = "PYTHON_CI; shadow only; G3 NOT RUN; no EA integration; no broker order route"
+execution_path_enabled = false
+
+[[component]]
 name = "smart-exit"
 path = "mgx/smart_exit/"
 language = "Python"
