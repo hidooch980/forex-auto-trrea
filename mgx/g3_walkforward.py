@@ -145,10 +145,10 @@ def _decide(index: int):
     return index, d.action.value, d.reason, cons, base
 
 
-def simulate(signals, costs: Costs, label: str):
+def simulate(signals, costs: Costs, label: str, params: ExecutionParams | None = None):
     m15 = _G["prepared"]["M15"].full
     spreads, server_times, _ = _G["extra"]["M15"]
-    params = _G["params"]
+    params = params or _G["params"]
     span = timedelta(seconds=TF_SECONDS["M15"])
     trades, next_allowed = [], None
     day_loss = {}
