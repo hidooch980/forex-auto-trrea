@@ -1,0 +1,82 @@
+{
+  "name": "MGX_SCALPER_M5_PREREG_v1",
+  "symbol": "XAUUSD",
+  "timeframe": "M5",
+  "mode": "SHADOW_ONLY_NO_ORDERS",
+  "registered_before_testing": true,
+  "clock": "MT5 server time (RoboForex, EET/EEST = UTC+2/+3), bar epochs exported as-if-UTC",
+  "strategies": {
+    "orb": {
+      "description": "Session-open range breakout (London 10:00 server, New York 16:30 server)",
+      "session_opens_server_hhmm": [
+        "10:00",
+        "16:30"
+      ],
+      "range_bars": 3,
+      "breakout_window_bars": 12,
+      "breakout_buffer_atr": 0.1,
+      "atr_period": 14,
+      "stop_atr": 1,
+      "target_r": 1.5,
+      "max_hold_minutes": 60,
+      "max_range_atr": 2.5,
+      "one_trade_per_session": true
+    },
+    "vwap_mr": {
+      "description": "Mean reversion to intraday VWAP with RSI extreme, London/NY hours only",
+      "session_hours_server": [
+        [
+          10,
+          0,
+          19,
+          0
+        ]
+      ],
+      "deviation_atr": 2,
+      "rsi_period": 7,
+      "rsi_low": 20,
+      "rsi_high": 80,
+      "atr_period": 14,
+      "stop_atr": 1,
+      "target": "VWAP at signal bar close",
+      "max_hold_minutes": 45,
+      "cooldown_bars": 6
+    }
+  },
+  "filters": {
+    "spread_cap_points": 40,
+    "volatility_regime": "ATR14 / median(ATR14 over previous 1440 bars) within [0.6, 2.5]",
+    "news_blackout": "NOT APPLIED: no historical economic-calendar data available (limitation)",
+    "no_entries_after_server_hhmm": "22:00"
+  },
+  "risk_demo": {
+    "start_equity_usd": 10000,
+    "risk_per_trade_pct": 0.25,
+    "daily_loss_lock_pct": 1,
+    "max_dd_lock_pct": 5,
+    "lot_step": 0.01,
+    "min_lot": 0.01
+  },
+  "costs": {
+    "fill": "long buys ask / sells bid; short sells bid / buys ask",
+    "spread": "real (tick bid/ask; bar-level uses per-bar spread_points)",
+    "commission_usd_per_million_per_side": 20,
+    "slippage_points_per_side": 5,
+    "stress_slippage_points_per_side": 10,
+    "swap": "not charged: max hold 60 min and no entries after 22:00 server; any trade crossing server midnight would be flagged",
+    "contract_size": 100,
+    "point": 0.01
+  },
+  "evaluation": {
+    "primary": "Tick-level: exported tick days sorted; first 80% of days split into 4 equal walk-forward windows; last 20% = holdout run ONCE",
+    "supplementary": "Bar-level (M5 OHLC + per-bar spread, SL-first if both touched in one bar) over full M5 history in 5 equal windows; does not decide PASS",
+    "no_tuning": "Parameters above are fixed; no optimisation on any window"
+  },
+  "pass_thresholds_per_window": {
+    "profit_factor_min": 1.2,
+    "expectancy_usd_min": 0,
+    "max_dd_pct_max": 5,
+    "trades_min": 30
+  },
+  "pass_rule": "A strategy PASSES only if every tick walk-forward window AND the holdout meet all thresholds in the base-cost run. The stress run (2x slippage) is reported; failing it is flagged."
+}
