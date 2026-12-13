@@ -26,6 +26,7 @@
 | Native Compose source committed | SOURCE IMPLEMENTED |
 | Mobile order submission path | NOT PRESENT IN INITIAL APP |
 | Gateway / authenticated account connection | NOT IMPLEMENTED |
+| QR pairing backend (one-time code, read-only device tokens, status API) | SOURCE IMPLEMENTED (phase 1, see `docs/MGX_MOBILE_QR_PAIRING_DESIGN.md`); LAN TLS listener, EA status export and Android scan screens NOT IMPLEMENTED |
 | Shared contract serialization / compatibility tests | NOT IMPLEMENTED |
 | Android unit test execution | PASS — GitHub Actions run `48583272139` |
 | Android debug APK build | PASS — GitHub Actions run `48583272139` |

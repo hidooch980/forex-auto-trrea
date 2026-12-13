@@ -24,7 +24,9 @@ def make_user(role):
 
 
 def test_every_api_route_has_an_explicit_authentication_boundary():
-    public_api_allowlist = {"/api/health", "/api/auth/login"}
+    # The mobile redeem route is authenticated by the one-time, short-lived QR
+    # pairing code itself (see backend/mobile_pairing.py), not by a session.
+    public_api_allowlist = {"/api/health", "/api/auth/login", "/api/mobile/v1/pair/redeem"}
     unguarded = []
     for route in app_module.app.routes:
         if not isinstance(route, APIRoute):
@@ -38,7 +40,8 @@ def test_every_api_route_has_an_explicit_authentication_boundary():
         except (OSError, TypeError):
             unguarded.append(route.path)
             continue
-        if "require_role(" not in source and "current_session(" not in source:
+        if ("require_role(" not in source and "current_session(" not in source
+                and "require_mobile_read_scope(" not in source):
             unguarded.append(route.path)
     assert unguarded == []
 
