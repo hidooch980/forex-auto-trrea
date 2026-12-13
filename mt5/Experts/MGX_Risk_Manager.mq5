@@ -95,6 +95,9 @@ input bool               InpUseTrailingStop=true;
 input double             InpTrailingStartR=1.5;
 input double             InpTrailingATRMultiplier=1.5;
 
+input group "08 - Strategy Tester only (opt-in; refused outside a single tester run)"
+input bool               InpTesterAutoInitRiskState=false; // Seeds a fresh, tester-isolated durable risk snapshot. Ignored, audited and fail-closed on any chart.
+
 CTrade trade;
 CMGXOrderLifecycle mgxOrderLifecycle;
 int fastHandle=INVALID_HANDLE;
@@ -142,15 +145,31 @@ bool durableLockCache=false;
 bool durableDrawdownLockCache=false;
 
 //+------------------------------------------------------------------+
+// Strategy Tester runs use a separate durable-state namespace so a tester run can
+// never read, overwrite or create the snapshot that a real/demo chart loads.
+// Real/demo charts keep the exact historical name "MGX_RiskState_...".
+#define MGX_LIVE_RISK_STATE_PREFIX   "MGX_RiskState_"
+#define MGX_TESTER_RISK_STATE_PREFIX "MGX_TesterRiskState_"
+//+------------------------------------------------------------------+
+bool MGX_IsStrategyTesterRun()
+  {
+   return(MQLInfoInteger(MQL_TESTER)!=0);
+  }
+//+------------------------------------------------------------------+
+string RiskStatePrefix()
+  {
+   return(MGX_IsStrategyTesterRun() ? MGX_TESTER_RISK_STATE_PREFIX : MGX_LIVE_RISK_STATE_PREFIX);
+  }
+//+------------------------------------------------------------------+
 string RiskStateFileName()
   {
-   return("MGX_RiskState_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
+   return(RiskStatePrefix()+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
           (string)InpMagicNumber+"_"+RiskScopeHash()+".csv");
   }
 //+------------------------------------------------------------------+
 string RiskStateLockName()
   {
-   return("MGX_RiskState_"+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
+   return(RiskStatePrefix()+(string)AccountInfoInteger(ACCOUNT_LOGIN)+"_"+
           (string)InpMagicNumber+"_"+RiskScopeHash()+".lock");
   }
 //+------------------------------------------------------------------+
@@ -938,6 +957,72 @@ void LoadRiskState()
      }
    if(stateHealthy && dailyStateHealthy && !SaveRiskState())
       stateHealthy=false;
+  }
+//+------------------------------------------------------------------+
+// Strategy Tester only, opt-in (InpTesterAutoInitRiskState, default false).
+// Seeds a FRESH durable snapshot in the tester-only namespace from the tester
+// deposit, using this EA's own V3 writer (WriteRiskSnapshotUnlocked), so the
+// schema/checksum cannot drift from MGX_Initialize_Risk_State.mq5. It never
+// runs on a real/demo chart or in an optimization, never touches the
+// "MGX_RiskState_" namespace, and never changes any execution lock: the
+// normal LoadRiskState() reload (checksum, scope, merge rules) still runs
+// afterwards. Any failure leaves the EA fail-closed.
+//+------------------------------------------------------------------+
+void TesterAutoInitRiskState()
+  {
+   if(!InpTesterAutoInitRiskState)
+      return;
+   if(!MGX_IsStrategyTesterRun() || MQLInfoInteger(MQL_OPTIMIZATION)!=0)
+     {
+      Print("MGX: InpTesterAutoInitRiskState rejected outside a single Strategy Tester run; durable risk state NOT initialized (fail-closed).");
+      AuditEvent("TESTER_RISK_STATE_AUTOINIT_REJECTED",
+                 "InpTesterAutoInitRiskState=true outside a single Strategy Tester run; durable risk state not initialized; new entries remain disabled");
+      return;
+     }
+   double testerEquity=AccountInfoDouble(ACCOUNT_EQUITY);
+   datetime testerNow=TimeCurrent();
+   if(!MathIsValidNumber(testerEquity) || testerEquity<=0.0 || testerNow<=0 ||
+      StringFind(RiskStateFileName(),MGX_TESTER_RISK_STATE_PREFIX)!=0)
+     {
+      AuditEvent("TESTER_RISK_STATE_AUTOINIT_FAILED",
+                 "Invalid tester equity, tester time or file namespace; durable risk state not initialized; new entries remain disabled");
+      return;
+     }
+   dailyLockKey=StateKey("DAILY_LOCK");
+   drawdownLockKey=StateKey("DD_LOCK");
+   int lockHandle=FileOpen(RiskStateLockName(),FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON);
+   if(lockHandle==INVALID_HANDLE)
+     {
+      AuditEvent("TESTER_RISK_STATE_AUTOINIT_FAILED",
+                 "Tester risk-state lock is busy or unavailable; durable risk state not initialized; new entries remain disabled");
+      return;
+     }
+   // Every tester run starts from a clean slate: replace only the tester-namespace files.
+   FileDelete(RiskStateFileName(),FILE_COMMON);
+   FileDelete(RiskStateFileName()+".tmp",FILE_COMMON);
+   int testerDay=DayKey(testerNow);
+   bool seeded=GlobalVariableSet(StateKey("DAY"),(double)testerDay)!=0 &&
+               GlobalVariableSet(StateKey("DAY_EQ"),testerEquity)!=0 &&
+               GlobalVariableSet(StateKey("PEAK_EQ"),testerEquity)!=0 &&
+               GlobalVariableSet(dailyLockKey,0.0)!=0 &&
+               GlobalVariableSet(drawdownLockKey,0.0)!=0;
+   bool written=seeded && WriteRiskSnapshotUnlocked();
+   FileClose(lockHandle);
+   if(!written)
+     {
+      GlobalVariableDel(StateKey("DAY"));
+      GlobalVariableDel(StateKey("DAY_EQ"));
+      GlobalVariableDel(StateKey("PEAK_EQ"));
+      GlobalVariableDel(dailyLockKey);
+      GlobalVariableDel(drawdownLockKey);
+      durableSnapshotCacheValid=false;
+      AuditEvent("TESTER_RISK_STATE_AUTOINIT_FAILED",
+                 "Tester durable snapshot write failed; durable risk state not initialized; new entries remain disabled");
+      return;
+     }
+   AuditEvent("TESTER_RISK_STATE_AUTOINIT",
+              StringFormat("tester-only fresh durable risk state V3 seeded: file=%s day=%d equity=%s peak=%s daily_lock=0 drawdown_lock=0 execution=LOCKED",
+                           RiskStateFileName(),testerDay,DoubleToString(testerEquity,2),DoubleToString(testerEquity,2)));
   }
 //+------------------------------------------------------------------+
 void RefreshRiskState()
@@ -2634,6 +2719,7 @@ int OnInit()
      }
    runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries &&
                   accountProfileAllowsValidation;
+   TesterAutoInitRiskState();
    LoadRiskState();
    string unknownOrderKey=UnknownOrderOutcomeKey();
    if(mgxOrderLifecycle.Locked() && !GlobalVariableCheck(unknownOrderKey))
