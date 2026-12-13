@@ -59,7 +59,7 @@ The `ACCOUNT_MARGIN_MODE_RETAIL_HEDGING` restriction must remain in place. No li
 These hashes were recomputed after the five MGX EA upgrades (inbound command contract v1, MGX_VETO_CHECK, per-profile limits and dynamic throttles, MGX_ExitProposalCheck, strict hedging-only OnInit). Parent commit: `0186b559f5c825c08a490e2ceca867f20acbb524` (PR #245 head). They are SHA-256 of the exact LF-terminated repository bytes; compare them against the files you copy into MQL5 before compiling:
 
 ```text
-e30e8c3b95a9ace9c9d87e1c07dd1bf04719c4a52376ef0819d692ecc52b932f  mt5/Experts/MGX_Risk_Manager.mq5
+889450f90adf84f37ffd75d8d27f485f49e3deac9c5a70e25d7eb7d75069454b  mt5/Experts/MGX_Risk_Manager.mq5
 48910b8acc5b594cad5df3ff2430503c8ae55d77d2ec1d0134b99ed27ee8119b  mt5/Experts/MGX_TITAN_FX_Collector.mq5
 de188ffc802cc74ddc27656c1e0b7fc536f037207af45103f140fb8163b27b58  mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5
 ee22eb69fdeeba69231c70bc614650901de07f88a61c651a66883080322d12d5  mt5/Include/MGX_Order_Lifecycle.mqh
@@ -68,6 +68,8 @@ b9ecce50371aa8f26f6fd3dec147c1e8241d964bd6dfd9206ccf44e7fc1bf333  mt5/Scripts/MG
 ```
 
 This branch changed only `MGX_Risk_Manager.mq5` relative to its parent `0186b559`. Relative to the older PR #200 reference (commit `82d1f23739cc6792a371cee9472df562ff15eaf5`), `MGX_OHLC_ClosedBar_Exporter.mq5` and `MGX_Reset_Drawdown_Lock.mq5` also differ because they were changed earlier in the PR #245 stack; `MGX_Risk_Manager.mq5` was `00c69a02a84cc645597c734c0c075ae032d8ddce758b09206ad836e9a4aa3d60` there. If any hash differs on your Windows copy, stop and investigate (line-ending conversion is the usual cause) before compiling.
+
+**Versioning update (parent `99f190ac`, origin/main after PR #248).** The only source change since the hashes above were first recorded is one added define (plus a one-line comment) in `MGX_Risk_Manager.mq5`: `#define MGX_EA_VERSION "1.0.0-demo.1"`, which must equal `MGX_VERSION` in `mgx/versioning.py`. The Risk Manager hash was `e30e8c3b95a9ace9c9d87e1c07dd1bf04719c4a52376ef0819d692ecc52b932f` before this change. The new hash is **not** compile evidence: G2 is still NOT RUN and no MetaEditor compile or MT5 test was performed for this change. The execution locks are unchanged (`MGX_EXECUTION_BUILD_ENABLED false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`, hedging-only `INIT_FAILED`).
 
 ## 6. OHLC exporter scope decision
 

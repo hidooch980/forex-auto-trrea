@@ -11,6 +11,8 @@
 #define MGX_EXECUTION_BUILD_ENABLED false
 // Versioned MGX -> EA inbound command contract (mgx/contracts/mgx_ea_command_v1.schema.json).
 #define MGX_CONTRACT_VERSION "1.0"
+// MGX release version (SemVer); must equal MGX_VERSION in mgx/versioning.py (parity-tested).
+#define MGX_EA_VERSION "1.0.0-demo.1"
 
 #include <Trade/Trade.mqh>
 #include "MGX_Order_Lifecycle.mqh"
