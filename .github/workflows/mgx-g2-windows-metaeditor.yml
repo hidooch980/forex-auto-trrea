@@ -1,0 +1,154 @@
+name: MGX G2 Windows MetaEditor Compile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  g2-windows-metaeditor:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Disable CRLF conversion before checkout (byte-exact source hashes)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install official MetaQuotes MetaTrader 5 (silent)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $setup = Join-Path $env:RUNNER_TEMP "mt5setup.exe"
+          Invoke-WebRequest -Uri "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe" -OutFile $setup -UseBasicParsing
+          "mt5setup_sha256=$((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash)" | Tee-Object -FilePath dist/G2_installer.txt
+          "mt5setup_size=$((Get-Item $setup).Length)" | Tee-Object -FilePath dist/G2_installer.txt -Append
+          (Get-AuthenticodeSignature -LiteralPath $setup | Format-List Status,StatusMessage,SignerCertificate | Out-String) | Tee-Object -FilePath dist/G2_installer.txt -Append
+          Start-Process -FilePath $setup -ArgumentList "/auto" -Wait
+          $roots = @("C:\Program Files\MetaTrader 5", "C:\Program Files (x86)\MetaTrader 5", (Join-Path $env:APPDATA "MetaQuotes\Terminal"))
+          $meta = $null
+          $deadline = (Get-Date).AddMinutes(5)
+          while (-not $meta -and (Get-Date) -lt $deadline) {
+            foreach ($r in $roots) {
+              if (Test-Path -LiteralPath $r) {
+                $hit = Get-ChildItem -LiteralPath $r -Recurse -Filter "metaeditor64.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($hit) { $meta = $hit.FullName; break }
+              }
+            }
+            if (-not $meta) { Start-Sleep -Seconds 10 }
+          }
+          Start-Sleep -Seconds 15
+          Get-Process terminal64, metaeditor64, mt5setup -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not $meta) { throw "metaeditor64.exe not found after silent install (5 minute poll)." }
+          Write-Host "MetaEditor: $meta"
+          "MGX_META=$meta" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "MGX_MT5_DIR=$(Split-Path -Parent $meta)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Initialize MQL5 standard library (Trade\Trade.mqh)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Find-TradeHeader {
+            $cands = @()
+            foreach ($r in @($env:MGX_MT5_DIR, (Join-Path $env:APPDATA "MetaQuotes\Terminal"))) {
+              if (Test-Path -LiteralPath $r) {
+                $cands += Get-ChildItem -LiteralPath $r -Recurse -Filter "Trade.mqh" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\MQL5\\Include\\Trade\\Trade\.mqh$' }
+              }
+            }
+            return $cands
+          }
+          $found = Find-TradeHeader
+          if (-not $found) {
+            # Start the terminal (same non-portable mode MetaEditor uses) so it unpacks its MQL5 data folder.
+            $term = Join-Path $env:MGX_MT5_DIR "terminal64.exe"
+            if (Test-Path -LiteralPath $term) {
+              $p = Start-Process -FilePath $term -PassThru
+              $deadline = (Get-Date).AddMinutes(3)
+              while (-not $found -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 10; $found = Find-TradeHeader }
+              Start-Sleep -Seconds 10
+              Get-Process terminal64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            }
+          }
+          if (-not $found) {
+            $me = Start-Process -FilePath $env:MGX_META -PassThru
+            $deadline = (Get-Date).AddMinutes(2)
+            while (-not $found -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 10; $found = Find-TradeHeader }
+            Get-Process metaeditor64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+          $lines = @("trade_mqh_locations:")
+          $lines += ($found | ForEach-Object { "  " + $_.FullName })
+          $lines | Tee-Object -FilePath dist/G2_mql5_include.txt
+          if (-not $found) { Write-Warning "Trade\Trade.mqh not found; compile will show the real include error if it is needed." }
+
+      - name: Record environment metadata
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $v = (Get-Item -LiteralPath $env:MGX_META).VersionInfo
+          $lines = @(
+            "os_caption=$($os.Caption)"
+            "os_version=$($os.Version)"
+            "os_build=$($os.BuildNumber)"
+            "os_architecture=$($os.OSArchitecture)"
+            "runner_image=$env:ImageOS $env:ImageVersion"
+            "metaeditor_path=$env:MGX_META"
+            "metaeditor_file_version=$($v.FileVersion)"
+            "metaeditor_product_version=$($v.ProductVersion)"
+            "metaeditor_product_name=$($v.ProductName)"
+            "git_commit=$(git rev-parse HEAD)"
+            "git_autocrlf=$(git config --global core.autocrlf)"
+            "recorded_at_utc=$([DateTime]::UtcNow.ToString('o'))"
+          )
+          foreach ($f in @(Get-ChildItem mt5\Experts\*.mq5) + @(Get-ChildItem mt5\Scripts\*.mq5) + @(Get-ChildItem mt5\Include\*.mqh)) {
+            $lines += "source_sha256 $((Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLower()) $($f.FullName.Substring((Get-Location).Path.Length + 1))"
+          }
+          $lines | Tee-Object -FilePath dist/G2_environment.txt
+
+      - name: G2 compile with operator script (compile_local.ps1, unmodified)
+        shell: pwsh
+        run: |
+          $out = & powershell -NoProfile -ExecutionPolicy Bypass -File .\mt5\scripts\compile_local.ps1 -MetaEditorPath "$env:MGX_META" *>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { $_.ToString() } | Out-File -FilePath dist/compile_local_stdout.txt -Encoding utf8
+          "compile_local_exit_code=$code" | Out-File -FilePath dist/compile_local_stdout.txt -Append -Encoding utf8
+          Get-Content dist/compile_local_stdout.txt
+          exit $code
+
+      - name: Diagnostic per-file MetaEditor compile (NOT the G2 gate; evidence only)
+        if: always()
+        shell: pwsh
+        run: |
+          $diag = "dist/diagnostic"
+          New-Item -ItemType Directory -Force -Path $diag | Out-Null
+          $stage = Join-Path $env:RUNNER_TEMP "mgx-diag"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item mt5\Include\MGX_Order_Lifecycle.mqh $stage
+          $summary = @()
+          foreach ($src in @("mt5\Experts\MGX_Risk_Manager.mq5","mt5\Experts\MGX_TITAN_FX_Collector.mq5","mt5\Scripts\MGX_Initialize_Risk_State.mq5","mt5\Scripts\MGX_Reset_Drawdown_Lock.mq5")) {
+            $name = [IO.Path]::GetFileNameWithoutExtension($src)
+            Copy-Item $src $stage
+            $staged = Join-Path $stage ([IO.Path]::GetFileName($src))
+            $log = Join-Path (Resolve-Path $diag).Path "$name.diag.log"
+            $p = Start-Process -FilePath $env:MGX_META -ArgumentList @('/compile:"' + $staged + '"', '/log:"' + $log + '"') -Wait -PassThru -WindowStyle Hidden
+            $ex5 = [IO.Path]::ChangeExtension($staged, ".ex5")
+            $ex5Present = Test-Path $ex5
+            if ($ex5Present) { Copy-Item $ex5 (Join-Path $diag "$name.diag.ex5") }
+            $summary += "$name exit_code=$($p.ExitCode) ex5_present=$ex5Present"
+          }
+          $summary | Tee-Object -FilePath (Join-Path $diag "diagnostic_summary.txt")
+
+      - name: Upload G2 evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mgx-g2-windows-evidence
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
