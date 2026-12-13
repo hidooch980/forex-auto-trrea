@@ -5,6 +5,49 @@
 **Work branch: `feature/one-ea-four-account-profiles-2026-12-09`.**
 **PR #200 remains Draft and unmerged. Latest source-bearing code checkpoint: `e50fdfa39bbc63681759611d4775d7944a6222f5`; subsequent commits only clarify documentation.**
 
+## G2 — MetaEditor compile: PASS (official evidence recorded 2026-12-13)
+
+This section supersedes the earlier "G2 NOT RUN" rows below, which are kept unchanged as historical checkpoints.
+
+- Workflow run: GitHub Actions run `49129744684` (`MGX G2 Windows MetaEditor Compile`, `workflow_dispatch`, conclusion `success`) — https://github.com/hidooch980/forex-auto-trrea/actions/runs/49129744684
+- Source: PR #252 merged to `main` at `73d4ebf177fd775ac0eaaf4d5895a501e2012b7d`, checked out with `core.autocrlf=false` (byte-exact hashes).
+- Environment: Microsoft Windows Server 2025 Datacenter `10.0.26100` (build 26100, 64-bit), runner image `win25-vs2026 20261207.335.1`, `C:\Program Files\MetaTrader 5\MetaEditor64.exe` file/product version `5.0.0.6410` (MetaQuotes Language 5 Editor).
+- Build ID: `20261213T154723079Z`. Driver: `mt5/scripts/compile_local.ps1`, `compile_local_exit_code=0`.
+- MetaEditor 5.0.0.6410 returns process exit code `1` even on a clean compile; `compile_local.ps1` (fixed in PR #252) accepts the compile only when the MetaEditor log reports `0 errors` and `0 warnings` and the EX5 exists. All four BUILD_MANIFESTs record `error_count=0`, `warning_count=0`, `process_exit_code=1`.
+
+| Program | Source SHA-256 (parity with `main`) | EX5 bytes | EX5 SHA-256 | Errors / warnings |
+|---|---|---|---|---|
+| `mt5/Experts/MGX_Risk_Manager.mq5` | `889450f90adf84f37ffd75d8d27f485f49e3deac9c5a70e25d7eb7d75069454b` | 176,300 | `ae1f7f8f857092cd2642b9a43d2e3bf1fb01bb49e0e287805b6a25e49d7060d8` | 0 / 0 |
+| `mt5/Experts/MGX_TITAN_FX_Collector.mq5` | `48910b8acc5b594cad5df3ff2430503c8ae55d77d2ec1d0134b99ed27ee8119b` | 21,288 | `d9edb1f60f7624933f6f36ff1c9b457f2c99576b6978fd41da32e45402718551` | 0 / 0 |
+| `mt5/Scripts/MGX_Initialize_Risk_State.mq5` | `a8bae2f00e5602b9565fe6350e4484099cf77552a78fda1947f218146748fbcb` | 17,076 | `1f6edd426ceaf1ff03a24e33092e5723254f6d64afca055f3d84791a5eb08f6b` | 0 / 0 |
+| `mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5` | `80dd3fd997a1fc19e414043ede59f2076fa4763c730688f865984dc00449d452` | 21,370 | `f17c25ab2b87a6264afd06582533f60c07f61ab555f452b1df1f6e9fbfa63f9e` | 0 / 0 |
+
+- Included header `mt5/Include/MGX_Order_Lifecycle.mqh`: `ee22eb69fdeeba69231c70bc614650901de07f88a61c651a66883080322d12d5` (recorded as `lifecycle_include_sha256`).
+- Evidence bundle: `MGX_EA_G2_EX5_Official.zip` (240,307 bytes, SHA-256 `7b39b59c80638f2dbbfeb608c53c4e90a177300d5ae21bfce6de50f600056f40`) with the four EX5 files, four BUILD_MANIFESTs, four MetaEditor compile logs, `G2_environment.txt` and `compile_local_stdout.txt`.
+- Execution locks unchanged in the compiled source: `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false`; non-`ACCOUNT_MARGIN_MODE_RETAIL_HEDGING` accounts still return `INIT_FAILED`.
+- G2 proves the source compiles with the official MetaEditor. It does not prove Strategy Tester results, broker behavior, demo validation or profitability.
+
+### Current demo gate ledger (authoritative from this checkpoint)
+
+| Gate | Status |
+|---|---|
+| G0 — Source freeze/review | PASS |
+| G1 — Automated source tests | PASS (current `main` CI) |
+| G2 — MetaEditor compile | **PASS** — run `49129744684`, `main` `73d4ebf1` |
+| G3 — Strategy Tester | NOT RUN |
+| G4 — Supervised broker demo | NOT RUN |
+| G5 — Order lifecycle/account risk acceptance | PARTIAL / NOT ACCEPTED |
+| G6 — Independent audit/release | NOT RUN |
+| G7 — Live enablement | LOCKED — DISABLED / NOT AUTHORIZED |
+
+**Demo readiness: 3.5/7 = 50.0%** (G0 1 + G1 1 + G2 1 + G5 0.5). Status: NOT DEMO-VALIDATED until G3 and G4 pass.
+
+### Control Center Windows test workflow
+
+- `.github/workflows/mgx-control-center-windows.yml` runs `apps/control_center/tests` with pytest on `windows-latest` / Python 3.11, including the 15 tests that are skipped on Linux (DPAPI, Named Pipe, process-token and storage-ACL APIs).
+- Linux reference on `main`: 155 collected — 140 passed, 15 skipped (Windows-only), 0 failed.
+- A Windows Control Center pass is supporting evidence for the desktop/IPC layer only. It is not the G5 acceptance evidence (intent-to-broker lifecycle, broker reconciliation, account policy, fault injection), so G5 stays PARTIAL / NOT ACCEPTED.
+
 ## Broker identity and rule-update addendum
 
 - EA reads local MT5 `ACCOUNT_COMPANY` and `ACCOUNT_SERVER` strings. They identify broker/terminal metadata only; they do not prove a prop-firm brand, product, or phase.
