@@ -472,3 +472,39 @@ Artefact SHA-256 (archived outside the repo with the owner's evidence):
 - g3_locks_off.set — af9af4664885bc141870206bd245c7e3b5ba4797b72d1e535bb88d88deb8a2a0
 
 Findings for follow-up (not fixed here): (1) in the tester the EA has no durable risk snapshot, so it fails closed on every tick; a real G3 needs a reviewed tester-only state setup. (2) DURABLE_RISK_STATE_RELOAD_FAILED is written to the audit CSV on every tick (about 3.6 MB per tester week on XAUUSD), which makes every-tick or real-tick G3 runs impractically slow and should be rate-limited.
+
+## G3 post-fix XAUUSD benchmark (PR #256) and tester-only durable risk state initialization — 2026-12-13
+
+Status: **G3 — Strategy Tester remains NOT RUN.** Demo readiness remains **3.5/7 = 50.0%**. Nothing in this section is a G3 pass: there is still no walk-forward, no frozen holdout, no cost-applied metrics, no trades and no reviewer sign-off.
+
+### Verified PR #256 post-fix benchmark (rate-limited `DURABLE_RISK_STATE_RELOAD_FAILED` audit writes)
+
+- Build under test: `MGX_Risk_Manager.ex5` compiled from `main` `92c9b6a8867d724ccb52bee428955f3767df7a25` (PR #256 merge) by GitHub Actions run `49140629763` (`MGX G2 Windows MetaEditor Compile`, `workflow_dispatch`, conclusion `success`; build ID `20261213T172944646Z`, `error_count=0`, `warning_count=0`, EX5 177,054 bytes, EX5 SHA-256 `DFA1375679FAEF1792720997DED8C164CE8924B249F06E582454219B43846381`). Run `49140629763` is the compile that produced the tested EX5; it is not itself a Strategy Tester run.
+- Tester run on the owner's Windows PC DESKTOP-FUITTE9, same inputs as the pre-fix smoke run: XAUUSD M15, 2025.10.06 – 2025.10.11, Model=1, deposit 10000 USD, `InpStartEnabled=false`, `InpAllowNewEntries=false`.
+
+| Metric | Before (smoke run above) | After PR #256 |
+|---|---|---|
+| Test time (MetaTester log) | `0:05:11.893` | `0:01:53.061` |
+| Audit CSV size | 3,657,340 bytes | 1,065,820 bytes |
+| `DURABLE_RISK_STATE_RELOAD_FAILED` rows | 27,496 | 6,874 (6,873 carry `suppressed_repeats=`) |
+| Ticks / bars / history quality | 27,496 / 460 / 100% | 27,496 / 460 / 100% |
+| Errors / trades / order-lifecycle CSV | 0 / 0 / 0 bytes | 0 / 0 / 0 bytes |
+
+- Final balance 10000.00 USD. The EA still fails closed on every tick (the rate limit only throttles the audit write). Evidence SHA-256: audit CSV `1d4d9b7df903cfba9c0dfb902a7da562a1c8d2c687542bec75e627bda1e6c321`, report HTML `0cf4e6954412550226394786f1e1bdeedaa33fccacc1413d6b401dd9beaeec4c`, tester ini `cf768b1428b9c049a7fd4f0c6b10e4b9439c43dc4f8d1c3208ba043e6d6c55b3`.
+
+### Tester-only durable risk state initialization (opt-in, default off)
+
+- New input `InpTesterAutoInitRiskState=false` (group "08 - Strategy Tester only"). Default behaviour is unchanged: no snapshot is created and the EA fails closed.
+- When `true` **and** `MQLInfoInteger(MQL_TESTER)!=0` **and** not an optimization, `OnInit` seeds a fresh V3 snapshot (same writer, schema and SHA-256 checksum as `MGX_Initialize_Risk_State.mq5`) from the tester deposit with the daily and drawdown latches cleared, audited as `TESTER_RISK_STATE_AUTOINIT`. The ordinary `LoadRiskState` / `LoadOrMigrateRiskSnapshot` reload and all checksum/scope/merge checks still run afterwards.
+- Outside a single tester run the option is refused: `TESTER_RISK_STATE_AUTOINIT_REJECTED` is audited, nothing is written and the EA stays fail-closed. Failures are audited as `TESTER_RISK_STATE_AUTOINIT_FAILED`.
+- Tester runs use their own file namespace `MGX_TesterRiskState_<login>_<magic>_<scope>.csv/.lock`; real/demo charts keep `MGX_RiskState_*` byte-for-byte. A tester run (whose account login can equal the connected demo account) can therefore no longer read, overwrite or create the snapshot a real/demo chart loads.
+- `MGX_EXECUTION_BUILD_ENABLED=false`, `InpStartEnabled=false`, `InpAllowNewEntries=false` and the `ACCOUNT_MARGIN_MODE_RETAIL_HEDGING` `INIT_FAILED` check are untouched. Reviewed tester preset: `mt5/presets/MGX_G3_tester_riskstate_autoinit.set`.
+- Source-contract tests only (`mt5/tests/test_tester_risk_state_autoinit.py`); MQL5 behaviour is not proven until G2 compiles this source and a tester run shows `TESTER_RISK_STATE_AUTOINIT`. Because this adds an input, the EX5 hash will differ from the `DFA13756…6381` build; G3 criterion 1 requires the tester-only difference to be reviewed and the same EX5 hash used for the real run.
+
+### What still blocks real G3 trades after durable state is initialized (code findings)
+
+1. `OnTick` ends with an unconditional `return;` (comment "no EA-local signal generation, entry, break-even, trailing-stop or discretionary position-management path is invoked"). `GetSignal`, `IsNewBar`, `PlaceEntry` and `ManagePositions` have no callers anywhere in the EA.
+2. `MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED` is audited once from `OnTick`; `MGX_ProcessCommandShadow` only audits `WOULD_ACCEPT` / `WOULD_VETO` (`execution=LOCKED`) and never sends orders. The command file is read without `FILE_COMMON`, i.e. from the tester agent sandbox.
+3. `MGX_EXECUTION_BUILD_ENABLED` is a compile-time `false`: `runtimeEnabled` is always `false`, `PlaceEntryUnderLock` returns `EXECUTION_BUILD_LOCKED` and `ManagePositions` returns immediately.
+4. The shared pause flag (`..._PAUSED`) is created as `1.0` and the EA never sets it to `0`; `OnChartEvent` re-sets it to `1.0`.
+5. The G3 acceptance path (walk-forward, frozen holdout, real costs, independent review) is still entirely to be run and produced by the owner.
