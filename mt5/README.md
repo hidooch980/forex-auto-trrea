@@ -32,7 +32,8 @@ The snapshot is local terminal storage, not an independent external backup or an
 - The original R baseline is associated with the exact deal's position identifier. Missing baselines are never reconstructed from a tightened stop; exit/partial-close deals cannot overwrite the missing-baseline sentinel.
 - Daily-loss lock, equity peak and a separate lifetime drawdown lock are persisted in a local account/Magic/broker-scoped V3 snapshot with an unkeyed SHA-256 checksum; terminal Global Variables are only a cache. This is not a tamper-proof signature or anti-rollback anchor. Daily rollover may clear the daily-loss latch, but never clears the lifetime drawdown lock.
 - Order, modify and close events are logged locally; accepted broker retcodes are distinguished from confirmed fills/changes.
-- This is not a full connection to all MGX research engines. The EA's embedded signal remains a baseline strategy; MGX research modules remain separately governed until their typed data and review gates are connected and tested.
+- **Architecture requirement:** MGX is the sole research and trading-decision authority; the EA must be only a constrained MT5 terminal adapter. See [MGX EA Central Authority Contract](../docs/MGX_EA_CENTRAL_AUTHORITY_CONTRACT.md).
+- **Current staged state:** `OnTick` now fails closed and does not invoke local signal generation, order entry, break-even, trailing-stop, or position-management logic. A source test enforces this event-loop boundary. Legacy signal/order functions and indicator initialization still remain in the file but are unreachable from `OnTick`; manual chart-event order controls and the old submission code remain technical debt behind the compile-time lock. No MGX command channel exists yet, so the EA is not integrated end-to-end.
 
 ## Build and verification
 

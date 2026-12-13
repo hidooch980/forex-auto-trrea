@@ -110,6 +110,8 @@ jobs:
         run: python -m unittest mgx.tests.test_cftc_bpr_store -v
       - name: MGX broker intelligence and governance tests
         run: python -m unittest discover -s mgx/tests -v
+      - name: MGX mgx/tests pytest compatibility run
+        run: python -m pytest -q mgx/tests
       - name: MGX pre-trade financial decision council tests
         run: python -m unittest mgx.tests.test_pre_trade_council -v
       - name: Risk and behavioral guard tests

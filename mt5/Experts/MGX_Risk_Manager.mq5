@@ -19,7 +19,16 @@ enum ENUM_MGX_LOT_MODE
    MGX_LOT_FIXED=1
   };
 
+enum ENUM_MGX_ACCOUNT_PROFILE
+  {
+   MGX_PROFILE_DEMO=0,
+   MGX_PROFILE_PROP_CHALLENGE=1,
+   MGX_PROFILE_PROP_FUNDED=2,
+   MGX_PROFILE_PERSONAL_REAL=3
+  };
+
 input group "01 - Trading permissions"
+input ENUM_MGX_ACCOUNT_PROFILE InpAccountProfile=MGX_PROFILE_DEMO; // Non-DEMO profiles remain blocked in this build
 input bool               InpStartEnabled=false;       // Must be explicitly enabled on chart
 input bool               InpEnableAuditLog=true;       // Local CSV event log in MQL5/Files
 input bool               InpAllowNewEntries=false;     // Independent second gate
@@ -89,6 +98,8 @@ int slowHandle=INVALID_HANDLE;
 int rsiHandle=INVALID_HANDLE;
 int atrHandle=INVALID_HANDLE;
 bool runtimeEnabled=false;
+bool mgxCommandChannelWarningReported=false;
+bool accountProfileAllowsValidation=false;
 bool dailyLock=false;
 bool equityDrawdownLock=false;
 bool stateHealthy=true;
@@ -1622,7 +1633,7 @@ bool PlaceEntryUnderLock(bool isBuy,double atr)
                            GlobalVariableGet(drawdownLockKey)<0.5;
    if(!stateHealthy || !dailyStateHealthy || !finalPauseClear ||
       !finalDailyClear || !finalDrawdownClear || equityDrawdownLock ||
-      !runtimeEnabled || !InpStartEnabled ||
+      !accountProfileAllowsValidation || !runtimeEnabled || !InpStartEnabled ||
       !InpAllowNewEntries || !TerminalInfoInteger(TERMINAL_CONNECTED) ||
       !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
       !MQLInfoInteger(MQL_TRADE_ALLOWED) ||
@@ -1766,7 +1777,7 @@ bool PlaceEntry(bool isBuy,double atr)
                 sharedDailyUnlocked &&
                 GlobalVariableCheck(drawdownLockKey) &&
                 GlobalVariableGet(drawdownLockKey)<0.5 &&
-                !equityDrawdownLock && runtimeEnabled &&
+                !equityDrawdownLock && accountProfileAllowsValidation && runtimeEnabled &&
                 InpStartEnabled && InpAllowNewEntries &&
                 AggregateOpenRiskAllowed(0.0) &&
                 CountOwnPositions()<InpMaxPositionsPerSymbol &&
@@ -1950,6 +1961,17 @@ int OnInit()
       return(INIT_FAILED);
      }
 
+   // Read only local MT5 broker metadata. ACCOUNT_COMPANY/ACCOUNT_SERVER
+   // do not prove the identity of a prop-firm brand or the account phase.
+   string terminalCompany=AccountInfoString(ACCOUNT_COMPANY);
+   string terminalServer=AccountInfoString(ACCOUNT_SERVER);
+   if(StringLen(terminalCompany)>0)
+      Print("MGX: MT5 broker metadata only (not verified prop-firm identity). company=",
+            terminalCompany," server=",terminalServer);
+   else
+      Print("MGX: broker company metadata unavailable; prop-firm identity remains unverified. server=",
+            terminalServer);
+
    // Netting accounts merge exposure for a symbol and cannot reliably isolate
    // manual trades or other EAs by Magic Number. Until a separately audited
    // netting ownership/reconciliation model exists, allow hedging accounts only.
@@ -1958,6 +1980,36 @@ int OnInit()
      {
       Print("MGX: this build requires a retail hedging account; netting/exchange modes are blocked.");
       return(INIT_FAILED);
+     }
+
+   // Classify the MT5 trade mode. A valid DEMO value is zero, so inspect the
+   // terminal API error separately instead of treating zero as an API failure.
+   ResetLastError();
+   long accountTradeMode=AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   int accountTradeModeError=GetLastError();
+   accountProfileAllowsValidation=false;
+   if(accountTradeModeError!=0 ||
+      (accountTradeMode!=ACCOUNT_TRADE_MODE_DEMO &&
+       accountTradeMode!=ACCOUNT_TRADE_MODE_CONTEST &&
+       accountTradeMode!=ACCOUNT_TRADE_MODE_REAL))
+     {
+      Print("MGX: ACCOUNT_TRADE_MODE unavailable or unknown; account profile blocked. Error=",
+            accountTradeModeError," mode=",accountTradeMode);
+     }
+   else if(InpAccountProfile!=MGX_PROFILE_DEMO)
+     {
+      Print("MGX: selected non-DEMO account profile is BLOCKED in this build; no new entries allowed. Profile=",
+            EnumToString(InpAccountProfile)," mode=",accountTradeMode);
+     }
+   else if(accountTradeMode!=ACCOUNT_TRADE_MODE_DEMO)
+     {
+      Print("MGX: DEMO profile requires ACCOUNT_TRADE_MODE_DEMO; observed mode mismatch. New entries blocked. mode=",
+            accountTradeMode);
+     }
+   else
+     {
+      accountProfileAllowsValidation=true;
+      Print("MGX: DEMO profile and MT5 demo trade mode detected; validation-only. Execution remains locked.");
      }
 
    // Reject NaN/Inf and impossible bounds before creating indicators or state.
@@ -2035,7 +2087,8 @@ int OnInit()
       stateHealthy=false;
       AuditEvent("ORDER_JOURNAL_UNRESOLVED_RECOVERED","Unresolved durable order lifecycle record found; entries blocked");
      }
-   runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries;
+   runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED && InpStartEnabled && InpAllowNewEntries &&
+                  accountProfileAllowsValidation;
    LoadRiskState();
    string unknownOrderKey=UnknownOrderOutcomeKey();
    if(mgxOrderLifecycle.Locked() && !GlobalVariableCheck(unknownOrderKey))
@@ -2087,10 +2140,20 @@ void OnTick()
       closeConfirmUntil=0;
       ObjectSetString(0,buttonClose,OBJPROP_TEXT,"CLOSE MGX POSITIONS");
      }
-   ManagePositions();
    UpdatePanel();
 
-   if(!stateHealthy || !dailyStateHealthy || !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
+   // Report the missing authority channel independently of execution locks.
+   // Stage A is deliberately locked, so this diagnostic must not sit behind
+   // runtimeEnabled or account-trading permission checks.
+   if(!mgxCommandChannelWarningReported)
+     {
+      AuditEvent("MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED",
+                 "No authenticated MGX command channel is available; EA will not originate entries or manage positions");
+      mgxCommandChannelWarningReported=true;
+     }
+
+   if(!stateHealthy || !dailyStateHealthy || !accountProfileAllowsValidation ||
+      !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||
       !GlobalVariableCheck(pauseKey) || GlobalVariableGet(pauseKey)>0.5 ||
       dailyLock || equityDrawdownLock)
       return;
@@ -2099,27 +2162,9 @@ void OnTick()
       !MQLInfoInteger(MQL_TRADE_ALLOWED) ||
       !AccountInfoInteger(ACCOUNT_TRADE_ALLOWED))
       return;
-   if(!IsNewBar() || !SessionAllowed() || !SpreadAllowed())
-      return;
-   if(!AggregateOpenRiskAllowed(0.0))
-      {
-       AuditEvent("AGGREGATE_RISK_BLOCK","Existing open risk exceeds limit or cannot be calculated");
-       return;
-      }
-   int tradesToday=CountTodayEntries();
-   if(tradesToday<0 || CountOwnPositions()>=InpMaxPositionsPerSymbol ||
-      CountAccountPositions()>=InpMaxTotalPositions ||
-      tradesToday>=InpMaxTradesPerDay)
-      return;
-
-   bool buySignal=false,sellSignal=false;
-   double atr=0.0;
-   if(!GetSignal(buySignal,sellSignal,atr))
-      return;
-   if(buySignal && InpAllowLong)
-      PlaceEntry(true,atr);
-   else if(sellSignal && InpAllowShort)
-      PlaceEntry(false,atr);
+   // Fail closed: no EA-local signal generation, entry, break-even,
+   // trailing-stop or discretionary position-management path is invoked.
+   return;
   }
 //+------------------------------------------------------------------+
 //| Persist idempotent raw deal evidence before risk-state handling. |
@@ -2791,69 +2836,18 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam)
   {
-   if(id!=CHARTEVENT_OBJECT_CLICK)
-      return;
-   if(!MGX_EXECUTION_BUILD_ENABLED && (sparam==buttonToggle || sparam==buttonClose))
-     {
-      runtimeEnabled=false;
-      if(GlobalVariableCheck(pauseKey))
-         GlobalVariableSet(pauseKey,1.0);
-      AuditEvent("EXECUTION_BUILD_LOCKED","Chart controls cannot enable, modify or close broker positions in Stage A");
-      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
-      UpdatePanel();
-      return;
-     }
-   if(sparam==buttonToggle)
-     {
-      runtimeEnabled=!runtimeEnabled;
-      if(!InpStartEnabled || !InpAllowNewEntries)
-         runtimeEnabled=false;
-      GlobalVariableSet(pauseKey,runtimeEnabled ? 0.0 : 1.0);
-      AuditEvent("ENTRY_SWITCH",runtimeEnabled ? "Entries enabled by chart control" : "Entries paused by chart control");
-      ObjectSetInteger(0,buttonToggle,OBJPROP_STATE,false);
-      UpdatePanel();
-      Print("MGX: new-entry runtime switch=",runtimeEnabled ? "ON" : "OFF");
-     }
-   else if(sparam==buttonClose)
-     {
-      ObjectSetInteger(0,buttonClose,OBJPROP_STATE,false);
-      if(closeConfirmUntil==0 || TimeLocal()>closeConfirmUntil)
-        {
-         closeConfirmUntil=TimeLocal()+10;
-         ObjectSetString(0,buttonClose,OBJPROP_TEXT,"CONFIRM CLOSE (10s)");
-         AuditEvent("CLOSE_CONFIRM_REQUIRED","Second click required within 10 seconds; current chart symbol only");
-         return;
-        }
-      closeConfirmUntil=0;
-      ObjectSetString(0,buttonClose,OBJPROP_TEXT,"CLOSE MGX POSITIONS");
-      AuditEvent("MANUAL_CLOSE_REQUEST","Confirmed close of this Magic Number positions on current chart symbol");
-      for(int i=PositionsTotal()-1;i>=0;i--)
-        {
-         ulong ticket=PositionGetTicket(i);
-         if(ticket==0 || !PositionSelectByTicket(ticket))
-            continue;
-         if(PositionGetString(POSITION_SYMBOL)!=_Symbol)
-            continue;
-         if((ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
-            continue;
-         bool closeSent=trade.PositionClose(ticket);
-         uint closeRetcode=trade.ResultRetcode();
-         if(!closeSent || (closeRetcode!=TRADE_RETCODE_DONE &&
-                           closeRetcode!=TRADE_RETCODE_DONE_PARTIAL &&
-                           closeRetcode!=TRADE_RETCODE_PLACED))
-           {
-            AuditEvent("POSITION_CLOSE_NOT_CONFIRMED",StringFormat(
-                       "ticket=%I64u sent=%s retcode=%u %s",
-                       ticket,closeSent ? "true" : "false",
-                       closeRetcode,trade.ResultRetcodeDescription()));
-            PrintFormat("MGX: close not confirmed ticket=%I64u ret=%u",
-                        ticket,closeRetcode);
-           }
-         else
-            AuditEvent("POSITION_CLOSE_REQUEST_ACCEPTED",StringFormat(
-                       "ticket=%I64u retcode=%u",ticket,closeRetcode));
-        }
-      UpdatePanel();
-     }
+   // Chart controls are display-only in the MGX-central-authority stage.
+   // No manual toggle, close request, or broker action is accepted here.
+   if(id==CHARTEVENT_OBJECT_CLICK &&
+      (sparam==buttonToggle || sparam==buttonClose))
+      {
+       runtimeEnabled=false;
+       if(GlobalVariableCheck(pauseKey))
+          GlobalVariableSet(pauseKey,1.0);
+       AuditEvent("MGX_CHART_ACTION_BLOCKED",
+                  "Manual chart actions are disabled; all terminal actions require a future authenticated MGX command");
+       ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
+       UpdatePanel();
+      }
   }
 //+------------------------------------------------------------------+

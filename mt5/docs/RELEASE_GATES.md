@@ -177,3 +177,15 @@ No GitHub source workflow or Python test can substitute for these terminal-side 
 - Slippage is modeled as adverse points on both entry and stop exit. Commission/fees and swap reserve are configured in account currency per 1.0 lot; they are not automatically discovered from broker schedules.
 - This is a conservative configured estimate, not a guarantee of realized costs. Gaps, variable commissions, financing changes and execution slippage can exceed assumptions.
 - MetaEditor compile, Strategy Tester cost scenarios and broker-demo reconciliation remain mandatory. Compile-time execution lock and default-off switches remain unchanged.
+
+
+## Four account profiles — source-only implementation
+
+- One EA core, no per-account EA forks. `InpAccountProfile` defaults to DEMO.
+- The EA reads `ACCOUNT_TRADE_MODE`, rejects unreadable/unknown values, blocks a DEMO profile on non-DEMO accounts, and blocks all three non-DEMO profiles in this stage.
+- Existing `ACCOUNT_MARGIN_MODE_RETAIL_HEDGING` requirement is unchanged.
+- The Python offline model adds DEMO and phase-specific PROP_CHALLENGE / PROP_FUNDED metadata while preserving legacy REAL/PROP records without new profile IDs. PERSONAL_REAL remains REAL and requires its account-pinned owner `AccountLimitPolicy`.
+- Challenge and funded prop rules are distinct by explicit phase. FTMO example constants are not promoted to generic firm rules.
+- No risk input, signal logic, sizing calculation or order adapter was changed. The compile-time lock and both entry switches remain false.
+- See [MGX_ONE_EA_FOUR_ACCOUNT_PROFILES.md](../../docs/MGX_ONE_EA_FOUR_ACCOUNT_PROFILES.md).
+- Python/source-contract tests are not MetaEditor compilation, Strategy Tester or supervised broker-demo evidence.
