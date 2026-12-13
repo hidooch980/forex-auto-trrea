@@ -1,4 +1,5 @@
 import os
+import base64
 import json
 import sys
 import hashlib
@@ -16,6 +17,9 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from . import auth
+from . import mobile_pairing
+from .mobile_api import register_mobile_routes
+from .qr_encoder import encode_matrix, matrix_to_png, matrix_to_svg
 from mgx.phase3_runtime import Phase3Journal, Phase3StoreError, IdempotencyConflict
 from mgx.live_reports import build_live_market_report
 from mgx.integrated_store import MGXIntegratedStore, IntegratedStoreError
@@ -1299,6 +1303,50 @@ def mgx_omnibrain_resolve_forecast(forecast_id: str, payload: MGXOmniBrainResolu
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "sequence": event.sequence, "event_hash": event.event_hash,
             "execution_allowed": False}
+
+
+# --- MGX Mobile QR pairing (owner side; loopback Control Center only) -------
+# The phone-facing routes live in backend/mobile_api.py (read-only scope).
+register_mobile_routes(app)
+
+
+@app.post("/api/mobile/pairing-sessions")
+def create_mobile_pairing_session(request: Request):
+    user = require_role(request, "admin")
+    try:
+        session = mobile_pairing.create_pairing_session(user["id"])
+    except mobile_pairing.PairingNotConfigured as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    matrix = encode_matrix(session["pairing_uri"], ecl="M")
+    return {
+        "ok": True,
+        **session,
+        "qr_svg": matrix_to_svg(matrix),
+        "qr_png_base64": base64.b64encode(matrix_to_png(matrix)).decode("ascii"),
+        "note": "One-time code; expires quickly and is valid for a single phone. "
+                "The QR carries no password, API key or long-lived token.",
+        "execution_allowed": False,
+    }
+
+
+@app.delete("/api/mobile/pairing-sessions")
+def cancel_mobile_pairing_sessions(request: Request):
+    user = require_role(request, "admin")
+    return {"ok": True, "cancelled": mobile_pairing.cancel_pending_sessions(user["id"])}
+
+
+@app.get("/api/mobile/devices")
+def list_mobile_devices(request: Request):
+    require_role(request, "admin")
+    return {"devices": mobile_pairing.list_devices(), "scope": mobile_pairing.MOBILE_READ_SCOPE}
+
+
+@app.delete("/api/mobile/devices/{device_id}")
+def revoke_mobile_device(device_id: str, request: Request):
+    require_role(request, "admin")
+    if not mobile_pairing.revoke_device(device_id):
+        raise HTTPException(status_code=404, detail="paired_device_not_found_or_already_revoked")
+    return {"ok": True, "device_id": device_id, "revoked": True}
 
 
 @app.get("/api/health")

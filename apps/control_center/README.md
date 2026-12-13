@@ -42,6 +42,12 @@ API:
 - `GET /api/status` (authenticated)
 - `GET /api/decision-preview` (admin, trader, analyst)
 - `POST /api/emergency-stop` (admin, trader; CSRF token required)
+- `POST|DELETE /api/mobile/pairing-sessions`, `GET /api/mobile/devices`, `DELETE /api/mobile/devices/{id}` (admin; MGX Mobile QR pairing)
+- `POST /api/mobile/v1/pair/redeem` (one-time QR code), `GET /api/mobile/v1/me`, `GET /api/mobile/v1/status` (paired phone, read-only `mobile:read` bearer token)
+
+### MGX Mobile QR pairing (phase 1)
+
+See `docs/MGX_MOBILE_QR_PAIRING_DESIGN.md`. Pairing is refused until `MGX_MOBILE_GATEWAY_HOST`, `MGX_MOBILE_GATEWAY_PORT` and `MGX_MOBILE_TLS_CERT_SHA256` are set. Optional: `MGX_MOBILE_PAIRING_TTL_SECONDS` (default 120), `MGX_MOBILE_TOKEN_TTL_SECONDS` (default 30 days), `MOBILE_PAIRING_DB_PATH`, `MGX_MT5_COMMON_FILES_DIR`, `MGX_MT5_AUDIT_CSV_PATH`, `MGX_STATUS_STALE_SECONDS`. The LAN TLS listener, desktop QR dialog, EA status export and Android screens are not implemented yet; phone tokens are read-only and can never change a lock or trade.
 
 ## Desktop app
 
