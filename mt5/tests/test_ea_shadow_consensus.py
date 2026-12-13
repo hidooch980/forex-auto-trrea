@@ -303,8 +303,9 @@ class ShadowConsensusSourceContract(unittest.TestCase):
 
     def test_strip_is_labelled_shadow_signal_only(self):
         self.assertIn('"SHADOW \\x2014 signal only"', EN_TABLE)
-        voters = EA[EA.index("void MGXDbPaintVoters("):EA.index("void MGXDbPaintControls(")]
+        voters = EA[EA.index("void MGXDbShadowBadge("):EA.index("void MGXDbPaintControls(")]
         self.assertIn("MGXDbT(MGX_S_SHADOW)", voters)
+        self.assertIn("MGXDbShadowBadge(", EA[EA.index("void MGXDbPaintVoteStrip("):EA.index("void MGXDbPaintControls(")])
         self.assertIn("mgxDbVReady", voters)
 
     def test_news_voter_never_uses_the_network(self):
