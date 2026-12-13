@@ -103,6 +103,13 @@ int rsiHandle=INVALID_HANDLE;
 int atrHandle=INVALID_HANDLE;
 bool runtimeEnabled=false;
 bool mgxCommandChannelWarningReported=false;
+// Audit-only de-duplication for repeated DURABLE_RISK_STATE_RELOAD_FAILED.
+// This never changes the fail-closed decision: dailyStateHealthy stays false
+// and new entries stay blocked on every tick while the snapshot is unavailable.
+#define MGX_RELOAD_FAIL_AUDIT_INTERVAL_SEC 60
+bool     durableReloadFailAuditActive=false;
+datetime durableReloadFailLastAuditAt=0;
+long     durableReloadFailSuppressed=0;
 bool accountProfileAllowsValidation=false;
 bool accountMarginModelValidated=false;
 bool dailyLock=false;
@@ -944,10 +951,34 @@ void RefreshRiskState()
      {
       if(!LoadOrMigrateRiskSnapshot())
         {
+         // Fail closed on every tick; only the audit CSV write is rate-limited.
          dailyStateHealthy=false;
-         AuditEvent("DURABLE_RISK_STATE_RELOAD_FAILED",
-                    "Durable risk snapshot unavailable; new entries remain disabled");
+         datetime reloadFailNow=TimeCurrent();
+         if(reloadFailNow<=0)
+            reloadFailNow=TimeLocal();
+         if(!durableReloadFailAuditActive ||
+            reloadFailNow<durableReloadFailLastAuditAt ||
+            reloadFailNow-durableReloadFailLastAuditAt>=MGX_RELOAD_FAIL_AUDIT_INTERVAL_SEC)
+           {
+            string reloadFailDetails="Durable risk snapshot unavailable; new entries remain disabled";
+            if(durableReloadFailSuppressed>0)
+               reloadFailDetails+="; suppressed_repeats="+(string)durableReloadFailSuppressed;
+            AuditEvent("DURABLE_RISK_STATE_RELOAD_FAILED",reloadFailDetails);
+            durableReloadFailAuditActive=true;
+            durableReloadFailLastAuditAt=reloadFailNow;
+            durableReloadFailSuppressed=0;
+           }
+         else
+            durableReloadFailSuppressed++;
          return;
+        }
+      if(durableReloadFailAuditActive)
+        {
+         AuditEvent("DURABLE_RISK_STATE_RELOAD_RECOVERED",
+                    "Durable risk snapshot reloaded; suppressed_repeats="+(string)durableReloadFailSuppressed);
+         durableReloadFailAuditActive=false;
+         durableReloadFailLastAuditAt=0;
+         durableReloadFailSuppressed=0;
         }
       dailyStateHealthy=true;
       double recoveredPeak=GlobalVariableGet(StateKey("PEAK_EQ"));

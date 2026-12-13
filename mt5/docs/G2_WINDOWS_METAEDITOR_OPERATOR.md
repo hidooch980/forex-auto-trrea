@@ -58,10 +58,10 @@ The `ACCOUNT_MARGIN_MODE_RETAIL_HEDGING` restriction must remain in place. No li
 
 ## 5. Source SHA-256 reference — branch feature/mgx-ea-5-upgrades-unified-2026-12-13
 
-These hashes were recomputed after the five MGX EA upgrades (inbound command contract v1, MGX_VETO_CHECK, per-profile limits and dynamic throttles, MGX_ExitProposalCheck, strict hedging-only OnInit). Parent commit: `0186b559f5c825c08a490e2ceca867f20acbb524` (PR #245 head). They are SHA-256 of the exact LF-terminated repository bytes; compare them against the files you copy into MQL5 before compiling:
+These hashes were recomputed after the five MGX EA upgrades (inbound command contract v1, MGX_VETO_CHECK, per-profile limits and dynamic throttles, MGX_ExitProposalCheck, strict hedging-only OnInit). Parent commit: `0186b559f5c825c08a490e2ceca867f20acbb524` (PR #245 head). `MGX_Risk_Manager.mq5` was re-hashed after the audit-only rate limit for repeated `DURABLE_RISK_STATE_RELOAD_FAILED` CSV writes (fail-closed entry blocking unchanged). They are SHA-256 of the exact LF-terminated repository bytes; compare them against the files you copy into MQL5 before compiling:
 
 ```text
-889450f90adf84f37ffd75d8d27f485f49e3deac9c5a70e25d7eb7d75069454b  mt5/Experts/MGX_Risk_Manager.mq5
+958624a9e22ab1fc4ec75cd8510ba04dace7c8b4cf7d4002e31411d081d60841  mt5/Experts/MGX_Risk_Manager.mq5
 48910b8acc5b594cad5df3ff2430503c8ae55d77d2ec1d0134b99ed27ee8119b  mt5/Experts/MGX_TITAN_FX_Collector.mq5
 de188ffc802cc74ddc27656c1e0b7fc536f037207af45103f140fb8163b27b58  mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5
 ee22eb69fdeeba69231c70bc614650901de07f88a61c651a66883080322d12d5  mt5/Include/MGX_Order_Lifecycle.mqh
