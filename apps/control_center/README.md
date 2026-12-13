@@ -85,3 +85,17 @@ Provider batch pagination uses the canonical Phase 3 journal sequence, including
 ## Authentication database lifecycle
 
 The authentication database is opened in read/write-existing mode during normal startup. A missing, empty, corrupt, or incomplete database is a startup error; it is never silently recreated. For a controlled first-time installation only, set `AUTH_BOOTSTRAP_EMPTY_DB=true` for one startup and provide `ADMIN_USERNAME` and `ADMIN_PASSWORD` (minimum 14 characters). Remove the bootstrap flag after the database is created. Keep `AUTH_DB_PATH` on durable local storage and back it up securely. CI uses an isolated temporary database and the explicit bootstrap flag.
+
+## Meta MGX 5 Windows engineering build
+
+On a Windows 10/11 machine with Python 3.11 and the Microsoft Edge WebView2 Runtime installed:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\\desktop\\build_windows.ps1
+```
+
+The build produces an **unsigned engineering executable** at `dist/Meta_MGX_5.exe` and a SHA-256 manifest. The same build is run by the Windows GitHub Actions workflow and uploaded as a short-retention engineering artifact; it is not a signed installer or a production-certified MT5 terminal.
+
+On first launch, the desktop app asks the local owner to create an administrator password (minimum 14 characters). The authentication database and MGX journal are stored under the current Windows user's Local AppData directory, not inside the executable. The API binds only to loopback on a dynamically selected local port and the desktop window opens only after its health endpoint responds.
+
+**Current integration boundary:** the desktop shell hosts the existing MGX Control Center. It does not replace or redistribute the proprietary MetaTrader 5 terminal, does not yet connect to broker accounts, and does not place orders. MT5 terminal discovery, authenticated EA transport, account reconciliation, MetaEditor compilation and broker compatibility remain separate release gates. Live and demo execution remain disabled.

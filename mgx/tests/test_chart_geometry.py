@@ -3,7 +3,9 @@ from mgx.chart_geometry import (
     GeometryCandle, GeometryError, ScoreEvidence, LineSource, GeometryLine,
     LineStatus, BreakoutState, confirmed_pivots, build_trendline_candidates,
     detect_horizontal_zones, score_geometry_line, classify_line_break,
+    classify_breakout_lifecycle,
     merge_auto_lines, build_geometry_report, STRATEGY_GEOMETRY_PROFILES,
+    PivotPoint, fibonacci_levels,
 )
 
 
@@ -120,9 +122,100 @@ class ChartGeometryTests(unittest.TestCase):
         with self.assertRaisesRegex(GeometryError,"pivot_0_indices_invalid"):
             detect_horizontal_zones([malformed],symbol="EURUSD",timeframe="H1")
 
+    def test_fibonacci_retracement_and_extension_levels_are_deterministic(self):
+        low = PivotPoint("LOW", 2, 4, "2026-01-01T02:00:00Z", 1.0)
+        high = PivotPoint("HIGH", 6, 8, "2026-01-01T06:00:00Z", 2.0)
+        levels = fibonacci_levels(low, high, as_of_index=10)
+        retracement = {x["ratio"]: x["price"] for x in levels if x["family"] == "RETRACEMENT"}
+        extension = {x["ratio"]: x["price"] for x in levels if x["family"] == "EXTENSION"}
+        self.assertAlmostEqual(retracement[0.618], 1.382)
+        self.assertAlmostEqual(extension[1.618], 2.618)
+        self.assertTrue(all(x["direction"] == "UP" and not x["is_trade_signal"] for x in levels))
+        self.assertTrue(all(x["as_of_index"] == 10 for x in levels))
+
+    def test_fibonacci_down_swing_projects_extensions_in_direction(self):
+        high = PivotPoint("HIGH", 2, 4, "2026-01-01T02:00:00Z", 2.0)
+        low = PivotPoint("LOW", 6, 8, "2026-01-01T06:00:00Z", 1.0)
+        levels = fibonacci_levels(high, low, extension_ratios=(1.618,))
+        extension = next(x for x in levels if x["family"] == "EXTENSION")
+        self.assertAlmostEqual(extension["price"], 0.382)
+        self.assertEqual(extension["direction"], "DOWN")
+
+    def test_fibonacci_rejects_unconfirmed_or_invalid_anchors_and_ratios(self):
+        low = PivotPoint("LOW", 2, 4, "2026-01-01T02:00:00Z", 1.0)
+        high = PivotPoint("HIGH", 6, 8, "2026-01-01T06:00:00Z", 2.0)
+        with self.assertRaisesRegex(GeometryError, "fibonacci_as_of_precedes_anchor_confirmation"):
+            fibonacci_levels(low, high, as_of_index=7)
+        with self.assertRaisesRegex(GeometryError, "fibonacci_anchors_must_be_chronological"):
+            fibonacci_levels(high, low)
+        with self.assertRaisesRegex(GeometryError, "fibonacci_ratio_out_of_range"):
+            fibonacci_levels(low, high, retracement_ratios=(0.5, float("nan")))
+        with self.assertRaisesRegex(GeometryError, "fibonacci_ratio_out_of_range"):
+            fibonacci_levels(low, high, extension_ratios=(1.0,))
+        with self.assertRaisesRegex(GeometryError, "fibonacci_ratios_must_be_unique"):
+            fibonacci_levels(low, high, retracement_ratios=(0.5, 0.5))
+
+    def test_breakout_lifecycle_confirms_retest_after_close_break(self):
+        rows = (
+            GeometryCandle("2026-01-01T00:00:00Z", 11.0, 11.5, 10.5, 11.0),
+            GeometryCandle("2026-01-01T01:00:00Z", 11.0, 11.4, 10.6, 11.0),
+            GeometryCandle("2026-01-01T02:00:00Z", 9.0, 9.5, 8.8, 9.0),
+            GeometryCandle("2026-01-01T03:00:00Z", 9.2, 10.05, 9.1, 9.5),
+            GeometryCandle("2026-01-01T04:00:00Z", 9.3, 9.7, 9.0, 9.2),
+        )
+        line = GeometryLine("res", "TRENDLINE_RESISTANCE", "EURUSD", "H1",
+            rows[0].timestamp_utc, None, ((0, 10.0), (1, 10.0)), 0.0, 10.0,
+            rows[0].timestamp_utc, rows[0].timestamp_utc)
+        state, notes = classify_breakout_lifecycle(line, rows, as_of_index=4)
+        self.assertEqual(state, BreakoutState.RETEST_CONFIRMED)
+        self.assertIn("break_index:2", notes)
+
+    def test_breakout_lifecycle_fails_when_close_reclaims_line(self):
+        rows = (
+            GeometryCandle("2026-01-01T00:00:00Z", 11.0, 11.5, 10.5, 11.0),
+            GeometryCandle("2026-01-01T01:00:00Z", 11.0, 11.4, 10.6, 11.0),
+            GeometryCandle("2026-01-01T02:00:00Z", 9.0, 9.5, 8.8, 9.0),
+            GeometryCandle("2026-01-01T03:00:00Z", 10.1, 10.3, 9.8, 10.2),
+            GeometryCandle("2026-01-01T04:00:00Z", 10.2, 10.4, 10.0, 10.3),
+        )
+        line = GeometryLine("res", "TRENDLINE_RESISTANCE", "EURUSD", "H1",
+            rows[0].timestamp_utc, None, ((0, 10.0), (1, 10.0)), 0.0, 10.0,
+            rows[0].timestamp_utc, rows[0].timestamp_utc)
+        state, _ = classify_breakout_lifecycle(line, rows, as_of_index=4)
+        self.assertEqual(state, BreakoutState.FAILED_BREAKOUT)
+
+    def test_breakout_lifecycle_pending_expiry_and_point_in_time_cutoff(self):
+        rows = (
+            GeometryCandle("2026-01-01T00:00:00Z", 11.0, 11.5, 10.5, 11.0),
+            GeometryCandle("2026-01-01T01:00:00Z", 11.0, 11.4, 10.6, 11.0),
+            GeometryCandle("2026-01-01T02:00:00Z", 9.0, 9.5, 8.8, 9.0),
+            GeometryCandle("2026-01-01T03:00:00Z", 9.2, 9.7, 9.1, 9.5),
+            GeometryCandle("2026-01-01T04:00:00Z", 9.3, 9.8, 9.0, 9.2),
+        )
+        line = GeometryLine("res", "TRENDLINE_RESISTANCE", "EURUSD", "H1",
+            rows[0].timestamp_utc, None, ((0, 10.0), (1, 10.0)), 0.0, 10.0,
+            rows[0].timestamp_utc, rows[0].timestamp_utc)
+        pending, _ = classify_breakout_lifecycle(line, rows, as_of_index=2)
+        expired, _ = classify_breakout_lifecycle(line, rows, as_of_index=4, max_retest_bars=2)
+        self.assertEqual(pending, BreakoutState.RETEST_PENDING)
+        self.assertEqual(expired, BreakoutState.RETEST_EXPIRED)
+
+    def test_breakout_lifecycle_rejects_invalid_policy(self):
+        rows = candles()
+        line = GeometryLine("x", "TRENDLINE_RESISTANCE", "EURUSD", "H1",
+            rows[0].timestamp_utc, None, ((0, 1.0), (1, 1.0)), 0.0, 1.0,
+            rows[0].timestamp_utc, rows[0].timestamp_utc)
+        with self.assertRaisesRegex(GeometryError, "invalid_retest_tolerance_fraction"):
+            classify_breakout_lifecycle(line, rows, retest_tolerance_fraction=float("nan"))
+        with self.assertRaisesRegex(GeometryError, "max_retest_bars_must_be_positive_integer"):
+            classify_breakout_lifecycle(line, rows, max_retest_bars=True)
+
     def test_report_and_strategy_profiles(self):
         report=build_geometry_report(candles(),symbol="EURUSD",timeframe="H1",as_of_index=20)
         self.assertFalse(report.is_trade_signal)
+        self.assertTrue(report.fibonacci)
+        self.assertTrue(all(not x["is_trade_signal"] for x in report.fibonacci))
+        self.assertTrue(all(x["as_of_index"] == 20 for x in report.fibonacci))
         self.assertEqual(set(STRATEGY_GEOMETRY_PROFILES),{
             "SCALPING","DAY_TRADING","SWING_TRADING","POSITION_TRADING","SMART_MONEY",
             "ORDER_FLOW","BREAKOUT","REVERSAL","TREND_FOLLOWING","MEAN_REVERSION",

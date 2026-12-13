@@ -30,7 +30,7 @@ Department("D05","Macro & Fundamental Research","Rates, growth, inflation, polic
 Department("D06","Technical Pattern Research","Indicators, Fibonacci, trendlines and pattern hypotheses.","Head of Technical Research",COMMON,("validated_ohlcv","declared_parameters"),("pattern_candidates","indicator_report"),("D01","D03"),("versioned_parameters","point_in_time_features","baseline_comparison"),("standalone_order_instruction","lookahead_features")),
 Department("D07","World Intelligence & News","Geopolitical, economic and market-moving event intelligence.","Chief Intelligence Editor",COMMON,("licensed_sources","official_calendars"),("verified_event_briefs","uncertainty_labels"),("D03",),("source_reliability","published_and_event_time","rumor_quarantined"),("fabricated_news","unlicensed_republication")),
 Department("D08","Crypto & Digital Asset Research","Token identity, protocol, on-chain and venue risks.","Head of Digital Assets",COMMON,("canonical_asset_registry","protocol_sources","venue_data"),("asset_dossier","protocol_risk_report"),("D03","D07","D12"),("network_and_contract_identity","venue_provenance","concentration_review"),("ticker_only_identity","unverified_contract_claims")),
-Department("D09","Broker Due Diligence","Exact legal entity, regulation, client protections and execution evidence.","Head of Broker Risk",COMMON,("legal_entity_identity","regulator_evidence","fee_and_execution_evidence"),("broker_dossier","hard_stop_findings"),("D04","D12"),("primary_regulator_sources","evidence_freshness","independent_review"),("unsupported_endorsement","credential_collection")),
+Department("D09","Broker Due Diligence","Exact legal entity, regulation, client protections and execution evidence.","Head of Broker Risk",COMMON,("legal_entity_identity","regulator_evidence","fee_and_execution_evidence"),("broker_dossier","hard_stop_findings"),("D12",),("primary_regulator_sources","evidence_freshness","independent_review"),("unsupported_endorsement","credential_collection")),
 Department("D10","Portfolio & Capital Risk","Exposure, correlation, drawdown, leverage and stress scenarios.","Chief Risk Officer",COMMON,("hypothetical_exposures","validated_market_data"),("risk_report","stress_scenarios","no_trade_flags"),("D02","D03","D04"),("aggregate_exposure","stress_tested","independent_veto"),("risk_limit_override","autonomous_live_execution")),
 Department("D11","Strategy Validation & Research Lab","Point-in-time replay, walk-forward, costs and frozen holdout tests.","Head of Strategy Validation",COMMON,("frozen_dataset","versioned_strategy","cost_model"),("validation_report","reproducibility_manifest"),("D02","D03","D04","D10"),("no_lookahead","untouched_holdout","cost_complete","baseline_and_sensitivity"),("holdout_tuning","selective_result_reporting")),
 Department("D12","Security, Governance & Independent Audit","Approvals, access boundaries, audit trail and stop authority.","Independent Audit Director",("department_lead","security_reviewer","independent_critic","audit_reviewer"),("action_manifest","approval_evidence","audit_events"),("governance_findings","veto_or_clearance_record"),(),("trusted_approval_verifier","append_only_evidence","bypass_tests","veto_independence"),("self_approval","unapproved_sensitive_action","live_order_authorization")),
@@ -41,6 +41,7 @@ def validate_department_registry(departments=DEPARTMENTS):
     ids = [d.department_id for d in departments]
     if len(ids) != len(set(ids)): errors.append("duplicate_department_id")
     known = set(ids)
+    graph = {d.department_id: tuple(dep for dep in d.dependencies if dep in known) for d in departments}
     for d in departments:
         if not d.name.strip() or not d.mission.strip() or not d.accountable_role.strip(): errors.append(f"{d.department_id}:missing_identity_or_mission")
         if len(d.required_roles) < 4: errors.append(f"{d.department_id}:insufficient_separation_of_duties")
@@ -49,6 +50,27 @@ def validate_department_registry(departments=DEPARTMENTS):
         for dep in d.dependencies:
             if dep not in known: errors.append(f"{d.department_id}:unknown_dependency:{dep}")
             if dep == d.department_id: errors.append(f"{d.department_id}:self_dependency")
+
+    # Three-colour DFS catches indirect cycles before routing/readiness is evaluated.
+    visiting = set()
+    visited = set()
+    cycles = set()
+    def visit(node, trail):
+        if node in visiting:
+            start = trail.index(node) if node in trail else 0
+            cycles.add(tuple(sorted(trail[start:])))
+            return
+        if node in visited:
+            return
+        visiting.add(node)
+        for dependency in graph.get(node, ()):
+            visit(dependency, (*trail, node))
+        visiting.remove(node)
+        visited.add(node)
+    for node in sorted(graph):
+        visit(node, ())
+    for cycle in sorted(cycles):
+        errors.append("dependency_cycle:" + "->".join(cycle))
     return tuple(errors)
 
 def department_readiness(department_id, *, dependencies_clear, evidence_complete, gates_passed):

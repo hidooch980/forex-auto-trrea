@@ -1,0 +1,133 @@
+{
+  "contract_family": "MGX_SHARED_CONTRACTS",
+  "contract_version": "1.0",
+  "compatibility_policy": {
+    "versioning": "MAJOR.MINOR",
+    "major_change": "Breaking field, meaning, validation, authority, or transport change; all consumers must explicitly support the new major version.",
+    "minor_change": "Backward-compatible additive change; consumers may ignore documented optional fields only.",
+    "unknown_version": "Reject and fail closed; never infer or silently downgrade.",
+    "stale_or_invalid_data": "Mark STALE or INVALID and do not authorize actions.",
+    "execution_authority": "MGX Core only; mobile is read-only/request-only; MT5 EA is a constrained adapter; all execution locks remain disabled."
+  },
+  "consumers": {
+    "mgx_core": {
+      "role": "authoritative producer, validator and decision owner",
+      "contract_version": "1.0"
+    },
+    "meta_mgx_5": {
+      "role": "desktop control and monitoring client",
+      "contract_version": "1.0"
+    },
+    "mgx_mobile": {
+      "role": "mobile monitoring client; no order submission",
+      "contract_version": "1.0"
+    },
+    "mt5_ea": {
+      "role": "terminal telemetry and constrained command adapter; no independent decisions",
+      "contract_version": "1.0"
+    }
+  },
+  "schemas": [
+    {
+      "id": "audit_event",
+      "path": "mgx/contracts/audit_event.schema.json",
+      "transport": "MT5 CSV",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
+    },
+    {
+      "id": "closed_ohlc_v2",
+      "path": "mgx/contracts/closed_ohlc_v2.schema.json",
+      "transport": "MT5 CSV",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
+    },
+    {
+      "id": "deal_evidence",
+      "path": "mgx/contracts/deal_evidence.schema.json",
+      "transport": "MT5 CSV",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
+    },
+    {
+      "id": "order_lifecycle",
+      "path": "mgx/contracts/order_lifecycle.schema.json",
+      "transport": "MT5 CSV",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
+    },
+    {
+      "id": "quotes_v2",
+      "path": "mgx/contracts/quotes_v2.schema.json",
+      "transport": "MT5 CSV",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
+    },
+    {
+      "id": "risk_state_v3",
+      "path": "mgx/contracts/risk_state_v3.schema.json",
+      "transport": "MT5 pipe-delimited record",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
+    },
+    {
+      "id": "message_envelope_v1",
+      "path": "mgx/contracts/message_envelope_v1.schema.json",
+      "transport": "Schema defined; no transport implemented",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mgx_mobile",
+        "mt5_ea"
+      ]
+    },
+    {
+      "id": "mt5_account_snapshot_v1",
+      "path": "mgx/contracts/mt5_account_snapshot_v1.schema.json",
+      "transport": "Read-only local snapshot contract; producer/exporter integration not implemented",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
+    },
+    {
+      "id": "mt5_ingest_receipt_v1",
+      "path": "mgx/contracts/mt5_ingest_receipt_v1.schema.json",
+      "transport": "Local MGX ingestion receipt contract; transport/acknowledgement loop not implemented",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
+    },
+    {
+      "id": "mt5_snapshot_attestation_v1",
+      "path": "mgx/contracts/mt5_snapshot_attestation_v1.schema.json",
+      "transport": "Core-side attestation contract; local key provisioning and EA transport not implemented",
+      "consumers": [
+        "mgx_core",
+        "meta_mgx_5",
+        "mt5_ea"
+      ]
+    }
+  ]
+}

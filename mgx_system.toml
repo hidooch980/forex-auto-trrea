@@ -1,0 +1,475 @@
+# Canonical logical inventory. MT5/app paths remain; former modules/ packages now live under mgx/.
+# Gate values describe evidence at the PR #200 source baseline, not deployment.
+contract_catalogue_version = "1.0"
+system_name = "MGX"
+root = "."
+files_moved = true
+execution_authority = false
+
+[[component]]
+name = "ea-risk-manager"
+path = "mt5/Experts/MGX_Risk_Manager.mq5"
+language = "MQL5"
+role = "Single EA: risk checks, account profile validation, audit and guarded order lifecycle"
+dependencies = ["Trade/Trade.mqh","mt5/Include/MGX_Order_Lifecycle.mqh","MT5 terminal APIs"]
+tests = ["mt5/tests/test_ea_source.py","mt5/tests/test_risk_state_initializer.py","mt5/tests/test_risk_state_reset_script.py"]
+gate = "PYTHON_CI_PASS_AT_bb1c077; G2 NOT RUN; MT5 RUNTIME NOT TESTED"
+execution_path_enabled = false
+
+[[component]]
+name = "ea-order-lifecycle-include"
+path = "mt5/Include/MGX_Order_Lifecycle.mqh"
+language = "MQL5"
+role = "EA-local append-only lifecycle CSV and fail-closed state tracking"
+dependencies = ["MQL5 built-in APIs"]
+tests = ["mt5/tests/test_ea_source.py"]
+gate = "SOURCE_TESTS_ONLY; no Python CSV reader"
+execution_path_enabled = false
+
+[[component]]
+name = "titan-fx-collector"
+path = "mt5/Experts/MGX_TITAN_FX_Collector.mq5"
+language = "MQL5"
+role = "Read-only local FX tick CSV collector"
+dependencies = ["MQL5 built-in market-data APIs"]
+tests = ["mt5/tests/test_titan_fx_collector_source.py","mgx/tests/test_market_data_ingest.py"]
+gate = "SOURCE_TESTS_ONLY; local terminal runtime not tested"
+execution_path_enabled = false
+
+[[component]]
+name = "closed-ohlc-exporter"
+path = "mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5"
+language = "MQL5"
+role = "Read-only closed-bar OHLC CSV exporter"
+dependencies = ["MQL5 built-in CopyRates/time APIs"]
+tests = ["mt5/tests/test_closed_ohlc_exporter_source.py","mgx/tests/test_mt5_ohlc_ingest.py"]
+gate = "SOURCE_TESTS_ONLY; local terminal runtime not tested"
+execution_path_enabled = false
+
+[[component]]
+name = "risk-state-initializer"
+path = "mt5/Scripts/MGX_Initialize_Risk_State.mq5"
+language = "MQL5"
+role = "Owner-confirmed first-time Common Files risk-state initializer"
+dependencies = ["MQL5 built-in file/crypto/account APIs"]
+tests = ["mt5/tests/test_risk_state_initializer.py"]
+gate = "SOURCE_TESTS_ONLY; operator action required"
+execution_path_enabled = false
+
+[[component]]
+name = "drawdown-lock-reset"
+path = "mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5"
+language = "MQL5"
+role = "Owner-confirmed backed-up lifetime drawdown lock reset"
+dependencies = ["MQL5 built-in file/crypto/account APIs"]
+tests = ["mt5/tests/test_risk_state_reset_script.py"]
+gate = "SOURCE_TESTS_ONLY; operator action required"
+execution_path_enabled = false
+
+[[component]]
+name = "mt5-local-compile"
+path = "mt5/scripts/compile_local.ps1"
+language = "PowerShell"
+role = "Operator-run local MetaEditor build with logs/manifests/hashes"
+dependencies = ["Windows PowerShell","MetaEditor executable","MT5 source files"]
+tests = ["mt5/tests/test_mql5_compile_script.py"]
+gate = "Script structurally tested; G2 NOT RUN"
+execution_path_enabled = false
+
+[[component]]
+name = "mgx-python-package"
+path = "mgx/"
+language = "Python 3.11+"
+role = "Single local MGX coordination, evidence, research, risk and reporting package"
+dependencies = ["Python standard library","NumPy/pandas where module imports require them"]
+tests = ["unittest discover -s mgx/tests","pytest -q mgx/tests"]
+gate = "PYTHON_CI; no broker order route"
+execution_path_enabled = false
+
+[[component]]
+name = "mgx-single-core-orchestrator"
+path = "mgx/orchestrator.py"
+language = "Python"
+role = "Single in-process MGX coordinator for typed internal capabilities, central dossier synthesis and fail-closed risk/conflict handling"
+dependencies = ["mgx/think_tank.py", "mgx/governance_control_plane.py", "Python standard library"]
+tests = ["mgx/tests/test_orchestrator.py"]
+gate = "PYTHON_CI_PENDING_AT_ab4268a; 7 canonical capability adapters plus typed MIEDS stage requiring GFIMAC fusion attestation; no EA command channel; execution disabled"
+execution_path_enabled = false
+
+[[component]]
+name = "risk-behavior-guard"
+path = "mgx/risk_behavior_guard/"
+language = "Python"
+role = "Behavioral risk guard"
+dependencies = ["mgx contracts","Python"]
+tests = ["mgx/risk_behavior_guard/tests"]
+gate = "PYTHON_CI"
+execution_path_enabled = false
+
+[[component]]
+name = "portfolio-risk-guard"
+path = "mgx/portfolio_risk_guard/"
+language = "Python"
+role = "Portfolio-level risk veto"
+dependencies = ["mgx contracts","Python"]
+tests = ["mgx/portfolio_risk_guard/tests"]
+gate = "PYTHON_CI"
+execution_path_enabled = false
+
+[[component]]
+name = "risk-state-store"
+path = "mgx/risk_state_store/"
+language = "Python"
+role = "Persistent local risk-state storage"
+dependencies = ["Python standard library","SQLite"]
+tests = ["mgx/risk_state_store/tests"]
+gate = "PYTHON_CI"
+execution_path_enabled = false
+
+[[component]]
+name = "data-pipeline"
+path = "mgx/data_pipeline/"
+language = "Python"
+role = "Local data validation and transformation"
+dependencies = ["Python","MGX contracts"]
+tests = ["mgx/data_pipeline/tests"]
+gate = "PYTHON_CI"
+execution_path_enabled = false
+
+[[component]]
+name = "performance-memory"
+path = "mgx/performance_memory/"
+language = "Python"
+role = "Performance history and memory"
+dependencies = ["Python","MGX journal"]
+tests = ["mgx/performance_memory/tests"]
+gate = "PYTHON_CI"
+execution_path_enabled = false
+
+[[component]]
+name = "cognitive-cells"
+path = "mgx/cognitive_cells/"
+language = "Python"
+role = "Cognitive/learning component"
+dependencies = ["Python","MGX contracts"]
+tests = ["mgx/cognitive_cells/tests"]
+gate = "PYTHON_CI"
+execution_path_enabled = false
+
+[[component]]
+name = "erp-api"
+path = "mgx/erp_api/"
+language = "Python"
+role = "Internal ERP API module"
+dependencies = ["FastAPI/Pydantic as imported"]
+tests = ["mgx/erp_api/tests"]
+gate = "PYTHON_CI"
+execution_path_enabled = false
+
+[[component]]
+name = "xauusd-phantom"
+path = "mgx/xauusd_phantom/"
+language = "Python"
+role = "XAUUSD research/engine module"
+dependencies = ["Python","MGX package root"]
+tests = ["mgx/xauusd_phantom/tests"]
+gate = "PYTHON_CI; research only"
+execution_path_enabled = false
+
+[[component]]
+name = "smart-exit"
+path = "mgx/smart_exit/"
+language = "Python"
+role = "Exit research and management component"
+dependencies = ["Python"]
+tests = ["mgx/smart_exit (pytest)"]
+gate = "PYTHON_CI; no EA execution link proven"
+execution_path_enabled = false
+
+[[component]]
+name = "market-data-quality"
+path = "mgx/market_data_quality/"
+language = "Python"
+role = "Market-data quality controls"
+dependencies = ["Python","MGX data contracts"]
+tests = ["mgx/market_data_quality/tests"]
+gate = "PYTHON_CI"
+execution_path_enabled = false
+
+[[component]]
+name = "agent-contracts"
+path = "mgx/agent_contracts/"
+language = "Python"
+role = "Agent input/output contracts; not proof of deployed agents"
+dependencies = ["Python","Pydantic where imported"]
+tests = ["mgx/agent_contracts/tests"]
+gate = "PYTHON_CI; no autonomous runtime"
+execution_path_enabled = false
+
+[[component]]
+name = "ensemble-ai"
+path = "mgx/ensemble_ai/"
+language = "Python"
+role = "Ensemble model research"
+dependencies = ["NumPy>=1.26","pandas>=2.1","scikit-learn>=1.4","xgboost>=2.0","tensorflow>=2.15","joblib>=1.3","pydantic>=2.6"]
+tests = ["mgx/ensemble_ai/tests"]
+gate = "PYTHON_CI; optional heavy dependencies not in requirements-ci lock"
+execution_path_enabled = false
+
+[[component]]
+name = "analytics"
+path = "mgx/analytics/"
+language = "Python"
+role = "Analytics and reporting"
+dependencies = ["Python","pandas/NumPy where imported"]
+tests = ["mgx/analytics (pytest)"]
+gate = "PYTHON_CI"
+execution_path_enabled = false
+
+[[component]]
+name = "ftmo-compliance"
+path = "mgx/ftmo_compliance/"
+language = "Python"
+role = "Offline prop-rule compliance checks"
+dependencies = ["Python","MGX account/risk contracts"]
+tests = ["mgx/ftmo_compliance (pytest)"]
+gate = "PYTHON_CI; imported rule evidence remains owner-reviewed"
+execution_path_enabled = false
+
+[[component]]
+name = "news-ai"
+path = "mgx/news_ai/"
+language = "Python"
+role = "News research/analysis"
+dependencies = ["Python","offline source snapshots"]
+tests = ["mgx/news_ai (pytest)"]
+gate = "PYTHON_CI; no live feed"
+execution_path_enabled = false
+
+[[component]]
+name = "broker-directory"
+path = "mgx/broker_directory/"
+language = "Python"
+role = "Offline broker metadata directory"
+dependencies = ["Python"]
+tests = ["mgx/broker_directory/tests"]
+gate = "PYTHON_CI; no broker connection"
+execution_path_enabled = false
+
+[[component]]
+name = "control-center"
+path = "apps/control_center/"
+language = "Python / FastAPI"
+role = "Local control and reporting API"
+dependencies = ["fastapi>=0.110","uvicorn[standard]>=0.27","pydantic>=2.0","pandas>=2.0","numpy>=1.24"]
+tests = ["apps/control_center/tests"]
+gate = "PYTHON_CI; local app only"
+execution_path_enabled = false
+
+[[component]]
+name = "android-app"
+path = "android/"
+language = "Android / Gradle (source mix)"
+role = "Android client/build artifacts"
+dependencies = ["Android SDK/Gradle"]
+tests = ["CI source/release workflow checks; no device test claimed"]
+gate = "SOURCE_CI_ONLY; Android device test not run"
+execution_path_enabled = false
+
+[[component]]
+name = "skills-catalogue"
+path = "skills/"
+language = "Markdown / YAML / Python (mixed)"
+role = "Reference skills and operational guidance"
+dependencies = ["Referenced local tools/modules"]
+tests = []
+gate = "DOCUMENTATION_ONLY; not an autonomous runtime"
+execution_path_enabled = false
+
+[[component]]
+name = "desktop-manifest"
+path = "desktop/"
+language = "Not established"
+role = "Desktop dependency manifest requested by inventory; no desktop requirements or pyproject file found at PR #200 head"
+dependencies = []
+tests = []
+gate = "MANIFEST_NOT_FOUND; no dependency assumptions"
+execution_path_enabled = false
+
+
+[[component]]
+name = "monte-carlo-scenario-lab"
+path = "mgx/monte_carlo_lab.py"
+language = "Python"
+role = "Seeded single-instrument bootstrap scenario distribution with explicit costs and tail/drawdown metrics"
+dependencies = ["Python standard library"]
+tests = ["mgx/tests/test_monte_carlo_lab.py"]
+gate = "SOURCE_IMPLEMENTED; CI pending; no serial dependence, portfolio covariance or execution authority"
+execution_path_enabled = false
+
+[[component]]
+name = "market-regime-classifier"
+path = "mgx/market_regime.py"
+language = "Python"
+role = "Point-in-time closed-bar heuristic regime labels and stability"
+dependencies = ["mgx/market_structure.py"]
+tests = ["mgx/tests/test_market_regime.py"]
+gate = "SOURCE_IMPLEMENTED; wired into technical evidence digest; CI pending; no calibrated probabilities or cross-asset model"
+execution_path_enabled = false
+
+[[component]]
+name = "independent-risk-review-gate"
+path = "mgx/independent_risk_gate.py"
+language = "Python"
+role = "Fail-closed separation-of-duties, risk veto and injected signature-verification gate"
+dependencies = ["Python standard library", "trusted host signature verifier not yet integrated"]
+tests = ["mgx/tests/test_independent_risk_gate.py"]
+gate = "SOURCE_IMPLEMENTED; production identity/signature verifier missing; human review only"
+execution_path_enabled = false
+
+[[component]]
+name = "breakout-pullback-range-research"
+path = "mgx/breakout_pullback.py"
+language = "Python"
+role = "Research-only breakout, fake breakout, retest, pullback and range candidates"
+dependencies = ["mgx/market_structure.py"]
+tests = ["mgx/tests/test_breakout_pullback.py"]
+gate = "SOURCE_IMPLEMENTED; wired into technical evidence digest; CI pending; no trade signals"
+execution_path_enabled = false
+
+[mql5_dependencies]
+standard_library = ["Trade/Trade.mqh"]
+project_local_includes = ["mt5/Include/MGX_Order_Lifecycle.mqh"]
+no_other_external_mql5_libraries = true
+
+[[component]]
+name = "root-ci-requirements-lock"
+path = "requirements-ci.txt"
+language = "requirements"
+role = "Hash-pinned Linux x86_64 CPython 3.11 CI dependency lock"
+dependencies = []
+tests = ["CI dependency installation with --require-hashes"]
+gate = "LOCKFILE PRESERVED; no dependency hash edits"
+execution_path_enabled = false
+
+[[component]]
+name = "control-center-requirements"
+path = "apps/control_center/requirements.txt"
+language = "requirements"
+role = "FastAPI control-center runtime dependencies"
+dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "pydantic>=2.0", "pandas>=2.0", "numpy>=1.24"]
+tests = ["apps/control_center/tests"]
+gate = "CONTROL_CENTER_CI_TESTS"
+execution_path_enabled = false
+
+[[component]]
+name = "control-center-desktop-requirements"
+path = "apps/control_center/desktop/requirements.txt"
+language = "requirements"
+role = "Desktop wrapper requirements extending control-center runtime"
+dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "pydantic>=2.0", "pandas>=2.0", "numpy>=1.24", "pywebview>=5.0"]
+tests = ["apps/control_center/tests"]
+gate = "DESKTOP_RUNTIME_NOT_DEVICE_VERIFIED"
+execution_path_enabled = false
+
+[[component]]
+name = "ensemble-ai-requirements"
+path = "mgx/ensemble_ai/requirements.txt"
+language = "requirements"
+role = "Optional ensemble/model dependencies"
+dependencies = ["numpy>=1.26", "pandas>=2.1", "scikit-learn>=1.4", "xgboost>=2.0", "tensorflow>=2.15", "joblib>=1.3", "pydantic>=2.6", "pytest>=8.0"]
+tests = ["mgx/ensemble_ai/tests"]
+gate = "PACKAGE_TESTS_PASS; model training/runtime deployment not established"
+execution_path_enabled = false
+
+[[component]]
+name = "unified-python-project-metadata"
+path = "pyproject.toml"
+language = "TOML"
+role = "Optional dependency groups for core, control_center, desktop, dev and ensemble_ai"
+dependencies = ["requirements-ci.txt", "apps/control_center/requirements.txt", "apps/control_center/desktop/requirements.txt", "mgx/ensemble_ai/requirements.txt"]
+tests = ["mt5/tests/test_mgx_ea_contract_schemas.py"]
+gate = "METADATA_TESTS_PASS; requirements source files retained"
+execution_path_enabled = false
+
+[[component]]
+name = "mgx-macro-fundamental-capability"
+path = "mgx/fundamental_capability_adapters.py"
+language = "Python"
+role = "Provenance-bound, operator-supplied macro/fundamental context capability registered in the single MGXCore"
+dependencies = ["mgx/orchestrator.py", "mgx/think_tank.py"]
+tests = ["mgx/tests/test_fundamental_capability_adapters.py", "mgx/tests/test_risk_capability_adapters.py", "mgx/tests/test_economic_calendar.py"]
+gate = "PYTHON_CHECKS_PASS_AT_4d0dcdd; D05 calendar adapter tests pass; context-only; no live feed or execution authority"
+execution_path_enabled = false
+
+
+[component.macro_fundamental_context]
+calendar_input = "ResearchRequest.calendar_context: EconomicCalendarResearchContext"
+calendar_engine = "mgx/economic_calendar.py"
+calendar_mode = "operator_supplied_offline_csv_only"
+calendar_source_validation = "manual_exact_source_id_host_allowlist"
+event_window_policy = "any_non_NO_ACTIVE_EVENT_WINDOW_marks_D05_quality_FAIL"
+calendar_authentication = false
+live_feed_enabled = false
+execution_authority = false
+
+[[component]]
+name = "mgx-visual-contracts"
+path = "mgx/visual_contracts.py"
+language = "Python"
+role = "Renderer-neutral, read-only chart evidence and acyclic flow-graph contracts with bounded JSON payloads and stable manifest hashing"
+dependencies = ["Python standard library"]
+tests = ["mgx/tests/test_visual_contracts.py"]
+gate = "SOURCE_IMPLEMENTED; current-head Python CI pending; no chart renderer or dashboard UI"
+execution_path_enabled = false
+
+[[component]]
+name = "mgx-chart-geometry-projection"
+path = "mgx/visual_projection.py"
+language = "Python"
+role = "Projects validated MGX closed-bar pivots, trendlines, order blocks, breakout states, retests and ranges into evidence-bound chart overlays"
+dependencies = ["mgx/market_structure.py", "mgx/breakout_pullback.py", "mgx/visual_contracts.py", "mgx/market_data_quality/quality.py"]
+tests = ["mgx/tests/test_visual_projection.py"]
+gate = "SOURCE_IMPLEMENTED; CI pending; renderer and dashboard integration not implemented"
+execution_path_enabled = false
+
+[[component]]
+name = "mgx-engine-flow-projection"
+path = "mgx/flow_projection.py"
+language = "Python"
+role = "Projects exact declared output-to-input dependencies from the canonical engine registry into a deterministic DAG"
+dependencies = ["mgx/financial_intelligence_architecture.py", "mgx/visual_contracts.py"]
+tests = ["mgx/tests/test_flow_projection.py"]
+gate = "SOURCE_IMPLEMENTED; CI pending; static registry only; runtime status deliberately UNKNOWN"
+execution_path_enabled = false
+
+[[component]]
+name = "mgx-multi-timeframe-confluence"
+path = "mgx/multi_timeframe.py"
+language = "Python"
+role = "Groups evidence-bound structural price levels across distinct timeframes without calibrated probability or trade authority"
+dependencies = ["mgx/visual_contracts.py", "mgx/visual_projection.py"]
+tests = ["mgx/tests/test_multi_timeframe.py"]
+gate = "SOURCE_IMPLEMENTED; CI pending; no chart renderer or calibrated confluence model"
+execution_path_enabled = false
+
+[[component]]
+name = "mgx-visual-replay"
+path = "mgx/visual_replay.py"
+language = "Python"
+role = "Replays chart structure over strictly increasing closed-bar prefixes with explicit per-frame as-of cutoffs"
+dependencies = ["mgx/visual_projection.py", "mgx/market_data_quality/quality.py"]
+tests = ["mgx/tests/test_visual_replay.py"]
+gate = "SOURCE_IMPLEMENTED; CI pending; historical replay only, no tick-level simulator or execution"
+execution_path_enabled = false
+
+
+[[component]]
+name = "mgx-visual-replay-transitions"
+path = "mgx/visual_replay.py"
+language = "Python"
+role = "Deterministic adjacent-frame chart overlay change report with point-in-time geometry digests"
+dependencies = ["mgx/visual_replay.py", "mgx/visual_contracts.py"]
+tests = ["mgx/tests/test_visual_replay.py"]
+gate = "SOURCE_IMPLEMENTED; current-head CI pending; descriptive only; no strategy backtest or execution authority"
+execution_path_enabled = false

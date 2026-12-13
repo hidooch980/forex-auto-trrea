@@ -1,0 +1,144 @@
+name: Meta MGX 5 Signed Windows Release
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: mgx-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  signed-windows-release:
+    environment:
+      name: mgx-production-release
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate stable release tag and update signing material
+        shell: pwsh
+        env:
+          UPDATE_PRIVATE_KEY_B64: ${{ secrets.MGX_DESKTOP_UPDATE_PRIVATE_KEY_B64 }}
+          UPDATE_PUBLIC_KEY_B64: ${{ vars.MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64 }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:GITHUB_REF_NAME -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw "Release tag must use vMAJOR.MINOR.PATCH"
+          }
+          $tagObject = git cat-file -t $env:GITHUB_REF
+          if ($tagObject -ne "tag") { throw "Release requires an annotated tag" }
+          git fetch origin main
+          if ($LASTEXITCODE -ne 0) { throw "Unable to fetch main for release ancestry validation" }
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
+          if ($LASTEXITCODE -ne 0) { throw "Release tag must point to a commit reachable from main" }
+          $version = Get-Content "apps/control_center/desktop/version.json" -Raw | ConvertFrom-Json
+          if ($version.channel -ne "stable") { throw "Desktop version channel must be stable for a public release" }
+          if ("v$($version.version)" -ne $env:GITHUB_REF_NAME) { throw "Tag and desktop version.json do not match" }
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_PRIVATE_KEY_B64)) { throw "Missing MGX_DESKTOP_UPDATE_PRIVATE_KEY_B64" }
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_PUBLIC_KEY_B64)) { throw "Missing MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64" }
+          $key = [Convert]::FromBase64String($env:UPDATE_PRIVATE_KEY_B64)
+          if ($key.Length -ne 32) { throw "Ed25519 update private key must be 32 raw bytes" }
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+
+      - name: Build Windows executable with pinned update key
+        shell: pwsh
+        env:
+          MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64: ${{ vars.MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64 }}
+        run: .\apps\control_center\desktop\build_windows.ps1
+
+      - name: Authenticode-sign and verify Windows executable
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_PFX_B64: ${{ secrets.MGX_WINDOWS_CODESIGN_PFX_BASE64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.MGX_WINDOWS_CODESIGN_PFX_PASSWORD }}
+          WINDOWS_SIGNING_CERT_SHA256: ${{ vars.MGX_WINDOWS_CODESIGN_CERT_SHA256 }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($name in @("WINDOWS_SIGNING_PFX_B64", "WINDOWS_SIGNING_PFX_PASSWORD", "WINDOWS_SIGNING_CERT_SHA256")) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Missing required protected signing setting: $name"
+            }
+          }
+          $expected = ($env:WINDOWS_SIGNING_CERT_SHA256 -replace '[^0-9A-Fa-f]', '').ToUpperInvariant()
+          if ($expected -notmatch '^[0-9A-F]{64}$') {
+            throw "Windows signing certificate SHA-256 fingerprint must contain exactly 64 hexadecimal characters."
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP ("mgx-windows-signing-" + [Guid]::NewGuid().ToString("N") + ".pfx")
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_B64))
+            if ((Get-Item $pfxPath).Length -lt 1) { throw "Windows signing certificate file is empty." }
+            $signtoolRoot = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\\10\\bin"
+            $signtool = Get-ChildItem $signtoolRoot -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match '\\\\x64\\signtool.exe$' } |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1 -ExpandProperty FullName
+            if ([string]::IsNullOrWhiteSpace($signtool)) { throw "Windows SDK signtool.exe was not found on the hosted runner." }
+            $exe = Join-Path $PWD "apps\\control_center\\dist\\Meta_MGX_5.exe"
+            & $signtool sign /fd SHA256 /td SHA256 /tr "http://timestamp.digicert.com" /f $pfxPath /p $env:WINDOWS_SIGNING_PFX_PASSWORD $exe
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed." }
+            & $signtool verify /pa /all /v $exe
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed." }
+            $signature = Get-AuthenticodeSignature -FilePath $exe
+            if ($signature.Status -ne "Valid") { throw "Windows executable signature status is not Valid: $($signature.Status)" }
+            $actualSha256 = $signature.SignerCertificate.GetCertHashString("SHA256").ToUpperInvariant()
+            if ($actualSha256 -ne $expected) { throw "Signed executable certificate SHA-256 fingerprint mismatch." }
+            Write-Host "Authenticode signature verified."
+          }
+          finally {
+            if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
+          }
+
+      - name: Refresh checksum after Authenticode signing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dist = Join-Path $PWD "apps\control_center\dist"
+          $exe = Join-Path $dist "Meta_MGX_5.exe"
+          $buildInfo = Join-Path $dist "BUILD_INFO.txt"
+          if (-not (Test-Path $exe) -or -not (Test-Path $buildInfo)) {
+            throw "Signed Windows release inputs are missing."
+          }
+          $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $infoHash = (Get-FileHash $buildInfo -Algorithm SHA256).Hash
+          @(
+            "SHA256  $exeHash  Meta_MGX_5.exe"
+            "SHA256  $infoHash  BUILD_INFO.txt"
+          ) | Set-Content (Join-Path $dist "SHA256SUMS.txt") -Encoding ASCII
+          $record = Get-Content (Join-Path $dist "SHA256SUMS.txt")
+          if ($record.Count -ne 2 -or $record[0] -ne "SHA256  $exeHash  Meta_MGX_5.exe") {
+            throw "Post-signing EXE checksum verification failed."
+          }
+
+      - name: Create signed Windows update manifest
+        shell: pwsh
+        env:
+          UPDATE_PRIVATE_KEY_B64: ${{ secrets.MGX_DESKTOP_UPDATE_PRIVATE_KEY_B64 }}
+          UPDATE_PUBLIC_KEY_B64: ${{ vars.MGX_DESKTOP_UPDATE_PUBLIC_KEY_B64 }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = Get-Content "apps/control_center/desktop/version.json" -Raw | ConvertFrom-Json
+          $artifactUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/Meta_MGX_5.exe"
+          python scripts/create_desktop_update_manifest.py --exe "apps/control_center/dist/Meta_MGX_5.exe" --version "$($version.version)" --minimum-version "$($version.minimum_version)" --artifact-url "$artifactUrl" --private-key-b64 "$env:UPDATE_PRIVATE_KEY_B64" --public-key-b64 "$env:UPDATE_PUBLIC_KEY_B64" --output "apps/control_center/dist/desktop-stable.json"
+
+      - name: Publish signed Windows release assets
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        with:
+          files: |
+            apps/control_center/dist/Meta_MGX_5.exe
+            apps/control_center/dist/desktop-stable.json
+            apps/control_center/dist/SHA256SUMS.txt
+            apps/control_center/dist/BUILD_INFO.txt
+          generate_release_notes: true

@@ -2,15 +2,17 @@ name: MGX Broker Intelligence Tests
 
 on:
   push:
-    branches: ["mgx/metatrader-ea-offline-v1"]
+    branches: ["mgx/metatrader-ea-offline-v1", "feature/mgx-unified-structure-2026-12-10"]
     paths:
       - "mgx/**"
       - "docs/MGX_BROKER_INTELLIGENCE.md"
+      - "docs/MGX_PRODUCTION_READINESS_GATE.md"
       - ".github/workflows/mgx-broker-intelligence.yml"
   pull_request:
     paths:
       - "mgx/**"
       - "docs/MGX_BROKER_INTELLIGENCE.md"
+      - "docs/MGX_PRODUCTION_READINESS_GATE.md"
       - ".github/workflows/mgx-broker-intelligence.yml"
   workflow_dispatch:
 
@@ -26,6 +28,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.11"
+      - name: Install hash-locked CI dependencies
+        run: python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt
       - name: Run broker due-diligence tests
         run: python -m unittest discover -s mgx/tests -v
+      - name: Run broker directory entity and eligibility tests
+        run: python -m pytest -q mgx/broker_directory/tests

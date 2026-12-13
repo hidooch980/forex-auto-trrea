@@ -68,6 +68,15 @@ class OrderJournalTests(unittest.TestCase):
         self.assertEqual(restored.state(key), State.RECONCILIATION_MATCHED)
         self.assertFalse(restored.may_submit_new_intent())
 
+    def test_incremental_partial_fill_transition_matches_mql5_contract(self):
+        journal = OrderJournal(self.path, account="demo-123", server="Broker-Demo")
+        key = journal.record_intent(self.intent)
+        journal.transition(key, State.PARTIALLY_FILLED, details={"filled": 0.04})
+        journal.transition(key, State.PARTIALLY_FILLED, details={"filled": 0.07})
+        restored = OrderJournal(self.path, account="demo-123", server="Broker-Demo")
+        self.assertEqual(restored.state(key), State.PARTIALLY_FILLED)
+        self.assertFalse(restored.may_submit_new_intent())
+
     def test_illegal_transition_is_rejected(self):
         journal = OrderJournal(self.path, account="demo-123", server="Broker-Demo")
         key = journal.record_intent(self.intent)

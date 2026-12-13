@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MGX MT5 Snapshot Attestation V1",
+  "x-mgx-contract-version": "1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract_family": {
+      "const": "MGX_MT5_SNAPSHOT_ATTESTATION",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "1.0",
+      "type": "string"
+    },
+    "algorithm": {
+      "const": "HMAC-SHA-256",
+      "type": "string"
+    },
+    "attestation_id": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128
+    },
+    "device_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+    },
+    "identity_epoch": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128
+    },
+    "key_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+    },
+    "terminal_instance_id": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128
+    },
+    "account_fingerprint": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "issued_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "snapshot_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "mac": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "contract_family",
+    "contract_version",
+    "algorithm",
+    "attestation_id",
+    "device_id",
+    "identity_epoch",
+    "key_id",
+    "terminal_instance_id",
+    "account_fingerprint",
+    "sequence",
+    "nonce",
+    "issued_at_utc",
+    "expires_at_utc",
+    "snapshot_sha256",
+    "mac"
+  ]
+}

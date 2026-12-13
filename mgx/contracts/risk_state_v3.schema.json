@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MGX durable risk-state V3 pipe-delimited record",
+  "type": "object",
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Schema package version; not emitted in the legacy MQL5 CSV record."
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^MGX_RISK_STATE_V3$",
+      "description": "Literal MGX_RISK_STATE_V3"
+    },
+    "account_login": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "MT5 account login as decimal string"
+    },
+    "magic_number": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "EA Magic Number as decimal string"
+    },
+    "risk_scope_hash": {
+      "type": "string",
+      "pattern": "^[A-Fa-f0-9]+$",
+      "description": "Broker/server risk-scope hash"
+    },
+    "broker_day_key": {
+      "type": "string",
+      "pattern": "^[0-9]{8}$",
+      "description": "Broker-server calendar day YYYYMMDD"
+    },
+    "day_start_equity": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Account-currency equity"
+    },
+    "historical_peak_equity": {
+      "type": "string",
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "description": "Account-currency historical peak equity"
+    },
+    "daily_loss_lock": {
+      "type": "string",
+      "pattern": "^[01]$",
+      "description": "0 or 1"
+    },
+    "lifetime_drawdown_lock": {
+      "type": "string",
+      "pattern": "^[01]$",
+      "description": "0 or 1"
+    },
+    "checksum": {
+      "type": "string",
+      "pattern": "^[A-F0-9]{64}$",
+      "description": "V3 SHA-256 uppercase hex digest of the pipe-joined first nine fields"
+    }
+  },
+  "required": [
+    "schema_version",
+    "account_login",
+    "magic_number",
+    "risk_scope_hash",
+    "broker_day_key",
+    "day_start_equity",
+    "historical_peak_equity",
+    "daily_loss_lock",
+    "lifetime_drawdown_lock",
+    "checksum"
+  ],
+  "additionalProperties": false,
+  "x-mgx-contract-version": "1.0",
+  "x-mgx-column-order": [
+    "schema_version",
+    "account_login",
+    "magic_number",
+    "risk_scope_hash",
+    "broker_day_key",
+    "day_start_equity",
+    "historical_peak_equity",
+    "daily_loss_lock",
+    "lifetime_drawdown_lock",
+    "checksum"
+  ]
+}

@@ -57,6 +57,21 @@ class ExecutionLabTests(unittest.TestCase):
         with self.assertRaises(ExecutionDataError):
             parse_csv(HEADER + row("A").replace("1.1000", "nan"))
 
+    def test_rejects_duplicate_headers_missing_cells_and_extra_cells(self):
+        duplicate = HEADER.replace("broker_id,dataset_id", "broker_id,broker_id")
+        with self.assertRaisesRegex(ExecutionDataError, "duplicate columns"):
+            parse_csv(duplicate + row("A"))
+        with self.assertRaisesRegex(ExecutionDataError, "missing or extra cells"):
+            parse_csv(HEADER + "A,dataset-A,2026-12-04T10:00:00Z,EURUSD,raw,London,normal,buy,1.1,1.2,0.1,1.1\n")
+        with self.assertRaisesRegex(ExecutionDataError, "missing or extra cells"):
+            parse_csv(HEADER + row("A").strip() + ",unexpected\n")
+
+    def test_rejects_boolean_or_non_integer_sample_threshold(self):
+        rows = parse_csv(HEADER + row("A") + row("B"))
+        for threshold in (True, 1.5, "2", 0):
+            with self.assertRaisesRegex(ValueError, "positive integer"):
+                compare_brokers(rows, minimum_samples_per_broker=threshold)
+
 
 if __name__ == "__main__":
     unittest.main()

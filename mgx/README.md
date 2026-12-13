@@ -2,6 +2,8 @@
 
 This package provides provider-neutral asset metadata validation, fail-closed research governance contracts, forecast scoring utilities, a crisis-scenario catalogue and an evidence-based broker due-diligence engine. Broker assessment consumes supplied evidence only; it is not a broker data feed, account connector or trading service.
 
+Current single-core integration and runtime boundary map: [`docs/MGX_UNIFIED_SYSTEM_LINK_MAP_2026-12-11.md`](../docs/MGX_UNIFIED_SYSTEM_LINK_MAP_2026-12-11.md). It distinguishes tested code links from unimplemented or unverified live runtime connections.
+
 ## Canonical MGX organization
 
 - `organization.py`: single organizational registry for four divisions, 12-department primary ownership, independent D12 oversight, 10 shared services, six market halls, seven asset-council functions and four debate seats. Structural contract only; no staff or autonomous agent fleet is implied.
@@ -11,6 +13,8 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 ## Modules
 
 - `registry.py`: canonical Forex/Crypto instrument metadata validation and eligible top-N snapshot checks.
+- `source_registry.py`: governed catalogue of candidate external data sources; all 25 candidates start `NOT_CONFIGURED`, with HTTPS, category, terms-review and verification-evidence gates. Metadata only; no fetching, scraping, credentials or live provider connections.
+- `source_adapters.py`: provider-neutral typed observation contract with canonical payload hashing, source/category binding, verification-evidence gates and UTC/freshness checks. It is validation only; it contains no HTTP client, polling or provider-specific adapter.
 - `governance.py`: action-scoped approval evidence, expiry checks, trusted-verifier requirement and unconditional live-order denial.
 - `intelligence.py`: binary Brier score, forecast-record validation and a crisis scenario catalogue.
 - `ledger.py`: local hash-chained research event ledger; corrections append new linked events and JSONL import verifies tampering. Local files are not immutable production storage.
@@ -22,6 +26,11 @@ This package provides provider-neutral asset metadata validation, fail-closed re
 - `departments.py`: governed registry of 12 specialist departments, separation-of-duties roles, dependencies and fail-closed readiness. Operating-model contract, not deployed agents.
 - `market_halls.py`: six research halls, immutable job envelope, quality/provenance-aware routing, per-hall capacity decisions and stable instrument sharding. No queue or worker fleet is connected.
 - `think_tank.py`: MGX Central Brain coordination contract, 16 specialist thought-role blueprints, evidence-packet schema, conflict handling and fail-closed dossier synthesis. Roles are not deployed AI agents; synthesis never authorizes trades.
+- `orchestrator.py`: the single in-process MGX market-research coordination boundary. It invokes registered internal research capabilities, validates packet identity/timestamps, consolidates through the Central Brain, applies risk-veto/conflict gates and always returns `execution_allowed=False` with no command. It is not connected to the EA or a broker.
+- `phase2_orchestrator.py`: persistence façade that journals typed results from offline Phase 2 services into Phase 3. It is not a second market-decision core and cannot authorize trades.
+- `omnibrain_runtime.py`: durable research-intake, routing and forecast-lifecycle workflow over the local journal. It does not instantiate LLMs, fetch live data, create market facts or execute orders; it is not the canonical market decision core.
+- `phase3_runtime.py`: local SQLite append-only research journal and idempotency boundary. It is not a remote database or authenticated identity provider.
+- `ensemble_ai/`: standalone offline MLP/LSTM/XGBoost research sandbox. It is not connected to `MGXCore`, the EA or execution; model promotion requires a trusted application-supplied approval verifier.
 - `memory_graph.py`: typed research-memory nodes/edges, provenance validation, correction-link checks and cycle-safe ancestry tracing. Contract only; no graph database or automated memory service.
 - `councils.py`: asset-council lifecycle, seven-function composition and independent reviewer/veto identity separation. Contract only; no councils are staffed or activated.
 - `decision_registry.py`: typed evidence capture, decision records, counter-evidence, assumptions, invalidation conditions and review events over the existing hash-chained ledger. Reviewer role strings are unverified audit claims; APPROVED transitions are disabled until authenticated owner workflow integration.
@@ -128,3 +137,8 @@ Structural baseline test: `python -m unittest mgx.tests.test_organization -v`.
 - `tests/test_phase2_services.py`: regression tests for lifecycle safety, gross exposure, scenario arithmetic, execution-cost math, model validation and research provenance.
 - Charter: `docs/MGX_PHASE2_OFFLINE_FINANCIAL_INTELLIGENCE_SERVICES.md`.
 - All services are deterministic and offline. No external market feed, broker, account, hosted database, payment, custody, settlement, order route or live model is enabled. Production persistence, authenticated identities, source adapters and end-to-end UI/API/EA integration remain separate gates.
+
+
+## External data source registry
+
+See `docs/MGX_EXTERNAL_DATA_SOURCE_REGISTRY_2026-12-11.md` for 25 candidate sources; all registry entries remain `NOT_CONFIGURED`. `public_source_probe.py` provides bounded read-only probes for World Bank V2, GDELT DOC 2.0 and ECB SDMX, with a manual/six-hour GitHub Actions workflow. Probe reports are connectivity evidence only: they are not ingested into GFIMAC/MGXCore and do not promote registry status. Scheduled runs require the workflow to be merged to the default branch; the Draft feature branch is not a permanent live service.

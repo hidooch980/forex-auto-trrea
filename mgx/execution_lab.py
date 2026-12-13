@@ -95,16 +95,24 @@ def parse_csv(text: str) -> tuple[ExecutionObservation, ...]:
     if not isinstance(text, str) or not text.strip():
         raise ExecutionDataError("CSV content is empty")
     reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames or not REQUIRED_COLUMNS.issubset(set(reader.fieldnames)):
-        missing = sorted(REQUIRED_COLUMNS - set(reader.fieldnames or []))
+    if not reader.fieldnames or any(not isinstance(name, str) or not name for name in reader.fieldnames):
+        raise ExecutionDataError("CSV header is invalid")
+    if len(reader.fieldnames) != len(set(reader.fieldnames)):
+        raise ExecutionDataError("CSV header contains duplicate columns")
+    if not REQUIRED_COLUMNS.issubset(set(reader.fieldnames)):
+        missing = sorted(REQUIRED_COLUMNS - set(reader.fieldnames))
         raise ExecutionDataError(f"missing CSV columns: {', '.join(missing)}")
     rows: list[ExecutionObservation] = []
     for line, row in enumerate(reader, start=2):
         try:
+            if None in row or any(row.get(field) is None for field in REQUIRED_COLUMNS):
+                raise ExecutionDataError("CSV row has missing or extra cells")
             for field in ("broker_id", "dataset_id", "symbol", "account_type", "session", "event_window"):
-                if not row.get(field, "").strip():
+                if not isinstance(row.get(field), str) or not row[field].strip():
                     raise ExecutionDataError(f"{field} is required")
             _utc(row["timestamp_utc"])
+            if not isinstance(row.get("side"), str) or not isinstance(row.get("fill_status"), str):
+                raise ExecutionDataError("side and fill_status must be text")
             side = row["side"].strip().lower()
             status = row["fill_status"].strip().lower()
             if side not in VALID_SIDES or status not in VALID_STATUSES:
@@ -128,7 +136,7 @@ def parse_csv(text: str) -> tuple[ExecutionObservation, ...]:
                 point_size=point, requested_price=requested, fill_price=fill,
                 fill_status=status, latency_ms=latency,
             ))
-        except (ExecutionDataError, TypeError) as exc:
+        except (ExecutionDataError, TypeError, AttributeError) as exc:
             raise ExecutionDataError(f"CSV line {line}: {exc}") from exc
     if not rows:
         raise ExecutionDataError("CSV contains no execution observations")
@@ -196,8 +204,10 @@ def compare_brokers(
     rows: Iterable[ExecutionObservation], *, minimum_samples_per_broker: int = 30,
 ) -> dict:
     """Compare only identical strata; suppress ranking below sample threshold."""
-    if minimum_samples_per_broker < 1:
-        raise ValueError("minimum_samples_per_broker must be positive")
+    if (isinstance(minimum_samples_per_broker, bool)
+            or not isinstance(minimum_samples_per_broker, int)
+            or minimum_samples_per_broker < 1):
+        raise ValueError("minimum_samples_per_broker must be a positive integer")
     materialized = tuple(rows)
     metrics = summarize(materialized)
     by_stratum: dict[tuple[str, str, str, str], list[ExecutionMetrics]] = {}

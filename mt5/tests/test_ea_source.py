@@ -512,19 +512,13 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertNotIn("RISK_BASELINE_RECOVERED", EA)
         self.assertIn("risk=GlobalVariableGet(riskKey)", EA)
 
-    def test_position_modify_and_close_require_broker_retcode_confirmation(self):
-        # Legacy position management remains compiled out behind the immutable
-        # Stage A lock; manual close API is removed entirely.
-        self.assertIn("trade.PositionModify(", EA)
+    def test_dormant_position_modify_requires_broker_retcode_confirmation(self):
+        self.assertIn("modifyRetcode!=TRADE_RETCODE_DONE", EA)
+        self.assertIn("SL_MODIFY_NOT_CONFIRMED", EA)
+        self.assertNotIn("closeRetcode!=TRADE_RETCODE_DONE", EA)
+        self.assertNotIn("POSITION_CLOSE_NOT_CONFIRMED", EA)
+        self.assertNotIn("POSITION_CLOSE_REQUEST_ACCEPTED", EA)
         self.assertNotIn("trade.PositionClose(", EA)
-        start = EA.index("void ManagePositions()")
-        end = EA.index("void CreateButton(", start)
-        manage = EA[start:end]
-        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", manage)
-        self.assertIn("modifyRetcode!=TRADE_RETCODE_DONE", manage)
-        event = EA[EA.index("void OnChartEvent("):]
-        self.assertIn("MGX_CHART_ACTION_BLOCKED", event)
-        self.assertNotIn("trade.", event)
 
     def test_entry_spread_filter_rejects_crossed_quotes(self):
         start = EA.index("bool SpreadAllowed()")
@@ -564,56 +558,68 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("MathRound(scaledStep)", normalizer)
         self.assertNotIn("precision=4", normalizer)
 
-    def test_position_close_requires_timed_second_confirmation(self):
-        # Manual chart close confirmation is intentionally removed until an
-        # authenticated MGX command protocol exists.
+    def test_manual_position_close_is_not_available(self):
         self.assertNotIn("CONFIRM CLOSE (10s)", EA)
         self.assertNotIn("CLOSE_CONFIRM_REQUIRED", EA)
+        self.assertNotIn("trade.PositionClose(", EA)
         start = EA.index("void OnChartEvent(")
         handler = EA[start:]
         self.assertIn("MGX_CHART_ACTION_BLOCKED", handler)
-        self.assertNotIn("trade.PositionClose(", handler)
+        self.assertIn("Manual chart actions are disabled", handler)
 
     def test_stage_a_build_has_hard_execution_lock(self):
         self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
-        self.assertIn("InpStartEnabled=false", EA)
-        self.assertIn("InpAllowNewEntries=false", EA)
-        self.assertIn("runtimeEnabled=false", EA)
-        start = EA.index("void OnTick()")
-        end = EA.index("void OnTradeTransaction(", start)
-        tick = EA[start:end]
-        self.assertIn("MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED", tick)
-        self.assertNotIn("ManagePositions();", tick)
-        self.assertNotIn("GetSignal(", tick)
-        self.assertNotIn("PlaceEntry(", tick)
+        self.assertIn("runtimeEnabled=MGX_EXECUTION_BUILD_ENABLED &&", EA)
+        entry_start = EA.index("bool PlaceEntryUnderLock(")
+        entry_end = EA.index("bool PlaceEntry(", entry_start)
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", EA[entry_start:entry_end])
+        manage_start = EA.index("void ManagePositions()")
+        manage_end = EA.index("void CreateButton(", manage_start)
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", EA[manage_start:manage_end])
         event_start = EA.index("void OnChartEvent(")
         event = EA[event_start:]
         self.assertIn("MGX_CHART_ACTION_BLOCKED", event)
         self.assertNotIn("trade.PositionClose(", event)
         self.assertNotIn("trade.Buy(", event)
         self.assertNotIn("trade.Sell(", event)
+        self.assertIn("EXECUTION_BUILD_LOCKED", EA)
+        self.assertIn("MGX_EXECUTION_BUILD_ENABLED && stateHealthy", EA)
+        self.assertIn('"EXECUTION LOCKED"', EA)
+        self.assertIn('"POSITION ACTIONS LOCKED"', EA)
 
-    def test_every_trade_mutation_is_inside_stage_a_locked_boundary(self):
-        # The only retained entry/modify calls are legacy functions guarded by
-        # the compile-time false Stage A constant; no close API remains.
+    def test_every_trade_mutation_is_locked_and_unreachable_from_event_loop(self):
         self.assertEqual(EA.count("trade.Buy("), 1)
         self.assertEqual(EA.count("trade.Sell("), 1)
         self.assertEqual(EA.count("trade.PositionModify("), 1)
+        self.assertEqual(EA.count("trade.OrderDelete("), 1)
         self.assertEqual(EA.count("trade.PositionClose("), 0)
+
         entry_start = EA.index("bool PlaceEntryUnderLock(")
         entry_end = EA.index("bool PlaceEntry(", entry_start)
         entry = EA[entry_start:entry_end]
         self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", entry)
         self.assertLess(entry.index("if(!MGX_EXECUTION_BUILD_ENABLED)"), entry.index("trade.Buy("))
         self.assertLess(entry.index("if(!MGX_EXECUTION_BUILD_ENABLED)"), entry.index("trade.Sell("))
+
         manage_start = EA.index("void ManagePositions()")
         manage_end = EA.index("void CreateButton(", manage_start)
         manage = EA[manage_start:manage_end]
         self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", manage)
         self.assertLess(manage.index("if(!MGX_EXECUTION_BUILD_ENABLED)"), manage.index("trade.PositionModify("))
-        event = EA[EA.index("void OnChartEvent("):]
-        self.assertIn("MGX_CHART_ACTION_BLOCKED", event)
-        self.assertNotIn("trade.", event)
+
+        cancel_start = EA.index("void RequestPartialFillResidualCancel(")
+        cancel_end = EA.index("void ProcessResidualOrderDelete(", cancel_start)
+        cancel = EA[cancel_start:cancel_end]
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED || !runtimeEnabled)", cancel)
+        self.assertLess(cancel.index("if(!MGX_EXECUTION_BUILD_ENABLED || !runtimeEnabled)"),
+                        cancel.index("trade.OrderDelete("))
+
+        tick_start = EA.index("void OnTick()")
+        tick_end = EA.index("//| Persist idempotent raw deal evidence before risk-state handling.", tick_start)
+        tick = EA[tick_start:tick_end]
+        for forbidden in ("ManagePositions();", "GetSignal(", "PlaceEntry(", "IsNewBar()"):
+            self.assertNotIn(forbidden, tick)
+        self.assertIn("MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED", tick)
 
     def test_no_martingale_grid_or_remote_runtime(self):
         self.assertNotRegex(EA.lower(), r"martingale|grid.?recovery|lot.?multiplier")
@@ -624,17 +630,16 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("POSITION_MAGIC", EA)
         self.assertIn("InpManageOnlyThisMagic", EA)
 
-    def test_break_even_trailing_and_close_controls_exist(self):
-        # Legacy BE/trailing parameters and code remain for later reviewed work,
-        # but are not reachable from the fail-closed event loop.
-        for token in ("InpUseBreakEven", "InpUseTrailingStop", "trade.PositionModify("):
-            self.assertIn(token, EA)
-        self.assertNotIn("trade.PositionClose(", EA)
+    def test_break_even_trailing_controls_are_dormant_without_mgx_command_channel(self):
+        self.assertIn("InpUseBreakEven", EA)
+        self.assertIn("InpUseTrailingStop", EA)
+        self.assertIn("void ManagePositions()", EA)
         start = EA.index("void OnTick()")
-        end = EA.index("void OnTradeTransaction(", start)
+        end = EA.index("//| Persist idempotent raw deal evidence before risk-state handling.", start)
         tick = EA[start:end]
         self.assertNotIn("ManagePositions();", tick)
-        self.assertNotIn("PositionModify(", tick)
+        self.assertNotIn("trade.PositionClose(", EA)
+        self.assertIn("MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED", tick)
 
     def test_broker_partial_fills_are_not_misclassified_as_rejections(self):
         self.assertIn("TRADE_RETCODE_DONE_PARTIAL", EA)
@@ -767,14 +772,23 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         refresh = EA[start:end]
         self.assertIn("GlobalVariableCheck(drawdownLockKey)", refresh[:refresh.index("if(!durableStateLoaded")])
 
-    def test_oninit_rejects_netting_and_exchange_account_modes(self):
+    def test_oninit_allows_netting_and_exchange_read_only_telemetry(self):
         start = EA.index("int OnInit()")
         end = EA.index("void OnDeinit(", start)
         init = EA[start:end]
         self.assertIn("AccountInfoInteger(ACCOUNT_MARGIN_MODE)", init)
-        self.assertIn("marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", init)
-        self.assertIn("return(INIT_FAILED)", init)
-        self.assertIn("netting/exchange modes are blocked", init)
+        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", init)
+        self.assertIn("Netting margin model detected; read-only account telemetry only", init)
+        self.assertIn("Exchange margin model detected; read-only account telemetry only", init)
+        self.assertIn("else if(!accountMarginModelValidated)", init)
+        margin_start = init.index("long marginMode=AccountInfoInteger(ACCOUNT_MARGIN_MODE);")
+        margin_end = init.index("// Classify the MT5 trade mode.", margin_start)
+        margin_handling = init[margin_start:margin_end]
+        self.assertNotIn("return(INIT_FAILED)", margin_handling)
+        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", margin_handling)
+        self.assertIn("read-only account telemetry only", margin_handling)
+        # Initialization may still fail for missing identity, invalid indicators,
+        # or an unavailable durable journal; that is independent of margin model.
 
 
     def test_normalize_volume_rejects_nonfinite_inputs_and_broker_specs(self):
@@ -1041,11 +1055,14 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("MT5 broker metadata only (not verified prop-firm identity)", EA)
         self.assertIn("prop-firm identity remains unverified", EA)
 
-    def test_retail_hedging_only_and_existing_execution_locks_remain(self):
+    def test_only_hedging_has_validated_account_model_and_execution_locks_remain(self):
         self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
         self.assertIn("InpStartEnabled=false", EA)
         self.assertIn("InpAllowNewEntries=false", EA)
-        self.assertIn("marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", EA)
+        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", EA)
+        self.assertIn("else if(!accountMarginModelValidated)", EA)
+        self.assertIn("Netting margin model detected; read-only account telemetry only", EA)
+        self.assertIn("Exchange margin model detected; read-only account telemetry only", EA)
 
     def test_ea_event_loop_cannot_originate_strategy_or_manage_positions_without_mgx_command_channel(self):
         start = EA.index("void OnTick()")
@@ -1070,6 +1087,67 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertNotIn("trade.Buy(", handler)
         self.assertNotIn("trade.Sell(", handler)
         self.assertNotIn("runtimeEnabled=!runtimeEnabled", handler)
+
+
+    def test_control_center_exposes_all_read_only_mgx_navigation_pages(self):
+        for token in (
+            "MGX_PAGE_DASH", "MGX_PAGE_TECH", "MGX_PAGE_FUND",
+            "MGX_PAGE_SCAN", "MGX_PAGE_COUNCIL", "MGX_PAGE_RISK",
+            "MGX_PAGE_POS", "MGX_PAGE_LOG",
+            "CreatePanelNavButton(page)", "mgxPanelPage=page",
+        ):
+            self.assertIn(token, EA)
+
+    def test_control_center_never_claims_unavailable_mgx_services_are_connected(self):
+        for token in (
+            "MGX CORE LINK: DISCONNECTED / NOT IMPLEMENTED",
+            "Technical engines: NOT CONNECTED",
+            "Fundamental & news engines: NOT CONNECTED",
+            "GFIMAC / MIEDS scanner: NOT CONNECTED",
+            "Decision councils and agents: NOT CONNECTED",
+            "EA / MGX synchronization: NOT IMPLEMENTED",
+        ):
+            self.assertIn(token, EA)
+
+    def test_control_center_keeps_trade_actions_locked_and_labels_account_model_support(self):
+        self.assertIn('ObjectSetString(0,buttonToggle,OBJPROP_TEXT,"EXECUTION LOCKED")', EA)
+        self.assertIn('ObjectSetString(0,buttonClose,OBJPROP_TEXT,"POSITION ACTIONS LOCKED")', EA)
+        self.assertIn("HEDGING ONLY CURRENTLY VALIDATED; NETTING / EXCHANGE BLOCKED", EA)
+        self.assertIn("MGX_EXECUTION_BUILD_ENABLED false", EA)
+        self.assertIn("InpStartEnabled=false", EA)
+        self.assertIn("InpAllowNewEntries=false", EA)
+
+
+    def test_netting_and_exchange_accounts_can_initialize_read_only_but_not_validate_execution(self):
+        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", EA)
+        self.assertIn("Netting margin model detected; read-only account telemetry only", EA)
+        self.assertIn("Exchange margin model detected; read-only account telemetry only", EA)
+        self.assertIn("else if(!accountMarginModelValidated)", EA)
+        self.assertNotIn("this build requires a retail hedging account; netting/exchange modes are blocked", EA)
+        self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
+        self.assertIn("input bool               InpStartEnabled=false", EA)
+        self.assertIn("input bool               InpAllowNewEntries=false", EA)
+
+    def test_dormant_legacy_trade_helpers_are_individually_compile_locked(self):
+        start = EA.index("bool PlaceEntryUnderLock(")
+        end = EA.index("bool PlaceEntry(", start)
+        submit = EA[start:end]
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", submit)
+        self.assertIn('"EXECUTION_BUILD_LOCKED"', submit)
+
+        start = EA.index("void ManagePositions()")
+        end = EA.index("//+------------------------------------------------------------------+", start)
+        manage = EA[start:end]
+        self.assertIn("if(!MGX_EXECUTION_BUILD_ENABLED)", manage)
+        self.assertIn("return; // Stage A must not modify or close broker positions.", manage)
+
+    def test_on_tick_is_a_terminal_noop_after_core_channel_diagnostic(self):
+        start = EA.index("void OnTick()")
+        end = EA.index("//| Persist idempotent raw deal evidence before risk-state handling.", start)
+        tick = EA[start:end]
+        self.assertTrue(tick.rstrip().endswith("return;\n  }\n//+------------------------------------------------------------------+"))
+        for forbidden in ("GetSignal(", "PlaceEntry(", "ManagePositions(", "trade.Buy(", "trade.Sell("):
+            self.assertNotIn(forbidden, tick)
 
 
 if __name__ == "__main__":

@@ -163,6 +163,8 @@ def _parse_row(row: dict[str, str]) -> EconomicEvent:
     actual = _decimal(row.get("actual", ""), "actual")
     if status != "RELEASED" and actual is not None:
         raise EconomicCalendarError("actual_value_requires_released_status")
+    if status == "RELEASED" and observed < release:
+        raise EconomicCalendarError("released_event_observed_before_release_time")
     return EconomicEvent(
         event_id=event_id, source_id=source_id, source_name=source_name,
         source_url=source_url, country=country,

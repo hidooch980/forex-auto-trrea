@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timezone
 
-from modules.news_ai.news_schema import (
+from mgx.news_ai.news_schema import (
     build_news_provenance_envelope,
     validate_news_article,
 )

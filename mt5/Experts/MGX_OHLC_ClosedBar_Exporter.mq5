@@ -58,6 +58,23 @@ bool ParseUtcInput(const string value,datetime &parsed)
    return(parsed>0);
   }
 
+bool IsSafeIdentityToken(const string value,const int min_length,const int max_length)
+  {
+   int length=StringLen(value);
+   if(length<min_length || length>max_length) return(false);
+   for(int i=0;i<length;i++)
+     {
+      ushort ch=StringGetCharacter(value,i);
+      bool alpha_numeric=(ch>='A' && ch<='Z') ||
+                         (ch>='a' && ch<='z') ||
+                         (ch>='0' && ch<='9');
+      bool punctuation=(ch=='.' || ch=='_' || ch==':' || ch=='-');
+      if(!alpha_numeric && !punctuation) return(false);
+      if(i==0 && !alpha_numeric) return(false);
+     }
+   return(true);
+  }
+
 bool IsForexSymbol(const string symbol)
   {
    long mode=0;
@@ -232,9 +249,9 @@ void CaptureAll()
 
 int OnInit()
   {
-   if(StringLen(InpBrokerServerId)<2 || StringLen(InpBrokerServerId)>96 ||
-      StringLen(InpTerminalInstanceId)<8 || StringLen(InpTerminalInstanceId)>96 ||
-      StringLen(InpOffsetEvidenceRef)<1 || StringLen(InpOffsetEvidenceRef)>512 ||
+   if(!IsSafeIdentityToken(InpBrokerServerId,2,96) ||
+      !IsSafeIdentityToken(InpTerminalInstanceId,8,96) ||
+      !IsSafeIdentityToken(InpOffsetEvidenceRef,1,512) ||
       !ParseUtcInput(InpOffsetVerifiedAtUtc,g_offset_verified) ||
       !ParseUtcInput(InpOffsetValidFromUtc,g_offset_from) ||
       !ParseUtcInput(InpOffsetValidUntilUtc,g_offset_until) ||

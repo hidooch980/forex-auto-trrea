@@ -1,11 +1,12 @@
 import tempfile
 import unittest
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+import sqlite3
 from pathlib import Path
 
 from mgx.phase3_runtime import (
-    Phase3Journal, Phase3StoreError, IdempotencyConflict, GENESIS_HASH,
+    MonotonicSequenceConflict, Phase3Journal, Phase3StoreError,
+    IdempotencyConflict, GENESIS_HASH,
 )
 
 
@@ -158,6 +159,76 @@ class Phase3JournalTests(unittest.TestCase):
         self.assertEqual(sum(kind == "conflict" for kind, _ in outcomes), 15)
         self.assertEqual(self.store.count, 1)
         self.assertTrue(self.store.verify())
+
+
+    def test_account_snapshot_sequence_guard_is_atomic_across_writers(self):
+        scope = "account-fingerprint:terminal-instance"
+        def append_snapshot(sequence):
+            journal = Phase3Journal(self.path)
+            return journal.append(
+                event_id=f"snapshot-{sequence}", event_type="account_twin_snapshot",
+                subject_id=scope, actor_ref="test", recorded_at_utc="2026-12-11T12:00:00Z",
+                idempotency_key=f"snapshot-sequence-{sequence}",
+                payload={"sequence": str(sequence), "account_fingerprint": "account-fingerprint",
+                         "terminal_instance_id": "terminal-instance"},
+                monotonic_scope=scope, monotonic_sequence=sequence,
+            )
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(append_snapshot, value) for value in (5, 6)]
+            outcomes = []
+            for future in futures:
+                try:
+                    outcomes.append(("accepted", future.result()))
+                except MonotonicSequenceConflict:
+                    outcomes.append(("rejected", None))
+        events = [event for event in Phase3Journal(self.path).list_events(limit=20)
+                  if event.event_type == "account_twin_snapshot"]
+        stored = [int(event.payload["sequence"]) for event in events]
+        self.assertTrue(stored)
+        self.assertEqual(stored, sorted(stored))
+        self.assertLessEqual(len(stored), 2)
+        self.assertTrue(Phase3Journal(self.path).verify())
+
+
+    def test_monotonic_guard_binds_scope_and_sequence_to_payload(self):
+        scope = "account-fingerprint:terminal-instance"
+        with self.assertRaisesRegex(Phase3StoreError, "monotonic_sequence_payload_mismatch"):
+            self.store.append(
+                event_id="snapshot-mismatch", event_type="account_twin_snapshot",
+                subject_id=scope, actor_ref="test", recorded_at_utc="2026-12-11T12:00:00Z",
+                idempotency_key="snapshot-mismatch-sequence",
+                payload={"sequence": "4", "account_fingerprint": "account-fingerprint",
+                         "terminal_instance_id": "terminal-instance"},
+                monotonic_scope=scope, monotonic_sequence=5,
+            )
+        with self.assertRaisesRegex(Phase3StoreError, "monotonic_scope_payload_mismatch"):
+            self.store.append(
+                event_id="snapshot-wrong-scope", event_type="account_twin_snapshot",
+                subject_id=scope, actor_ref="test", recorded_at_utc="2026-12-11T12:00:00Z",
+                idempotency_key="snapshot-wrong-scope-sequence",
+                payload={"sequence": "5", "account_fingerprint": "other-account",
+                         "terminal_instance_id": "terminal-instance"},
+                monotonic_scope=scope, monotonic_sequence=5,
+            )
+        self.assertEqual(self.store.count, 0)
+
+    def test_monotonic_guard_preserves_exact_idempotent_retry(self):
+        scope = "account-fingerprint:terminal-instance"
+        journal = Phase3Journal(self.path)
+        args = dict(
+            event_id="snapshot-1", event_type="account_twin_snapshot",
+            subject_id=scope, actor_ref="test", recorded_at_utc="2026-12-11T12:00:00Z",
+            idempotency_key="snapshot-sequence-1",
+            payload={"sequence": "1", "account_fingerprint": "account-fingerprint",
+                     "terminal_instance_id": "terminal-instance"},
+            monotonic_scope=scope, monotonic_sequence=1,
+        )
+        first = journal.append(**args)
+        second = journal.append(**args)
+        self.assertEqual(first.event_hash, second.event_hash)
+        with self.assertRaises(MonotonicSequenceConflict):
+            journal.append(**{**args, "event_id": "snapshot-1-conflict",
+                              "idempotency_key": "snapshot-sequence-1-conflict"})
 
     def test_reused_idempotency_key_with_different_payload_is_rejected(self):
         self.add()
