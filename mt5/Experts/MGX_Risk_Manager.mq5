@@ -9,6 +9,8 @@
 
 // Stage A is source/offline only. Enabling broker execution requires a separately reviewed build.
 #define MGX_EXECUTION_BUILD_ENABLED false
+// Versioned MGX -> EA inbound command contract (mgx/contracts/mgx_ea_command_v1.schema.json).
+#define MGX_CONTRACT_VERSION "1.0"
 
 #include <Trade/Trade.mqh>
 #include "MGX_Order_Lifecycle.mqh"
@@ -1181,6 +1183,13 @@ double CalculateLots(bool isBuy,double entryPrice,double stopPrice)
    double riskCash=equity*InpRiskPercent/100.0;
    if(!MathIsValidNumber(riskCash) || riskCash<=0.0)
       return(0.0);
+   // Per-profile cap plus dynamic daily-DD and spread throttles (fail closed).
+   double effectiveRiskPct=MGX_EffectiveRiskPercent();
+   if(!MathIsValidNumber(effectiveRiskPct) || effectiveRiskPct<=0.0)
+      return(0.0);
+   riskCash=MathMin(riskCash,equity*effectiveRiskPct/100.0);
+   if(!MathIsValidNumber(riskCash) || riskCash<=0.0)
+      return(0.0);
 
    // Position size includes adverse entry/stop slippage, round-turn commission/fees
    // and a configured swap reserve. Unknown cost assumptions fail closed.
@@ -1944,6 +1953,435 @@ void CreatePanelNavButton(const int index)
    ObjectSetString(0,name,OBJPROP_TEXT,mgxPageLabels[index]);
   }
 //+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
+//| MGX inbound command contract v1 (read-only shadow, NO_TRADE).    |
+//| MGX Core proposes; this EA only re-runs its own local vetoes and |
+//| logs WOULD_ACCEPT / WOULD_VETO. Nothing here calls PlaceEntry or |
+//| any CTrade method; the three execution locks remain false.       |
+//+------------------------------------------------------------------+
+#define MGX_COMMAND_COLUMNS 15
+#define MGX_DD_THROTTLE_REDUCE_AT 0.50
+#define MGX_DD_THROTTLE_BLOCK_AT 0.80
+#define MGX_DD_THROTTLE_REDUCED_MULTIPLIER 0.50
+#define MGX_SPREAD_THROTTLE_START_RATIO 0.50
+#define MGX_SPREAD_THROTTLE_FLOOR_MULTIPLIER 0.50
+
+long mgxLastCommandSeq=0;
+bool mgxCommandInvalidReported=false;
+
+string MGXCommandColumn(const int index)
+  {
+   switch(index)
+     {
+      case 0: return("contract_version");
+      case 1: return("record_type");
+      case 2: return("seq");
+      case 3: return("nonce");
+      case 4: return("expires_at_utc");
+      case 5: return("profile_id");
+      case 6: return("symbol");
+      case 7: return("side");
+      case 8: return("proposed_risk_percent");
+      case 9: return("regime_verdict");
+      case 10: return("regime_risk_multiplier");
+      case 11: return("exit_proposal");
+      case 12: return("trade_signal");
+      case 13: return("execution_allowed");
+      case 14: return("sha256");
+     }
+   return("");
+  }
+//+------------------------------------------------------------------+
+string MGXProfileId(const ENUM_MGX_ACCOUNT_PROFILE profile)
+  {
+   switch(profile)
+     {
+      case MGX_PROFILE_DEMO: return("DEMO");
+      case MGX_PROFILE_PROP_CHALLENGE: return("PROP_CHALLENGE");
+      case MGX_PROFILE_PROP_FUNDED: return("PROP_FUNDED");
+      case MGX_PROFILE_PERSONAL_REAL: return("PERSONAL_REAL");
+     }
+   return("UNKNOWN");
+  }
+//+------------------------------------------------------------------+
+//| Per-profile limits table. Only DEMO is validation-eligible. The   |
+//| non-DEMO rows are inert placeholder ceilings: they stay BLOCKED   |
+//| until a versioned PropRuleSet / AccountLimitPolicy is reviewed.   |
+//| Mirrored by mgx.account_survival.EA_PROFILE_LIMITS.               |
+//+------------------------------------------------------------------+
+bool MGX_ProfileLimits(const ENUM_MGX_ACCOUNT_PROFILE profile,bool &eligible,
+                       double &maxRiskPct,double &dailyLossPct,
+                       double &maxDdPct,int &maxPositions)
+  {
+   eligible=false;
+   maxRiskPct=0.0;
+   dailyLossPct=0.0;
+   maxDdPct=0.0;
+   maxPositions=0;
+   switch(profile)
+     {
+      case MGX_PROFILE_DEMO:
+         eligible=true; maxRiskPct=0.50; dailyLossPct=1.0; maxDdPct=5.0; maxPositions=3;
+         return(true);
+      case MGX_PROFILE_PROP_CHALLENGE:
+         eligible=false; maxRiskPct=0.25; dailyLossPct=2.0; maxDdPct=4.0; maxPositions=2;
+         return(true);
+      case MGX_PROFILE_PROP_FUNDED:
+         eligible=false; maxRiskPct=0.25; dailyLossPct=2.0; maxDdPct=4.0; maxPositions=2;
+         return(true);
+      case MGX_PROFILE_PERSONAL_REAL:
+         eligible=false; maxRiskPct=0.25; dailyLossPct=1.0; maxDdPct=5.0; maxPositions=2;
+         return(true);
+     }
+   return(false);
+  }
+//+------------------------------------------------------------------+
+//| Dynamic daily-DD throttle: 1.0 below 50% of the daily-loss limit, |
+//| 0.5 from 50% to <80%, 0.0 at >=80%. Invalid inputs fail closed.   |
+//+------------------------------------------------------------------+
+double MGX_DailyDrawdownThrottle(const double dailyLossUsedPct,const double dailyLossLimitPct)
+  {
+   if(!MathIsValidNumber(dailyLossUsedPct) || !MathIsValidNumber(dailyLossLimitPct) ||
+      dailyLossLimitPct<=0.0)
+      return(0.0);
+   double ratio=MathMax(0.0,dailyLossUsedPct)/dailyLossLimitPct;
+   if(ratio>=MGX_DD_THROTTLE_BLOCK_AT)
+      return(0.0);
+   if(ratio>=MGX_DD_THROTTLE_REDUCE_AT)
+      return(MGX_DD_THROTTLE_REDUCED_MULTIPLIER);
+   return(1.0);
+  }
+//+------------------------------------------------------------------+
+//| Spread-scaled risk: 1.0 up to 50% of max spread, linear down to   |
+//| 0.5 at max spread, 0.0 above max spread or on invalid inputs.     |
+//+------------------------------------------------------------------+
+double MGX_SpreadRiskMultiplier(const double spreadPoints,const double maxSpreadPoints)
+  {
+   if(!MathIsValidNumber(spreadPoints) || !MathIsValidNumber(maxSpreadPoints) ||
+      maxSpreadPoints<=0.0 || spreadPoints<0.0)
+      return(0.0);
+   double ratio=spreadPoints/maxSpreadPoints;
+   if(ratio>1.0)
+      return(0.0);
+   if(ratio<=MGX_SPREAD_THROTTLE_START_RATIO)
+      return(1.0);
+   double span=1.0-MGX_SPREAD_THROTTLE_START_RATIO;
+   return(1.0-(ratio-MGX_SPREAD_THROTTLE_START_RATIO)/span*(1.0-MGX_SPREAD_THROTTLE_FLOOR_MULTIPLIER));
+  }
+//+------------------------------------------------------------------+
+//| Effective local risk cap (percent of equity) for the selected     |
+//| profile after the daily-DD and spread throttles. Non-eligible     |
+//| profiles always return 0.0.                                       |
+//+------------------------------------------------------------------+
+double MGX_EffectiveRiskPercent()
+  {
+   bool eligible=false;
+   double maxRiskPct=0.0,dailyLossPct=0.0,maxDdPct=0.0;
+   int maxPositions=0;
+   if(!MGX_ProfileLimits(InpAccountProfile,eligible,maxRiskPct,dailyLossPct,maxDdPct,maxPositions) ||
+      !eligible)
+      return(0.0);
+   double dailyLimit=MathMin(InpMaxDailyLossPercent,dailyLossPct);
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   if(!MathIsValidNumber(equity) || equity<=0.0 ||
+      !MathIsValidNumber(dayStartEquity) || dayStartEquity<=0.0)
+      return(0.0);
+   double dailyLossUsedPct=(dayStartEquity-equity)/dayStartEquity*100.0;
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol,tick) || tick.ask<=0.0 || tick.bid<=0.0 || tick.ask<tick.bid)
+      return(0.0);
+   double spreadPoints=(tick.ask-tick.bid)/_Point;
+   double riskPct=MathMin(InpRiskPercent,maxRiskPct)*
+                  MGX_DailyDrawdownThrottle(dailyLossUsedPct,dailyLimit)*
+                  MGX_SpreadRiskMultiplier(spreadPoints,(double)InpMaxSpreadPoints);
+   if(!MathIsValidNumber(riskPct) || riskPct<0.0)
+      return(0.0);
+   return(riskPct);
+  }
+//+------------------------------------------------------------------+
+void MGXAppendReason(string &reasons,const string reason)
+  {
+   if(StringLen(reasons)>0)
+      reasons+="+";
+   reasons+=reason;
+  }
+//+------------------------------------------------------------------+
+datetime MGXParseUtcSeconds(const string value)
+  {
+   // Contract format: YYYY-MM-DDTHH:MM:SSZ. Anything else returns 0.
+   if(StringLen(value)!=20 || StringSubstr(value,19,1)!="Z" || StringSubstr(value,10,1)!="T")
+      return(0);
+   string text=StringSubstr(value,0,19);
+   StringReplace(text,"-",".");
+   StringReplace(text,"T"," ");
+   return(StringToTime(text));
+  }
+//+------------------------------------------------------------------+
+//| Read-only command reader: header row + exactly one record.        |
+//+------------------------------------------------------------------+
+string MGXCommandFileName()
+  {
+   return("MGX_EA_Command_"+(string)InpMagicNumber+"_"+_Symbol+".csv");
+  }
+//+------------------------------------------------------------------+
+bool MGX_ReadCommandRecord(string &fields[])
+  {
+   ArrayResize(fields,0);
+   string fileName=MGXCommandFileName();
+   if(!FileIsExist(fileName))
+      return(false);
+   int handle=FileOpen(fileName,FILE_READ|FILE_CSV|FILE_ANSI|FILE_SHARE_READ|FILE_SHARE_WRITE,',');
+   if(handle==INVALID_HANDLE)
+      return(false);
+   string values[];
+   ArrayResize(values,2*MGX_COMMAND_COLUMNS);
+   int count=0;
+   while(!FileIsEnding(handle) && count<2*MGX_COMMAND_COLUMNS)
+     {
+      values[count]=FileReadString(handle);
+      count++;
+     }
+   bool trailingData=!FileIsEnding(handle);
+   FileClose(handle);
+   if(count!=2*MGX_COMMAND_COLUMNS || trailingData)
+      return(false);
+   for(int i=0;i<MGX_COMMAND_COLUMNS;i++)
+     {
+      if(values[i]!=MGXCommandColumn(i))
+         return(false);
+     }
+   ArrayResize(fields,MGX_COMMAND_COLUMNS);
+   for(int i=0;i<MGX_COMMAND_COLUMNS;i++)
+      fields[i]=values[MGX_COMMAND_COLUMNS+i];
+   return(true);
+  }
+//+------------------------------------------------------------------+
+//| MGX_VETO_CHECK: re-run every local EA veto on an inbound proposal |
+//| and return WOULD_ACCEPT or WOULD_VETO with '+'-joined reasons.    |
+//| Pure decision/logging helper: never submits, modifies or closes.  |
+//+------------------------------------------------------------------+
+string MGX_VETO_CHECK(const string &fields[],string &reasons)
+  {
+   reasons="";
+   if(ArraySize(fields)!=MGX_COMMAND_COLUMNS)
+     {
+      MGXAppendReason(reasons,"contract_invalid");
+      return("WOULD_VETO");
+     }
+   string payload=fields[0];
+   for(int i=1;i<MGX_COMMAND_COLUMNS-1;i++)
+      payload+="|"+fields[i];
+   if(fields[0]!=MGX_CONTRACT_VERSION || fields[1]!="MGX_EA_COMMAND" ||
+      fields[12]!="NO_TRADE" || fields[13]!="false" ||
+      RiskStateChecksum(payload)!=fields[14])
+     {
+      MGXAppendReason(reasons,"contract_invalid");
+      return("WOULD_VETO");
+     }
+   long seq=StringToInteger(fields[2]);
+   if(seq<=mgxLastCommandSeq)
+      MGXAppendReason(reasons,"seq_replay_or_stale");
+   datetime expires=MGXParseUtcSeconds(fields[4]);
+   if(expires<=0 || expires<=TimeGMT())
+      MGXAppendReason(reasons,"command_expired");
+   if(fields[6]!=_Symbol)
+      MGXAppendReason(reasons,"symbol_mismatch");
+   if(fields[5]!=MGXProfileId(InpAccountProfile))
+      MGXAppendReason(reasons,"profile_mismatch");
+   bool eligible=false;
+   double maxRiskPct=0.0,dailyLossPct=0.0,maxDdPct=0.0;
+   int maxPositions=0;
+   bool limitsKnown=MGX_ProfileLimits(InpAccountProfile,eligible,maxRiskPct,dailyLossPct,maxDdPct,maxPositions);
+   if(fields[5]!="DEMO" || !limitsKnown || !eligible || !accountProfileAllowsValidation)
+      MGXAppendReason(reasons,"profile_blocked");
+   if(fields[9]=="BLOCK")
+      MGXAppendReason(reasons,"regime_block");
+   bool isBuy=(fields[7]=="BUY");
+   if(fields[7]=="NONE")
+      MGXAppendReason(reasons,"no_entry_side");
+   else if((fields[7]=="BUY" && !InpAllowLong) || (fields[7]=="SELL" && !InpAllowShort))
+      MGXAppendReason(reasons,"side_disabled");
+   double proposedRisk=StringToDouble(fields[8]);
+   double localCap=MGX_EffectiveRiskPercent();
+   if(!MathIsValidNumber(proposedRisk) || proposedRisk<=0.0)
+      MGXAppendReason(reasons,"proposed_risk_invalid");
+   else if(proposedRisk>localCap)
+      MGXAppendReason(reasons,"proposed_risk_above_local_cap");
+   if(!stateHealthy || !dailyStateHealthy)
+      MGXAppendReason(reasons,"state_unhealthy");
+   if(dailyLock)
+      MGXAppendReason(reasons,"daily_lock");
+   if(equityDrawdownLock)
+      MGXAppendReason(reasons,"equity_drawdown_lock");
+   if(!SpreadAllowed())
+      MGXAppendReason(reasons,"spread");
+   if(CountOwnPositions()>=InpMaxPositionsPerSymbol)
+      MGXAppendReason(reasons,"max_positions_per_symbol");
+   int totalCap=InpMaxTotalPositions;
+   if(maxPositions>0 && maxPositions<totalCap)
+      totalCap=maxPositions;
+   if(CountAccountPositions()>=totalCap)
+      MGXAppendReason(reasons,"max_total_positions");
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   double additionalRisk=(MathIsValidNumber(proposedRisk) && proposedRisk>0.0 &&
+                          MathIsValidNumber(equity) && equity>0.0) ? equity*proposedRisk/100.0 : 0.0;
+   if(!AggregateOpenRiskAllowed(additionalRisk))
+      MGXAppendReason(reasons,"aggregate_open_risk");
+   // Free margin is probed at the broker minimum volume: command v1 carries
+   // no stop distance, so final sizing is not part of this shadow check.
+   MqlTick tick;
+   double minVol=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN);
+   bool haveTick=SymbolInfoTick(_Symbol,tick);
+   if(!haveTick ||
+      !FreeMarginAllowed(isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL,minVol,isBuy ? tick.ask : tick.bid))
+      MGXAppendReason(reasons,"free_margin");
+   return(StringLen(reasons)==0 ? "WOULD_ACCEPT" : "WOULD_VETO");
+  }
+//+------------------------------------------------------------------+
+//| MGX_ExitProposalCheck: pure validation of a tighten-only stop     |
+//| move and/or partial close against broker stops/freeze levels and  |
+//| volume step. Returns WOULD_ACCEPT / WOULD_VETO; never trades.     |
+//+------------------------------------------------------------------+
+string MGX_ExitProposalCheck(const bool isBuy,const double currentSl,const double proposedSl,
+                             const double bid,const double ask,const double point,
+                             const int stopsLevelPoints,const int freezeLevelPoints,
+                             const double positionVolume,const double closeFraction,
+                             const double volumeStep,const double volumeMin,
+                             const double initialRiskBaseline,string &reasons)
+  {
+   reasons="";
+   if(!MathIsValidNumber(currentSl) || !MathIsValidNumber(proposedSl) ||
+      !MathIsValidNumber(bid) || !MathIsValidNumber(ask) || !MathIsValidNumber(point) ||
+      !MathIsValidNumber(positionVolume) || !MathIsValidNumber(closeFraction) ||
+      !MathIsValidNumber(volumeStep) || !MathIsValidNumber(volumeMin) ||
+      !MathIsValidNumber(initialRiskBaseline) ||
+      bid<=0.0 || ask<=0.0 || ask<bid || point<=0.0 || positionVolume<=0.0 ||
+      volumeStep<=0.0 || volumeMin<=0.0 || currentSl<0.0 || proposedSl<0.0 ||
+      closeFraction<0.0 || stopsLevelPoints<0 || freezeLevelPoints<0)
+     {
+      MGXAppendReason(reasons,"invalid_input");
+      return("WOULD_VETO");
+     }
+   if(!(initialRiskBaseline>0.0))
+      MGXAppendReason(reasons,"risk_baseline_missing");
+   if(proposedSl<=0.0 && closeFraction<=0.0)
+      MGXAppendReason(reasons,"empty_proposal");
+   double freeze=freezeLevelPoints*point;
+   if(currentSl>0.0 && freeze>0.0)
+     {
+      double distance=isBuy ? bid-currentSl : currentSl-ask;
+      if(distance<=freeze)
+         MGXAppendReason(reasons,"freeze_level");
+     }
+   if(proposedSl>0.0)
+     {
+      if(currentSl>0.0 && ((isBuy && proposedSl<=currentSl) || (!isBuy && proposedSl>=currentSl)))
+         MGXAppendReason(reasons,"sl_not_tighter");
+      if((isBuy && proposedSl>=bid) || (!isBuy && proposedSl<=ask))
+         MGXAppendReason(reasons,"sl_wrong_side");
+      else
+        {
+         double gap=isBuy ? bid-proposedSl : proposedSl-ask;
+         if(gap<stopsLevelPoints*point)
+            MGXAppendReason(reasons,"stops_level");
+        }
+     }
+   if(closeFraction>0.0)
+     {
+      if(closeFraction>=1.0)
+         MGXAppendReason(reasons,"close_fraction_invalid");
+      else
+        {
+         double closeVolume=MathFloor(positionVolume*closeFraction/volumeStep+1e-8)*volumeStep;
+         if(closeVolume<volumeMin-1e-12)
+            MGXAppendReason(reasons,"partial_volume_below_min");
+         double remaining=positionVolume-closeVolume;
+         if(remaining>1e-12 && remaining<volumeMin-1e-12)
+            MGXAppendReason(reasons,"remaining_volume_below_min");
+        }
+     }
+   return(StringLen(reasons)==0 ? "WOULD_ACCEPT" : "WOULD_VETO");
+  }
+//+------------------------------------------------------------------+
+//| Resolve an exit proposal against an EA-owned position (read-only) |
+//+------------------------------------------------------------------+
+string MGX_CheckCommandExitProposal(const string proposal,string &reasons)
+  {
+   reasons="";
+   string parts[];
+   if(StringSplit(proposal,';',parts)!=4 ||
+      StringFind(parts[0],"ticket=")!=0 || StringFind(parts[1],"new_sl=")!=0 ||
+      StringFind(parts[2],"close_fraction=")!=0 || StringFind(parts[3],"reasons=")!=0)
+     {
+      MGXAppendReason(reasons,"exit_proposal_invalid");
+      return("WOULD_VETO");
+     }
+   ulong ticket=(ulong)StringToInteger(StringSubstr(parts[0],7));
+   double proposedSl=StringToDouble(StringSubstr(parts[1],7));
+   double closeFraction=StringToDouble(StringSubstr(parts[2],15));
+   if(ticket==0 || !PositionSelectByTicket(ticket) ||
+      PositionGetString(POSITION_SYMBOL)!=_Symbol ||
+      (ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber)
+     {
+      MGXAppendReason(reasons,"position_not_owned");
+      return("WOULD_VETO");
+     }
+   bool isBuy=((ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY);
+   double currentSl=PositionGetDouble(POSITION_SL);
+   double volume=PositionGetDouble(POSITION_VOLUME);
+   ulong identifier=(ulong)PositionGetInteger(POSITION_IDENTIFIER);
+   string riskKey=PositionRiskKey(identifier);
+   double baseline=GlobalVariableCheck(riskKey) ? GlobalVariableGet(riskKey) : -1.0;
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol,tick))
+     {
+      MGXAppendReason(reasons,"quote_unavailable");
+      return("WOULD_VETO");
+     }
+   return(MGX_ExitProposalCheck(isBuy,currentSl,proposedSl,tick.bid,tick.ask,_Point,
+                                (int)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL),
+                                (int)SymbolInfoInteger(_Symbol,SYMBOL_TRADE_FREEZE_LEVEL),
+                                volume,closeFraction,
+                                SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP),
+                                SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN),
+                                baseline,reasons));
+  }
+//+------------------------------------------------------------------+
+//| Shadow processing of the inbound command file (audit-only).       |
+//+------------------------------------------------------------------+
+void MGX_ProcessCommandShadow()
+  {
+   string fields[];
+   if(!MGX_ReadCommandRecord(fields))
+     {
+      if(FileIsExist(MGXCommandFileName()) && !mgxCommandInvalidReported)
+        {
+         AuditEvent("MGX_COMMAND_FILE_INVALID","Inbound command file has an invalid shape or header; ignored");
+         mgxCommandInvalidReported=true;
+        }
+      return;
+     }
+   mgxCommandInvalidReported=false;
+   long seq=StringToInteger(fields[2]);
+   if(seq<=mgxLastCommandSeq)
+      return; // Already audited; never re-log or replay an old proposal.
+   string reasons="";
+   string verdict=MGX_VETO_CHECK(fields,reasons);
+   if(seq>mgxLastCommandSeq)
+      mgxLastCommandSeq=seq;
+   AuditEvent("MGX_COMMAND_"+verdict,
+              StringFormat("seq=%I64d profile=%s side=%s risk=%s regime=%s reasons=%s execution=LOCKED",
+                           seq,fields[5],fields[7],fields[8],fields[9],reasons));
+   if(fields[11]!="NONE")
+     {
+      string exitReasons="";
+      string exitVerdict=MGX_CheckCommandExitProposal(fields[11],exitReasons);
+      AuditEvent("MGX_EXIT_PROPOSAL_"+exitVerdict,
+                 StringFormat("seq=%I64d proposal=%s reasons=%s execution=LOCKED",
+                              seq,fields[11],exitReasons));
+     }
+  }
+//+------------------------------------------------------------------+
 string MGXAccountMarginModeText()
   {
    long mode=AccountInfoInteger(ACCOUNT_MARGIN_MODE);
@@ -2041,20 +2479,16 @@ int OnInit()
       Print("MGX: broker company metadata unavailable; prop-firm identity remains unverified. server=",
             terminalServer);
 
-   // Detect the margin model for read-only telemetry on every supported MT5
-   // account type. Only Hedging currently has an audited ownership model.
-   // Netting and Exchange remain initialization/read-only compatible, but
-   // execution validation is denied until dedicated adapters pass.
+   // Netting accounts merge exposure for a symbol and cannot reliably isolate
+   // manual trades or other EAs by Magic Number. Until a separately audited
+   // netting ownership/reconciliation model exists, allow hedging accounts only.
    long marginMode=AccountInfoInteger(ACCOUNT_MARGIN_MODE);
-   accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
-   if(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
-      Print("MGX: Hedging margin model detected; model-specific validation available (execution remains build-locked).");
-   else if(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_NETTING)
-      Print("MGX: Netting margin model detected; read-only account telemetry only. Execution adapter not validated.");
-   else if(marginMode==ACCOUNT_MARGIN_MODE_EXCHANGE)
-      Print("MGX: Exchange margin model detected; read-only account telemetry only. Execution adapter not validated.");
-   else
-      Print("MGX: Unknown margin model; read-only telemetry only and all validation blocked.");
+   if(marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
+     {
+      Print("MGX: this build requires a retail hedging account; netting/exchange modes are blocked. margin_mode=",marginMode);
+      return(INIT_FAILED);
+     }
+   accountMarginModelValidated=true;
 
    // Classify the MT5 trade mode. A valid DEMO value is zero, so inspect the
    // terminal API error separately instead of treating zero as an API failure.
@@ -2233,6 +2667,9 @@ void OnTick()
                  "No authenticated MGX command channel is available; EA will not originate entries or manage positions");
       mgxCommandChannelWarningReported=true;
      }
+   // Read-only shadow: audit WOULD_ACCEPT / WOULD_VETO for an inbound MGX
+   // proposal. It never submits, modifies or closes; execution stays locked.
+   MGX_ProcessCommandShadow();
 
    if(!stateHealthy || !dailyStateHealthy || !accountProfileAllowsValidation ||
       !runtimeEnabled || !InpStartEnabled || !InpAllowNewEntries ||

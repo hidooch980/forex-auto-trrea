@@ -54,20 +54,20 @@ The following locks must remain false:
 
 The `ACCOUNT_MARGIN_MODE_RETAIL_HEDGING` restriction must remain in place. No live or demo order is authorized by G2.
 
-## 5. Source SHA-256 reference at commit 82d1f23739cc6792a371cee9472df562ff15eaf5
+## 5. Source SHA-256 reference — branch feature/mgx-ea-5-upgrades-unified-2026-12-13
 
-These six files are immutable for this G2 preparation change. Their SHA-256 values were computed from the exact GitHub file contents at the stated commit:
+These hashes were recomputed after the five MGX EA upgrades (inbound command contract v1, MGX_VETO_CHECK, per-profile limits and dynamic throttles, MGX_ExitProposalCheck, strict hedging-only OnInit). Parent commit: `0186b559f5c825c08a490e2ceca867f20acbb524` (PR #245 head). They are SHA-256 of the exact LF-terminated repository bytes; compare them against the files you copy into MQL5 before compiling:
 
 ```text
-00c69a02a84cc645597c734c0c075ae032d8ddce758b09206ad836e9a4aa3d60  mt5/Experts/MGX_Risk_Manager.mq5
+e30e8c3b95a9ace9c9d87e1c07dd1bf04719c4a52376ef0819d692ecc52b932f  mt5/Experts/MGX_Risk_Manager.mq5
 48910b8acc5b594cad5df3ff2430503c8ae55d77d2ec1d0134b99ed27ee8119b  mt5/Experts/MGX_TITAN_FX_Collector.mq5
-58477fb0f90ea0d7030c195df76336045cfa3735b338561108ad1f5e1ca3dcc4  mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5
+de188ffc802cc74ddc27656c1e0b7fc536f037207af45103f140fb8163b27b58  mt5/Experts/MGX_OHLC_ClosedBar_Exporter.mq5
 ee22eb69fdeeba69231c70bc614650901de07f88a61c651a66883080322d12d5  mt5/Include/MGX_Order_Lifecycle.mqh
 a8bae2f00e5602b9565fe6350e4484099cf77552a78fda1947f218146748fbcb  mt5/Scripts/MGX_Initialize_Risk_State.mq5
-c4de59a63df10e0cc2be3033dbb4fa7bb26ba62365e0a55646cc769b99a0a168  mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5
+b9ecce50371aa8f26f6fd3dec147c1e8241d964bd6dfd9206ccf44e7fc1bf333  mt5/Scripts/MGX_Reset_Drawdown_Lock.mq5
 ```
 
-If any of these hashes differ after this change, stop: the no-MQL5-change constraint has been violated and must be investigated before proceeding.
+This branch changed only `MGX_Risk_Manager.mq5` relative to its parent `0186b559`. Relative to the older PR #200 reference (commit `82d1f23739cc6792a371cee9472df562ff15eaf5`), `MGX_OHLC_ClosedBar_Exporter.mq5` and `MGX_Reset_Drawdown_Lock.mq5` also differ because they were changed earlier in the PR #245 stack; `MGX_Risk_Manager.mq5` was `00c69a02a84cc645597c734c0c075ae032d8ddce758b09206ad836e9a4aa3d60` there. If any hash differs on your Windows copy, stop and investigate (line-ending conversion is the usual cause) before compiling.
 
 ## 6. OHLC exporter scope decision
 

@@ -772,24 +772,23 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         refresh = EA[start:end]
         self.assertIn("GlobalVariableCheck(drawdownLockKey)", refresh[:refresh.index("if(!durableStateLoaded")])
 
-    def test_oninit_allows_netting_and_exchange_read_only_telemetry(self):
+    def test_oninit_rejects_non_hedging_accounts_with_init_failed(self):
         start = EA.index("int OnInit()")
         end = EA.index("void OnDeinit(", start)
         init = EA[start:end]
-        self.assertIn("AccountInfoInteger(ACCOUNT_MARGIN_MODE)", init)
-        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", init)
-        self.assertIn("Netting margin model detected; read-only account telemetry only", init)
-        self.assertIn("Exchange margin model detected; read-only account telemetry only", init)
-        self.assertIn("else if(!accountMarginModelValidated)", init)
         margin_start = init.index("long marginMode=AccountInfoInteger(ACCOUNT_MARGIN_MODE);")
         margin_end = init.index("// Classify the MT5 trade mode.", margin_start)
         margin_handling = init[margin_start:margin_end]
-        self.assertNotIn("return(INIT_FAILED)", margin_handling)
-        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", margin_handling)
-        self.assertIn("read-only account telemetry only", margin_handling)
-        # Initialization may still fail for missing identity, invalid indicators,
-        # or an unavailable durable journal; that is independent of margin model.
-
+        self.assertIn("if(marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", margin_handling)
+        self.assertIn("return(INIT_FAILED);", margin_handling)
+        self.assertLess(margin_handling.index("if(marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)"),
+                        margin_handling.index("return(INIT_FAILED);"))
+        self.assertLess(margin_handling.index("return(INIT_FAILED);"),
+                        margin_handling.index("accountMarginModelValidated=true;"))
+        self.assertIn("this build requires a retail hedging account; netting/exchange modes are blocked", init)
+        self.assertNotIn("read-only account telemetry only", init)
+        # Hedging-only check runs before indicators, state, or the journal are created.
+        self.assertLess(init.index("return(INIT_FAILED);", margin_start), init.index("iMA("))
 
     def test_normalize_volume_rejects_nonfinite_inputs_and_broker_specs(self):
         start = EA.index("double NormalizeVolume(")
@@ -1059,10 +1058,10 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
         self.assertIn("InpStartEnabled=false", EA)
         self.assertIn("InpAllowNewEntries=false", EA)
-        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", EA)
+        self.assertIn("if(marginMode!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", EA)
         self.assertIn("else if(!accountMarginModelValidated)", EA)
-        self.assertIn("Netting margin model detected; read-only account telemetry only", EA)
-        self.assertIn("Exchange margin model detected; read-only account telemetry only", EA)
+        self.assertNotIn("Netting margin model detected; read-only account telemetry only", EA)
+        self.assertNotIn("Exchange margin model detected; read-only account telemetry only", EA)
 
     def test_ea_event_loop_cannot_originate_strategy_or_manage_positions_without_mgx_command_channel(self):
         start = EA.index("void OnTick()")
@@ -1118,12 +1117,10 @@ class ExpertAdvisorSourceTests(unittest.TestCase):
         self.assertIn("InpAllowNewEntries=false", EA)
 
 
-    def test_netting_and_exchange_accounts_can_initialize_read_only_but_not_validate_execution(self):
-        self.assertIn("accountMarginModelValidated=(marginMode==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)", EA)
-        self.assertIn("Netting margin model detected; read-only account telemetry only", EA)
-        self.assertIn("Exchange margin model detected; read-only account telemetry only", EA)
-        self.assertIn("else if(!accountMarginModelValidated)", EA)
-        self.assertNotIn("this build requires a retail hedging account; netting/exchange modes are blocked", EA)
+    def test_netting_and_exchange_accounts_cannot_initialize(self):
+        self.assertIn("this build requires a retail hedging account; netting/exchange modes are blocked", EA)
+        self.assertNotIn("Netting margin model detected", EA)
+        self.assertNotIn("Exchange margin model detected", EA)
         self.assertIn("#define MGX_EXECUTION_BUILD_ENABLED false", EA)
         self.assertIn("input bool               InpStartEnabled=false", EA)
         self.assertIn("input bool               InpAllowNewEntries=false", EA)

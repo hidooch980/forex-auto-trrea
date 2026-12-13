@@ -376,3 +376,21 @@ Historical snapshot — superseded by the **Current verified PR #189 snapshot** 
 - Fail-closed outcomes: uncovered session/holiday/maintenance/effective interval => `NO_TRADE`; unknown or unreviewed calendar/instrument evidence => `INSUFFICIENT_DATA`. A successful DQ gate still delegates to MIEDS, whose disposition remains `WAIT` or another review state; it does not produce an order instruction.
 - PR #198 is pending CI and is not merged at this checkpoint.
 - Demo gate score remains **2.5/7 = 35.7%**. No external Windows/MT5 or broker evidence has been added.
+
+## G3 pass criteria and KEEP / PRUNE feature rule — added 2026-12-13
+
+Status: **G3 — Strategy Tester: NOT RUN.** Demo readiness remains **2.5/7 = 35.7%**. This section defines criteria only; it adds no evidence and no score.
+
+G3 may be marked PASS only when all of the following are produced by the owner from a MetaTrader 5 Strategy Tester run of the exact reviewed commit, with reports archived and hashed:
+
+1. Same EX5 hash as the G2-compiled artefact, same inputs file, and the three execution locks unchanged in source (any tester-only build difference must be documented and reviewed separately).
+2. Walk-forward: at least ValidationPolicy.minimum_folds folds with strictly chronological training / validation / out-of-sample windows, plus a frozen holdout not used for any tuning (mgx.strategy_validation.validate_strategy disposition PASS_FOR_HUMAN_REVIEW).
+3. Realistic costs: real-tick or every-tick modelling with spread, commission, swap and slippage applied; costs deducted before metrics.
+4. Out-of-sample max drawdown within ValidationPolicy.maximum_drawdown_pct, profit factor and expectancy at or above policy minimums, and trials_tested disclosed.
+5. Independent reviewer sign-off. A G3 pass never authorizes live trading.
+
+KEEP / PRUNE rule for every new feature (regime gate, news gate, dynamic throttle, smart exit, and any later feature):
+
+- Run validation twice on the same dataset ids, folds and ValidationPolicy: baseline (feature off) and feature-on.
+- mgx.strategy_validation.evaluate_feature_ablation returns **KEEP** only when both reports pass integrity checks, are comparable (same instrument, dataset ids, fold count and policy), the feature-on report is PASS_FOR_HUMAN_REVIEW, and worst out-of-sample drawdown and trade-weighted out-of-sample expectancy are not worse than baseline beyond the stated tolerances (default 0).
+- Anything else is **PRUNE**: the feature is removed or stays disabled. The verdict is research-only (execution_allowed=false, human approval required).
