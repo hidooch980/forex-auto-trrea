@@ -11,7 +11,6 @@ import json
 import os
 import re
 import shutil
-import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -111,8 +110,11 @@ def archive_source_document(
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     descriptor = None
+    created_destination = False
+    created_manifest = False
     try:
         descriptor = os.open(destination, flags, 0o600)
+        created_destination = True
         with os.fdopen(descriptor, "wb") as target, source.open("rb") as original:
             descriptor = None
             shutil.copyfileobj(original, target, length=1024 * 1024)
@@ -138,10 +140,14 @@ def archive_source_document(
             stream.flush()
             os.fsync(stream.fileno())
     except FileExistsError as exc:
+        if created_destination:
+            destination.unlink(missing_ok=True)
         raise SourceEvidenceError("archive_destination_already_exists_no_overwrite") from exc
     except Exception:
-        destination.unlink(missing_ok=True)
-        manifest_path.unlink(missing_ok=True)
+        if created_destination:
+            destination.unlink(missing_ok=True)
+        if created_manifest:
+            manifest_path.unlink(missing_ok=True)
         raise
     finally:
         if descriptor is not None:

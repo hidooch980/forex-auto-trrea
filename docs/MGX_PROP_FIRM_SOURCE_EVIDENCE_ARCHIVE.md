@@ -12,9 +12,21 @@ Archive a manually obtained document:
 python -m mgx.prop_firm_source_evidence archive --source ./imports/official-rules.pdf --evidence-root ./local-evidence
 ```
 
-The command returns a local relative `source_document_ref` (for example `archive/<sha256>_official-rules.pdf`). Put that exact reference and returned SHA-256 into the manually prepared rule snapshot before running the offline rule-review/ledger workflow.
+The command returns a local relative `source_document_ref` (for example `archive/<sha256>_official-rules.pdf`). Put that exact reference and returned SHA-256 into the manually prepared rule snapshot. Ledger append now requires the evidence root and verifies that the referenced file's actual bytes match `content_sha256`; a missing file, unsafe path, or mismatch prevents the event from being appended.
 
-Verify the archived bytes later:
+Append to the local audit ledger only after the archive step:
+
+```bash
+python -m mgx.prop_firm_rule_ledger append --identity ./mt5-identity.json --candidate ./candidate-rules.json --ledger ./local-evidence/prop-rules.jsonl --evidence-root ./local-evidence
+```
+
+Verify the ledger chain and every referenced source document:
+
+```bash
+python -m mgx.prop_firm_rule_ledger verify --ledger ./local-evidence/prop-rules.jsonl --evidence-root ./local-evidence
+```
+
+Verify one archived document independently:
 
 ```bash
 python -m mgx.prop_firm_source_evidence verify --source-ref "archive/<sha256>_official-rules.pdf" --evidence-root ./local-evidence --sha256 <64-hex-sha256>
