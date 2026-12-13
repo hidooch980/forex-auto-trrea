@@ -435,3 +435,97 @@ def verify_strategy_validation_report(report: StrategyValidationReport) -> bool:
 def assert_no_execution_authority(report: StrategyValidationReport) -> None:
     if report.execution_allowed or not report.human_approval_required:
         raise StrategyValidationError("strategy_validation_must_not_grant_execution_authority")
+
+
+
+# ---------------------------------------------------------------------------
+# Feature ablation (G3 KEEP / PRUNE rule)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class FeatureAblationVerdict:
+    feature_id: str
+    verdict: str  # KEEP or PRUNE
+    reasons: tuple[str, ...]
+    baseline_oos_max_drawdown_pct: float | None
+    feature_oos_max_drawdown_pct: float | None
+    baseline_oos_expectancy: float | None
+    feature_oos_expectancy: float | None
+    human_approval_required: bool = True
+    execution_allowed: bool = False
+
+
+def _oos_summary(report: StrategyValidationReport) -> tuple[float | None, float | None]:
+    """Worst OOS fold drawdown percent and trade-weighted OOS expectancy."""
+    folds = list(report.out_of_sample_metrics or ())
+    if report.frozen_holdout_metrics:
+        folds.append(report.frozen_holdout_metrics)
+    if not folds:
+        return None, None
+    drawdowns = [f.get("max_drawdown_pct") for f in folds]
+    trades = sum(int(f.get("trade_count") or 0) for f in folds)
+    net = sum(float(f.get("net_profit") or 0.0) for f in folds)
+    if any(d is None for d in drawdowns) or trades <= 0:
+        return None, None
+    return max(float(d) for d in drawdowns), net / trades
+
+
+def evaluate_feature_ablation(
+    baseline: StrategyValidationReport,
+    feature_on: StrategyValidationReport,
+    *,
+    feature_id: str,
+    policy: ValidationPolicy,
+    feature_policy: ValidationPolicy | None = None,
+    max_drawdown_worsening_pct: float = 0.0,
+    max_expectancy_worsening: float = 0.0,
+) -> FeatureAblationVerdict:
+    """Compare baseline vs feature-on validation on identical data/folds/policy.
+
+    KEEP only when both reports are integrity-verified, comparable (same
+    instrument, dataset ids, fold count and policy), the feature-on report
+    is PASS_FOR_HUMAN_REVIEW, and out-of-sample drawdown / expectancy are not
+    worse than baseline beyond the stated tolerances. Anything else is PRUNE
+    (fail closed). The verdict never grants execution authority.
+    """
+    if not isinstance(feature_id, str) or not feature_id.strip():
+        raise StrategyValidationError("feature_id_required")
+    if not isinstance(policy, ValidationPolicy):
+        raise StrategyValidationError("typed_validation_policy_required")
+    policy.validate()
+    tol_dd = _number("max_drawdown_worsening_pct", max_drawdown_worsening_pct, minimum=0)
+    tol_exp = _number("max_expectancy_worsening", max_expectancy_worsening, minimum=0)
+    reasons: list[str] = []
+    if feature_policy is not None and feature_policy != policy:
+        reasons.append("validation_policy_mismatch")
+    for name, report in (("baseline", baseline), ("feature_on", feature_on)):
+        if not verify_strategy_validation_report(report):
+            reasons.append(name + "_report_integrity_failed")
+    if reasons and any(r.endswith("integrity_failed") for r in reasons):
+        return FeatureAblationVerdict(feature_id, "PRUNE", tuple(reasons), None, None, None, None)
+    if baseline.instrument_id != feature_on.instrument_id:
+        reasons.append("instrument_mismatch")
+    # The manifest hash covers trade outcomes (which differ by design), so the
+    # same-dataset check compares the declared dataset identifiers instead.
+    if tuple(baseline.dataset_ids) != tuple(feature_on.dataset_ids):
+        reasons.append("dataset_mismatch")
+    if baseline.fold_count != feature_on.fold_count:
+        reasons.append("fold_count_mismatch")
+    if feature_on.fold_count < policy.minimum_folds:
+        reasons.append("insufficient_folds")
+    if feature_on.disposition != ValidationDisposition.PASS_FOR_HUMAN_REVIEW:
+        reasons.append("feature_on_not_passing:" + feature_on.disposition.value)
+    base_dd, base_exp = _oos_summary(baseline)
+    feat_dd, feat_exp = _oos_summary(feature_on)
+    if None in (base_dd, base_exp, feat_dd, feat_exp):
+        reasons.append("oos_metrics_unavailable")
+    else:
+        if feat_dd - base_dd > tol_dd + 1e-12:
+            reasons.append("oos_drawdown_worsened")
+        if base_exp - feat_exp > tol_exp + 1e-12:
+            reasons.append("oos_expectancy_worsened")
+    return FeatureAblationVerdict(
+        feature_id, "KEEP" if not reasons else "PRUNE", tuple(reasons),
+        base_dd, feat_dd, base_exp, feat_exp,
+    )
+

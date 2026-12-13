@@ -91,3 +91,35 @@ The CLI verifies the HMAC and consumes the nonce in Phase 3 before storing the s
 RiskState snapshots, RiskState pre-reset backups, deal-evidence rows, order-lifecycle rows and deal/lifecycle cross-audits are separate `research_artifact` records in Phase 3. They are checksum/hash-chain validated local evidence only. They are not appended as `account_twin_snapshot`, are not reconciled against an independent broker feed, and cannot set or clear account risk locks. Their timestamps retain the source-specific limitations documented above; import time is not substituted for an authenticated broker-state capture time. Automated regression tests assert that these import paths remain `research_artifact` and that their outputs retain `NO_TRADE`, `execution_allowed=false`, and `gfimac_ingestion=false` where applicable.
 
 Only the separately defined Account Snapshot contract can append `account_twin_snapshot` events. Even that path remains `UNVERIFIED` until the terminal-side producer, transport, identity binding and independent provenance controls are implemented and verified. A checksum, local file agreement, or HMAC alone does not establish current broker truth.
+
+## Inbound MGX -> EA command proposal (contract v1, read-only shadow)
+
+Added on branch feature/mgx-ea-5-upgrades-unified-2026-12-13. This is the first EA **input** contract; every other contract in this document is EA output.
+
+| Item | Value |
+|---|---|
+| File | MQL5/Files/MGX_EA_Command_<magic>_<symbol>.csv (terminal-local, not FILE_COMMON) |
+| Writer | mgx/ea_command_contract.py: write_command_csv (atomic temp file + os.replace) |
+| Reader | MGX_ReadCommandRecord() in mt5/Experts/MGX_Risk_Manager.mq5 (FILE_READ, FILE_CSV, FILE_ANSI, comma delimiter) |
+| Schema | mgx/contracts/mgx_ea_command_v1.schema.json (registered in mgx/contracts/registry.json as mgx_ea_command_v1) |
+| Encoding / shape | ASCII, one header row plus exactly one record, 15 columns; any other shape is ignored and audited once as MGX_COMMAND_FILE_INVALID |
+| Version | contract_version must equal MGX_CONTRACT_VERSION ("1.0"); unknown versions are vetoed |
+| Integrity | sha256 = uppercase hex SHA-256 of the first 14 columns joined with a pipe character (same routine as RiskStateChecksum). Unkeyed checksum: detects corruption, it is NOT authentication |
+| Replay | seq must be strictly greater than the last processed seq for this chart; older or equal seq is ignored |
+| Expiry | expires_at_utc (YYYY-MM-DDTHH:MM:SSZ) compared with TimeGMT(); expired records are vetoed |
+| Authority | trade_signal is always NO_TRADE and execution_allowed is always false |
+
+Column order: contract_version, record_type, seq, nonce, expires_at_utc, profile_id, symbol, side, proposed_risk_percent, regime_verdict, regime_risk_multiplier, exit_proposal, trade_signal, execution_allowed, sha256.
+
+- profile_id: DEMO, PERSONAL_REAL, PROP_CHALLENGE or PROP_FUNDED. Only DEMO can ever produce WOULD_ACCEPT; the other three are always vetoed with profile_blocked.
+- regime_verdict / regime_risk_multiplier: output of mgx.market_regime.evaluate_regime_gate (ALLOW 1.0, REDUCE 0.5, BLOCK 0.0). BLOCK forces proposed_risk_percent=0. The economic-event gate and data-quality report are mandatory inputs to that gate.
+- exit_proposal: NONE or ticket=<id>;new_sl=<price>;close_fraction=<0..1>;reasons=<a+b>, built from mgx.smart_exit manage_open_trade (break_even, atr_trailing, partial_close_1r).
+
+EA behaviour (MGX_ProcessCommandShadow, called from OnTick before the execution-lock early return):
+
+1. MGX_VETO_CHECK re-runs the local vetoes: contract/checksum, seq, expiry, symbol, profile, regime BLOCK, side permission, proposed risk versus the local cap (MGX_EffectiveRiskPercent: profile table, daily-DD throttle, spread throttle), state health, dailyLock, equityDrawdownLock, SpreadAllowed, per-symbol and total position caps, AggregateOpenRiskAllowed and FreeMarginAllowed (probed at broker minimum volume because command v1 carries no stop distance).
+2. The result is written to the existing audit CSV as MGX_COMMAND_WOULD_ACCEPT or MGX_COMMAND_WOULD_VETO with seq, profile, side, risk, regime, reasons and execution=LOCKED.
+3. A non-NONE exit_proposal is resolved against an EA-owned position (same symbol and magic) and checked by MGX_ExitProposalCheck (tighten-only SL, SL side, SYMBOL_TRADE_STOPS_LEVEL, SYMBOL_TRADE_FREEZE_LEVEL, volume step/minimum for partial close, initial-risk baseline present). It is logged as MGX_EXIT_PROPOSAL_WOULD_ACCEPT or MGX_EXIT_PROPOSAL_WOULD_VETO.
+4. Nothing in this path calls PlaceEntry, ManagePositions or any CTrade method. The three execution locks remain false. The pre-existing MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED audit is kept because no authenticated command channel exists.
+
+Python mirrors of both checks (ea_veto_check, exit_proposal_check) are parity-tested in mt5/tests/test_mgx_ea_five_upgrades.py. This is not MetaEditor or terminal evidence.

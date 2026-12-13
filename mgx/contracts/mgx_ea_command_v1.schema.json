@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mgx/contracts/mgx_ea_command_v1.schema.json",
+  "title": "MGX -> EA inbound command proposal v1 (read-only shadow, NO_TRADE)",
+  "description": "One CSV header row plus one record in MQL5/Files/MGX_EA_Command_<magic>_<symbol>.csv. The EA only re-runs local vetoes and logs WOULD_ACCEPT/WOULD_VETO; it never executes. sha256 is an unkeyed integrity checksum (uppercase hex SHA-256 of the preceding columns joined with '|'), not authentication.",
+  "x-mgx-contract-version": "1.0",
+  "x-mgx-transport": "MT5 CSV (MGX Core -> EA), comma-delimited ASCII",
+  "x-mgx-execution-enabled": false,
+  "x-mgx-column-order": [
+    "contract_version",
+    "record_type",
+    "seq",
+    "nonce",
+    "expires_at_utc",
+    "profile_id",
+    "symbol",
+    "side",
+    "proposed_risk_percent",
+    "regime_verdict",
+    "regime_risk_multiplier",
+    "exit_proposal",
+    "trade_signal",
+    "execution_allowed",
+    "sha256"
+  ],
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "record_type",
+    "seq",
+    "nonce",
+    "expires_at_utc",
+    "profile_id",
+    "symbol",
+    "side",
+    "proposed_risk_percent",
+    "regime_verdict",
+    "regime_risk_multiplier",
+    "exit_proposal",
+    "trade_signal",
+    "execution_allowed",
+    "sha256"
+  ],
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "record_type": {
+      "type": "string",
+      "const": "MGX_EA_COMMAND"
+    },
+    "seq": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,17}$",
+      "description": "Strictly increasing per symbol/magic; EA ignores seq <= last processed."
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[0-9A-F]{32}$"
+    },
+    "expires_at_utc": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "profile_id": {
+      "type": "string",
+      "enum": [
+        "DEMO",
+        "PERSONAL_REAL",
+        "PROP_CHALLENGE",
+        "PROP_FUNDED"
+      ]
+    },
+    "symbol": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._#-]{1,32}$"
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "BUY",
+        "SELL",
+        "NONE"
+      ]
+    },
+    "proposed_risk_percent": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    },
+    "regime_verdict": {
+      "type": "string",
+      "enum": [
+        "ALLOW",
+        "REDUCE",
+        "BLOCK"
+      ]
+    },
+    "regime_risk_multiplier": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?$"
+    },
+    "exit_proposal": {
+      "type": "string",
+      "pattern": "^(NONE|ticket=[1-9][0-9]{0,19};new_sl=[0-9]+(\\.[0-9]+)?;close_fraction=[0-9]+(\\.[0-9]+)?;reasons=[a-z0-9_]+(\\+[a-z0-9_]+)*)$"
+    },
+    "trade_signal": {
+      "type": "string",
+      "const": "NO_TRADE"
+    },
+    "execution_allowed": {
+      "type": "string",
+      "const": "false"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9A-F]{64}$"
+    }
+  }
+}

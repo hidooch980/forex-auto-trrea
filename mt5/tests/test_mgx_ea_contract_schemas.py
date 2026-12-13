@@ -125,7 +125,7 @@ class MgxEaContractSchemaTests(unittest.TestCase):
             "audit_event", "closed_ohlc_v2", "deal_evidence",
             "order_lifecycle", "quotes_v2", "risk_state_v3", "message_envelope_v1",
             "mt5_account_snapshot_v1", "mt5_ingest_receipt_v1",
-            "mt5_snapshot_attestation_v1",
+            "mt5_snapshot_attestation_v1", "mgx_ea_command_v1",
         }
         self.assertEqual({item["id"] for item in registry["schemas"]}, expected_ids)
         for item in registry["schemas"]:

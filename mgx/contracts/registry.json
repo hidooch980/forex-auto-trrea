@@ -128,6 +128,15 @@
         "meta_mgx_5",
         "mt5_ea"
       ]
+    },
+    {
+      "id": "mgx_ea_command_v1",
+      "path": "mgx/contracts/mgx_ea_command_v1.schema.json",
+      "transport": "MT5 CSV (MGX Core -> EA, read-only shadow)",
+      "consumers": [
+        "mgx_core",
+        "mt5_ea"
+      ]
     }
   ]
 }

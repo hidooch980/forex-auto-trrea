@@ -473,3 +473,13 @@ dependencies = ["mgx/visual_replay.py", "mgx/visual_contracts.py"]
 tests = ["mgx/tests/test_visual_replay.py"]
 gate = "SOURCE_IMPLEMENTED; current-head CI pending; descriptive only; no strategy backtest or execution authority"
 execution_path_enabled = false
+
+[[component]]
+name = "mgx-ea-command-contract"
+path = "mgx/ea_command_contract.py"
+language = "Python"
+role = "Versioned MGX -> EA inbound NO_TRADE proposal contract (v1) and pure mirrors of MGX_VETO_CHECK / MGX_ExitProposalCheck; EA side is read-only shadow audit"
+dependencies = ["mgx/contracts/mgx_ea_command_v1.schema.json","mgx/market_regime.py","mgx/smart_exit"]
+tests = ["mgx/tests/test_ea_command_contract.py","mt5/tests/test_mgx_ea_five_upgrades.py"]
+gate = "SOURCE_TESTS_ONLY; G2 NOT RUN; G3 NOT RUN; MT5 RUNTIME NOT TESTED"
+execution_path_enabled = false

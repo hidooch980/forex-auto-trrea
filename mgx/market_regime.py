@@ -152,3 +152,118 @@ def classify_market_regime(
             "No cross-asset context is included in this single-instrument classifier.",
         ),
     )
+
+
+
+# ---------------------------------------------------------------------------
+# Unified regime + news + data-quality + multi-timeframe gate (research only).
+# ---------------------------------------------------------------------------
+
+REGIME_TO_SMART_EXIT_REGIME: dict[str, str] = {
+    "TRENDING_UP": "TREND",
+    "TRENDING_DOWN": "TREND",
+    "RANGE": "RANGE",
+    "TRANSITION": "RANGE",
+    "HIGH_VOLATILITY": "HIGH_VOLATILITY",
+}
+REGIME_GATE_VERDICTS = ("ALLOW", "REDUCE", "BLOCK")
+
+
+def to_smart_exit_regime(regime: str) -> str:
+    """Map a classify_market_regime label onto mgx.smart_exit regime keys.
+
+    Unknown labels fail closed with MarketRegimeError instead of silently
+    falling back to smart_tpsl's default take-profit multiple.
+    """
+    try:
+        return REGIME_TO_SMART_EXIT_REGIME[regime]
+    except (KeyError, TypeError) as exc:
+        raise MarketRegimeError("unknown_regime_label") from exc
+
+
+@dataclass(frozen=True)
+class RegimeGateDecision:
+    verdict: str
+    risk_multiplier: float
+    regime: str
+    smart_exit_regime: str
+    reasons: tuple[str, ...]
+    trade_signal: str = "NO_TRADE"
+    execution_allowed: bool = False
+
+
+def evaluate_regime_gate(
+    regime_report: MarketRegimeReport,
+    *,
+    economic_event_gate: object | None,
+    data_quality: object | None,
+    multi_timeframe: object | None = None,
+    instrument_id: str | None = None,
+    reduce_multiplier: float = 0.5,
+) -> RegimeGateDecision:
+    """Combine regime, economic-event, data-quality and MTF evidence.
+
+    The economic-event gate and data-quality report are mandatory: missing or
+    non-clear evidence is BLOCK (no opt-out). HIGH_VOLATILITY / TRANSITION
+    regimes, unstable regime windows and missing/incomplete multi-timeframe
+    confluence reduce risk. The output is a research verdict only and never
+    grants execution authority.
+    """
+    from mgx.economic_event_gate import EconomicEventGateReport, is_economic_event_gate_clear
+    from mgx.market_data_quality.quality import QualityReport
+    from mgx.multi_timeframe_confluence import MultiTimeframeBrief
+
+    if (isinstance(reduce_multiplier, bool) or not isinstance(reduce_multiplier, (int, float))
+            or not math.isfinite(float(reduce_multiplier)) or not 0 < reduce_multiplier < 1):
+        raise MarketRegimeError("reduce_multiplier_out_of_range")
+    block: list[str] = []
+    reduce: list[str] = []
+    regime = "UNKNOWN"
+    exit_regime = "UNKNOWN"
+    if not isinstance(regime_report, MarketRegimeReport) or regime_report.status != "CLASSIFIED":
+        block.append("regime_unclassified")
+    else:
+        regime = regime_report.regime
+        if regime not in REGIME_TO_SMART_EXIT_REGIME:
+            block.append("regime_label_unknown")
+        else:
+            exit_regime = REGIME_TO_SMART_EXIT_REGIME[regime]
+            if regime == "HIGH_VOLATILITY":
+                reduce.append("regime_high_volatility")
+            elif regime == "TRANSITION":
+                reduce.append("regime_transition")
+            if regime_report.stability != "STABLE":
+                reduce.append("regime_stability_" + regime_report.stability.lower())
+        if regime_report.execution_allowed or regime_report.is_trade_signal:
+            block.append("regime_report_claims_authority")
+
+    if not isinstance(economic_event_gate, EconomicEventGateReport):
+        block.append("economic_event_gate_missing")
+    else:
+        if instrument_id is not None and economic_event_gate.instrument_id != instrument_id:
+            block.append("economic_event_gate_instrument_mismatch")
+        if not is_economic_event_gate_clear(economic_event_gate):
+            block.append("economic_event_gate_not_clear:" + str(economic_event_gate.disposition))
+
+    if not isinstance(data_quality, QualityReport):
+        block.append("data_quality_missing")
+    elif not data_quality.valid or data_quality.stale:
+        block.append("data_quality_invalid")
+
+    if multi_timeframe is None:
+        reduce.append("multi_timeframe_missing")
+    elif not isinstance(multi_timeframe, MultiTimeframeBrief) or multi_timeframe.execution_allowed:
+        block.append("multi_timeframe_invalid")
+    elif multi_timeframe.analyzed_timeframe_count < multi_timeframe.requested_timeframe_count:
+        reduce.append("multi_timeframe_incomplete")
+    elif instrument_id is not None and multi_timeframe.symbol != instrument_id:
+        block.append("multi_timeframe_symbol_mismatch")
+
+    if block:
+        verdict, multiplier = "BLOCK", 0.0
+    elif reduce:
+        verdict, multiplier = "REDUCE", float(reduce_multiplier)
+    else:
+        verdict, multiplier = "ALLOW", 1.0
+    return RegimeGateDecision(verdict, multiplier, regime, exit_regime, tuple(block + reduce))
+

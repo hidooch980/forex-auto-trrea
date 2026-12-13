@@ -699,8 +699,27 @@ def calculate_position_size(
     *,
     account_risk_cap_pct: float,
     portfolio_remaining_risk: float,
+    daily_loss_used: float | None = None,
+    daily_loss_limit: float | None = None,
+    spread_points: float | None = None,
+    max_spread_points: float | None = None,
 ) -> float:
+    """Size a position; optional throttles mirror the EA dynamic risk sizing.
+
+    When daily_loss_used/daily_loss_limit are supplied the remaining risk is
+    scaled by daily_drawdown_throttle; when spread_points/max_spread_points are
+    supplied it is scaled by spread_risk_multiplier. Each pair is all-or-none.
+    """
     request.validate()
+    if (daily_loss_used is None) != (daily_loss_limit is None):
+        raise AccountGuardError("daily_loss_throttle_inputs_must_be_paired")
+    if (spread_points is None) != (max_spread_points is None):
+        raise AccountGuardError("spread_throttle_inputs_must_be_paired")
+    throttle = 1.0
+    if daily_loss_used is not None:
+        throttle *= daily_drawdown_throttle(daily_loss_used, daily_loss_limit)
+    if spread_points is not None:
+        throttle *= spread_risk_multiplier(spread_points, max_spread_points)
     account_risk_cap_pct = _number("account_risk_cap_pct", account_risk_cap_pct, positive=True)
     if account_risk_cap_pct > 100:
         raise AccountGuardError("account_risk_cap_pct_over_100")
@@ -713,7 +732,7 @@ def calculate_position_size(
         remaining_caps.append(guard.daily_loss_remaining)
     if guard.maximum_drawdown_remaining is not None:
         remaining_caps.append(guard.maximum_drawdown_remaining)
-    remaining = min(remaining_caps) - guard.open_risk
+    remaining = (min(remaining_caps) - guard.open_risk) * throttle
     total_cost_per_lot = (request.transaction_cost_per_lot + request.commission_per_lot
         + request.swap_per_lot + request.spread_cost_per_lot + request.slippage_cost_per_lot
         + request.funding_cost_per_lot + request.market_impact_cost_per_lot)
@@ -937,3 +956,70 @@ def persist_account_twin(
         recorded_at_utc=recorded_at_utc, idempotency_key=idempotency_key,
         payload=payload,
     )
+
+
+
+# ---------------------------------------------------------------------------
+# Dynamic risk throttle shared with MGX_Risk_Manager.mq5 (parity-tested).
+# ---------------------------------------------------------------------------
+
+DAILY_DD_THROTTLE_REDUCE_AT = 0.50   # fraction of profile daily-loss limit used
+DAILY_DD_THROTTLE_BLOCK_AT = 0.80
+DAILY_DD_THROTTLE_REDUCED_MULTIPLIER = 0.50
+SPREAD_THROTTLE_START_RATIO = 0.50   # spread / max spread where reduction starts
+SPREAD_THROTTLE_FLOOR_MULTIPLIER = 0.50  # multiplier when spread == max spread
+
+# Mirrors MGX_ProfileLimits() in the EA. Non-DEMO rows are inert placeholders:
+# they stay BLOCKED until a versioned PropRuleSet / AccountLimitPolicy exists.
+EA_PROFILE_LIMITS: dict[str, dict[str, float | int | bool]] = {
+    "DEMO": {"eligible": True, "max_risk_pct": 0.50, "daily_loss_pct": 1.0, "max_dd_pct": 5.0, "max_positions": 3},
+    "PROP_CHALLENGE": {"eligible": False, "max_risk_pct": 0.25, "daily_loss_pct": 2.0, "max_dd_pct": 4.0, "max_positions": 2},
+    "PROP_FUNDED": {"eligible": False, "max_risk_pct": 0.25, "daily_loss_pct": 2.0, "max_dd_pct": 4.0, "max_positions": 2},
+    "PERSONAL_REAL": {"eligible": False, "max_risk_pct": 0.25, "daily_loss_pct": 1.0, "max_dd_pct": 5.0, "max_positions": 2},
+}
+
+
+def daily_drawdown_throttle(daily_loss_used: float, daily_loss_limit: float) -> float:
+    """1.0 below 50% of the daily-loss limit, 0.5 from 50% to <80%, 0.0 at >=80%.
+
+    Invalid or non-positive limits fail closed to 0.0.
+    """
+    try:
+        used = float(daily_loss_used)
+        limit = float(daily_loss_limit)
+    except (TypeError, ValueError):
+        return 0.0
+    if isinstance(daily_loss_used, bool) or isinstance(daily_loss_limit, bool) \
+            or not math.isfinite(used) or not math.isfinite(limit) or limit <= 0:
+        return 0.0
+    ratio = max(0.0, used) / limit
+    if ratio >= DAILY_DD_THROTTLE_BLOCK_AT:
+        return 0.0
+    if ratio >= DAILY_DD_THROTTLE_REDUCE_AT:
+        return DAILY_DD_THROTTLE_REDUCED_MULTIPLIER
+    return 1.0
+
+
+def spread_risk_multiplier(spread_points: float, max_spread_points: float) -> float:
+    """1.0 up to 50% of max spread, linear down to 0.5 at max spread, 0.0 above."""
+    try:
+        spread = float(spread_points)
+        maximum = float(max_spread_points)
+    except (TypeError, ValueError):
+        return 0.0
+    if isinstance(spread_points, bool) or isinstance(max_spread_points, bool) \
+            or not math.isfinite(spread) or not math.isfinite(maximum) or maximum <= 0 or spread < 0:
+        return 0.0
+    ratio = spread / maximum
+    if ratio > 1.0:
+        return 0.0
+    if ratio <= SPREAD_THROTTLE_START_RATIO:
+        return 1.0
+    span = 1.0 - SPREAD_THROTTLE_START_RATIO
+    return 1.0 - (ratio - SPREAD_THROTTLE_START_RATIO) / span * (1.0 - SPREAD_THROTTLE_FLOOR_MULTIPLIER)
+
+
+def dynamic_risk_multiplier(*, daily_loss_used: float, daily_loss_limit: float,
+                            spread_points: float, max_spread_points: float) -> float:
+    return daily_drawdown_throttle(daily_loss_used, daily_loss_limit) * spread_risk_multiplier(spread_points, max_spread_points)
+
