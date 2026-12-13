@@ -34,7 +34,7 @@ This section supersedes the earlier "G2 NOT RUN" rows below, which are kept unch
 | G0 — Source freeze/review | PASS |
 | G1 — Automated source tests | PASS (current `main` CI) |
 | G2 — MetaEditor compile | **PASS** — run `49129744684`, `main` `73d4ebf1` |
-| G3 — Strategy Tester | NOT RUN |
+| G3 — Strategy Tester | NOT RUN (load/lock smoke run on XAUUSD recorded 2026-12-13; not a G3 pass) |
 | G4 — Supervised broker demo | NOT RUN |
 | G5 — Order lifecycle/account risk acceptance | PARTIAL / NOT ACCEPTED |
 | G6 — Independent audit/release | NOT RUN |
@@ -439,3 +439,36 @@ KEEP / PRUNE rule for every new feature (regime gate, news gate, dynamic throttl
 - Run validation twice on the same dataset ids, folds and ValidationPolicy: baseline (feature off) and feature-on.
 - mgx.strategy_validation.evaluate_feature_ablation returns **KEEP** only when both reports pass integrity checks, are comparable (same instrument, dataset ids, fold count and policy), the feature-on report is PASS_FOR_HUMAN_REVIEW, and worst out-of-sample drawdown and trade-weighted out-of-sample expectancy are not worse than baseline beyond the stated tolerances (default 0).
 - Anything else is **PRUNE**: the feature is removed or stays disabled. The verdict is research-only (execution_allowed=false, human approval required).
+
+## G3 load / execution-lock smoke run (MT5 Strategy Tester, XAUUSD primary) — 2026-12-13
+
+Status: **G3 — Strategy Tester remains NOT RUN** for scoring. Demo readiness remains **3.5/7 = 50.0%**. This is a terminal-side load and fail-closed smoke check only; it is not a G3 pass and does not satisfy G3 criteria 2–5 above (no walk-forward folds, no frozen holdout, no cost-applied metrics, no trades, no reviewer sign-off).
+
+Environment (owner's Windows PC DESKTOP-FUITTE9):
+
+- MetaTrader 5 terminal / MetaTester agent build 6410; account 67322490 on RoboForex-ECN, demo, hedging mode (terminal journal: "trading has been enabled, demo account - hedging mode", "0 positions, 0 orders").
+- Installed EX5 artefacts byte-identical to G2 release v1.0.0-demo.2 (Get-FileHash SHA-256 on the PC):
+  - MQL5\Experts\MGX\MGX_Risk_Manager.ex5 — ae1f7f8f857092cd2642b9a43d2e3bf1fb01bb49e0e287805b6a25e49d7060d8
+  - MQL5\Experts\MGX\MGX_TITAN_FX_Collector.ex5 — d9edb1f60f7624933f6f36ff1c9b457f2c99576b6978fd41da32e45402718551
+  - MQL5\Scripts\MGX\MGX_Initialize_Risk_State.ex5 — 1f6edd426ceaf1ff03a24e33092e5723254f6d64afca055f3d84791a5eb08f6b
+  - MQL5\Scripts\MGX\MGX_Reset_Drawdown_Lock.ex5 — f17c25ab2b87a6264afd06582533f60c07f61ab555f452b1df1f6e9fbfa63f9e
+- Source execution lock unchanged: MGX_EXECUTION_BUILD_ENABLED false (compiled in). Tester inputs (g3_locks_off.set, echoed by the agent and in the report): InpAccountProfile=0 (DEMO), InpStartEnabled=false, InpAllowNewEntries=false, InpEnableAuditLog=true; all other inputs at compiled defaults.
+
+Primary run — XAUUSD (benchmark symbol chosen by the owner):
+
+- Expert MGX\MGX_Risk_Manager.ex5, XAUUSD M15, 2025.10.06 – 2025.10.11, Model=1 (1-minute OHLC), deposit 10000 USD, leverage 1:100, Visual=0, ShutdownTerminal=1.
+- Result: "last test passed with result 'successfully finished' in 0:05:11.893"; 27,496 ticks, 460 bars, history quality 100%; final balance 10000.00 USD; total trades 0; net profit 0.00; drawdown 0.00. Terminal exited with code 0.
+- EA journal: "MGX: DEMO profile and MT5 demo trade mode detected; validation-only. Execution remains locked." and "MGX EA initialized. New entries default to disabled unless explicitly enabled." Agent log contains 0 lines matching error/critical/crash/exception.
+- EA audit CSV (fail-closed behaviour): 1 × DURABLE_RISK_STATE_UNAVAILABLE, 1 × MGX_COMMAND_CHANNEL_NOT_IMPLEMENTED, 27,496 × DURABLE_RISK_STATE_RELOAD_FAILED ("new entries remain disabled"). Order-lifecycle CSV is empty (0 bytes): no order was originated.
+
+Secondary run — EURUSD M15, 2024.01.01 – 2024.02.01, Model=0 (every tick): EA loaded and initialized with the same lock messages, but the run was stopped manually after about 8.5 minutes having simulated only up to 2024.01.02 18:15 (per-tick durable-state reload plus audit logging makes every-tick runs very slow). It produced no report and is recorded as incomplete.
+
+Artefact SHA-256 (archived outside the repo with the owner's evidence):
+
+- g3_xauusd_mgx_risk_manager_report.htm — e5b40b70c4a46998248c097988dd137a03ae0c9aaf363cf464d19612de755dfa
+- g3_xauusd_agent.log (MetaTester agent log) — 50dbce3129312e6b148a6711ffbb407b81b1a4e319f7299d05502cbac7d90c65
+- g3_xauusd_audit.csv — 8e0975d6d9f01b7c3d473e9733dc86d802073d76d13c076b4c34d3d7a0af4ab3
+- g3_xauusd_strategy_tester.ini — cf768b1428b9c049a7fd4f0c6b10e4b9439c43dc4f8d1c3208ba043e6d6c55b3
+- g3_locks_off.set — af9af4664885bc141870206bd245c7e3b5ba4797b72d1e535bb88d88deb8a2a0
+
+Findings for follow-up (not fixed here): (1) in the tester the EA has no durable risk snapshot, so it fails closed on every tick; a real G3 needs a reviewed tester-only state setup. (2) DURABLE_RISK_STATE_RELOAD_FAILED is written to the audit CSV on every tick (about 3.6 MB per tester week on XAUUSD), which makes every-tick or real-tick G3 runs impractically slow and should be rate-limited.
