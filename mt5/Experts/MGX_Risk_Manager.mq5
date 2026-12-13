@@ -2043,8 +2043,8 @@ void MGXDbPaintVoters(const int y)
       int vy=y+25+(i/4)*20;
       MGXDbCard(x,vy,cw,18,MGX_DB_C_CARD2);
       MGXDbDot(x+9,vy+9,3,MGX_DB_C_BTN_OFF_T);
-      MGXDbTextStart(x+16,vy+2,MGXDbT(voters[i]),MGX_DB_C_TEXT,10,false,true);
-      MGXDbTextEnd(x+cw-6,vy+3,MGXDbT(MGX_S_V_OFF),MGX_DB_C_MUTED,9,false,true);
+      MGXDbTextStart(x+15,vy+3,MGXDbT(voters[i]),MGX_DB_C_TEXT,9,false,true);
+      MGXDbTextEnd(x+cw-5,vy+4,MGXDbT(MGX_S_V_OFF),MGX_DB_C_MUTED,8,false,true);
      }
   }
 //+------------------------------------------------------------------+
