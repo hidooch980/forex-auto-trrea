@@ -1,0 +1,71 @@
+name: MGX Control Center Windows Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/control_center/**"
+      - ".github/workflows/mgx-control-center-windows.yml"
+  pull_request:
+    paths:
+      - "apps/control_center/**"
+      - ".github/workflows/mgx-control-center-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  control-center-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install Control Center test dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r apps/control_center/requirements.txt
+          python -m pip install pytest httpx "cryptography>=44.0,<47" "pywin32>=306"
+          python -m pip freeze
+
+      - name: Record Windows environment
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          "os_caption=$($os.Caption)"
+          "os_version=$($os.Version)"
+          "runner_image=$env:ImageOS $env:ImageVersion"
+          python --version
+          "git_commit=$env:GITHUB_SHA"
+
+      - name: Run Control Center tests (pytest, Windows)
+        shell: pwsh
+        working-directory: apps/control_center
+        env:
+          MGX_BOOTSTRAP_EMPTY_STORE: "true"
+          MGX_JOURNAL_PATH: ${{ runner.temp }}\mgx-control-center-tests.sqlite3
+          AUTH_BOOTSTRAP_EMPTY_DB: "true"
+          AUTH_DB_PATH: ${{ runner.temp }}\mgx-control-center-auth.sqlite3
+        run: |
+          $repoRoot = (Resolve-Path ..\..).Path
+          $env:PYTHONPATH = "$PWD;$repoRoot"
+          python -m pytest tests -v -rs --junitxml="$env:RUNNER_TEMP\control-center-windows-junit.xml"
+
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: control-center-windows-junit
+          path: ${{ runner.temp }}/control-center-windows-junit.xml
+          if-no-files-found: warn
