@@ -95,7 +95,11 @@ class SignalAndSafetyTest(unittest.TestCase):
         self.assertTrue(SHADOW_ONLY)
         for p in PKG.glob("*.py"):
             src = p.read_text()
+            # shadow_live.py is the one module allowed to attach (read-only) to a running terminal; its own
+            # test (test_scalper_m5_shadow_live) enforces the call allowlist and the absence of any order path.
             for bad in ("MetaTrader5", "order_send", "OrderSend", "https://"):
+                if bad == "MetaTrader5" and p.name == "shadow_live.py":
+                    continue
                 self.assertNotIn(bad, src, p.name)
 
 
