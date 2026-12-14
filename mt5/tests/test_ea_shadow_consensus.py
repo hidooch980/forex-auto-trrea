@@ -15,6 +15,7 @@ from pathlib import Path
 import mql5_view_shim as shim
 
 EA = shim.EA_PATH.read_text(encoding="utf-8")
+DATA = EA[EA.index("//@@MGX_VOTER_DATA_BEGIN"):EA.index("//@@MGX_VOTER_DATA_END")]
 PURE = EA[EA.index("//@@MGX_CONSENSUS_PURE_BEGIN"):EA.index("//@@MGX_CONSENSUS_PURE_END")]
 VOTERS = EA[EA.index("//@@MGX_VOTERS_BEGIN"):EA.index("//@@MGX_VOTERS_END")]
 EN_TABLE = EA[EA.index("string mgxDbStrEn[MGX_S_COUNT]="):EA.index("string mgxDbStrFa[MGX_S_COUNT]=")]
@@ -38,6 +39,7 @@ int main(){
     if(op=="M"){ double a,b; in>>a>>b; s=MGXVoteMomentum(a,b,conf,reason); }
     else if(op=="V"){ double a; in>>a; s=MGXVoteVolatility(a,conf,reason); }
     else if(op=="S"){ double p,ps,atr,med; in>>p>>ps>>atr>>med; s=MGXVoteSpread(p,ps,atr,med,conf,reason); }
+    else if(op=="D"){ double e,j,g,c,k,f; in>>e>>j>>g>>c>>k>>f; std::printf("%.10f\n",MGXSyntheticDxy(e,j,g,c,k,f)); continue; }
     else if(op=="N"){ int a,b,c; in>>a>>b>>c; s=MGXVoteNews(a!=0,b!=0,c!=0,conf,reason); }
     else if(op=="E"){ int wd,mn,lo,ny; in>>wd>>mn>>lo>>ny; s=MGXVoteSession(wd,mn,lo!=0,ny!=0,conf,reason); }
     else if(op=="T"){ int n; in>>n; int st[3]; double sg[3]; for(int i=0;i<n;i++)in>>st[i]>>sg[i]; s=MGXVoteTrend(st,sg,n,conf,reason); }
@@ -48,6 +50,15 @@ int main(){
   return 0;
 }
 '''
+
+
+def ref_dxy(eurusd, usdjpy, gbpusd, usdcad, usdsek, usdchf):
+    """ICE USDX formula, transcribed independently of the EA."""
+    legs = (eurusd, usdjpy, gbpusd, usdcad, usdsek, usdchf)
+    if any(not x > 0 for x in legs):
+        return -1.0
+    return (50.14348112 * eurusd ** -0.576 * usdjpy ** 0.136 * gbpusd ** -0.119
+            * usdcad ** 0.091 * usdsek ** 0.042 * usdchf ** 0.036)
 
 
 def ref_aggregate(stances, confs):
@@ -216,6 +227,17 @@ class ShadowConsensusParity(unittest.TestCase):
         # so QUORUM_NOT_MET is shadowed by INSUFFICIENT_PARTICIPATION (same as the Python engine).
         self.assertEqual(seen, set(REASONS) - {"QUORUM_NOT_MET"})
 
+    def test_synthetic_dxy_matches_ice_formula(self):
+        rng = random.Random(73)
+        cases = [(1.0,) * 6, (0.0, 150.0, 1.27, 1.36, 10.5, 0.88), (1.08, -1.0, 1.27, 1.36, 10.5, 0.88)]
+        for _ in range(300):
+            cases.append((round(rng.uniform(0.8, 1.6), 5), round(rng.uniform(75, 160), 3), round(rng.uniform(1.0, 2.1), 5),
+                           round(rng.uniform(0.95, 1.6), 5), round(rng.uniform(6.0, 11.5), 4), round(rng.uniform(0.7, 1.8), 5)))
+        out = self.run_lines(["D " + " ".join(repr(x) for x in case) for case in cases])
+        self.assertEqual(len(out), len(cases))
+        for case, row in zip(cases, out):
+            self.assertAlmostEqual(float(row), ref_dxy(*case), places=6, msg=case)
+
     def check(self, lines, refs):
         out = self.run_lines(lines)
         self.assertEqual(len(out), len(refs))
@@ -258,7 +280,7 @@ class ShadowConsensusParity(unittest.TestCase):
             for b in (0, 1):
                 for c in (0, 1):
                     lines.append("N %d %d %d" % (a, b, c))
-                    refs.append(("BLOCK", 1.0) if not a or b else (("ABSTAIN", 0.0) if c else ("ENDORSE", 0.8)))
+                    refs.append(("ABSTAIN", 0.0) if not a else ("BLOCK", 1.0) if b else (("ABSTAIN", 0.0) if c else ("ENDORSE", 0.8)))
         self.check(lines, refs)
 
 
@@ -311,7 +333,44 @@ class ShadowConsensusSourceContract(unittest.TestCase):
     def test_news_voter_never_uses_the_network(self):
         self.assertNotIn("WebRequest(", EA)
         self.assertNotIn("https://", EA)
-        self.assertIn('"NEWS_DATA_MISSING"', PURE)
+        # No data is NEUTRAL (warning chip), never BLOCK and never a fake clear.
+        self.assertIn('if(!dataOk) { reason="NEWS_NO_DATA"; return(MGX_V_ABSTAIN); }', PURE)
+        self.assertNotIn("NEWS_DATA_MISSING", EA)
+        self.assertIn("mgxDbVWarn[7]=!dataOk;", VOTERS)
+        self.assertIn("MGXVDataNewsFile(TimeGMT(),high,medium,fileWhy)", VOTERS)
+
+    def test_voter_data_region_is_read_only(self):
+        for token in ("OrderSend", "CTrade", "trade.", "PositionClose", "PositionModify", "OrderDelete",
+                      "TRADE_ACTION_", "MqlTradeRequest", "WebRequest(", "GlobalVariableSet", "GlobalVariableDel",
+                      "runtimeEnabled", "FileWrite", "FILE_WRITE", "FileDelete", "FileMove", "https://",
+                      "accountProfileAllowsValidation", "InpStartEnabled", "InpAllowNewEntries"):
+            self.assertNotIn(token, DATA, token)
+        self.assertEqual(re.findall(r"FileOpen\(([^;]*)\);", DATA),
+                         ["MGX_NEWS_FILE,FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ|FILE_SHARE_WRITE"])
+        self.assertIn('#define MGX_NEWS_FILE        "MGX\\\\news_calendar.csv"', DATA)
+        self.assertIn("#define MGX_NEWS_MAX_AGE_SEC 691200", DATA)  # 8 days
+        self.assertEqual(set(re.findall(r"SymbolSelect\(([^)]*)\)", DATA)), {"s,true"})
+        for args in re.findall(r"CopyRates\(([^;]*?)\)", DATA):
+            self.assertRegex(args, r"^[^,]+,PERIOD_H1,1,", args)
+        for reason in ("DXY_LEG_MISSING_", "DXY_LEG_STALE_", "DXY_LEG_NO_DATA_", "DXY_STALE", "DXY_INSUFFICIENT_OVERLAP",
+                       "STALE", "BAD_HEADER", "BAD_MAGIC", "BAD_ROW_", "GENERATED_IN_FUTURE"):
+            self.assertIn('"%s' % reason, DATA)
+        self.assertIn("mgxDbVWarn[3]=(nd<31);", VOTERS)
+        self.assertIn("MGXSyntheticDxy(", PURE)
+
+
+class SyntheticDxyReference(unittest.TestCase):
+    def test_reference_formula_known_values(self):
+        # All legs at 1.0 -> the ICE constant itself.
+        self.assertAlmostEqual(ref_dxy(1, 1, 1, 1, 1, 1), 50.14348112, places=8)
+        base = (1.08, 150.0, 1.27, 1.36, 10.5, 0.88)
+        v = ref_dxy(*base)
+        # Geometric index: a 1% move in one leg moves the index by exactly (1.01**w - 1).
+        for i, w in enumerate((-0.576, 0.136, -0.119, 0.091, 0.042, 0.036)):
+            bumped = list(base)
+            bumped[i] *= 1.01
+            self.assertAlmostEqual(ref_dxy(*bumped) / v, 1.01 ** w, places=12)
+        self.assertEqual(ref_dxy(0.0, 150.0, 1.27, 1.36, 10.5, 0.88), -1.0)
 
 
 if __name__ == "__main__":

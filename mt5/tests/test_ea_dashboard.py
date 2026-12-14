@@ -13,6 +13,7 @@ EA = (REPO / "mt5" / "Experts" / "MGX_Risk_Manager.mq5").read_text(encoding="utf
 VIEW = EA[EA.index("//@@MGX_DB_VIEW_BEGIN"):EA.index("//@@MGX_DB_VIEW_END")]
 CTRL = EA[EA.index("#define MGX_DB_PREFIX"):EA.index("string MGXAccountMarginModeText()")]
 DB = VIEW + CTRL
+DEMO = EA[EA.index("//@@MGX_DEMO_CLOSE_BEGIN"):EA.index("//@@MGX_DEMO_CLOSE_END")]
 EN_TABLE = EA[EA.index("string mgxDbStrEn[MGX_S_COUNT]="):EA.index("string mgxDbStrFa[MGX_S_COUNT]=")]
 
 
@@ -152,13 +153,16 @@ class EaDashboardSourceContract(unittest.TestCase):
         self.assertIn("MGXDashboardLockReason()", refuse)
         self.assertNotIn("GlobalVariableSet", refuse)
         handler = body(EA, "bool MGXDashboardHandleChartEvent(")
-        for button, action in (("B_RESUME", "RESUME_ENTRIES"), ("B_CALL", "CLOSE_ALL"),
-                               ("B_CWIN", "CLOSE_WINNERS"), ("B_CLOS", "CLOSE_LOSERS")):
-            self.assertRegex(handler, r'hit=="%s"\)\s+MGXDashboardRefuseAction\("%s"\);' % (button, action))
+        # RESUME stays locked everywhere.
+        self.assertRegex(handler, r'hit=="B_RESUME"\)\s+MGXDashboardRefuseAction\("RESUME_ENTRIES"\);')
+        # Close buttons go to the DEMO-gated two-step path; off DEMO it refuses exactly as before.
+        for button, kind in (("B_CALL", 1), ("B_CWIN", 2), ("B_CLOS", 3)):
+            self.assertRegex(handler, r'hit=="%s"\)\s+MGXDashboardCloseClick\(%d\);' % (button, kind))
+        self.assertRegex(handler, r'hit=="B_CONFIRM"\)\s+MGXDashboardCloseConfirm\(\);')
         self.assertIn('hit=="B_PAUSE")\n      MGXDashboardPauseEntries();', handler)
         # Every hit region the view registers is handled by the dispatcher above.
         keys = set(re.findall(r'MGXDbHit\("([A-Z_]+)"', VIEW)) | set(re.findall(r'"(B_[A-Z]+)"', VIEW))
-        self.assertEqual(keys, {"H_MIN", "H_LANG", "TAB_", "B_PAUSE", "B_RESUME", "B_CALL", "B_CWIN", "B_CLOS"})
+        self.assertEqual(keys, {"H_MIN", "H_LANG", "TAB_", "B_PAUSE", "B_RESUME", "B_CALL", "B_CWIN", "B_CLOS", "B_CONFIRM"})
 
     def test_locked_buttons_are_visibly_greyed_with_locked_label(self):
         controls = body(EA, "void MGXDbPaintControls(")
@@ -183,6 +187,41 @@ class EaDashboardSourceContract(unittest.TestCase):
         self.assertEqual(EA.count("trade.OrderDelete("), 1)
         self.assertEqual(EA.count("trade.PositionClose("), 0)
         self.assertNotIn("OrderSend(", EA)
+        # The only close call in the EA is the DEMO-gated, reduce-only one.
+        self.assertEqual(EA.count("PositionClose("), 1)
+        self.assertEqual(DEMO.count("mgxDemoCloser.PositionClose(tickets[i])"), 1)
+
+    def test_demo_close_path_is_gated_two_step_and_audited(self):
+        allowed = body(EA, "bool MGXDemoCloseAllowed()")
+        for gate in ("mode==ACCOUNT_TRADE_MODE_DEMO", "InpAccountProfile==MGX_PROFILE_DEMO",
+                     "accountProfileAllowsValidation", "ACCOUNT_MARGIN_MODE_RETAIL_HEDGING",
+                     "MQL_OPTIMIZATION", "GetLastError()!=0"):
+            self.assertIn(gate, allowed)
+        click = body(EA, "void MGXDashboardCloseClick(")
+        self.assertLess(click.index("!MGXDemoCloseAllowed()"), click.index("MGXDashboardRefuseAction(action)"))
+        self.assertLess(click.index("MGXDashboardRefuseAction(action)"), click.index("DASHBOARD_CLOSE_REQUESTED"))
+        self.assertNotIn("MGXDemoCloseExecute", click)
+        confirm = body(EA, "void MGXDashboardCloseConfirm()")
+        self.assertIn("leftMs<=0", confirm)
+        self.assertLess(confirm.index("!MGXDemoCloseAllowed()"), confirm.index("DASHBOARD_CLOSE_CONFIRMED"))
+        self.assertLess(confirm.index("DASHBOARD_CLOSE_CONFIRMED"), confirm.index("MGXDemoCloseExecute(kind)"))
+        self.assertIn("#define MGX_DEMO_CLOSE_CONFIRM_MS 5000", DEMO)
+        execute = body(EA, "void MGXDemoCloseExecute(")
+        self.assertLess(execute.index("if(!MGXDemoCloseAllowed())"), execute.index("PositionClose("))
+        self.assertIn("DASHBOARD_CLOSE_RESULT", execute)
+        # Reduce-only: closes by ticket, no other order API anywhere in the region.
+        for forbidden in ("OrderSend", "Buy(", "Sell(", "PositionOpen", "PositionModify", "OrderDelete",
+                          "TRADE_ACTION_", "MqlTradeRequest", "trade.", "runtimeEnabled", "GlobalVariableSet",
+                          "GlobalVariableDel", "InpStartEnabled", "InpAllowNewEntries", "MGX_EXECUTION_BUILD_ENABLED",
+                          "accountProfileAllowsValidation=", "dailyLock=", "equityDrawdownLock=",
+                          "OrderClose", "ClosePositionBy", "PositionCloseBy"):
+            self.assertNotIn(forbidden, DEMO, forbidden)
+        # The view only shows live close buttons from the model; RESUME (i==0) is never live.
+        controls = body(EA, "void MGXDbPaintControls(")
+        self.assertIn("bool live=(i>0 && mgxDbCloseEnabled);", controls)
+        self.assertIn("MGXDemoCloseRefreshModel();", body(EA, "void MGXDbCollect()"))
+        # Region sits before OnChartEvent/OnInit, outside the legacy handler.
+        self.assertLess(EA.index("//@@MGX_DEMO_CLOSE_END"), EA.index("int OnInit()"))
 
     def test_view_region_has_no_account_or_order_access(self):
         for forbidden in ("AccountInfo", "PositionGet", "PositionSelect", "PositionsTotal", "HistorySelect", "GlobalVariable", "OrderCalc",

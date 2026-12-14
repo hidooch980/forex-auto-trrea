@@ -860,7 +860,10 @@ enum ENUM_MGX_DB_STR
    MGX_S_DAILY_LOCK=143,
    MGX_S_DD_LOCK=144,
    MGX_S_CORE_LINK=145,
-   MGX_S_COUNT=146
+   MGX_S_CONFIRM=146,
+   MGX_S_DEMO_ONLY=147,
+   MGX_S_NO_DATA=148,
+   MGX_S_COUNT=149
   };
 string mgxDbStrEn[MGX_S_COUNT]=
   {
@@ -1009,7 +1012,10 @@ string mgxDbStrEn[MGX_S_COUNT]=
    "N/A (set first trade)",
    "DAILY LOCK",
    "DRAWDOWN LOCK",
-   "MGX CORE LINK: DISCONNECTED / NOT IMPLEMENTED"
+   "MGX CORE LINK: DISCONNECTED / NOT IMPLEMENTED",
+   "CONFIRM",
+   "DEMO",
+   "NO DATA"
   };
 string mgxDbStrFa[MGX_S_COUNT]=
   {
@@ -1158,7 +1164,10 @@ string mgxDbStrFa[MGX_S_COUNT]=
    "\x0646\x0627\x0645\x0634\x062e\x0635 (\x0632\x0645\x0627\x0646 \x0627\x0648\x0644\x06cc\x0646 \x0645\x0639\x0627\x0645\x0644\x0647 \x0631\x0627 \x062a\x0646\x0638\x06cc\x0645 \x06a9\x0646\x06cc\x062f)",
    "\x0642\x0641\x0644 \x0631\x0648\x0632\x0627\x0646\x0647",
    "\x0642\x0641\x0644 \x0627\x0641\x062a",
-   "\x0627\x062a\x0635\x0627\x0644 MGX Core: \x0642\x0637\x0639 / \x067e\x06cc\x0627\x062f\x0647\x200c\x0633\x0627\x0632\x06cc \x0646\x0634\x062f\x0647"
+   "\x0627\x062a\x0635\x0627\x0644 MGX Core: \x0642\x0637\x0639 / \x067e\x06cc\x0627\x062f\x0647\x200c\x0633\x0627\x0632\x06cc \x0646\x0634\x062f\x0647",
+   "\x062a\x0627\x06cc\x06cc\x062f",
+   "\x062f\x0645\x0648",
+   "\x0628\x062f\x0648\x0646 \x062f\x0627\x062f\x0647"
   };
 //@@MGX_DB_STRINGS_END
 
@@ -1805,17 +1814,33 @@ int MGXVoteSpread(const double points,const double pointSize,const double atr,co
    return(MGX_V_ENDORSE);
   }
 //+------------------------------------------------------------------+
-// 8 news_window. dataOk=false means no calendar: fail closed.
+// 8 news_window. dataOk=false means neither the terminal calendar nor the
+// local news_calendar.csv gave usable data: NEUTRAL (warning chip), never a
+// fake "clear". A real high-impact window is BLOCK.
 int MGXVoteNews(const bool dataOk,const bool highHit,const bool mediumHit,double &conf,string &reason)
   {
+   conf=0.0;
+   if(!dataOk) { reason="NEWS_NO_DATA"; return(MGX_V_ABSTAIN); }
    conf=1.0;
-   if(!dataOk) { reason="NEWS_DATA_MISSING"; return(MGX_V_BLOCK); }
    if(highHit) { reason="NEWS_HIGH_IMPACT_WINDOW"; return(MGX_V_BLOCK); }
    conf=0.0;
    if(mediumHit) { reason="NEWS_MEDIUM_IMPACT_WINDOW"; return(MGX_V_ABSTAIN); }
    conf=0.8;
    reason="NEWS_CLEAR";
    return(MGX_V_ENDORSE);
+  }
+//+------------------------------------------------------------------+
+// Synthetic US Dollar Index, ICE USDX formula. -1.0 when any leg is invalid.
+double MGXSyntheticDxy(const double eurusd,const double usdjpy,const double gbpusd,
+                       const double usdcad,const double usdsek,const double usdchf)
+  {
+   if(!(eurusd>0.0) || !(usdjpy>0.0) || !(gbpusd>0.0) || !(usdcad>0.0) || !(usdsek>0.0) || !(usdchf>0.0))
+      return(-1.0);
+   double v=50.14348112*MathPow(eurusd,-0.576)*MathPow(usdjpy,0.136)*MathPow(gbpusd,-0.119)*
+            MathPow(usdcad,0.091)*MathPow(usdsek,0.042)*MathPow(usdchf,0.036);
+   if(!(v>0.0) || v>1.0e6)   // also rejects NaN/Inf
+      return(-1.0);
+   return(v);
   }
 //@@MGX_CONSENSUS_PURE_END
 //+------------------------------------------------------------------+
@@ -1838,6 +1863,11 @@ int    mgxDbQDir=0;
 int    mgxDbQOpp=0;
 double mgxDbQConf=0.0;
 int    mgxDbQFinal=0;
+bool   mgxDbVWarn[8];             // voter has no data: NEUTRAL with a warning chip
+// Demo-only close controls (model filled by MGXDemoCloseRefreshModel).
+bool   mgxDbCloseEnabled=false;   // DEMO account + DEMO profile + hedging only
+int    mgxDbClosePending=0;       // 1..3 = button waiting for its confirm click
+int    mgxDbCloseSecsLeft=0;
 string mgxDbFontFaStrong="Tahoma";
 string mgxDbFontEnStrong="Tahoma";
 bool   mgxDbFaStrongFlag=true;
@@ -2648,6 +2678,9 @@ void MGXDbPaintVoters(const int y0)
       MGXDbCard(x,vy,cw,68,MGX_DB_C_CARD);
       int st=mgxDbVReady ? mgxDbVStance[i] : MGX_V_ABSTAIN;
       uint sc=mgxDbVReady ? MGXDbStanceColor(st) : MGX_DB_C_MUTED;
+      bool warn=(mgxDbVReady && mgxDbVWarn[i]);
+      if(warn)
+         sc=MGX_DB_C_AMBER;
       MGXDbDot(x+16,vy+17,5,sc);
       MGXDbTextStart(x+28,vy+11,MGXDbT(voters[i]),MGX_DB_C_MUTED,MGX_DB_FS_SM,false,true,cw-36);
       string vote=MGXDbT(MGX_S_ST_WAIT);
@@ -2657,6 +2690,8 @@ void MGXDbPaintVoters(const int y0)
          if(st!=MGX_V_ABSTAIN)
             vote=vote+" "+DoubleToString(mgxDbVConf[i],2);
         }
+      if(warn)
+         vote=MGXDbT(MGX_S_NO_DATA);
       MGXDbTextStart(x+12,vy+39,vote,sc,MGX_DB_FS_MD,true,true,cw-20);
      }
    int qy=y0+38+2*76;
@@ -2723,10 +2758,24 @@ void MGXDbPaintControls(const int y)
    for(int i=0;i<4;i++)
      {
       int x=MGXDbMx(P+i*(cw+6),cw);
-      MGXDbRound(x,y+48,cw,52,8,MGX_DB_C_BTN_OFF);
-      MGXDbText(x+cw/2,y+58,MGXDbFit(MGXDbT(labels[i]),cw-6,MGX_DB_FS_SM,true,true),MGX_DB_C_BTN_OFF_T,MGX_DB_FS_SM,2,true,true);
-      MGXDbText(x+cw/2,y+79,MGXDbFit(tag,cw-6,MGX_DB_FS_SM,false,true),MGX_DB_C_BTN_OFF_T,MGX_DB_FS_SM,2,false,true);
-      MGXDbHit(keys[i],x,y+48,cw,52);
+      // RESUME (i==0) is never live. Close buttons are live only on a demo account.
+      bool live=(i>0 && mgxDbCloseEnabled);
+      bool confirm=(live && mgxDbClosePending==i);
+      if(!live)
+        {
+         MGXDbRound(x,y+48,cw,52,8,MGX_DB_C_BTN_OFF);
+         MGXDbText(x+cw/2,y+58,MGXDbFit(MGXDbT(labels[i]),cw-6,MGX_DB_FS_SM,true,true),MGX_DB_C_BTN_OFF_T,MGX_DB_FS_SM,2,true,true);
+         MGXDbText(x+cw/2,y+79,MGXDbFit(tag,cw-6,MGX_DB_FS_SM,false,true),MGX_DB_C_BTN_OFF_T,MGX_DB_FS_SM,2,false,true);
+         MGXDbHit(keys[i],x,y+48,cw,52);
+         continue;
+        }
+      uint fg=confirm ? MGX_DB_C_RED : MGX_DB_C_AMBER;
+      MGXDbRound(x,y+48,cw,52,8,fg);
+      MGXDbRound(x+1,y+49,cw-2,50,7,confirm ? MGX_DB_C_RED_BG : MGX_DB_C_AMBER_BG);
+      string label=confirm ? MGXDbT(MGX_S_CONFIRM)+" "+IntegerToString(mgxDbCloseSecsLeft) : MGXDbT(labels[i]);
+      MGXDbText(x+cw/2,y+58,MGXDbFit(label,cw-6,MGX_DB_FS_SM,true,true),fg,MGX_DB_FS_SM,2,true,true);
+      MGXDbText(x+cw/2,y+79,MGXDbFit(MGXDbT(MGX_S_DEMO_ONLY),cw-6,MGX_DB_FS_SM,false,true),fg,MGX_DB_FS_SM,2,false,true);
+      MGXDbHit(confirm ? "B_CONFIRM" : keys[i],x,y+48,cw,52);
      }
   }
 //+------------------------------------------------------------------+
@@ -5092,8 +5141,10 @@ string MGXSgbBlockReason()
 //| Compiled into this single EA (no extra .ex5). It owns every      |
 //| chart object whose name starts with MGX_DB_. Order-changing      |
 //| buttons are greyed "LOCKED" and their handler refuses and audits |
-//| (DASHBOARD_ACTION_REFUSED_LOCKED). Nothing in this section can   |
-//| open, close or modify a position or order, and nothing here can  |
+//| (DASHBOARD_ACTION_REFUSED_LOCKED). Close buttons are live only on |
+//| a DEMO account+profile and call MGX_DEMO_CLOSE (close-by-ticket, |
+//| two-step confirm). Nothing in this section can open or modify a   |
+//| position or order directly, and nothing here can                  |
 //| clear the shared PAUSED flag. The only state change it can make  |
 //| is the safe direction: PAUSE (runtimeEnabled=false, PAUSED=1).   |
 //| Fully off in a non-visual Strategy Tester and in optimization.   |
@@ -5760,6 +5811,7 @@ void MGXDbCollect()
      }
    mgxDbPausedNow=sharedPaused;
    mgxDbLockedNow=MGXDashboardActionsLocked();
+   MGXDemoCloseRefreshModel();
    // Traffic-light chips: execution, profile, risk state, entries.
    mgxDbChipVal[0]=MGXDbT(MGX_EXECUTION_BUILD_ENABLED ? MGX_S_OK : MGX_S_LOCKED);
    mgxDbChipLevel[0]=MGX_EXECUTION_BUILD_ENABLED ? 1 : 2;
@@ -6044,11 +6096,13 @@ bool MGXDashboardHandleChartEvent(const int id,const long lparam,const double dp
    else if(hit=="B_RESUME")
       MGXDashboardRefuseAction("RESUME_ENTRIES");
    else if(hit=="B_CALL")
-      MGXDashboardRefuseAction("CLOSE_ALL");
+      MGXDashboardCloseClick(1);
    else if(hit=="B_CWIN")
-      MGXDashboardRefuseAction("CLOSE_WINNERS");
+      MGXDashboardCloseClick(2);
    else if(hit=="B_CLOS")
-      MGXDashboardRefuseAction("CLOSE_LOSERS");
+      MGXDashboardCloseClick(3);
+   else if(hit=="B_CONFIRM")
+      MGXDashboardCloseConfirm();
    MGXDashboardRefresh(true);
    return(true);
   }
@@ -6072,6 +6126,9 @@ double   mgxVSpreadHist[64];
 int      mgxVSpreadN=0;
 double   mgxVAtrM15=0.0;
 string   mgxVDxySymbol="";
+string   mgxVDxySource="none";
+string   mgxVNewsSource="none";
+string   mgxVNewsDiag="";
 int      mgxVKind[8]={MGX_K_DIRECTIONAL,MGX_K_DIRECTIONAL,MGX_K_DIRECTIONAL,MGX_K_DIRECTIONAL,
                       MGX_K_CONTEXT,MGX_K_CONTEXT,MGX_K_CONTEXT,MGX_K_CONTEXT};
 string   mgxVName[8]={"trend_mtf","momentum","market_structure","dxy_correlation",
@@ -6091,26 +6148,20 @@ void MGXVotersInit()
    for(int i=0;i<MGX_V_HANDLES;i++)
       if(mgxVHandle[i]==INVALID_HANDLE)
          mgxVHandlesOk=false;
-   // DXY is optional and used only if the broker already shows it in Market Watch.
-   string names[5]={"DXY","USDX","DX","DXY.cash","USDIDX"};
-   mgxVDxySymbol="";
-   for(int i=0;i<5 && mgxVDxySymbol=="";i++)
-     {
-      bool custom=false;
-      if(SymbolExist(names[i],custom) && SymbolInfoInteger(names[i],SYMBOL_SELECT)!=0)
-         mgxVDxySymbol=names[i];
-     }
+   // Real DXY/USDX symbol if the broker has one, else the six synthetic legs.
+   MGXVDataResolveDxy();
    for(int i=0;i<8;i++)
      {
       mgxDbVStance[i]=MGX_V_ABSTAIN;
       mgxDbVConf[i]=0.0;
       mgxDbVReason[i]="WAITING";
+      mgxDbVWarn[i]=false;
      }
    mgxDbVReady=false;
    mgxVLastBar=0;
    PrintFormat("MGX: shadow consensus voters %s (signal only, no order path; DXY=%s)",
                mgxVHandlesOk ? "active" : "unavailable (indicator handles)",
-               mgxVDxySymbol=="" ? "none" : mgxVDxySymbol);
+               mgxVDxySource);
   }
 //+------------------------------------------------------------------+
 void MGXVotersDeinit()
@@ -6206,55 +6257,51 @@ void MGXVotersComputeDxy()
    double conf=0.0;
    string reason="DXY_NO_DATA";
    int stance=MGX_V_ABSTAIN;
-   MqlRates d[], g[];
-   if(mgxVDxySymbol!="" && CopyRates(mgxVDxySymbol,PERIOD_H1,1,80,d)>=31 &&
-      CopyRates(_Symbol,PERIOD_H1,1,80,g)>=31)
+   datetime dt[];
+   double dcl[];
+   int nd=MGXVDataDxySeries(dt,dcl,reason);
+   MqlRates g[];
+   if(nd>=31 && CopyRates(_Symbol,PERIOD_H1,1,80,g)>=31)
      {
-      int nd=ArraySize(d);
       int ng=ArraySize(g);
-      if(TimeCurrent()-d[nd-1].time>2*3600+3600)
-         reason="DXY_STALE";
-      else
+      double gc[80], dc[80];
+      int m=0;
+      int j=0;
+      for(int i=0;i<ng && m<80;i++)
         {
-         double gc[80], dc[80];
-         int m=0;
-         int j=0;
-         for(int i=0;i<ng && m<80;i++)
+         while(j<nd && dt[j]<g[i].time)
+            j++;
+         if(j<nd && dt[j]==g[i].time)
            {
-            while(j<nd && d[j].time<g[i].time)
-               j++;
-            if(j<nd && d[j].time==g[i].time)
-              {
-               gc[m]=g[i].close;
-               dc[m]=d[j].close;
-               m++;
-              }
-           }
-         int start=MathMax(0,m-49);
-         int k=m-start-1;
-         if(k<40)
-            reason="DXY_INSUFFICIENT_OVERLAP";
-         else
-           {
-            double gr[48], dr[48];
-            int r=0;
-            for(int i=start+1;i<m && r<48;i++)
-              {
-               gr[r]=gc[i]/gc[i-1]-1.0;
-               dr[r]=dc[i]/dc[i-1]-1.0;
-               r++;
-              }
-            double dcl[];
-            ArrayResize(dcl,nd);
-            for(int i=0;i<nd;i++)
-               dcl[i]=d[i].close;
-            stance=MGXVoteDxy(MGXPearson(gr,dr,r),MGXEmaLast(dcl,nd,10),MGXEmaLast(dcl,nd,30),dcl[nd-1],conf,reason);
+            gc[m]=g[i].close;
+            dc[m]=dcl[j];
+            m++;
            }
         }
+      int start=MathMax(0,m-49);
+      int k=m-start-1;
+      if(k<40)
+         reason="DXY_INSUFFICIENT_OVERLAP";
+      else
+        {
+         double gr[48], dr[48];
+         int r=0;
+         for(int i=start+1;i<m && r<48;i++)
+           {
+            gr[r]=gc[i]/gc[i-1]-1.0;
+            dr[r]=dc[i]/dc[i-1]-1.0;
+            r++;
+           }
+         stance=MGXVoteDxy(MGXPearson(gr,dr,r),MGXEmaLast(dcl,nd,10),MGXEmaLast(dcl,nd,30),dcl[nd-1],conf,reason);
+        }
      }
+   else if(nd>=31)
+      reason="DXY_GOLD_H1_NO_DATA";
    mgxDbVStance[3]=stance;
    mgxDbVConf[3]=conf;
    mgxDbVReason[3]=reason;
+   // Missing, stale or unaligned DXY data is NEUTRAL with a warning chip.
+   mgxDbVWarn[3]=(nd<31);
   }
 //+------------------------------------------------------------------+
 // Context voters that move intrabar: session, spread, news.
@@ -6307,31 +6354,60 @@ void MGXVotersComputeLive()
    if(mgxDbVReason[7]=="WAITING" || (uint)(nowMs-mgxVLastNewsMs)>=60000)
      {
       mgxVLastNewsMs=nowMs;
-      // Terminal economic calendar only; no network calls from the EA.
+      // Terminal economic calendar first, then the local MQL5\\Files\\MGX\\news_calendar.csv
+      // fallback. No network calls from the EA.
       bool dataOk=false;
       bool high=false;
       bool medium=false;
+      int calErr=0;
+      string fileWhy="NOT_READ";
       MqlCalendarEvent usd[];
-      if(MQLInfoInteger(MQL_TESTER)==0 && CalendarEventByCurrency("USD",usd)>0)
+      if(MQLInfoInteger(MQL_TESTER)!=0)
+         calErr=-1;
+      else
         {
-         datetime now=TimeTradeServer();
-         MqlCalendarValue vals[];
-         if(CalendarValueHistory(vals,now-3600,now+3600+60,NULL,"USD"))
+         ResetLastError();
+         if(CalendarEventByCurrency("USD",usd)>0)
            {
-            dataOk=true;
-            for(int i=0;i<ArraySize(vals);i++)
+            datetime now=TimeTradeServer();
+            MqlCalendarValue vals[];
+            ResetLastError();
+            if(CalendarValueHistory(vals,now-3600,now+3600+60,NULL,"USD"))
               {
-               MqlCalendarEvent ev;
-               if(!CalendarEventById(vals[i].event_id,ev))
-                  continue;
-               long dt=(long)(now-vals[i].time);
-               if(ev.importance==CALENDAR_IMPORTANCE_HIGH && dt>=-3600 && dt<=1800)
-                  high=true;
-               if(ev.importance==CALENDAR_IMPORTANCE_MODERATE && dt>=-900 && dt<=900)
-                  medium=true;
+               dataOk=true;
+               for(int i=0;i<ArraySize(vals);i++)
+                 {
+                  MqlCalendarEvent ev;
+                  if(!CalendarEventById(vals[i].event_id,ev))
+                     continue;
+                  long dt=(long)(now-vals[i].time);
+                  if(ev.importance==CALENDAR_IMPORTANCE_HIGH && dt>=-3600 && dt<=1800)
+                     high=true;
+                  if(ev.importance==CALENDAR_IMPORTANCE_MODERATE && dt>=-900 && dt<=900)
+                     medium=true;
+                 }
               }
+            else
+               calErr=GetLastError();
            }
+         else
+            calErr=MathMax(1,GetLastError());
         }
+      mgxVNewsSource="calendar";
+      if(!dataOk)
+        {
+         high=false;
+         medium=false;
+         dataOk=MGXVDataNewsFile(TimeGMT(),high,medium,fileWhy);
+         mgxVNewsSource=dataOk ? "file" : "none";
+        }
+      string diag=StringFormat("source=%s calendar_err=%d file=%s",mgxVNewsSource,calErr,fileWhy);
+      if(diag!=mgxVNewsDiag)
+        {
+         PrintFormat("MGX: news voter %s (shadow only)",diag);
+         mgxVNewsDiag=diag;
+        }
+      mgxDbVWarn[7]=!dataOk;
       mgxDbVStance[7]=MGXVoteNews(dataOk,high,medium,conf,reason);
       mgxDbVConf[7]=conf;
       mgxDbVReason[7]=reason;
@@ -6383,9 +6459,10 @@ void MGXVotersUpdate()
                 DoubleToString(mgxDbVConf[i],2)+":"+mgxDbVReason[i];
       AuditEvent("SHADOW_CONSENSUS",
                  StringFormat("final=%s side=%s reason=%s agree=%d/8 directional=%d/4 opposite=%d mean_conf=%.4f "+
-                              "bar=%s votes=%s shadow_only=true execution_allowed=false",
+                              "bar=%s votes=%s dxy_src=%s news_src=%s shadow_only=true execution_allowed=false",
                               fin,side==0 ? "NONE" : MGXStanceName(side),MGXConsensusReasonName(reason),
-                              agree,dirAgree,opp,mean,TimeToString(mgxVLastBar,TIME_DATE|TIME_MINUTES),votes));
+                              agree,dirAgree,opp,mean,TimeToString(mgxVLastBar,TIME_DATE|TIME_MINUTES),votes,
+                              mgxVDxySource,mgxVNewsSource));
       mgxVLastAuditKey=key;
       mgxVLastAuditMs=nowMs;
      }
@@ -6516,6 +6593,422 @@ void UpdatePanel()
                        i==mgxPanelPage ? clrTeal : clrDarkSlateGray);
   }
 //+------------------------------------------------------------------+
+//@@MGX_VOTER_DATA_BEGIN
+//+------------------------------------------------------------------+
+//| SHADOW voter data inputs (read-only). DXY: a real DXY/USDX symbol |
+//| if the broker has one, else the ICE formula over six H1 legs.     |
+//| SymbolSelect only adds a leg to Market Watch. News fallback: the  |
+//| local file MQL5\Files\MGX\news_calendar.csv, opened read-only and |
+//| validated strictly; stale (>8 days) or invalid = no data.         |
+//| Nothing here can trade, write files or change any lock.           |
+//+------------------------------------------------------------------+
+#define MGX_NEWS_FILE        "MGX\\news_calendar.csv"
+#define MGX_NEWS_MAX_AGE_SEC 691200
+#define MGX_NEWS_MAX_ROWS    2000
+#define MGX_NEWS_HEADER      "time_utc,currency,impact,title"
+#define MGX_NEWS_MAGIC       "# mgx_news_calendar v1 generated_utc="
+#define MGX_DXY_MAX_AGE_SEC  10800
+string mgxVDxyLegBase[6]={"EURUSD","USDJPY","GBPUSD","USDCAD","USDSEK","USDCHF"};
+string mgxVDxyLeg[6]={"","","","","",""};
+//+------------------------------------------------------------------+
+// Broker symbol for a base name: exact name first, then the chart's own
+// suffix/prefix (e.g. XAUUSD.ecn -> EURUSD.ecn), then any single
+// name that contains the base with at most 6 extra characters.
+string MGXVDataFindSymbol(const string base)
+  {
+   bool custom=false;
+   if(SymbolExist(base,custom))
+      return(base);
+   int at=StringFind(_Symbol,"XAUUSD");
+   if(at>=0)
+     {
+      string guess=StringSubstr(_Symbol,0,at)+base+StringSubstr(_Symbol,at+6);
+      if(guess!=base && SymbolExist(guess,custom))
+         return(guess);
+     }
+   string found="";
+   int total=SymbolsTotal(false);
+   for(int i=0;i<total;i++)
+     {
+      string name=SymbolName(i,false);
+      if(StringFind(name,base)<0 || StringLen(name)>StringLen(base)+6)
+         continue;
+      if(found!="")
+         return("");   // ambiguous: never guess between two candidates
+      found=name;
+     }
+   return(found);
+  }
+//+------------------------------------------------------------------+
+void MGXVDataResolveDxy()
+  {
+   mgxVDxySymbol="";
+   for(int i=0;i<6;i++)
+      mgxVDxyLeg[i]="";
+   string names[6]={"DXY","USDX","DXY.cash","USDIDX","USDINDEX","DOLLARINDEX"};
+   for(int i=0;i<6 && mgxVDxySymbol=="";i++)
+     {
+      string s=MGXVDataFindSymbol(names[i]);
+      if(s!="" && SymbolSelect(s,true))
+         mgxVDxySymbol=s;
+     }
+   if(mgxVDxySymbol!="")
+     {
+      mgxVDxySource=mgxVDxySymbol;
+      return;
+     }
+   string missing="";
+   for(int i=0;i<6;i++)
+     {
+      string s=MGXVDataFindSymbol(mgxVDxyLegBase[i]);
+      if(s!="" && SymbolSelect(s,true))
+         mgxVDxyLeg[i]=s;
+      else
+         missing+=(missing=="" ? "" : "+")+mgxVDxyLegBase[i];
+     }
+   mgxVDxySource=(missing=="") ? "SYNTH6" : "none(missing="+missing+")";
+  }
+//+------------------------------------------------------------------+
+// Closed H1 DXY closes (oldest first, bar-time aligned across all legs).
+// Returns the bar count, or 0 with a reason when any input is missing/stale.
+int MGXVDataDxySeries(datetime &t[],double &c[],string &why)
+  {
+   ArrayResize(t,0);
+   ArrayResize(c,0);
+   datetime now=TimeCurrent();
+   if(mgxVDxySymbol!="")
+     {
+      MqlRates d[];
+      int n=CopyRates(mgxVDxySymbol,PERIOD_H1,1,80,d);
+      if(n<31) { why="DXY_NO_DATA"; return(0); }
+      if(now-d[n-1].time>MGX_DXY_MAX_AGE_SEC) { why="DXY_STALE"; return(0); }
+      ArrayResize(t,n);
+      ArrayResize(c,n);
+      for(int i=0;i<n;i++)
+        {
+         t[i]=d[i].time;
+         c[i]=d[i].close;
+        }
+      return(n);
+     }
+   datetime lt[6][80];
+   double   lc[6][80];
+   int      ln[6];
+   for(int k=0;k<6;k++)
+     {
+      if(mgxVDxyLeg[k]=="") { why="DXY_LEG_MISSING_"+mgxVDxyLegBase[k]; return(0); }
+      MqlRates r[];
+      int n=CopyRates(mgxVDxyLeg[k],PERIOD_H1,1,80,r);
+      if(n<31) { why="DXY_LEG_NO_DATA_"+mgxVDxyLegBase[k]; return(0); }
+      if(now-r[n-1].time>MGX_DXY_MAX_AGE_SEC) { why="DXY_LEG_STALE_"+mgxVDxyLegBase[k]; return(0); }
+      n=MathMin(n,80);
+      for(int i=0;i<n;i++)
+        {
+         lt[k][i]=r[i].time;
+         lc[k][i]=r[i].close;
+        }
+      ln[k]=n;
+     }
+   int pos[6]={0,0,0,0,0,0};
+   int m=0;
+   ArrayResize(t,80);
+   ArrayResize(c,80);
+   for(int i=0;i<ln[0];i++)
+     {
+      datetime bt=lt[0][i];
+      double px[6];
+      px[0]=lc[0][i];
+      bool all=true;
+      for(int k=1;k<6 && all;k++)
+        {
+         while(pos[k]<ln[k] && lt[k][pos[k]]<bt)
+            pos[k]++;
+         if(pos[k]<ln[k] && lt[k][pos[k]]==bt)
+            px[k]=lc[k][pos[k]];
+         else
+            all=false;
+        }
+      if(!all)
+         continue;
+      double v=MGXSyntheticDxy(px[0],px[1],px[2],px[3],px[4],px[5]);
+      if(v<=0.0)
+         continue;
+      t[m]=bt;
+      c[m]=v;
+      m++;
+     }
+   ArrayResize(t,m);
+   ArrayResize(c,m);
+   if(m<31) { why="DXY_INSUFFICIENT_OVERLAP"; return(0); }
+   return(m);
+  }
+//+------------------------------------------------------------------+
+// Strict "YYYY-MM-DD HH:MM" (UTC) parser. False on any deviation.
+bool MGXVDataParseUtc(const string v,datetime &out)
+  {
+   if(StringLen(v)!=16)
+      return(false);
+   for(int i=0;i<16;i++)
+     {
+      ushort ch=StringGetCharacter(v,i);
+      if(i==4 || i==7) { if(ch!='-') return(false); continue; }
+      if(i==10) { if(ch!=' ') return(false); continue; }
+      if(i==13) { if(ch!=':') return(false); continue; }
+      if(ch<'0' || ch>'9')
+         return(false);
+     }
+   MqlDateTime dt;
+   ZeroMemory(dt);
+   dt.year=(int)StringToInteger(StringSubstr(v,0,4));
+   dt.mon=(int)StringToInteger(StringSubstr(v,5,2));
+   dt.day=(int)StringToInteger(StringSubstr(v,8,2));
+   dt.hour=(int)StringToInteger(StringSubstr(v,11,2));
+   dt.min=(int)StringToInteger(StringSubstr(v,14,2));
+   if(dt.year<2000 || dt.year>2100 || dt.mon<1 || dt.mon>12 || dt.day<1 || dt.day>31 || dt.hour>23 || dt.min>59)
+      return(false);
+   out=StructToTime(dt);
+   MqlDateTime back;
+   TimeToStruct(out,back);
+   return(back.day==dt.day && back.mon==dt.mon);
+  }
+//+------------------------------------------------------------------+
+// Reads MQL5\Files\MGX\news_calendar.csv. True = valid and fresh; then
+// high/medium say whether a USD event window is active at nowUtc.
+bool MGXVDataNewsFile(const datetime nowUtc,bool &high,bool &medium,string &why)
+  {
+   high=false;
+   medium=false;
+   int h=FileOpen(MGX_NEWS_FILE,FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ|FILE_SHARE_WRITE);
+   if(h==INVALID_HANDLE) { why="MISSING"; return(false); }
+   bool ok=true;
+   string line=FileReadString(h);
+   datetime gen=0;
+   if(StringFind(line,MGX_NEWS_MAGIC)!=0)
+     {
+      ok=false;
+      why="BAD_MAGIC";
+     }
+   else
+     {
+      string rest=StringSubstr(line,StringLen(MGX_NEWS_MAGIC));
+      if(StringLen(rest)<=24 || StringFind(rest," source=")!=16 || !MGXVDataParseUtc(StringSubstr(rest,0,16),gen))
+        {
+         ok=false;
+         why="BAD_GENERATED_UTC";
+        }
+      else if(gen>nowUtc+3600)
+        {
+         ok=false;
+         why="GENERATED_IN_FUTURE";
+        }
+      else if(nowUtc-gen>MGX_NEWS_MAX_AGE_SEC)
+        {
+         ok=false;
+         why="STALE";
+        }
+     }
+   if(ok && FileReadString(h)!=MGX_NEWS_HEADER)
+     {
+      ok=false;
+      why="BAD_HEADER";
+     }
+   int rows=0;
+   bool hi=false, md=false;
+   while(ok && !FileIsEnding(h))
+     {
+      line=FileReadString(h);
+      if(line=="")
+         continue;
+      rows++;
+      string f[];
+      datetime et=0;
+      if(rows>MGX_NEWS_MAX_ROWS) { ok=false; why="TOO_MANY_ROWS"; break; }
+      if(StringSplit(line,',',f)!=4 || !MGXVDataParseUtc(f[0],et))
+        {
+         ok=false;
+         why="BAD_ROW_"+IntegerToString(rows);
+         break;
+        }
+      bool cur=(StringLen(f[1])==3);
+      for(int i=0;i<3 && cur;i++)
+        {
+         ushort ch=StringGetCharacter(f[1],i);
+         cur=(ch>='A' && ch<='Z');
+        }
+      bool imp=(f[2]=="HIGH" || f[2]=="MEDIUM" || f[2]=="LOW");
+      int tl=StringLen(f[3]);
+      if(!cur || !imp || tl<1 || tl>120)
+        {
+         ok=false;
+         why="BAD_ROW_"+IntegerToString(rows);
+         break;
+        }
+      if(f[1]!="USD")
+         continue;
+      long dt=(long)(nowUtc-et);
+      if(f[2]=="HIGH" && dt>=-3600 && dt<=1800)
+         hi=true;
+      if(f[2]=="MEDIUM" && dt>=-900 && dt<=900)
+         md=true;
+     }
+   FileClose(h);
+   if(!ok)
+      return(false);
+   high=hi;
+   medium=md;
+   why="OK_ROWS_"+IntegerToString(rows);
+   return(true);
+  }
+//@@MGX_VOTER_DATA_END
+//+------------------------------------------------------------------+
+//@@MGX_DEMO_CLOSE_BEGIN
+//+------------------------------------------------------------------+
+//| DEMO-only dashboard close path. Reduce-only: closes existing     |
+//| positions by ticket (CTrade::PositionClose sets request.position |
+//| and the position's own volume, so it can never open or reverse). |
+//| Live only when the MT5 account is ACCOUNT_TRADE_MODE_DEMO, the    |
+//| profile is DEMO (validated), and the account is hedging. Two      |
+//| steps: click, then CONFIRM within 5 s. Every step is audited.     |
+//| Execution locks, PAUSED and RESUME are not touched here.          |
+//+------------------------------------------------------------------+
+#define MGX_DEMO_CLOSE_CONFIRM_MS 5000
+CTrade mgxDemoCloser;
+int    mgxDemoClosePending=0;
+uint   mgxDemoCloseDeadlineMs=0;
+//+------------------------------------------------------------------+
+string MGXDemoCloseActionName(const int kind)
+  {
+   if(kind==1) return("CLOSE_ALL");
+   if(kind==2) return("CLOSE_WINNERS");
+   if(kind==3) return("CLOSE_LOSERS");
+   return("UNKNOWN");
+  }
+//+------------------------------------------------------------------+
+bool MGXDemoCloseAllowed()
+  {
+   if(MQLInfoInteger(MQL_OPTIMIZATION)!=0)
+      return(false);
+   ResetLastError();
+   long mode=AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   if(GetLastError()!=0)
+      return(false);
+   return(mode==ACCOUNT_TRADE_MODE_DEMO && InpAccountProfile==MGX_PROFILE_DEMO &&
+          accountProfileAllowsValidation &&
+          AccountInfoInteger(ACCOUNT_MARGIN_MODE)==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
+  }
+//+------------------------------------------------------------------+
+// Called from MGXDbCollect: fills the view model and expires a stale confirm.
+void MGXDemoCloseRefreshModel()
+  {
+   mgxDbCloseEnabled=MGXDemoCloseAllowed();
+   int leftMs=0;
+   if(mgxDemoClosePending!=0)
+     {
+      leftMs=(int)(mgxDemoCloseDeadlineMs-GetTickCount());
+      if(!mgxDbCloseEnabled || leftMs<=0)
+        {
+         AuditEvent("DASHBOARD_CLOSE_EXPIRED",
+                    StringFormat("action=%s no confirm within %d ms; nothing closed",
+                                 MGXDemoCloseActionName(mgxDemoClosePending),MGX_DEMO_CLOSE_CONFIRM_MS));
+         mgxDemoClosePending=0;
+         leftMs=0;
+        }
+     }
+   mgxDbClosePending=mgxDemoClosePending;
+   mgxDbCloseSecsLeft=(leftMs+999)/1000;
+  }
+//+------------------------------------------------------------------+
+// Step 1. Outside DEMO this is exactly the old refusal (stays [LOCKED]).
+void MGXDashboardCloseClick(const int kind)
+  {
+   string action=MGXDemoCloseActionName(kind);
+   if(kind<1 || kind>3 || !MGXDemoCloseAllowed())
+     {
+      mgxDemoClosePending=0;
+      MGXDashboardRefuseAction(action);
+      return;
+     }
+   mgxDemoClosePending=kind;
+   mgxDemoCloseDeadlineMs=GetTickCount()+MGX_DEMO_CLOSE_CONFIRM_MS;
+   AuditEvent("DASHBOARD_CLOSE_REQUESTED",
+              StringFormat("action=%s open_positions=%d confirm_window_ms=%d demo_only=true; waiting for CONFIRM",
+                           action,PositionsTotal(),MGX_DEMO_CLOSE_CONFIRM_MS));
+  }
+//+------------------------------------------------------------------+
+// Step 2. Re-checks the gate and the window before doing anything.
+void MGXDashboardCloseConfirm()
+  {
+   int kind=mgxDemoClosePending;
+   int leftMs=(int)(mgxDemoCloseDeadlineMs-GetTickCount());
+   mgxDemoClosePending=0;
+   string action=MGXDemoCloseActionName(kind);
+   if(kind<1 || kind>3 || leftMs<=0)
+     {
+      AuditEvent("DASHBOARD_CLOSE_EXPIRED",StringFormat("action=%s confirm outside the window; nothing closed",action));
+      return;
+     }
+   if(!MGXDemoCloseAllowed())
+     {
+      MGXDashboardRefuseAction(action);
+      return;
+     }
+   AuditEvent("DASHBOARD_CLOSE_CONFIRMED",StringFormat("action=%s demo_only=true reduce_only=true",action));
+   MGXDemoCloseExecute(kind);
+  }
+//+------------------------------------------------------------------+
+// Snapshot the matching tickets first, then close each by ticket.
+void MGXDemoCloseExecute(const int kind)
+  {
+   string action=MGXDemoCloseActionName(kind);
+   ulong tickets[];
+   int n=0;
+   for(int i=PositionsTotal()-1;i>=0;i--)
+     {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket==0)
+         continue;
+      double pnl=PositionGetDouble(POSITION_PROFIT)+PositionGetDouble(POSITION_SWAP);
+      if(kind==2 && !(pnl>0.0))
+         continue;
+      if(kind==3 && !(pnl<0.0))
+         continue;
+      ArrayResize(tickets,n+1);
+      tickets[n]=ticket;
+      n++;
+     }
+   int closed=0, failed=0;
+   for(int i=0;i<n;i++)
+     {
+      if(!MGXDemoCloseAllowed())
+        {
+         failed+=n-i;
+         AuditEvent("DASHBOARD_CLOSE_RESULT",StringFormat("action=%s aborted: demo gate closed; remaining=%d",action,n-i));
+         break;
+        }
+      if(!PositionSelectByTicket(tickets[i]))
+        {
+         AuditEvent("DASHBOARD_CLOSE_RESULT",StringFormat("action=%s ticket=%I64u already gone",action,tickets[i]));
+         continue;
+        }
+      string sym=PositionGetString(POSITION_SYMBOL);
+      double vol=PositionGetDouble(POSITION_VOLUME);
+      mgxDemoCloser.SetAsyncMode(false);
+      mgxDemoCloser.SetDeviationInPoints(30);
+      mgxDemoCloser.SetTypeFillingBySymbol(sym);
+      bool sent=mgxDemoCloser.PositionClose(tickets[i]);
+      uint rc=mgxDemoCloser.ResultRetcode();
+      bool done=sent && (rc==TRADE_RETCODE_DONE || rc==TRADE_RETCODE_DONE_PARTIAL || rc==TRADE_RETCODE_PLACED);
+      if(done) closed++; else failed++;
+      AuditEvent("DASHBOARD_CLOSE_RESULT",
+                 StringFormat("action=%s ticket=%I64u symbol=%s volume=%.2f result=%s retcode=%u deal=%I64u comment=%s",
+                              action,tickets[i],sym,vol,done ? "CLOSED" : "FAILED",rc,
+                              mgxDemoCloser.ResultDeal(),mgxDemoCloser.ResultComment()));
+     }
+   AuditEvent("DASHBOARD_CLOSE_RESULT",
+              StringFormat("action=%s summary matched=%d closed=%d failed=%d demo_only=true",action,n,closed,failed));
+   PrintFormat("MGX: dashboard %s on DEMO: matched=%d closed=%d failed=%d",action,n,closed,failed);
+  }
+//@@MGX_DEMO_CLOSE_END
 //+------------------------------------------------------------------+
 int OnInit()
   {
