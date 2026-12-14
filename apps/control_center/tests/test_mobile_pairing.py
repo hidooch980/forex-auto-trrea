@@ -281,3 +281,120 @@ def test_mobile_modules_never_touch_execution_locks():
         for forbidden in ("OrderSend", "_emergency_stop_active", "InpStartEnabled = true",
                           "MGX_EXECUTION_BUILD_ENABLED=true", "execution_allowed\": True"):
             assert forbidden not in text
+
+
+def test_phone_can_unpair_itself_and_token_stops_working():
+    session = new_session()
+    token = mobile_pairing.redeem_pairing_code(code_of(session["pairing_uri"]), "Pixel", PUBKEY, "10.0.0.1")["access_token"]
+    assert mobile_api.mobile_unpair_self(phone_request(token, method="DELETE"))["revoked"] is True
+    assert mobile_pairing.authenticate_device_token(token) is None
+    with pytest.raises(app_module.HTTPException) as exc:
+        mobile_api.mobile_unpair_self(phone_request(token, method="DELETE"))
+    assert exc.value.status_code == 401
+    assert mobile_pairing.list_devices()[0]["state"] == "REVOKED"
+    with pytest.raises(app_module.HTTPException):
+        mobile_api.mobile_unpair_self(phone_request(None, method="DELETE"))
+
+
+def test_unpair_route_is_the_only_non_get_token_route_and_only_revokes():
+    methods = {(p, tuple(m)) for p, _, m in mobile_api.MOBILE_ROUTES}
+    assert methods == {("/api/mobile/v1/pair/redeem", ("POST",)), ("/api/mobile/v1/me", ("GET",)),
+                       ("/api/mobile/v1/me", ("DELETE",)), ("/api/mobile/v1/status", ("GET",))}
+    import inspect
+    source = inspect.getsource(mobile_api.mobile_unpair_self)
+    assert "revoke_device_token" in source and "create_" not in source
+
+
+def test_owner_revoke_is_visible_to_the_phone_immediately():
+    session = new_session()
+    result = mobile_pairing.redeem_pairing_code(code_of(session["pairing_uri"]), "Pixel", PUBKEY, "10.0.0.1")
+    request, _ = admin_request(method="DELETE")
+    app_module.revoke_mobile_device(result["device_id"], request)
+    with pytest.raises(app_module.HTTPException) as exc:
+        mobile_api.mobile_status(phone_request(result["access_token"]))
+    assert exc.value.status_code == 401
+
+
+def test_scope_is_always_mobile_read_and_code_is_one_time_across_phones():
+    session = new_session()
+    code = code_of(session["pairing_uri"])
+    first = mobile_pairing.redeem_pairing_code(code, "Phone A", PUBKEY, "10.0.0.1")
+    assert first["scope"] == "mobile:read"
+    with pytest.raises(mobile_pairing.PairingError):
+        mobile_pairing.redeem_pairing_code(code, "Phone B", PUBKEY, "10.0.0.2")
+    assert mobile_api.mobile_me(phone_request(first["access_token"]))["device"]["scope"] == "mobile:read"
+
+
+@pytest.mark.parametrize("host,ok", [
+    ("192.168.1.20", True), ("10.0.0.5", True), ("172.16.4.4", True), ("mgx-pc.local", True),
+    ("8.8.8.8", False), ("0.0.0.0", False), ("127.0.0.1", False), ("169.254.1.1", False),
+    ("100.101.102.103", False), ("mgx.ts.net", False), ("example.com", False), ("", False),
+])
+def test_lan_host_policy_defaults(host, ok):
+    assert mobile_pairing.is_lan_host(host) is ok
+
+
+def test_overlay_hosts_only_when_explicitly_enabled(monkeypatch):
+    assert mobile_pairing.is_lan_host("100.101.102.103", allow_overlay=True)
+    monkeypatch.setenv("MGX_MOBILE_GATEWAY_HOST", "100.101.102.103")
+    with pytest.raises(mobile_pairing.PairingNotConfigured):
+        new_session()
+    monkeypatch.setenv("MGX_MOBILE_ALLOW_OVERLAY_HOST", "true")
+    assert "host=100.101.102.103" in new_session()["pairing_uri"]
+
+
+def test_public_gateway_host_is_refused(monkeypatch):
+    monkeypatch.setenv("MGX_MOBILE_GATEWAY_HOST", "8.8.8.8")
+    with pytest.raises(mobile_pairing.PairingNotConfigured):
+        new_session()
+
+
+def test_gateway_config_file_fallback(tmp_path, monkeypatch):
+    for name in ("MGX_MOBILE_GATEWAY_HOST", "MGX_MOBILE_GATEWAY_PORT", "MGX_MOBILE_TLS_CERT_SHA256"):
+        monkeypatch.delenv(name)
+    with pytest.raises(mobile_pairing.PairingNotConfigured):
+        new_session()
+    from backend import mobile_gateway
+    path = mobile_gateway.write_gateway_config("192.168.1.30", 8443, "cd" * 32)
+    assert path == mobile_pairing.gateway_config_path()
+    params = dict(parse_qsl(urlsplit(new_session()["pairing_uri"]).query))
+    assert params["host"] == "192.168.1.30" and params["fp"] == "cd" * 32
+    assert "code" not in path.read_text(encoding="utf-8")
+
+
+def test_gateway_refuses_public_or_wildcard_bind():
+    from backend import mobile_gateway
+    for host in ("0.0.0.0", "8.8.8.8", "127.0.0.1"):
+        with pytest.raises(SystemExit):
+            mobile_gateway.validate_bind(host, 8443, allow_overlay=False)
+    mobile_gateway.validate_bind("192.168.1.20", 8443, allow_overlay=False)
+
+
+def test_gateway_certificate_fingerprint_matches_pinned_der(tmp_path):
+    pytest.importorskip("cryptography")
+    import hashlib, ssl
+    from backend import mobile_gateway
+    cert, key = mobile_gateway.ensure_certificate(tmp_path / "gw", "192.168.1.20")
+    pem = cert.read_text(encoding="ascii")
+    assert mobile_gateway.cert_sha256_from_pem(pem) == hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+    if os.name == "posix":
+        assert (key.stat().st_mode & 0o077) == 0
+
+
+def test_control_center_has_admin_only_pair_mobile_page():
+    html = app_module.HTML
+    assert 'id="page-mobile"' in html and 'id="mobile-nav"' in html and "hidden>" in html.split('id="mobile-nav"')[1][:120]
+    assert "createMobilePairing" in html and "revokeMobileDevice" in html and "mobileCountdown" in html
+    assert "(name==='users'||name==='mobile')&&(!currentUser||currentUser.role!=='admin')" in html
+
+
+def test_status_allowlist_includes_positions_and_consensus(tmp_path, monkeypatch):
+    monkeypatch.setenv("MGX_MT5_COMMON_FILES_DIR", str(tmp_path))
+    from datetime import datetime, timezone
+    now = time.time()
+    _write_status(tmp_path, datetime.fromtimestamp(now, timezone.utc).isoformat(),
+                  consensus={"mode": "SHADOW", "decision": "NO_TRADE", "voters": [{"name": "trend", "vote": "BUY"}]},
+                  positions={"items": [{"symbol": "XAUUSD", "volume": 0.01}]})
+    term = mobile_api.build_status_snapshot(now=now)["terminals"][0]
+    assert term["consensus"]["decision"] == "NO_TRADE"
+    assert term["positions"]["items"][0]["symbol"] == "XAUUSD"
