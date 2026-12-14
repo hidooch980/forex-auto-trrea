@@ -46,7 +46,7 @@ jobs:
           cp mt5/tests/test_ea_source.py mt5/tests/test_titan_fx_collector_source.py mt5/tests/test_risk_state_initializer.py mt5/tests/test_risk_state_reset_script.py mt5/tests/test_mql5_compile_script.py mt5/tests/test_risk_state_threat_model_contract.py mt5/tests/test_release_artifact_scope.py mt5/tests/test_android_release_workflow.py mt5/tests/test_supply_chain_workflow.py dist/package/mt5/tests/
           cp mt5/scripts/compile_local.ps1 dist/package/mt5/scripts/
           (cd dist/package && zip -r ../MGX_MT5_EA_Source.zip mt5)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: MGX-MT5-EA-Source
           path: dist/MGX_MT5_EA_Source.zip
