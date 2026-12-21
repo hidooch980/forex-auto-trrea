@@ -134,7 +134,7 @@ jobs:
           python scripts/create_desktop_update_manifest.py --exe "apps/control_center/dist/Meta_MGX_5.exe" --version "$($version.version)" --minimum-version "$($version.minimum_version)" --artifact-url "$artifactUrl" --private-key-b64 "$env:UPDATE_PRIVATE_KEY_B64" --public-key-b64 "$env:UPDATE_PUBLIC_KEY_B64" --output "apps/control_center/dist/desktop-stable.json"
 
       - name: Publish signed Windows release assets
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5
         with:
           files: |
             apps/control_center/dist/Meta_MGX_5.exe
